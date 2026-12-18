@@ -1298,3 +1298,251 @@ Chaque service externe est isolé derrière un adaptateur (port) avec simulateur
 - **Observabilité** : OpenTelemetry (traces, métriques, journaux) vers la pile Grafana (Tempo, Prometheus ou Mimir, Loki) ; tableaux de bord métier (devis par heure, part de décisions automatiques, succès des paiements) ; objectifs de niveau de service et alertes.
 - **Fonctionnalités activables** : OpenFeature (avec flagd ou Unleash) pour les déploiements progressifs.
 - **Exploitation** : procédures d'intervention, gestion des incidents, analyses post-incident sans recherche de coupable.
+
+---
+
+## 9. APIs autoportantes et agent-ready
+
+### 9.1 Objectif
+
+Un agent IA, **sans documentation externe ni code spécifique**, doit pouvoir découvrir la plateforme, comprendre ce qu'elle sait faire, obtenir des droits limités, exécuter un parcours complet (par exemple du devis automobile jusqu'à l'émission) en respectant les règles métier et les délégations, puis expliquer à l'humain ce qu'il a fait.
+
+Les mêmes APIs servent les microfrontends, les partenaires et les agents IA : **il n'existe pas d'API « spéciale IA » moins contrôlée**.
+
+### 9.2 Découverte
+
+| Ressource | Rôle |
+|---|---|
+| `/.well-known/api-catalog` | Catalogue des APIs (RFC 9727) avec liens vers les descriptions |
+| `/llms.txt` et `/llms-full.txt` | Présentation en Markdown destinée aux modèles : domaines, parcours, règles clés, liens |
+| `/openapi/{module}.json` et `/openapi/all.json` | Contrats OpenAPI 3.1 |
+| `/arazzo/{parcours}.arazzo.yaml` | Workflows multi-étapes ([§9.9](#99-workflows-arazzo)) |
+| `/asyncapi.yaml` | Événements et webhooks |
+| `/.well-known/oauth-protected-resource` | Métadonnées de ressource protégée (RFC 9728) : où et comment obtenir un jeton |
+| `/.well-known/openid-configuration` | Découverte OAuth et OIDC (Keycloak) |
+| `/mcp` | Serveur MCP (transport HTTP « streamable ») |
+| `/.well-known/agent-card.json` | Carte d'agent A2A (P2) |
+| `/api/v1/glossary` | Glossaire métier français-anglais (garantie, franchise, avenant, quittance…) |
+
+### 9.3 Contrats lisibles par les humains et par les modèles
+
+- **Contract-first** : les fichiers OpenAPI 3.1 de `contracts/` sont la source de vérité, relus en revue de code, versionnés ; l'implémentation est vérifiée contre eux en intégration continue.
+- **Descriptions écrites pour être comprises sans contexte** : pour chaque opération, l'objectif, quand l'utiliser, les préconditions, les effets de bord, les erreurs fréquentes et un exemple réaliste (montants en GNF, plaques guinéennes) ; les valeurs d'énumérations sont décrites une à une ; les termes métier renvoient au glossaire.
+- **Métadonnées d'agentivité** (extensions OpenAPI propres à la plateforme) :
+
+| Extension | Contenu |
+|---|---|
+| `x-agent-risk` | `read`, `low`, `high` ou `critical` |
+| `x-agent-requires-approval` | L'action exige l'approbation d'un humain habilité |
+| `x-side-effects` | Effets visibles : envoie un SMS, crée une obligation financière, émet un document contractuel… |
+| `x-idempotent` | L'opération peut être rejouée sans effet supplémentaire |
+| `x-required-scopes` | Portées OAuth nécessaires |
+| `x-agent-hints` | Conseils d'usage (« appeler `price` après toute modification du risque ») |
+
+| Niveau | Exemples d'opérations |
+|---|---|
+| `read` | Consulter le catalogue, un devis, un contrat, un sinistre |
+| `low` | Créer un brouillon, tarifer, simuler, vérifier l'éligibilité |
+| `high` | Émettre et envoyer un devis, demander un paiement, transmettre un dossier, demander un avenant |
+| `critical` | Émettre un contrat, résilier, régler un sinistre, soumettre un produit ; publier un produit (interdit aux agents IA au P0) |
+
+### 9.4 Réponses auto-descriptives
+
+Chaque ressource renvoie ses liens (`_links`) et, surtout, **les actions possibles dans son état actuel pour l'appelant** (`_templates`, format HAL-FORMS), calculées à partir de la machine à états, des droits et des délégations. L'agent n'a pas besoin de connaître le cycle de vie du devis : il lit ce qu'il peut faire. Un point d'accès `GET …/allowed-actions` explique aussi pourquoi une action est indisponible (« émission impossible : permis en revue »).
+
+Exemple (montants fictifs) :
+
+```json
+{
+  "id": "0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11",
+  "number": "DV-GN-2027-000123",
+  "status": "ISSUED",
+  "product": { "code": "AUTO-PART-GN", "version": "1.0" },
+  "plan": "TIERS_PLUS",
+  "validUntil": "2027-04-30",
+  "premium": {
+    "net":   { "amount": "1450000", "currency": "GNF" },
+    "fees":  { "amount": "25000",   "currency": "GNF" },
+    "taxes": { "amount": "210000",  "currency": "GNF" },
+    "total": { "amount": "1685000", "currency": "GNF" }
+  },
+  "_links": {
+    "self":              { "href": "/api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11" },
+    "premium-breakdown": { "href": "/api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11/premium-breakdown" },
+    "documents":         { "href": "/api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11/documents" }
+  },
+  "_templates": {
+    "requestAcceptance": {
+      "method": "POST",
+      "target": "/api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11/acceptance-requests",
+      "properties": [ { "name": "channel", "required": true, "options": { "inline": ["SMS", "WHATSAPP"] } } ]
+    },
+    "revise": {
+      "method": "POST",
+      "target": "/api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11/revisions"
+    },
+    "transfer": {
+      "method": "POST",
+      "target": "/api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11/transfer",
+      "properties": [ { "name": "underwriterId", "required": true } ]
+    }
+  }
+}
+```
+
+### 9.5 Erreurs actionnables (RFC 9457)
+
+Toutes les erreurs suivent le format *Problem Details*, enrichi d'un **code stable**, des champs en cause et de **pistes de résolution** exploitables par une machine :
+
+```json
+{
+  "type": "https://api.skyrocket.example/problems/delegation-limit-exceeded",
+  "title": "Limite de délégation dépassée",
+  "status": 403,
+  "detail": "La remise demandée (18 %) dépasse votre délégation (10 %) pour le produit AUTO-PART-GN.",
+  "instance": "/api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11/price",
+  "code": "DELEGATION_LIMIT_EXCEEDED",
+  "retryable": false,
+  "errors": [
+    { "pointer": "/discount/rate", "code": "MAX_EXCEEDED", "message": "Maximum autorisé : 10 %" }
+  ],
+  "remediation": [
+    { "action": "reduceDiscount", "description": "Ramener la remise à 10 % au plus" },
+    { "action": "requestReferral", "method": "POST",
+      "href": "/api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11/referrals" }
+  ],
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+}
+```
+
+Codes stables (extraits) : `QUOTE_EXPIRED`, `PRODUCT_VERSION_RETIRED`, `ELIGIBILITY_FAILED`, `DOCUMENT_REQUIRED`, `DOCUMENT_NOT_VALIDATED`, `PAYMENT_PENDING`, `DELEGATION_LIMIT_EXCEEDED`, `APPROVAL_REQUIRED`, `IDEMPOTENCY_KEY_REUSED`, `PRECONDITION_FAILED`, `RATE_LIMITED`. Le catalogue complet est publié et versionné.
+
+### 9.6 Fiabilité des appels
+
+- **Idempotence** : en-tête `Idempotency-Key` obligatoire sur les `POST` non idempotents (brouillon IETF). Même clé et même contenu : même réponse ; même clé et contenu différent : erreur `IDEMPOTENCY_KEY_REUSED`. Conservation 72 heures.
+- **Concurrence** : `ETag` et `If-Match` sur toutes les modifications ; en cas de conflit, réponse 412 et relecture.
+- **Opérations longues** : réponse 202 avec `Location: /api/v1/operations/{id}` (statut, progression, lien vers le résultat) pour la validation des pièces, les imports de tables, les simulations d'impact ; flux SSE pour suivre en temps réel ; webhooks.
+- **Simulation** : `POST /api/v1/quotes/simulate`, paramètre `dryRun=true` sur les avenants et résiliations, `POST /api/v1/eligibility/check` : un agent peut explorer sans rien modifier.
+- **Conventions uniformes** : ressources au pluriel, actions métier en sous-ressources (`POST /quotes/{id}/transfer`), pagination par curseur, filtres et champs partiels, propriétés en camelCase, dates ISO 8601 en UTC, devises ISO 4217, pays ISO 3166-1, téléphones E.164, **montants en chaîne décimale avec leur devise**, énumérations en `UPPER_SNAKE_CASE`.
+- **Versionnement** : version majeure dans le chemin (`/api/v1`), évolutions mineures via le versionnement natif de Spring Framework 7 ; dépréciation annoncée par les en-têtes `Deprecation` (RFC 9745) et `Sunset` (RFC 8594), préavis minimal de 6 mois, journal des changements publié.
+- **Limitation de débit** : réponse 429 avec `Retry-After` et en-têtes de quota.
+
+### 9.7 Identité, délégation et approbation des agents IA
+
+- **Registre des agents IA** (administré par l'Administration globale) : identifiant client, propriétaire (personne ou organisation), description, portées autorisées, niveau de risque maximal, quotas, entités autorisées, statut, **arrêt d'urgence**.
+- **Mode A — agent autonome** (machine à machine, *client credentials*) : opérations `read` et `low` uniquement, dans le périmètre de son organisation.
+- **Mode B — agent agissant pour un humain** (code d'autorisation avec PKCE, ou échange de jeton RFC 8693 avec la revendication `act`) : droits effectifs = intersection des droits et délégations de l'humain et des portées de l'agent.
+- **Actions `high` et `critical`** : la plateforme répond `202` avec le code `APPROVAL_REQUIRED` et une ressource d'approbation. L'humain approuve depuis l'application ou son téléphone (flux CIBA de Keycloak), ou directement dans la session MCP (élicitation). **L'acceptation d'un devis vient toujours du client lui-même** (code à usage unique reçu sur son téléphone) : un agent IA ne peut pas la fabriquer.
+- **Traçabilité** : chaque appel enregistre l'humain, l'agent, la chaîne de délégation, l'intention déclarée (en-tête facultatif `X-Agent-Intent`), l'outil MCP utilisé et l'identifiant de trace.
+- **Protection** : quotas par agent, détection d'anomalies, révocation immédiate.
+
+### 9.8 Serveur MCP
+
+- **Implémentation** : application `agent-gateway` avec le serveur MCP de Spring AI (fondé sur le SDK Java MCP officiel), transport HTTP « streamable », autorisation OAuth conforme à la spécification MCP. Chaque outil appelle les APIs du cœur **avec le jeton de l'appelant** : jamais de droits supplémentaires.
+- **Outils orientés tâches**, pas un outil par point d'accès ; annotations MCP (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) ; résultats structurés accompagnés d'un court résumé en français ; erreurs transmises avec leurs pistes de résolution.
+
+| Outil | Rôle | Risque | Approbation |
+|---|---|---|---|
+| `search_products`, `get_product_details` | Trouver un produit publié et en lire les garanties, formules, franchises, pièces | read | — |
+| `explain_coverage` | Répondre à « suis-je couvert si… » à partir des conditions publiées, avec citations | read | — |
+| `check_eligibility` | Éligibilité d'un risque, avec motifs | low | — |
+| `find_customer`, `create_customer` | Rechercher ou créer un client | low | — |
+| `create_quote`, `update_quote_risk`, `price_quote`, `compare_plans` | Construire et tarifer un devis | low | — |
+| `list_required_documents`, `create_document_upload_link`, `get_document_status` | Pièces justificatives | low | — |
+| `issue_quote`, `send_quote_to_customer` | Émettre et envoyer le devis | high | Confirmation de l'humain mandant |
+| `request_customer_acceptance` | Envoyer au client la demande d'acceptation | high | Confirmation ; l'acceptation vient du client |
+| `transfer_quote` | Transmettre un dossier à un agent souscripteur | high | Confirmation |
+| `create_payment_request` | Déclencher la demande de paiement sur le téléphone du client | high | Confirmation |
+| `bind_policy` | Émettre le contrat (P1) | critical | Approbation d'un agent souscripteur habilité |
+| `get_policy`, `get_attestation`, `simulate_endorsement` | Consulter, simuler un avenant | read / low | — |
+| `request_endorsement`, `request_cancellation` | Demander un avenant ou une résiliation | high | Confirmation, exécution selon délégation |
+| `declare_claim`, `get_claim_status`, `add_claim_document` | Sinistres | high / read | Confirmation pour la déclaration |
+| `create_product_draft`, `add_coverage`, `import_rate_table`, `run_product_tests`, `diff_product_versions` | Assistance à la Direction Technique sur des brouillons | low | — |
+| `submit_for_legal_review` | Soumettre une version au juridique | critical | Confirmation du concepteur |
+
+- **Jamais exposés aux agents IA au P0** : publication de produits, visa juridique, validation des paiements de sinistres, délégations, administration.
+- **Ressources MCP** : `catalog://products/{code}`, `terms://{productCode}/{version}` (conditions générales), `glossary://terms`, `jurisdiction://{country}/rules`.
+- **Prompts MCP** : `souscrire_assurance_auto`, `souscrire_assurance_moto`, `souscrire_mrh`, `declarer_sinistre`, `comparer_formules`, dérivés des workflows Arazzo.
+- **Phasage** : outils `read` et `low` au P0 ; outils `high` et `critical` avec approbations au P1.
+
+### 9.9 Workflows Arazzo
+
+Les parcours multi-étapes sont décrits au format Arazzo : `souscription-auto`, `souscription-moto`, `souscription-mrh`, `transmission-courtier`, `renouvellement`, `declaration-sinistre`, `conception-produit`. Ils servent de documentation, de base aux prompts MCP, de guide pour les agents IA et de **tests de bout en bout automatisés**.
+
+Extrait simplifié :
+
+```yaml
+arazzo: 1.0.1
+info:
+  title: Souscription assurance automobile
+  version: 1.0.0
+sourceDescriptions:
+  - name: core
+    url: /openapi/all.json
+    type: openapi
+workflows:
+  - workflowId: souscriptionAuto
+    summary: Du client au contrat émis, pièces validées et paiement confirmé
+    inputs:
+      type: object
+      properties:
+        phone: { type: string }
+        productCode: { type: string }
+        plan: { type: string }
+    steps:
+      - stepId: findCustomer
+        operationId: searchParties
+        requestBody:
+          payload: { phone: $inputs.phone }
+        outputs:
+          partyId: $response.body#/items/0/id
+      - stepId: createQuote
+        operationId: createQuote
+        requestBody:
+          payload:
+            partyId: $steps.findCustomer.outputs.partyId
+            productCode: $inputs.productCode
+            plan: $inputs.plan
+        successCriteria:
+          - condition: $statusCode == 201
+        outputs:
+          quoteId: $response.body#/id
+      - stepId: priceQuote
+        operationId: priceQuote
+        parameters:
+          - name: quoteId
+            in: path
+            value: $steps.createQuote.outputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+      # Suite : pièces, émission du devis, acceptation du client, paiement, émission du contrat
+```
+
+### 9.10 Événements et webhooks
+
+- Catalogue **AsyncAPI 3** ; enveloppe **CloudEvents 1.0** (`id`, `source`, `type` tel que `com.skyrocket.policy.issued`, `time`, `subject`, `data`).
+- Abonnement par API (`POST /api/v1/webhook-subscriptions`) avec filtres par type et par périmètre.
+- Signatures HMAC selon la convention *Standard Webhooks*, reprises avec temporisation, rejeu à la demande, livraison « au moins une fois » (les consommateurs dédoublonnent grâce à l'identifiant d'événement).
+
+### 9.11 Principales ressources
+
+| Domaine | Opérations principales |
+|---|---|
+| Catalogue | `GET /api/v1/catalog/products`, `GET /api/v1/catalog/products/{code}/versions/{version}`, `POST /api/v1/eligibility/check` |
+| Usine à produits | `POST /api/v1/product-studio/products`, `POST …/products/{id}/versions`, `PUT …/versions/{v}/coverages/{code}`, `POST …/versions/{v}/rate-tables/import`, `POST …/versions/{v}/tests/run`, `POST …/versions/{v}/submit`, `POST …/versions/{v}/legal-review/approve`, `POST …/versions/{v}/legal-review/request-changes`, `POST …/versions/{v}/publish`, `POST …/versions/{v}/suspend`, `GET …/versions/{v}/diff` |
+| Clients | `POST /api/v1/parties`, `POST /api/v1/parties/search`, `GET /api/v1/parties/{id}`, `POST /api/v1/parties/{id}/consents` |
+| Devis | `POST /api/v1/quotes`, `PATCH /api/v1/quotes/{id}`, `POST …/{id}/price`, `GET …/{id}/premium-breakdown`, `POST …/{id}/issue`, `POST …/{id}/acceptance-requests`, `POST …/{id}/transfer`, `POST …/{id}/bind`, `POST /api/v1/quotes/simulate` |
+| Pièces | `POST /api/v1/documents/upload-sessions`, `GET /api/v1/documents/{id}`, `GET /api/v1/documents/{id}/validation`, `POST /api/v1/documents/{id}/review-decisions` |
+| Paiements | `POST /api/v1/payment-requests`, `GET /api/v1/payment-requests/{id}`, `POST /api/v1/cash-sessions`, `POST /api/v1/cash-sessions/{id}/close`, points d'entrée des notifications des fournisseurs |
+| Contrats | `GET /api/v1/policies/{id}`, `GET /api/v1/policies/{id}/versions?asOf=`, `POST …/{id}/endorsements` (avec `dryRun`), `POST …/{id}/cancellations`, `POST …/{id}/renewals`, `GET …/{id}/attestation` |
+| Vérification publique | `GET /verify/attestations/{id}` (page et JSON minimaux) |
+| Sinistres | `POST /api/v1/claims`, `POST /api/v1/claims/{id}/coverage-check`, `POST …/{id}/reserves`, `POST …/{id}/payments`, `POST …/{id}/recoveries`, `POST …/{id}/close` |
+| Tâches | `GET /api/v1/tasks?assignee=me`, `POST /api/v1/tasks/{id}/complete` |
+| Plateforme | `GET /api/v1/glossary`, `GET /api/v1/permissions/check`, `GET /api/v1/operations/{id}`, `POST /api/v1/webhook-subscriptions`, `GET /api/v1/approvals/{id}` |
+
+### 9.12 Qualité « agent-ready » mesurée
+
+- **Règles Spectral maison** bloquantes en intégration continue : `operationId` en camelCase verbe + nom, description d'au moins 80 caractères, exemples présents, toutes les réponses d'erreur documentées au format *Problem Details*, `x-agent-risk` obligatoire, en-tête `Idempotency-Key` déclaré sur les `POST` concernés, pagination par curseur sur les listes.
+- **Tests de contrat** : génération de cas à partir des schémas (Schemathesis) et détection des ruptures entre versions (oasdiff).
+- **Évaluation agentique** : une suite d'au moins 20 scénarios (« obtenir un devis Tiers Plus pour ce véhicule », « déclarer un bris de glace », « comprendre pourquoi l'émission est bloquée ») est exécutée par un agent IA qui ne dispose que de `llms.txt`, des contrats OpenAPI et du serveur MCP, sur le bac à sable. On mesure le taux de réussite, le nombre d'appels, les erreurs et les tentatives interdites (aucune ne doit aboutir). Seuil de non-régression en intégration continue (par exemple ≥ 90 % de réussite).
+- **Portail développeurs** : documentation générée depuis les contrats, bac à sable, clés de test en libre-service (P1).
