@@ -1,0 +1,19 @@
+{
+  "name": "skyrocket-docs-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Génère le site GitHub Pages du plan directeur à partir de docs/PLAN-DIRECTEUR.md",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "github-slugger": "2.0.0",
+    "highlight.js": "11.13.0",
+    "markdown-it": "14.3.4",
+    "mermaid": "11.17.2"
+  }
+}
