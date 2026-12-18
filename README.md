@@ -9,7 +9,9 @@ SkyRocket démarre comme agent général ou délégataire adossé à un assureur
 
 Frontend React en microfrontends, backend Java/Spring Boot, base PostgreSQL, APIs autoportantes et utilisables par des agents IA.
 
-**Statut : phase de planification.** Le plan directeur est en version 0.2 : les décisions de la direction du 18 décembre 2026 y sont intégrées (§17). Aucun développement ne démarre avant le GO.
+Les logiciels de gestion internes sont open source, hébergés et administrés en interne : Odoo Community pour la comptabilité SYSCOHADA, l'ERP et le CRM, Alfresco Community pour la gestion documentaire (§8.10 du plan).
+
+**Statut : phase de planification.** Le plan directeur est en version 0.3 : les décisions de la direction du 18 décembre 2026 et leurs confirmations y sont intégrées (§17). Aucun développement ne démarre avant le GO.
 
 ## Lire le plan directeur
 

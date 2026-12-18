@@ -6,7 +6,7 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 
 | Élément | Valeur |
 |---|---|
-| Version | 0.2 — décisions de la direction du 18 décembre 2026 intégrées |
+| Version | 0.3 — confirmations de la direction du 18 décembre 2026 intégrées |
 | Date | 18 décembre 2026 |
 | Statut | **Plan uniquement : aucun développement avant votre GO** |
 | Branche de travail | `claude/peaceful-hypatia-xu5w9m` |
@@ -78,33 +78,34 @@ Le concept 2 ne connaît **que** des produits publiés par le concept 1 : aucune
 | 9 | **Validation documentaire automatique : « le modèle lit, les règles décident »** | Extraction multimodale, contrôles déterministes, cohérence croisée et anti-fraude. Intervention humaine uniquement par exception, plus un audit par échantillonnage. |
 | 10 | **Conformité dès la conception** | Prise d'effet subordonnée au paiement (art. 13 du Code CIMA), traçabilité de chaque étape de la vente numérique (règlement CIMA n°01 de 2024), protection des données (Guinée, Sénégal, Côte d'Ivoire), dossier de preuve électronique. |
 | 11 | **Séparation des pouvoirs et délégations chiffrées** | Concevoir ≠ valider ≠ publier. Plafonds de souscription et de règlement par utilisateur, double validation au-delà des seuils. |
-| 12 | **Mobile money d'abord** | Orange Money représente environ 92 % des comptes de monnaie mobile en Guinée (mi-2025) ; comptes marchands de l'assureur et, en cas d'agrégation, du distributeur (décision n°8). Caisse agence, virement et chèque au lot 1 ; carte bancaire, prélèvement et autres portefeuilles au lot 2 (décision n°19). Attestations papier sécurisées et numériques à QR code (décision n°7). |
+| 12 | **Mobile money d'abord** | Orange Money représente environ 92 % des comptes de monnaie mobile en Guinée (mi-2025) ; comptes marchands de l'assureur et, en cas d'agrégation, du distributeur (décision n°8). Caisse agence, virement, chèque, carte bancaire, prélèvement et autres portefeuilles dès le lot 1 (décision n°19). Attestations papier sécurisées et numériques à QR code (décision n°7). |
 | 13 | **Indépendance vis-à-vis des fournisseurs d'IA** | Modèles appelés derrière des interfaces (ports), modèles, prompts et seuils versionnés et évalués en continu. |
 | 14 | **Hébergement local, secours dans un cloud international** | Site principal dans le pays ou la région, réplication continue vers un cloud international (décision n°3) ; Kubernetes standard, donc portable. |
 | 15 | **Distribution déléguée outillée** | Convention de délégation avec l'assureur porteur, visa de l'assureur sur les produits qu'il porte, plafonds de délégation appliqués à chaque acte, bordereaux et reversements produits automatiquement (décisions n°1 et n°2). |
 | 16 | **Produits entièrement nouveaux** | Aucun produit ni portefeuille repris (décisions n°5 et n°6) : conception actuarielle dès la phase 0, devis de référence générés à partir de la note technique, aucune migration. |
 | 17 | **Bilingue français-anglais dès le P0** | Écrans, notifications et documents (décision n°14) ; la version française des documents fait foi ⚠️. |
+| 18 | **Logiciels de gestion open source, hébergés et administrés en interne** | Odoo Community et modules de l'OCA pour la comptabilité SYSCOHADA, l'ERP et le CRM ; Alfresco Community pour la GED (décision n°17) ; authentification Keycloak, sauvegardes et secours communs avec la plateforme ; choix confirmé par une preuve de concept en phase 0 (§8.10). |
 
 ### 0.4 Phasage résumé
 
 | Phase | Contenu | Durée indicative |
 |---|---|---|
-| 0 | Cadrage, validations juridiques, convention avec l'assureur porteur, conception actuarielle des produits, fondations techniques | 4 semaines |
+| 0 | Cadrage, validations juridiques, convention avec l'assureur porteur, conception actuarielle des produits, preuve de concept des logiciels de gestion, fondations techniques | 4 semaines |
 | 1 | Socle et usine à produits (Auto, Moto, MRH Guinée) | 10 semaines |
 | 2 | Souscription de bout en bout (devis → contrat), espace client, IA documentaire v1, Orange Money | 14 semaines (en chevauchement) |
-| 3 | Gestion des contrats et des sinistres, reversements et bordereaux de l'assureur porteur | 12 semaines (en chevauchement) |
-| 4 | Durcissement, pilote à Conakry, mise en production du lot 1 en Guinée | 10 semaines |
-| Lot 2 | Souscription en ligne, calculateur du corporel, carte bancaire, prélèvement, autres portefeuilles, ERP et CRM | 15 semaines (en chevauchement) ; mise en production environ 8 semaines après le lot 1 |
-| 5 | Sénégal et Côte d'Ivoire (Code CIMA) | environ 24 semaines |
+| 3 | Gestion des contrats et des sinistres (dont le calculateur du corporel), reversements et bordereaux de l'assureur porteur, autres moyens de paiement, intégrations des logiciels de gestion | 12 semaines (en chevauchement) |
+| 4 | Durcissement, pilote à Conakry, mise en production du lot 1 en Guinée (tout le P0 sauf la souscription en ligne) | 10 semaines |
+| Lot 2 | Souscription en ligne par le client | 15 semaines (en chevauchement) ; mise en production environ 8 semaines après le lot 1 |
+| 5 | Sénégal et Côte d'Ivoire (Code CIMA) | environ 20 semaines |
 | 6 | IARD Entreprises | à planifier |
 
-Mise en production en Guinée visée **environ 9 mois après le GO** avec quatre équipes (décision n°15), en deux lots : le lot 1 à la mi-octobre 2027, le lot 2 environ 8 semaines plus tard. Détail au [§15](#15-feuille-de-route).
+Mise en production en Guinée visée **environ 9 mois après le GO** avec cinq équipes (décision n°15) : le lot 1, à la mi-octobre 2027, porte tout le P0 sauf la souscription en ligne par le client, qui suit au lot 2 environ 8 semaines plus tard. Sénégal et Côte d'Ivoire vers la fin février 2028. Détail au [§15](#15-feuille-de-route).
 
 ### 0.5 Décisions prises et points à préciser
 
 Les 22 décisions demandées dans la version 0.1 ont été prises le 18 décembre 2026 ([§17.1](#171-décisions-prises)). Les plus structurantes : SkyRocket démarre comme agent général ou délégataire adossé à un assureur porteur en Guinée et comme éditeur SaaS pour plusieurs assureurs, avec la possibilité de devenir assureur agréé ; tous les produits sont nouveaux et aucun portefeuille n'est repris ; la plateforme est hébergée localement avec une réplication dans un cloud international, et l'IA peut traiter les pièces hors du pays ; l'espace client, la souscription en ligne et le bilinguisme français-anglais entrent dans le P0.
 
-Ces ajouts élargissent le P0. Pour tenir l'objectif d'environ 9 mois avec quatre équipes, le plan livre le P0 en deux lots (§15.1). Avant le GO, il reste à confirmer la lecture de deux réponses (corporel, canal direct), à choisir entre deux lots et une cinquième équipe, puis à préciser quelques points avant la phase 1 ([§17.2](#172-points-à-préciser)). Le développement ne démarre qu'après le GO.
+La direction a ensuite confirmé la lecture des réponses sur le corporel et le canal direct, retenu une cinquième équipe et demandé des logiciels de gestion open source, hébergés et administrés en interne : Odoo Community pour la comptabilité, l'ERP et le CRM, Alfresco Community pour la GED (§8.10). Le lot 1 porte donc tout le P0 sauf la souscription en ligne par le client, livrée au lot 2. Les points qui restent à préciser sont tranchés pendant la phase 0 ou peu après ([§17.2](#172-points-à-préciser)). Le développement ne démarre qu'après le GO.
 
 ---
 
@@ -209,15 +210,15 @@ flowchart LR
 | Usine à produits | Méta-modèle complet, tarification, règles, clauses, documents, tests, simulation d'impact, workflow conception → juridique → visa de l'assureur porteur → publication | Import DMN, copilote IA avancé (P1) |
 | Souscription | Parcours complet, devis, transmission courtier → agent, paiement, émission, attestation ; espace client (lot 1) et souscription en ligne par le client (lot 2) | USSD (P2) |
 | Gestion | Avenants principaux, renouvellements, relances, résiliations, suspensions, ristournes | Régularisations de prime (P2) |
-| Encaissement | Orange Money, caisse agence, virement, chèque (lot 1) ; carte bancaire, prélèvement, autres portefeuilles mobiles (lot 2) ; quittances ; commissions ; mandats d'encaissement des courtiers ; reversements à l'assureur porteur ; export comptable | Moyens de paiement du Sénégal et de la Côte d'Ivoire (P1) |
-| Sinistres | Déclaration → règlement des dommages matériels (auto, moto, MRH) ; corporel : gestion simple (lot 1) puis calculateur paramétrable (lot 2) ; bordereaux de sinistres pour l'assureur porteur | Paramètres du Livre II du Code CIMA (P1), portail prestataires (P1) |
+| Encaissement | Orange Money, caisse agence, virement, chèque, carte bancaire, prélèvement, autres portefeuilles mobiles ; quittances ; commissions ; mandats d'encaissement des courtiers ; reversements à l'assureur porteur ; export comptable | Moyens de paiement du Sénégal et de la Côte d'Ivoire (P1) |
+| Sinistres | Déclaration → règlement des dommages matériels (auto, moto, MRH) ; corporel : gestion simple et calculateur paramétrable (régime guinéen ⚠️) ; bordereaux de sinistres pour l'assureur porteur | Paramètres du Livre II du Code CIMA (P1), portail prestataires (P1) |
 | IA | Validation automatique des pièces de souscription (identité, permis, carte grise, photos), extraction des pièces sinistres, score de fraude par règles | Agent conversationnel WhatsApp (P1), estimation des dommages par photo (P1) |
 | Agents IA | OpenAPI, `llms.txt`, Arazzo, serveur MCP (catalogue, éligibilité, devis) | Outils MCP à fort impact avec approbation (P1), A2A (P2) |
 | Langues | Français et anglais : écrans, notifications, documents | Messages vocaux en langues nationales (P2) |
-| Intégrations | Comptabilité et gestion documentaire (lot 1) ; ERP et CRM (lot 2) | — |
+| Intégrations | Comptabilité SYSCOHADA, ERP et CRM (Odoo Community), gestion documentaire (Alfresco Community), hébergés et administrés en interne (§8.10) | — |
 | Réassurance et coassurance | Structures de données présentes, codes de traités sur les garanties, contrôle de capacité | Écrans, bordereaux de réassurance, facultatives (P1/P2) |
 
-Le P0 est livré en **deux lots** : le lot 1 à la mise en production, le lot 2 environ 8 semaines plus tard (§15.2). La répartition de l'espace client, de la souscription en ligne et du calculateur du corporel entre les lots découle d'une lecture des décisions n°12 et n°13 qui reste à confirmer ❓.
+Le P0 est livré en **deux lots** : le lot 1, à la mise en production, porte tout ce tableau sauf la souscription en ligne par le client, qui suit au lot 2 environ 8 semaines plus tard (§15.2). Cette répartition a été confirmée par la direction le 18 décembre 2026 (décisions n°12, n°13 et n°15).
 
 ### 2.3 Canaux
 
@@ -742,7 +743,7 @@ sequenceDiagram
 | 7 | Émettre le devis | Envoi au client | Numéro, date de validité, PDF, lien de consultation, QR code ; envoi WhatsApp, SMS ou e-mail ; révisions numérotées |
 | 8 | Recueillir l'acceptation | Le client accepte | Remise des documents précontractuels, consentement par code à usage unique ou signature, chaque étape enregistrée dans le dossier de preuve |
 | 9 | Transmettre (courtier) | Choix de l'agent ou routage automatique | Dossier complet transmis, tâche chez l'agent, suivi des délais |
-| 10 | Encaisser | Demande de paiement ou encaissement en caisse | Demande mobile money sur le compte de l'assureur (ou du distributeur s'il agrège), reçu de caisse, virement, chèque ; carte bancaire et prélèvement au lot 2 ; confirmation et rapprochement automatiques |
+| 10 | Encaisser | Demande de paiement ou encaissement en caisse | Demande mobile money sur le compte de l'assureur (ou du distributeur s'il agrège), reçu de caisse, virement, chèque, carte bancaire, prélèvement ; confirmation et rapprochement automatiques |
 | 11 | Émettre le contrat | Validation finale | Numéro de police, conditions particulières, signatures, attestation, Carte Brune, quittance, envoi au client |
 | 12 | Mettre en gestion | — | Portefeuille, échéancier, renouvellement programmé, commissions, écritures comptables, cessions en réassurance, registres externes, garanties ouvertes aux sinistres |
 
@@ -804,7 +805,7 @@ stateDiagram-v2
 - **Prise d'effet** : règle du pack juridictionnel. Dans la zone CIMA, la garantie commence au plus tôt à l'horodatage du paiement confirmé ; aucune attestation n'est délivrée avant. Les délais dérogatoires (jusqu'à 60 jours pour certains risques) sont des paramètres par produit et segment. La règle guinéenne est à confirmer ⚠️.
 - **Mobile money** : intégration de l'API marchande de l'opérateur ou d'un agrégateur, notifications signées, interrogation de statut en secours, rapprochement quotidien automatique, traitement des paiements orphelins ou en double.
 - **Comptes marchands** (décision n°8) : chaque paiement est dirigé vers le compte de l'assureur qui porte le risque, ou vers le compte du distributeur quand il agrège les encaissements de plusieurs assureurs ; dans ce cas, la plateforme calcule les reversements dus à chaque assureur, produit les bordereaux et suit les délais de la convention. Le paiement au distributeur ou à un courtier mandaté vaut-il paiement à l'assureur pour la prise d'effet ? À confirmer ⚠️.
-- **Autres moyens** (décision n°19) : virement et chèque au lot 1 (rapprochement sur relevés bancaires ; pour le chèque, prise d'effet à réception ou à encaissement selon le pack ⚠️, traitement des impayés) ; au lot 2, carte bancaire par un prestataire de paiement (authentification 3-D Secure, aucune donnée de carte conservée par la plateforme), prélèvement sur compte bancaire ou portefeuille mobile pour les échéanciers, autres portefeuilles mobiles.
+- **Autres moyens** (décision n°19), tous au lot 1 : virement et chèque (rapprochement sur relevés bancaires ; pour le chèque, prise d'effet à réception ou à encaissement selon le pack ⚠️, traitement des impayés) ; carte bancaire par un prestataire de paiement (authentification 3-D Secure, aucune donnée de carte conservée par la plateforme) ; prélèvement sur compte bancaire ou portefeuille mobile pour les échéanciers ; autres portefeuilles mobiles.
 - **Caisse agence** : session de caisse par agent, reçus numérotés, plafond d'encaissement, clôture journalière avec écarts justifiés, dépôt bancaire, validation par le superviseur.
 - **Garde-fous** : aucun marquage manuel « payé » sans preuve et double validation ; toute anomalie de rapprochement crée une tâche Finance.
 
@@ -869,11 +870,11 @@ Les **avenants et résiliations** proposent toujours un mode **simulation** (imp
 ### 5.8 Quittancement, encaissements et commissions
 
 - **Quittance** : avis de prime (prime nette par garantie, accessoires, taxes, contributions). États : émise, partiellement payée, payée, annulée, remboursée. Lettrage des paiements sur les quittances.
-- **Moyens de paiement** (décision n°19) : Orange Money, espèces en agence, virement et chèque (lot 1) ; carte bancaire, prélèvement et autres portefeuilles mobiles de Guinée (lot 2) ; Wave, Orange Money, MTN, Moov et autres au Sénégal et en Côte d'Ivoire (P1).
+- **Moyens de paiement** (décision n°19) : Orange Money, espèces en agence, virement, chèque, carte bancaire, prélèvement et autres portefeuilles mobiles de Guinée (lot 1) ; Wave, Orange Money, MTN, Moov et autres au Sénégal et en Côte d'Ivoire (P1).
 - **Comptes des intermédiaires** : réservés aux courtiers titulaires d'un mandat d'encaissement (décision n°9) : primes encaissées pour le compte de l'assureur, bordereaux de reversement, délais, relevés, compensation éventuelle avec les commissions selon la convention, plafond d'encours et blocage des encaissements en cas de retard ; garantie financière éventuelle ⚠️.
 - **Reversements à l'assureur porteur** : primes encaissées par SkyRocket (agrégation) ou par les courtiers mandatés, nettes des commissions et frais de gestion prévus par la convention ; bordereaux de primes et de sinistres à la fréquence convenue ; rapprochement et suivi des retards.
 - **Commissions** : calculées à l'émission, acquises selon la règle de la convention (à l'émission ou à l'encaissement), reprises en cas d'annulation, bordereaux mensuels.
-- **Comptabilité** : schéma de comptabilisation paramétrable (primes émises, taxes collectées, commissions, encaissements, reversements, sinistres) exporté vers la comptabilité et l'ERP de SkyRocket et de l'assureur porteur (décision n°17 ; export de fichiers au lot 1, API au lot 2). La comptabilité générale reste hors périmètre.
+- **Comptabilité** : schéma de comptabilisation paramétrable (primes émises, taxes collectées, commissions, encaissements, reversements, sinistres) ; écritures envoyées par API à la comptabilité de SkyRocket (Odoo, plan SYSCOHADA révisé, §8.10) dès le lot 1 ; fichiers d'écritures et bordereaux transmis à l'assureur porteur (décision n°17). La comptabilité générale est tenue dans Odoo, pas dans la plateforme.
 - **Devises** : montants toujours accompagnés de leur devise ; taux de change datés pour le reporting.
 - **Arrondi** (décision n°21) : en GNF, le total de chaque quittance (affaire nouvelle, avenant, ristourne, échéance) est arrondi à la centaine ; les lignes restent au franc près et l'écart figure sur une ligne d'arrondi distincte, hors assiette des taxes. Le mode d'arrondi et le traitement comptable de l'écart sont à valider par la Finance ⚠️.
 
@@ -974,7 +975,7 @@ Experts agréés (missions, délais, rapports extraits automatiquement), garages
 
 - **Dommages matériels** : coût de réparation (devis ou facture), moins franchise et vétusté (barème du produit). Véhicule économiquement irréparable : valeur de remplacement à dire d'expert, moins épave et franchise.
 - **Habitation** : valeur à neuf ou vétusté selon le contrat ; règle proportionnelle en cas de sous-assurance ⚠️.
-- **Corporel automobile** (décision n°12, lecture à confirmer ❓) : au lot 1, ouverture, provision, suivi des échéances et gestion simple des offres ; au lot 2, **calculateur paramétrable** (postes de préjudice, barèmes, tables de capitalisation des rentes, plafonds, délais d'offre), alimenté par les règles du régime guinéen ⚠️ ; au P1, paramètres du Livre II du Code CIMA pour le Sénégal et la Côte d'Ivoire (frais, incapacités temporaire et permanente, souffrances endurées, préjudice esthétique, préjudice économique, préjudice moral des ayants droit…, tables de conversion des rentes, délais légaux d'offre).
+- **Corporel automobile** (décision n°12, confirmée le 18 décembre 2026) : dès le lot 1, ouverture, provision, suivi des échéances, gestion simple des offres et **calculateur paramétrable** (postes de préjudice, barèmes, tables de capitalisation des rentes, plafonds, délais d'offre), alimenté par les règles du régime guinéen ⚠️ ; au P1, paramètres du Livre II du Code CIMA pour le Sénégal et la Côte d'Ivoire (frais, incapacités temporaire et permanente, souffrances endurées, préjudice esthétique, préjudice économique, préjudice moral des ayants droit…, tables de conversion des rentes, délais légaux d'offre).
 - **Avant paiement** : quittance d'indemnité ou subrogative signée électroniquement, contrôle du bénéficiaire.
 
 ### 6.7 Délégations et contrôles
@@ -1171,7 +1172,10 @@ flowchart TB
     MSG["SMS, WhatsApp, e-mail"]
     LLM["API Claude"]
     REG["Attestations, Carte Brune"]
-    ERP["Comptabilité, ERP,<br/>CRM, GED"]
+  end
+  subgraph GES["Logiciels de gestion hébergés en interne"]
+    ODOO["Odoo Community<br/>comptabilité, ERP, CRM"]
+    ALF["Alfresco Community<br/>GED"]
   end
   U1 --> SH
   SH --> MFE
@@ -1191,7 +1195,8 @@ flowchart TB
   CORE --> PAY
   CORE --> MSG
   CORE --> REG
-  CORE --> ERP
+  CORE --> ODOO
+  CORE --> ALF
   SH -.-> KC
   GW -.-> KC
   AGW -.-> KC
@@ -1308,9 +1313,9 @@ Chaque service externe est isolé derrière un adaptateur (port) avec simulateur
 
 | Domaine | P0 | P1 et au-delà | Mode dégradé |
 |---|---|---|---|
-| Mobile money | Orange Money Guinée (API marchande ou agrégateur), comptes de l'assureur et du distributeur ; autres portefeuilles de Guinée au lot 2 | Wave, Orange, MTN, Moov et autres au Sénégal et en Côte d'Ivoire | Caisse agence, lien de paiement différé |
-| Cartes bancaires | Lot 2 : prestataire de paiement ou agrégateur (page de paiement hébergée, 3-D Secure) | — | Autres moyens de paiement |
-| Banques | Virement et chèque : import des relevés et rapprochement (lot 1) ; prélèvement (lot 2) | API bancaires quand elles existent | Rapprochement manuel contrôlé |
+| Mobile money | Orange Money Guinée (API marchande ou agrégateur), comptes de l'assureur et du distributeur ; autres portefeuilles de Guinée | Wave, Orange, MTN, Moov et autres au Sénégal et en Côte d'Ivoire | Caisse agence, lien de paiement différé |
+| Cartes bancaires | Prestataire de paiement ou agrégateur (page de paiement hébergée, 3-D Secure) | — | Autres moyens de paiement |
+| Banques | Virement et chèque : import des relevés et rapprochement ; prélèvement | API bancaires quand elles existent | Rapprochement manuel contrôlé |
 | SMS | Agrégateur local ou API d'opérateur | Second fournisseur | Bascule automatique |
 | WhatsApp | API WhatsApp Business : modèles de notifications, envoi de documents | Conversations (assistant, décision n°13) | SMS |
 | E-mail | Service transactionnel | — | — |
@@ -1318,14 +1323,14 @@ Chaque service externe est isolé derrière un adaptateur (port) avec simulateur
 | Identité | Validation documentaire autonome (§7) | Fournisseur de vivacité et de correspondance faciale ; registres nationaux (RNPP en Guinée…) quand des APIs existeront | Revue humaine |
 | Attestations | Attestation numérique à QR code, stocks papier sécurisés, adaptateur de la plateforme nationale guinéenne (raccordement dès que son API est disponible ⚠️) | Plateforme ASA-CI (Côte d'Ivoire), Sénégal ⚠️ | File d'attente et reprise |
 | Carte Brune | Numérotation et stock | Bureau national, version numérique (2027) | Procédure papier |
-| Comptabilité et ERP | Export de fichiers d'écritures (lot 1) ; API vers l'ERP (lot 2) | — | Export de fichiers |
-| CRM | Lot 2 : synchronisation des clients, prospects, devis et contrats | — | Exports périodiques |
-| Gestion documentaire (GED) | Lot 1 : versement des documents émis et des pièces validées, avec leurs métadonnées | — | File d'attente et reprise |
+| Comptabilité et ERP | Odoo Community (§8.10) : écritures, tiers, commissions et facturation des abonnements SaaS par l'API JSON-2 ; fichiers d'écritures et bordereaux pour l'assureur porteur | Entités du Sénégal et de la Côte d'Ivoire dans la même instance | Export de fichiers, reprise automatique |
+| CRM | Odoo CRM : prospects issus des devis non transformés (avec consentement), courtiers et assureurs clients, lien vers le dossier dans la plateforme | — | Exports périodiques |
+| Gestion documentaire (GED) | Alfresco Community : versement des documents émis, des dossiers de preuve et des pièces validées, avec leurs métadonnées et leur durée de conservation | — | File d'attente et reprise |
 | Réassurance | Codes de traités | Bordereaux | — |
 | Géographie | OpenStreetMap, Plus Codes | Zonage inondation à partir de données publiques | Saisie manuelle |
 | IA | API Claude via le SDK Java | Autres fournisseurs via les mêmes ports | Revue humaine |
 
-Les logiciels de comptabilité, d'ERP, de CRM et de GED restent à identifier ❓ (§17.2) ; leurs adaptateurs suivent le même modèle (port, simulateur, disjoncteur).
+Les moyens de paiement et les intégrations de la colonne P0 sont livrés au lot 1 (décisions n°15 et n°19) ; le raccordement à la plateforme nationale d'attestation dépend de la disponibilité de son API. Les logiciels de gestion sont des applications open source hébergées et administrées en interne (§8.10) ; leurs adaptateurs suivent le même modèle (port, simulateur, disjoncteur).
 
 ### 8.8 Sécurité
 
@@ -1350,6 +1355,66 @@ Les logiciels de comptabilité, d'ERP, de CRM et de GED restent à identifier �
 - **Observabilité** : OpenTelemetry (traces, métriques, journaux) vers la pile Grafana (Tempo, Prometheus ou Mimir, Loki) ; tableaux de bord métier (devis par heure, part de décisions automatiques, succès des paiements) ; objectifs de niveau de service et alertes.
 - **Fonctionnalités activables** : OpenFeature (avec flagd ou Unleash) pour les déploiements progressifs.
 - **Exploitation** : procédures d'intervention, gestion des incidents, analyses post-incident sans recherche de coupable.
+
+### 8.10 Logiciels de gestion open source, hébergés en interne
+
+La décision n°17 prévoit d'intégrer une comptabilité, un ERP, un CRM et une gestion documentaire (GED). Le 18 décembre 2026, la direction a demandé de retenir les meilleures solutions **open source**, hébergées et administrées en interne. Ces logiciels servent l'entreprise SkyRocket. La plateforme reste la source de vérité des produits, des contrats, des quittances et des sinistres : elle leur envoie les données utiles, ils ne les modifient pas.
+
+**Critères de choix**
+
+1. Fonctions nécessaires disponibles sans module payant indispensable.
+2. Plan comptable **SYSCOHADA révisé** (la Guinée, le Sénégal et la Côte d'Ivoire sont membres de l'OHADA) et interface en français.
+3. Plusieurs sociétés et plusieurs devises (GNF, XOF, USD, EUR).
+4. API documentée pour les adaptateurs de la plateforme.
+5. Authentification unique OIDC avec Keycloak, sans option payante.
+6. PostgreSQL et outils d'exploitation communs avec la plateforme (sauvegarde, réplication, supervision).
+7. Communauté active, intégrateurs en Afrique de l'Ouest, montées de version maîtrisées.
+
+**Recommandation** (à confirmer après la preuve de concept de la phase 0 ❓, §17.2)
+
+| Besoin | Logiciel recommandé | Licence et technologie | Pourquoi | Alternatives étudiées |
+|---|---|---|---|---|
+| Comptabilité | **Odoo Community 19**, complété par les modules de l'OCA (Odoo Community Association) : états comptables (`account_financial_report`), rapprochement bancaire (`account_reconcile_oca`), immobilisations (`account_asset_management`), états financiers et budgets paramétrables (`mis_builder`) | LGPL-3 (Odoo) et AGPL-3 (OCA) ; Python, PostgreSQL | Plan SYSCOHADA révisé fourni par Odoo pour les 17 pays de l'OHADA (module `l10n_syscohada`) ; plusieurs sociétés et devises ; interface française ; API JSON-2 avec clés d'API ; intégrateurs présents en Afrique de l'Ouest francophone ; même moteur de base de données que la plateforme | **ERPNext 16** : entièrement libre, plan SYSCOHADA fourni pour la Guinée, le Sénégal et la Côte d'Ivoire, paie incluse ; mais base MariaDB (PostgreSQL non pris en charge en production) et écosystème francophone plus restreint. **Dolibarr** : simple et francophone, plan SYSCOHADA fourni pour le Sénégal et la Côte d'Ivoire mais pas pour la Guinée, plus adapté aux petites structures |
+| ERP | **La même instance d'Odoo** : achats, notes de frais, immobilisations, budgets, employés et congés ; facturation récurrente des abonnements des assureurs clients de l'offre SaaS (module OCA `contract`) | Idem | Un seul logiciel pour la comptabilité et la gestion : tiers, devises et sociétés paramétrés une fois, aucune synchronisation entre deux outils | ERPNext 16 (mêmes remarques) |
+| CRM | **Odoo CRM**, dans la même instance | LGPL-3 ; PostgreSQL | Suivi des affaires (assureurs clients de l'offre SaaS, recrutement de courtiers, futurs comptes de l'IARD Entreprises), prospects issus des devis non transformés, activités, campagnes par e-mail ; contacts partagés avec la comptabilité ; aucun logiciel de plus à héberger | **EspoCRM 10** : très configurable, OIDC inclus ; mais MySQL ou MariaDB (PostgreSQL encore en bêta) et workflows avancés dans une extension payante. **Twenty** : moderne, PostgreSQL, API et serveur MCP ; mais authentification unique réservée à une offre payante, même auto-hébergé |
+| GED | **Alfresco Community 26**, avec **Alfresco Governance Services Community** (plan de classement, durées de conservation, gel juridique) | LGPL-3 ; Java 21, PostgreSQL | Même langage que la plateforme ; norme CMIS et API REST ; archivage des contrats et des dossiers de preuve avec leurs règles de conservation ; authentification par Keycloak en OIDC (à valider en preuve de concept) | **Mayan EDMS 4.12** (GPL-2, Python, PostgreSQL, OIDC) : plus léger, mais moins outillé pour l'archivage à valeur de preuve. **Paperless-ngx** (GPL-3) : excellent pour numériser le courrier de bureau, mais sans plan de classement ni règles de conservation, donc non retenu comme GED |
+
+- **Version d'Odoo** : la 19 plutôt que la 20, sortie en septembre 2026, car les modules de l'OCA nécessaires sont publiés pour la 19 et pas encore pour la 20. Le passage à la 20 suivra leur publication.
+- **Paie** : Odoo Community n'inclut pas de paie. Deux options seront comparées en phase 0 : le module OCA `payroll`, paramétré pour les cotisations sociales et l'impôt sur les salaires en Guinée, ou une paie confiée à un cabinet, avec import des écritures. ERPNext inclut une paie, ce qui comptera dans la comparaison si la paie est internalisée.
+- **Deux comptabilités distinctes** : SkyRocket, intermédiaire et éditeur SaaS, tient sa comptabilité selon le SYSCOHADA révisé. L'assureur porteur tient la sienne selon le plan comptable des entreprises d'assurance de son régime ; il reçoit les bordereaux et les fichiers d'écritures. Si SkyRocket devient assureur agréé, il faudra charger ce plan (Livre IV du Code CIMA au Sénégal et en Côte d'Ivoire, règles guinéennes à confirmer ⚠️), ce qu'Odoo permet.
+- **Fiscalité** : facture électronique normalisée éventuellement exigée par l'administration fiscale de chaque pays, à vérifier ⚠️ ; elle concerne surtout les factures d'abonnement SaaS et de commissions.
+
+**Intégration avec la plateforme**
+
+| Flux | Sens | Contenu et mécanisme |
+|---|---|---|
+| Écritures comptables | Plateforme → Odoo | Primes émises, taxes collectées, commissions acquises, encaissements par moyen de paiement, reversements à l'assureur porteur, frais des opérateurs de paiement, règlements de sinistres pour compte ; écritures équilibrées envoyées par l'API JSON-2 avec une référence unique (aucun doublon en cas de reprise), au fil de l'eau et à la clôture journalière |
+| Tiers | Plateforme → Odoo | Assureurs clients, courtiers, agents, prestataires de sinistres ; identifiant de la plateforme conservé dans Odoo |
+| Abonnements SaaS | Plateforme → Odoo | Relevé mensuel d'usage par locataire (contrats actifs, pièces traitées) qui alimente la facture récurrente |
+| Commissions | Plateforme → Odoo | Bordereaux mensuels transformés en factures fournisseurs ou en avoirs ; paiement suivi dans Odoo |
+| Prospects | Plateforme → Odoo CRM | Devis non transformés (avec le consentement du client), demandes de partenariat ; lien direct vers le dossier dans la plateforme |
+| Archivage | Plateforme → Alfresco | Devis acceptés, conditions particulières, attestations, avenants, dossiers de preuve, dossiers de sinistres clos ; métadonnées (locataire, entité, numéro de contrat, type de document, durée de conservation) et empreinte vérifiée ; déclaration en archive |
+| Assureur porteur | Plateforme → assureur | Bordereaux et fichiers d'écritures, comme prévu au §5.8 |
+
+Chaque flux passe par un adaptateur de la plateforme (port, simulateur, disjoncteur, file d'attente et reprise, §8.7). L'équipe « Canaux et intégrations » les construit pour le lot 1 (§15.4).
+
+**Hébergement et administration**
+
+- **Emplacement** : datacenter local, même socle Kubernetes que la plateforme, dans un espace séparé ; déploiement GitOps (Argo CD), comme le reste.
+- **Données** : une base PostgreSQL par logiciel, gérée et sauvegardée avec les mêmes outils que la plateforme ; fichiers (pièces jointes d'Odoo, contenus d'Alfresco) sur des volumes sauvegardés ; réplication vers le cloud international avec les mêmes objectifs (RPO ≤ 15 min, RTO ≤ 4 h) ; restauration testée chaque trimestre.
+- **Accès** : réservé aux salariés de SkyRocket, depuis le réseau de l'entreprise ou par un accès sécurisé ; authentification unique par un realm Keycloak dédié aux salariés (module OCA `auth_oidc` pour Odoo), avec authentification forte ; rôles attribués par groupe.
+- **Exploitation** : supervision et journaux dans la pile Grafana ; correctifs de sécurité appliqués chaque mois ; montée de version majeure d'Odoo au plus une fois par an, avec les scripts OpenUpgrade de l'OCA testés en recette (le service de migration d'Odoo est réservé à son édition payante).
+- **Équipe** : un administrateur des applications de gestion, dans l'équipe Plateforme et IA (§15.4) ; un contrat de support avec un intégrateur Odoo local pour le paramétrage SYSCOHADA et la formation des comptables ; l'expert-comptable de SkyRocket valide le plan de comptes et le schéma de comptabilisation.
+- **Protection des données** : CRM et données des salariés inscrits au registre des traitements ; prospects contactés seulement avec leur consentement.
+- **Réversibilité** : données accessibles par API et par exports standard, pour pouvoir changer de logiciel sans dépendre d'un éditeur.
+
+**Preuve de concept (phase 0, S1 à S4)**
+
+1. Installer Odoo 19 Community, les modules de l'OCA et le plan SYSCOHADA révisé ; saisir un mois fictif d'opérations de SkyRocket (commissions, reversements, frais Orange Money, TVA) ; produire la balance, le grand livre, le bilan et le compte de résultat, validés par l'expert-comptable.
+2. Tester la connexion par Keycloak, l'envoi d'écritures par l'API JSON-2 sans doublon en cas de reprise, la sauvegarde et la restauration.
+3. Avec Alfresco Community, verser un contrat et son dossier de preuve avec leurs métadonnées, appliquer une durée de conservation et un gel juridique, rechercher, se connecter par Keycloak.
+4. Mesurer les ressources nécessaires et la charge d'administration ; comparer avec ERPNext si l'expert-comptable ou le choix de la paie le justifie.
+5. Décider à S4 et consigner le choix dans l'ADR-0022.
 
 ---
 
@@ -1717,7 +1782,8 @@ Un pack est **versionné et daté** comme un produit : la Direction Juridique es
 | Protection des données | Loi L/2016/037/AN, décret D/2025/053 ; transferts hors du pays autorisés par la direction pour l'IA et la réplication (décisions n°3 et n°4) ; autorité compétente et formalités à confirmer ⚠️ |
 | Pièces d'identité | CNI biométrique (et anciennes générations), passeport, carte d'électeur avec NPI (acceptabilité à confirmer ⚠️), titres de séjour |
 | Découpage administratif | Régions, préfectures, sous-préfectures, communes ; communes de Conakry |
-| Paiement | Orange Money, espèces, virement, chèque (lot 1) ; carte bancaire, prélèvement, autres portefeuilles (lot 2) |
+| Paiement | Orange Money, espèces, virement, chèque, carte bancaire, prélèvement, autres portefeuilles (lot 1) |
+| Comptabilité | SkyRocket : SYSCOHADA révisé dans Odoo (§8.10) ; assureur porteur : sa propre comptabilité, alimentée par les bordereaux et les fichiers d'écritures ; facture électronique normalisée à vérifier ⚠️ |
 
 Extrait de configuration (structure ; les valeurs marquées `TODO` seront saisies après validation) :
 
@@ -1881,7 +1947,8 @@ skyrocketinsurance/
 │   ├── docker-compose/            ← environnement local complet
 │   ├── helm/
 │   ├── terraform/
-│   └── observability/
+│   ├── observability/
+│   └── business-apps/             ← Odoo et Alfresco : déploiement, paramétrage, sauvegardes
 ├── tools/
 │   ├── spectral/                  ← règles agent-ready
 │   ├── agent-evals/               ← scénarios d'évaluation agentique
@@ -1898,21 +1965,21 @@ skyrocketinsurance/
 
 - **Tranches verticales** : chaque phase livre des parcours utilisables de bout en bout (écran, API, données, tests), démontrés toutes les deux semaines.
 - **Chevauchement maîtrisé** : la souscription démarre dès que le catalogue sait publier un premier produit, et les sinistres dès qu'un contrat peut être émis.
-- **Démarches longues lancées dès la phase 0** : convention de délégation avec l'assureur porteur et statut de SkyRocket auprès de la DSA ; comptes marchands et accès API Orange Money (assureur porteur et SkyRocket) ; prestataire de paiement par carte ; compte WhatsApp Business vérifié, noms d'expéditeur SMS ; choix du datacenter local et du cloud de secours ; avis juridiques ; conception actuarielle des nouveaux produits ; collecte de pièces d'exemple.
-- **Hypothèse de calendrier** : GO le 11 janvier 2027 (S1 = semaine du 11 janvier), quatre équipes (décision n°15). Les dates se décalent d'autant si le GO est donné plus tard.
-- **P0 en deux lots** : les décisions de décembre 2026 élargissent le P0 (espace client et souscription en ligne, bilinguisme, intégrations, moyens de paiement, calculateur du corporel, distribution déléguée). Pour tenir la mise en production environ 9 mois après le GO, le **lot 1** porte tout ce qu'exigent la distribution par le réseau et la gestion des sinistres ; le **lot 2** suit environ 8 semaines plus tard. Une cinquième équipe permettrait de tout livrer au lot 1 (choix à faire ❓, §15.4).
+- **Démarches longues lancées dès la phase 0** : convention de délégation avec l'assureur porteur et statut de SkyRocket auprès de la DSA ; comptes marchands et accès API Orange Money (assureur porteur et SkyRocket) ; prestataire de paiement par carte ; recrutement de la cinquième équipe et de l'administrateur des applications de gestion ; choix d'un intégrateur Odoo local ; compte WhatsApp Business vérifié, noms d'expéditeur SMS ; choix du datacenter local et du cloud de secours ; avis juridiques ; conception actuarielle des nouveaux produits ; collecte de pièces d'exemple.
+- **Hypothèse de calendrier** : GO le 11 janvier 2027 (S1 = semaine du 11 janvier), cinq équipes (décision n°15). Les dates se décalent d'autant si le GO est donné plus tard.
+- **Cinq équipes, deux lots** : les décisions de décembre 2026 élargissent le P0 (espace client et souscription en ligne, bilinguisme, intégrations, moyens de paiement, calculateur du corporel, distribution déléguée). La cinquième équipe, « Canaux et intégrations » (§15.4), permet de livrer au **lot 1**, environ 9 mois après le GO, tout le P0 sauf la souscription en ligne par le client, qui suit au **lot 2** environ 8 semaines plus tard. Le raccordement à la plateforme nationale d'attestation suit la disponibilité de son API.
 
 ### 15.2 Phases, livrables et critères de sortie
 
 | Phase | Semaines | Livrables principaux | Critères de sortie |
 |---|---|---|---|
-| **0 — Cadrage et fondations** | S1–S4 | Points du §17.2 tranchés ; convention de délégation avec l'assureur porteur ; avis juridiques (statut de SkyRocket, régime guinéen de prise d'effet, attestation, taxes, formalités de transfert hors du pays, signature électronique) ; démarches Orange Money, WhatsApp et SMS lancées ; ateliers terrain avec des agents, des courtiers et des gestionnaires à Conakry ; lancement de la conception actuarielle des nouveaux produits (étude de marché, notes techniques) ; collecte d'un échantillon de pièces anonymisées ; choix du datacenter local et du cloud de secours ; inventaire des systèmes à intégrer ; monorepo, intégration continue, environnements, Keycloak ; squelette de bout en bout (shell → microfrontend → API → base) ; premières ADR ; règles d'API et Spectral ; amorce du design system | Points du §17.2 tranchés ; convention de délégation signée ou datée ; squelette déployé en recette ; carnet de produit du P0 priorisé, estimé et réparti entre les deux lots ; avis juridiques reçus ou datés |
+| **0 — Cadrage et fondations** | S1–S4 | Points du §17.2 à échéance S4 tranchés ; convention de délégation avec l'assureur porteur ; avis juridiques (statut de SkyRocket, régime guinéen de prise d'effet, attestation, taxes, formalités de transfert hors du pays, signature électronique) ; démarches Orange Money, WhatsApp et SMS lancées ; ateliers terrain avec des agents, des courtiers et des gestionnaires à Conakry ; lancement de la conception actuarielle des nouveaux produits (étude de marché, notes techniques) ; collecte d'un échantillon de pièces anonymisées ; choix du datacenter local et du cloud de secours ; preuve de concept des logiciels de gestion (Odoo Community, Alfresco Community) avec l'expert-comptable (§8.10) ; monorepo, intégration continue, environnements, Keycloak ; squelette de bout en bout (shell → microfrontend → API → base) ; premières ADR ; règles d'API et Spectral ; amorce du design system | Points du §17.2 à échéance S4 tranchés ; convention de délégation signée ou datée ; squelette déployé en recette ; carnet de produit du P0 priorisé, estimé et réparti entre les cinq équipes et les deux lots ; logiciels de gestion choisis (ADR-0022) ; avis juridiques reçus ou datés |
 | **1 — Socle et usine à produits** | S5–S14 | Locataires, marques, organisations, utilisateurs, rôles, délégations et convention de délégation ; référentiels ; méta-modèle produit ; moteur de tarification CEL et tables de décision (import et export Excel) ; tests et simulations ; circuit Direction Technique → Direction Juridique → assureur porteur → Administration ; Product Studio ; pack Guinée v0 ; audit chaîné ; corbeille de tâches ; découverte des APIs (`api-catalog`, `llms.txt`, OpenAPI) | Les trois nouveaux produits (Auto, Deux et trois-roues, MRH) configurés selon leurs notes techniques, retrouvant 100 % des devis de référence générés, et publiés en recette après les visas de la DT, de la DJ et de l'assureur porteur ; tarification par API en simulation |
 | **2 — Souscription de bout en bout** | S11–S24 | Clients et KYC ; devis et révisions ; questionnaire dynamique ; transmission courtier → agent ; pièces et IA documentaire v1 (identité, permis, carte grise, photos) ; console de revue ; paiement Orange Money (comptes de l'assureur et du distributeur), caisse agence, virement et chèque ; émission (contrat, conditions particulières, quittance, attestation à QR code ou sur papier sécurisé) ; acceptation par code à usage unique et dossier de preuve ; SMS et WhatsApp ; espace client (contrats, attestations, paiements, pièces) ; écrans, notifications et documents en français et en anglais ; parcours mobile avec brouillons hors-ligne ; serveur MCP (outils `read` et `low`) ; workflows Arazzo | Souscription complète en recette, du besoin au contrat émis, paiement en bac à sable Orange Money ; IA documentaire ≥ 60 % de décisions automatiques et < 1 % de faux acceptés sur le jeu d'évaluation ; évaluation agentique ≥ 90 % |
-| **3 — Gestion des contrats et sinistres** | S21–S32 | Avenants, suspensions, résiliations, remises en vigueur ; renouvellements et relances ; quittancement, encaissements, commissions, mandats d'encaissement des courtiers, reversements et bordereaux de l'assureur porteur, export comptable et versement en GED ; stocks d'attestations ; réclamations ; déclaration de sinistre, vérification de garantie, provisions, expertise, règlements, recours simples, gestion simple du corporel ; tableaux de bord | Cycle de vie complet testé avec voyage dans le temps (renouvellement, résiliation pour non-paiement, sinistre sur avenant rétroactif) ; export comptable et bordereaux validés par la finance et par l'assureur porteur |
-| **4 — Durcissement, pilote et généralisation** | S30–S39 | Tests de charge et d'endurance ; test d'intrusion externe ; exercices de restauration et de bascule vers le cloud de secours ; objectifs de niveau de service et alertes ; procédures d'exploitation ; formation de tous les profils ; pilote à Conakry (par exemple deux agences et trois courtiers pendant quatre semaines) ; décision de généralisation | Aucune anomalie critique ou majeure ouverte ; objectifs de service tenus pendant deux semaines de pilote ; restauration et bascule réussies ; constats du test d'intrusion corrigés ; visa juridique ; personnes formées ; **mise en production en Guinée (lot 1)** |
-| **Lot 2 du P0** | S33–S47 (mise en production début décembre 2027) | Souscription en ligne par le client (parcours express RC, puis MRH) ; calculateur du corporel ; carte bancaire, prélèvement et autres portefeuilles mobiles ; intégrations ERP et CRM ; plateforme nationale d'attestation si son API est disponible | Mêmes exigences de qualité qu'au lot 1 ; premiers contrats souscrits en ligne ; premiers paiements par carte |
-| **5 — Sénégal et Côte d'Ivoire** | ≈ 24 semaines après le lot 1, en partie en parallèle du lot 2 (préparation juridique pendant les phases 3 et 4) | Conventions avec les assureurs partenaires (porteurs ou clients SaaS) ; packs CIMA (article 13, règlement de 2024 sur la vente numérique, tarif minimum RC, corporel) ; XOF ; Wave, MTN MoMo, Moov Money ; plateforme d'attestation de l'ASA-CI ; Carte Brune par bureau national ; paramètres du Livre II dans le calculateur du corporel ; pièces sénégalaises et ivoiriennes dans l'IA documentaire ; formalités CDP et ARTCI ; outils MCP `high` et `critical` avec approbations | Premiers contrats émis à Dakar et à Abidjan |
+| **3 — Gestion des contrats et sinistres** | S21–S32 | Avenants, suspensions, résiliations, remises en vigueur ; renouvellements et relances ; quittancement, encaissements, commissions, mandats d'encaissement des courtiers, reversements et bordereaux de l'assureur porteur ; carte bancaire, prélèvement et autres portefeuilles mobiles ; écritures comptables vers Odoo, prospects vers le CRM et versement des documents dans Alfresco ; stocks d'attestations ; réclamations ; déclaration de sinistre, vérification de garantie, provisions, expertise, règlements, recours simples, gestion simple et calculateur du corporel ; tableaux de bord | Cycle de vie complet testé avec voyage dans le temps (renouvellement, résiliation pour non-paiement, sinistre sur avenant rétroactif) ; écritures, états SYSCOHADA et bordereaux validés par la finance, l'expert-comptable et l'assureur porteur |
+| **4 — Durcissement, pilote et généralisation** | S30–S39 | Tests de charge et d'endurance ; test d'intrusion externe ; exercices de restauration et de bascule vers le cloud de secours (plateforme et logiciels de gestion) ; objectifs de niveau de service et alertes ; procédures d'exploitation ; formation de tous les profils ; pilote à Conakry (par exemple deux agences et trois courtiers pendant quatre semaines) ; décision de généralisation | Aucune anomalie critique ou majeure ouverte ; objectifs de service tenus pendant deux semaines de pilote ; restauration et bascule réussies ; constats du test d'intrusion corrigés ; visa juridique ; personnes formées ; **mise en production en Guinée (lot 1 : tout le P0 sauf la souscription en ligne)** |
+| **Lot 2 du P0** | S33–S47 (mise en production début décembre 2027) | Souscription en ligne par le client (parcours express RC, puis MRH), par l'équipe Canaux et intégrations ; plateforme nationale d'attestation si son API est disponible | Mêmes exigences de qualité qu'au lot 1 ; premiers contrats souscrits en ligne |
+| **5 — Sénégal et Côte d'Ivoire** | ≈ 20 semaines après le lot 1 (préparation juridique pendant les phases 3 et 4) | Conventions avec les assureurs partenaires (porteurs ou clients SaaS) ; comptabilité des entités sénégalaise et ivoirienne dans Odoo, le cas échéant (SYSCOHADA, XOF) ; packs CIMA (article 13, règlement de 2024 sur la vente numérique, tarif minimum RC, corporel) ; XOF ; Wave, MTN MoMo, Moov Money ; plateforme d'attestation de l'ASA-CI ; Carte Brune par bureau national ; paramètres du Livre II dans le calculateur du corporel ; pièces sénégalaises et ivoiriennes dans l'IA documentaire ; formalités CDP et ARTCI ; outils MCP `high` et `critical` avec approbations | Premiers contrats émis à Dakar et à Abidjan |
 | **6 — IARD Entreprises** | À planifier | Flottes automobiles, multirisque professionnelle, RC générale, bris de machine, marchandises transportées ; multi-sites ; visites de risque ; cotation et appels d'offres des courtiers ; écrans de coassurance et de réassurance | Premier contrat flotte et premier contrat multirisque professionnelle émis |
 
 ### 15.3 Calendrier indicatif
@@ -1933,23 +2000,24 @@ gantt
   Lot 2 du P0                          :l2, 2027-08-23, 15w
   Mise en production lot 2             :milestone, golive2, after l2, 0d
   section Extension
-  Phase 5 Sénégal et Côte d’Ivoire     :p5, after p4, 24w
+  Phase 5 Sénégal et Côte d’Ivoire     :p5, after p4, 20w
   Phase 6 IARD Entreprises (indicatif) :p6, after p5, 24w
 ```
 
-Mise en production en Guinée visée vers la **mi-octobre 2027** pour le lot 1 (environ 9 mois après le GO) et **début décembre 2027** pour le lot 2 ; Sénégal et Côte d'Ivoire vers la **fin du premier trimestre 2028**.
+Mise en production en Guinée visée vers la **mi-octobre 2027** pour le lot 1 (environ 9 mois après le GO, tout le P0 sauf la souscription en ligne) et **début décembre 2027** pour le lot 2 ; Sénégal et Côte d'Ivoire vers la **fin février 2028**.
 
 ### 15.4 Équipe proposée
 
 | Équipe | Périmètre | Composition indicative |
 |---|---|---|
 | **Produit** | Usine à produits, tarification, packs juridictionnels, visa de l'assureur porteur, contenus bilingues | Responsable produit, référent technique, 3 développeurs backend, 2 frontend, 1 testeur ; un analyste tarifaire de la Direction Technique associé |
-| **Distribution** | Clients, devis, transmission, pièces, paiements (tous moyens), émission, espace client et souscription en ligne | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur, 1 designer UX |
+| **Distribution** | Clients, devis, transmission, pièces, paiements Orange Money, caisse, virement et chèque, émission | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur, 1 designer UX |
 | **Gestion et Sinistres** | Contrats, quittancement, commissions, mandats d'encaissement, reversements et bordereaux de l'assureur porteur, sinistres et calculateur du corporel, réclamations | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur |
-| **Plateforme et IA** | Infrastructure (site local et secours dans le cloud), sécurité, identités, multi-locataire et marques, observabilité, IA documentaire, passerelle agents et MCP, intégrations (comptabilité, ERP, CRM, GED) | Référent technique, 2 ingénieurs plateforme, 2 ingénieurs IA, 1 backend |
+| **Canaux et intégrations** | Espace client et souscription en ligne ; carte bancaire, prélèvement et autres portefeuilles ; intégrations d'Odoo (comptabilité, ERP, CRM) et d'Alfresco (GED) ; plateforme nationale d'attestation | Responsable produit, référent technique, 2 backend, 2 frontend, 1 testeur |
+| **Plateforme et IA** | Infrastructure (site local et secours dans le cloud), sécurité, identités, multi-locataire et marques, observabilité, IA documentaire, passerelle agents et MCP, hébergement et administration des logiciels de gestion | Référent technique, 2 ingénieurs plateforme, 2 ingénieurs IA, 1 backend, 1 administrateur des applications de gestion |
 | **Transverse** | Cohérence d'ensemble et conduite du changement | Directeur de programme, architecte, designer UI, expert métier IARD, référent conformité et protection des données, responsable sécurité, responsable formation et accompagnement |
 
-Environ 38 personnes (décision n°15). Côté métier, la conception des nouveaux produits mobilise dès la phase 0 la Direction Technique, un actuaire (interne ou conseil) et l'assureur porteur ; la traduction juridique des modèles de documents en anglais est confiée à un traducteur spécialisé. **Option de renfort** : une cinquième équipe « Canaux et intégrations » (environ 7 personnes, soit environ 45 au total) livrerait le contenu du lot 2 dès la mise en production.
+Environ 46 personnes : cinq équipes (décision n°15) et un administrateur des applications de gestion. Côté métier, la conception des nouveaux produits mobilise dès la phase 0 la Direction Technique, un actuaire (interne ou conseil) et l'assureur porteur ; la traduction juridique des modèles de documents en anglais est confiée à un traducteur spécialisé ; un intégrateur Odoo local et l'expert-comptable de SkyRocket accompagnent le paramétrage de la comptabilité.
 
 ### 15.5 Gouvernance du programme
 
@@ -1974,27 +2042,28 @@ Environ 38 personnes (décision n°15). Côté métier, la conception des nouvea
 | 3 | Pièces de mauvaise qualité (photos floues, documents anciens ou manuscrits) | Élevée | Moyen | Contrôle qualité dès la capture avec guidage ; revue humaine par exception ; enrichissement continu du jeu d'évaluation |
 | 4 | Fraude documentaire ou sinistres frauduleux | Élevée | Élevé | Contrôles d'authenticité et de cohérence croisée ; signaux de fraude ; audit par échantillonnage ; gel des règlements suspects |
 | 5 | Faux acceptés de l'IA documentaire (pièce invalide validée) | Moyenne | Élevé | « Le modèle lit, les règles décident » ; seuils prudents au démarrage ; audit de 2 à 5 % des décisions ; arrêt d'urgence de l'automatisation par type de pièce |
-| 6 | Dépendance à Orange Money (délais d'ouverture, indisponibilités) | Moyenne | Élevé | Démarches dès la phase 0 (comptes de l'assureur porteur et de SkyRocket) ; caisse agence, virement et chèque ; réconciliation automatique ; carte bancaire et autres portefeuilles au lot 2 |
+| 6 | Dépendance à Orange Money (délais d'ouverture, indisponibilités) | Moyenne | Élevé | Démarches dès la phase 0 (comptes de l'assureur porteur et de SkyRocket) ; caisse agence, virement et chèque ; réconciliation automatique ; carte bancaire, prélèvement et autres portefeuilles dès le lot 1 |
 | 7 | Réseau mobile instable et terminaux d'entrée de gamme | Élevée | Moyen | Application mobile légère, brouillons hors-ligne, budgets de poids, liens SMS de secours |
 | 8 | Faible adoption par les agents et les courtiers | Moyenne | Élevé | Co-conception sur le terrain ; ambassadeurs ; formation ; parcours rapides (RC express) ; commissions visibles en temps réel |
 | 9 | Référentiels absents ou incomplets (marques et modèles, découpage, zones) | Élevée | Moyen | Constitution dès les phases 0 et 1 ; imports Excel ; saisie libre contrôlée puis normalisation |
 | 10 | Configuration produit trop complexe pour la Direction Technique | Moyenne | Moyen | Modèles prêts à l'emploi ; copilote IA ; contrôles automatiques avant soumission ; accompagnement |
-| 11 | Dérive du périmètre, déjà élargi par les décisions de décembre 2026 (espace client, bilinguisme, intégrations, moyens de paiement, calculateur) | Élevée | Élevé | P0 livré en deux lots ; comité produit ; toute demande nouvelle est chiffrée et arbitrée ; option d'une cinquième équipe |
+| 11 | Dérive du périmètre, déjà élargi par les décisions de décembre 2026 (espace client, bilinguisme, intégrations, moyens de paiement, calculateur) | Élevée | Élevé | Cinquième équipe dédiée aux canaux et aux intégrations ; souscription en ligne au lot 2 ; comité produit ; toute demande nouvelle est chiffrée et arbitrée |
 | 12 | Incident de sécurité (fuite de données, comptes compromis, agent IA malveillant) | Moyenne | Élevé | Authentification forte, ASVS, test d'intrusion ; portées minimales ; approbations ; quotas et révocation immédiate des agents IA ; journalisation |
 | 13 | Coûts ou latence de l'IA supérieurs aux prévisions ; évolution des modèles et des prix | Moyenne | Moyen | Budget par dossier ; traitement par lots ; mise en cache ; routage par difficulté ; interfaces indépendantes du fournisseur |
-| 14 | Compétences rares (Java, React, IA et assurance) | Moyenne | Élevé | Mélange d'équipes locales et de partenaires ; binômage ; documentation et ADR ; formation continue |
+| 14 | Compétences rares (Java, React, IA, assurance, Odoo) ; recrutement de la cinquième équipe à temps | Moyenne | Élevé | Recrutement lancé dès le GO ; mélange d'équipes locales et de partenaires ; intégrateur Odoo local ; binômage ; documentation et ADR ; formation continue |
 | 15 | Nouveaux produits sans historique de sinistralité : tarif inadapté (sous-tarification ou prix non compétitifs) | Moyenne | Élevé | Étude de marché et note technique actuarielle ; validation par l'assureur porteur ; marges de prudence ; suivi mensuel du ratio sinistres/primes par produit dès le pilote ; révision rapide du tarif, qui est une donnée versionnée |
 | 16 | Agent IA tiers qui interprète mal les APIs ou tente des actions interdites | Moyenne | Moyen | Validation côté serveur ; simulation ; idempotence ; approbations ; délégations appliquées à l'agent comme à l'humain ; évaluation agentique continue |
 | 17 | Dépendance à l'assureur porteur (convention signée tardivement, conditions restrictives, retrait) | Moyenne | Élevé | Convention négociée dès la phase 0, avec durée, préavis et restitution des données ; plateforme capable de changer d'assureur porteur au renouvellement ; trajectoire vers le statut d'assureur agréé |
 | 18 | Statut de SkyRocket en Guinée (agent général ou délégataire) soumis à conditions : agrément, garantie financière, exclusivité | Moyenne | Élevé | Avis juridique et échanges avec la DSA dès la phase 0 ; demande d'agrément anticipée ; activité d'éditeur SaaS juridiquement séparée de l'activité de distribution |
 | 19 | Fuite de données entre assureurs clients de l'offre SaaS, ou conflit d'intérêts avec l'activité de distribution | Faible | Élevé | Isolation stricte (RLS, clés par locataire) ; tests automatisés d'isolation ; accès de support tracé et consenti ; gouvernance séparée des deux activités ; audits externes |
 | 20 | Disponibilité de l'hébergement local (électricité, connectivité, compétences) | Moyenne | Élevé | Critères de choix exigeants ; réplication continue et bascule vers le cloud international testée chaque trimestre ; supervision 24 h/24 |
+| 21 | Charge d'administration des logiciels de gestion auto-hébergés (correctifs, montées de version, sauvegardes) ; modules de l'OCA publiés avec retard après chaque version d'Odoo ; fonctions déplacées vers l'édition payante d'Odoo | Moyenne | Moyen | Administrateur dédié et contrat de support avec un intégrateur local ; version d'Odoo retenue seulement quand les modules nécessaires sont publiés ; montées de version testées en recette avec OpenUpgrade ; mêmes outils de sauvegarde et de supervision que la plateforme ; données accessibles par API et exports standard (réversibilité) ; ERPNext en solution de repli |
 
 ---
 
 ## 17. Décisions pour le GO
 
-Les 22 décisions demandées dans la version 0.1 ont été prises le 18 décembre 2026. Le §17.1 les reprend avec leurs conséquences dans le plan ; le §17.2 regroupe les points qui restent à préciser, dont toutes les questions marquées ❓ dans le document. Le développement démarre au GO.
+Les 22 décisions demandées dans la version 0.1 ont été prises le 18 décembre 2026, puis complétées le même jour (corporel, canal direct, cinquième équipe, logiciels de gestion open source). Le §17.1 les reprend avec leurs conséquences dans le plan ; le §17.2 regroupe les points qui restent à préciser, dont toutes les questions marquées ❓ dans le document. Le développement démarre au GO.
 
 ### 17.1 Décisions prises
 
@@ -2011,14 +2080,14 @@ Les 22 décisions demandées dans la version 0.1 ont été prises le 18 décembr
 | 9 | Encaissement par les courtiers | Le client paie toujours l'assureur ; mandat d'encaissement pour certains courtiers | Comptes des courtiers mandatés, délais de reversement, plafonds d'encours (§3.1, §5.8) |
 | 10 | Bonus-malus et antécédents | Remise commerciale simple | Ni bonus-malus ni relevé d'antécédents au P0 (§4.3, §4.6, §7.2) |
 | 11 | Signature électronique | Code à usage unique et dossier de preuve au P0 ; signature qualifiée au P1 | Conforme au plan (§5.5) |
-| 12 | Indemnisation du corporel | Gestion simple et calculateur ; lecture retenue à confirmer (§17.2) | Gestion simple au lot 1, calculateur paramétrable au lot 2, paramètres CIMA au P1 (§6.6) |
-| 13 | Canal client direct | Espace client, souscription en ligne et WhatsApp conversationnel ; lecture retenue à confirmer (§17.2) | Espace client au lot 1, souscription en ligne au lot 2, WhatsApp conversationnel au P1 (§2.3, §5.1, §8.5) |
+| 12 | Indemnisation du corporel | Gestion simple et calculateur au lot 1 ; règles du Code CIMA pour le Sénégal et la Côte d'Ivoire au P1 (confirmé) | Calculateur paramétrable alimenté par le régime guinéen ⚠️ dès le lot 1, paramètres du Livre II du Code CIMA au P1 (§6.6, §15.2) |
+| 13 | Canal client direct | Espace client au lot 1, souscription en ligne au lot 2, WhatsApp conversationnel au P1 (confirmé) | Espace client sécurisé, souscription en ligne limitée aux produits ouverts au canal direct, assistant WhatsApp au P1 (§2.3, §5.1, §8.5) |
 | 14 | Langues | Français et anglais | Écrans, notifications et documents bilingues dès le P0 ; version française de référence ⚠️ (§4.5, §5.5, §12) |
-| 15 | Budget, équipe et date cible | Quatre équipes, environ 9 mois | P0 livré en deux lots pour tenir la date ; option d'une cinquième équipe (§15.1, §15.4) |
+| 15 | Budget, équipe et date cible | Environ 9 mois ; cinq équipes (cinquième équipe confirmée) | Équipe « Canaux et intégrations » ; tout le P0 au lot 1 sauf la souscription en ligne ; environ 46 personnes ; Sénégal et Côte d'Ivoire vers fin février 2028 (§15.1 à §15.4) |
 | 16 | Identité visuelle | Marque SkyRocket, et marque de l'assureur dans l'offre SaaS multi-assureurs | Thèmes par locataire, documents à double marque (§3.3, §5.5, §8.5) |
-| 17 | Systèmes existants à intégrer | Comptabilité, ERP, CRM, gestion documentaire | Comptabilité et GED au lot 1, ERP et CRM au lot 2 ; logiciels à identifier (§8.7) |
+| 17 | Systèmes à intégrer | Comptabilité, ERP, CRM, gestion documentaire ; meilleures solutions open source, hébergées et administrées en interne | Odoo Community et modules de l'OCA (comptabilité SYSCOHADA, ERP, CRM), Alfresco Community (GED), preuve de concept en phase 0, intégrations au lot 1 (§8.7, §8.10) |
 | 18 | Taxi-moto sans permis de catégorie A | Acceptation avec surprime ou franchise, avec engagement de régularisation sous un an | Règle d'ajustement, engagement signé, suivi à 12 mois, pas de renouvellement sans régularisation (§4.6, §5.7) |
-| 19 | Moyens de paiement complémentaires | Carte bancaire, virement, chèque, prélèvement, autres portefeuilles | Virement et chèque au lot 1 ; carte, prélèvement et autres portefeuilles au lot 2 (§5.4, §5.8, §8.7) |
+| 19 | Moyens de paiement complémentaires | Carte bancaire, virement, chèque, prélèvement, autres portefeuilles | Tous ces moyens au lot 1 (§5.4, §5.8, §8.7) |
 | 20 | Niveaux de service internes | Prise en charge d'un dossier transmis par un courtier : 72 h ; revue humaine des pièces : 72 h ; traitement des réclamations : 96 h | Délais des tâches, relances et escalades (§5.3, §5.10, §7.7, §12) |
 | 21 | Arrondi des montants en GNF | À la centaine, sur le total | Total de chaque quittance arrondi, écart sur une ligne d'arrondi (§4.3, §5.8, §11.3) |
 | 22 | Volumes cibles | Hypothèses du §12 confirmées (≈ 500 utilisateurs, 50 000 contrats et 200 000 pièces par an) | Dimensionnement confirmé (§12) |
@@ -2027,19 +2096,16 @@ Les 22 décisions demandées dans la version 0.1 ont été prises le 18 décembr
 
 | # | Point | Pourquoi c'est important | Échéance |
 |---|---|---|---|
-| 1 | **Corporel** (décision n°12) : confirmer la lecture retenue, gestion simple au lot 1, calculateur paramétrable au lot 2, paramètres du Code CIMA au P1 | Périmètre de la phase 3 et du lot 2 | Avant le GO |
-| 2 | **Canal direct** (décision n°13) : confirmer l'espace client au lot 1, la souscription en ligne au lot 2 et le WhatsApp conversationnel au P1 | Périmètre, sécurité, marketing | Avant le GO |
-| 3 | **Calendrier** : deux lots avec quatre équipes, ou une cinquième équipe pour tout livrer au lot 1 | Budget, recrutement | Avant le GO |
-| 4 | **Assureur porteur en Guinée** : identité et convention de délégation (produits, plafonds, rémunération, reversements, bordereaux, audit) | Visa des produits, flux financiers, mentions légales | S4 |
-| 5 | **Statut de SkyRocket en Guinée** (agent général ou délégataire, agrément, garantie financière) ⚠️ | Conditions d'exercice | S4 |
-| 6 | **Logiciels à intégrer** : noms et versions des outils de comptabilité, d'ERP, de CRM et de GED ; propriétaire (SkyRocket ou assureur porteur) | Adaptateurs et calendrier des intégrations | S2 |
-| 7 | **Datacenter local ou régional et cloud de secours** | Contrats, délais de mise à disposition | S4 |
-| 8 | **Assureurs partenaires au Sénégal et en Côte d'Ivoire** : porteurs de risque pour SkyRocket ou clients SaaS | Packs et calendrier de la phase 5 | Avant la phase 5 |
-| 9 | **Arrondi en GNF** : à la centaine la plus proche ou supérieure ; traitement comptable de l'écart | Tarification, comptabilité | S4 |
-| 10 | **Décompte des délais de service** : heures ouvrées ou calendaires | Paramétrage des tâches et des escalades | S4 |
-| 11 | **Documents en anglais** : langue qui fait foi et traduction juridique des modèles ⚠️ | Valeur des documents | S6 |
-| 12 | **Prestataire de paiement par carte et banques partenaires** (virement, chèque, prélèvement) | Intégrations du lot 2 | S8 |
-| 13 | **Plateforme nationale de l'attestation en Guinée** : existence, calendrier, API ⚠️ | Adaptateur | S6 |
+| 1 | **Assureur porteur en Guinée** : identité et convention de délégation (produits, plafonds, rémunération, reversements, bordereaux, audit) | Visa des produits, flux financiers, mentions légales | S4 |
+| 2 | **Statut de SkyRocket en Guinée** (agent général ou délégataire, agrément, garantie financière) ⚠️ | Conditions d'exercice | S4 |
+| 3 | **Logiciels de gestion** : confirmer Odoo Community et Alfresco Community après la preuve de concept (plan SYSCOHADA et états financiers validés par l'expert-comptable, connexion Keycloak, API, restauration) ; choisir l'intégrateur local ; décider de la paie (module de l'OCA ou cabinet) | Intégrations du lot 1, recrutement de l'administrateur | S4 |
+| 4 | **Datacenter local ou régional et cloud de secours** | Contrats, délais de mise à disposition | S4 |
+| 5 | **Assureurs partenaires au Sénégal et en Côte d'Ivoire** : porteurs de risque pour SkyRocket ou clients SaaS | Packs et calendrier de la phase 5 | Avant la phase 5 |
+| 6 | **Arrondi en GNF** : à la centaine la plus proche ou supérieure ; traitement comptable de l'écart | Tarification, comptabilité | S4 |
+| 7 | **Décompte des délais de service** : heures ouvrées ou calendaires | Paramétrage des tâches et des escalades | S4 |
+| 8 | **Documents en anglais** : langue qui fait foi et traduction juridique des modèles ⚠️ | Valeur des documents | S6 |
+| 9 | **Prestataire de paiement par carte et banques partenaires** (virement, chèque, prélèvement) | Intégrations du lot 1 | S8 |
+| 10 | **Plateforme nationale de l'attestation en Guinée** : existence, calendrier, API ⚠️ | Adaptateur | S6 |
 
 ---
 
@@ -2098,6 +2164,8 @@ Les APIs sont en anglais (noms de champs et de ressources) ; les écrans, docume
 | Locataire | `tenant` | Client de la plateforme : SkyRocket ou un assureur de l'offre SaaS |
 | Espace client | `customerPortal` | Libre-service et souscription en ligne |
 | Engagement de régularisation | `policyCommitment` | Par exemple, obtenir un permis de catégorie A sous 12 mois |
+| Écriture comptable | `journalEntry` | Envoyée à la comptabilité de SkyRocket (Odoo) par l'adaptateur |
+| Versement en GED (archivage) | `archiveTransfer` | Document versé dans Alfresco avec sa durée de conservation |
 
 ### B. Exemple de configuration produit (Auto particulier, Guinée)
 
@@ -2319,7 +2387,8 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | Guinée en P0, Sénégal et Côte d'Ivoire ensuite | §1, §11, §15 |
 | Commits réguliers sur une branche dédiée | Branche `claude/peaceful-hypatia-xu5w9m` |
 | Plan publié sur une page GitHub par une action GitHub | §14 (`tools/docs-site`, `.github/workflows/pages.yml`) |
-| Décisions de la direction du 18 décembre 2026 | §17.1, puis les sections citées dans le tableau |
+| Décisions de la direction du 18 décembre 2026 et leurs confirmations | §17.1, puis les sections citées dans le tableau |
+| Comptabilité, ERP, CRM et GED open source, hébergés et administrés en interne | §8.10, §8.7, §16, §17.1 |
 
 ### F. ADR initiales
 
@@ -2346,6 +2415,7 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | ADR-0019 | Distribution déléguée : convention, visa de l'assureur porteur, bordereaux et reversements |
 | ADR-0020 | Thèmes et double marque par locataire |
 | ADR-0021 | Internationalisation français-anglais des écrans, des notifications et des documents |
+| ADR-0022 | Logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA (comptabilité, ERP, CRM), Alfresco Community (GED) |
 
 ### G. Indicateurs de pilotage
 
@@ -2362,6 +2432,7 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | Distribution déléguée | Respect des plafonds de délégation ; délais de reversement à l'assureur porteur ; écarts sur les bordereaux |
 | Niveaux de service | Part des dossiers de courtiers pris en charge et des pièces revues en moins de 72 h ; part des réclamations traitées en moins de 96 h |
 | Canal direct | Part des souscriptions en ligne ; taux d'abandon par étape du parcours |
+| Logiciels de gestion | Écritures rejetées par la comptabilité ; délai de clôture mensuelle ; documents en attente de versement dans la GED |
 | Exploitation | Disponibilité ; temps de réponse ; incidents ; coûts d'infrastructure et d'IA |
 
 ### H. Sources consultées
@@ -2416,6 +2487,25 @@ Les points réglementaires et de marché de ce plan ont été recherchés dans l
 - [La CDP resserre l'étau sur la conformité des entreprises et la finance digitale (AllAfrica, novembre 2026)](https://fr.allafrica.com/stories/202611240540.html)
 - [Usage de l'intelligence artificielle : la CDP met en garde (AllAfrica, octobre 2025)](https://fr.allafrica.com/stories/202510080510.html)
 
+**Logiciels de gestion open source**
+
+- [Module OHADA d'Odoo 19 : plan SYSCOHADA révisé pour les 17 pays de l'OHADA (`l10n_syscohada`)](https://github.com/odoo/odoo/blob/19.0/addons/l10n_syscohada/__manifest__.py)
+- [Localisations fiscales d'Odoo 19](https://www.odoo.com/documentation/19.0/fr/applications/finance/fiscal_localizations.html)
+- [API externe JSON-2 d'Odoo 19](https://www.odoo.com/documentation/19.0/developer/reference/external_api.html)
+- [Notes de version d'Odoo 20 (septembre 2026)](https://www.odoo.com/odoo-20-release-notes)
+- [Modules d'authentification de l'OCA, dont `auth_oidc`](https://github.com/OCA/server-auth)
+- [États comptables de l'OCA (`account_financial_report`)](https://github.com/OCA/account-financial-reporting)
+- [OpenUpgrade, montées de version d'Odoo Community (OCA)](https://github.com/OCA/OpenUpgrade)
+- [Plan SYSCOHADA de la Guinée dans ERPNext 16](https://github.com/frappe/erpnext/blob/version-16/erpnext/accounts/doctype/account/chart_of_accounts/verified/gn_plan_comptable.json)
+- [ERPNext et PostgreSQL : état de la prise en charge (forum Frappe)](https://discuss.frappe.io/t/is-erpnext-officially-supported-with-postgresql/163329)
+- [Plan SYSCOHADA du Sénégal dans Dolibarr](https://github.com/Dolibarr/dolibarr/blob/develop/htdocs/install/mysql/data/llx_accounting_account_sn.sql)
+- [Authentification OIDC dans EspoCRM](https://docs.espocrm.com/administration/oidc)
+- [Authentification unique dans Twenty](https://docs.twenty.com/user-guide/permissions-access/capabilities/sso-configuration)
+- [Notes de version d'Alfresco Community 26.1 (Hyland)](https://connect.hyland.com/t5/alfresco-blog/alfresco-community-edition-26-1-release-notes/ba-p/497107)
+- [Alfresco Governance Services Community 26.1 (Hyland)](https://support.hyland.com/r/Alfresco/Alfresco-Governance-Services-Community-Edition/26.1/Alfresco-Governance-Services-Community-Edition)
+- [Licence de Mayan EDMS (GPL 2.0)](https://gitlab.com/mayan-edms/mayan-edms/-/blob/master/LICENSE)
+- [Journal des versions de Paperless-ngx](https://docs.paperless-ngx.com/changelog/)
+
 **Références techniques citées**
 
 - [RFC 9727 — api-catalog](https://www.rfc-editor.org/rfc/rfc9727) · [RFC 9457 — Problem Details](https://www.rfc-editor.org/rfc/rfc9457) · [RFC 9728 — métadonnées de ressource protégée OAuth](https://www.rfc-editor.org/rfc/rfc9728) · [RFC 8693 — échange de jetons OAuth](https://www.rfc-editor.org/rfc/rfc8693) · [RFC 9745 — en-tête Deprecation](https://www.rfc-editor.org/rfc/rfc9745) · [RFC 8594 — en-tête Sunset](https://www.rfc-editor.org/rfc/rfc8594)
@@ -2428,7 +2518,8 @@ Les points réglementaires et de marché de ce plan ont été recherchés dans l
 |---|---|---|
 | 0.1 | 18 décembre 2026 | Première version du plan, soumise à validation |
 | 0.2 | 18 décembre 2026 | Intégration des 22 décisions de la direction (§17.1) : distribution déléguée pour un assureur porteur et offre SaaS multi-assureurs, hébergement local avec réplication dans le cloud, IA hors du pays autorisée, produits entièrement nouveaux sans reprise de portefeuille, attestations, comptes marchands et mandats d'encaissement, espace client et souscription en ligne, français et anglais, moyens de paiement, délais de service, arrondi en GNF ; P0 livré en deux lots ; nouveaux risques ; points à préciser (§17.2) |
+| 0.3 | 18 décembre 2026 | Confirmations de la direction : corporel (gestion simple et calculateur au lot 1, règles du Code CIMA au P1), canal direct (espace client au lot 1, souscription en ligne au lot 2, WhatsApp conversationnel au P1), cinquième équipe « Canaux et intégrations » (tout le P0 au lot 1 sauf la souscription en ligne ; Sénégal et Côte d'Ivoire vers fin février 2028) ; logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA, Alfresco Community (§8.10, ADR-0022) ; nouveau risque ; points à préciser mis à jour (§17.2) |
 
 ---
 
-*Fin du plan directeur — version 0.2. Prochaine étape : confirmation des points du §17.2 marqués « Avant le GO », puis GO pour la phase 0.*
+*Fin du plan directeur — version 0.3. Prochaine étape : GO pour la phase 0, qui tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*
