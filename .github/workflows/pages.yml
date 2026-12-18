@@ -1,0 +1,73 @@
+# Publie le plan directeur (docs/PLAN-DIRECTEUR.md) sur GitHub Pages.
+# Le site est généré par tools/docs-site ; le build échoue si un lien interne
+# ou un renvoi « §N » du plan ne correspond à aucune section.
+
+name: Publication du plan (GitHub Pages)
+
+on:
+  push:
+    branches:
+      - main
+      # Branche de travail du plan : à retirer une fois le plan fusionné dans main.
+      - claude/peaceful-hypatia-xu5w9m
+    paths:
+      - "docs/**"
+      - "tools/docs-site/**"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - "tools/docs-site/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Générer le site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tools/docs-site/package-lock.json
+
+      - name: Installer les dépendances
+        working-directory: tools/docs-site
+        run: npm ci
+
+      - name: Générer et contrôler le site
+        working-directory: tools/docs-site
+        run: npm run build
+
+      - name: Préparer l'artefact GitHub Pages
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    name: Déployer sur GitHub Pages
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Déployer
+        id: deployment
+        uses: actions/deploy-pages@v5
