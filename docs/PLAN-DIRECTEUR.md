@@ -365,3 +365,299 @@ L'API expose un service « puis-je ? » (`GET /api/v1/permissions/check`) qui re
 3. Un agent ne peut pas arbitrer un renvoi sur un dossier qu'il a lui-même créé au-delà de son niveau.
 4. Toute modification de délégation, de taux de taxe ou de barème de commission est soumise à double validation et notifiée.
 5. Les comptes de service et les agents IA n'ont jamais de droits supérieurs à ceux de l'humain pour lequel ils agissent.
+
+---
+
+## 4. Usine à produits (concept 1)
+
+### 4.1 Principes
+
+1. **Tout est configuration.** Un produit est un ensemble de données (méta-modèle), de règles (expressions sûres) et de modèles de documents. Aucune ligne de code n'est écrite pour un produit.
+2. **Versions immuables.** Numérotation `MAJEUR.MINEUR` : une version majeure change le contrat ou le tarif et exige un nouveau visa juridique ; une version mineure ne touche que des éléments déclarés non contractuels par la Direction Juridique (aides à la saisie, ordre d'affichage). Une version publiée n'est jamais modifiée. Chaque devis et chaque contrat référence la version exacte utilisée.
+3. **Composition et réutilisation.** Bibliothèques partagées (garanties types, clauses, franchises, questionnaires, tables, modèles de documents) et surcharges contrôlées par juridiction ou par produit.
+4. **Effet dans le temps.** Dates de début et de fin de commercialisation, date d'effet minimale et maximale des contrats, période de gestion extinctive (run-off) après retrait.
+5. **Contrôles avant soumission.** Validation de structure, de cohérence, tests tarifaires, conformité juridictionnelle automatique ([§4.5](#45-contrôles-automatiques-avant-soumission)).
+6. **Explicabilité.** Chaque prime calculée s'accompagne d'une trace détaillée, reproductible à l'identique des années plus tard.
+7. **Bac à sable.** Chaque version est testable dans un simulateur de devis avant publication, avec de vrais cas clients anonymisés.
+
+### 4.2 Méta-modèle produit
+
+```mermaid
+classDiagram
+  direction LR
+  LigneProduits "1" --> "*" Produit
+  Produit "1" --> "*" VersionProduit
+  VersionProduit "1" --> "1" MarcheCible
+  VersionProduit "1" --> "*" Formule
+  VersionProduit "1" --> "*" TypeObjetRisque
+  VersionProduit "1" --> "1" Questionnaire
+  VersionProduit "1" --> "*" ExigencePiece
+  VersionProduit "1" --> "*" RegleSouscription
+  VersionProduit "1" --> "1" ModeleTarifaire
+  VersionProduit "1" --> "*" ModeleDocument
+  Formule "*" --> "*" Garantie
+  Garantie "1" --> "*" Plafond
+  Garantie "1" --> "*" Franchise
+  Garantie "*" --> "*" Clause
+  ModeleTarifaire "1" --> "*" EtapeTarifaire
+  EtapeTarifaire "*" --> "*" TableDecision
+```
+
+| Concept | Contenu | Exemples |
+|---|---|---|
+| **Ligne de produits** | Famille, code de branche réglementaire (reporting, fiscalité) | Automobile, Habitation ; demain RC générale, Multirisque professionnelle, Transport |
+| **Marché et cible** | Juridiction, entité porteuse, segment, sous-cibles, zones, canaux et intermédiaires autorisés, période de commercialisation | Particuliers de Conakry ; taxis-motos membres d'un groupement partenaire ; fonctionnaires |
+| **Produit** | Code, nom commercial, description, devises, durées proposées, tacite reconduction ou non, fractionnements autorisés, langues, conditions générales de référence | « Auto Particulier Guinée », annuel ou temporaire 1, 3, 6 mois |
+| **Version** | Numéro, statut, journal des changements, visas, date d'effet commerciale, version précédente, politique de migration au renouvellement | v2.0 : nouvelle table RC, nouvelle clause vol |
+| **Type d'objet de risque** | Schéma typé (JSON Schema) : attributs, contraintes, listes de valeurs liées aux référentiels | Véhicule, deux-roues, logement, contenu, objet de valeur, conducteur ; demain site, activité, marchandises, chantier |
+| **Rôles des parties** | Souscripteur, assuré, propriétaire, conducteur habituel ou occasionnel, bénéficiaire, créancier (véhicule financé), payeur | Souscripteur ≠ propriétaire de la carte grise |
+| **Formule** | Ensemble cohérent de garanties incluses, optionnelles ou exclues ; éligibilité ; argumentaire commercial | Tiers, Tiers Plus, Tous Risques ; MRH Essentielle, Confort |
+| **Garantie** | Fiche détaillée ci-dessous | RC, vol, incendie, dommages électriques |
+| **Plafond** | Montant, nature, mode de calcul | 100 % de la valeur vénale ; 2 M GNF par sinistre pour les accessoires |
+| **Franchise** | Montant, nature, conditions, rachat | 10 % du sinistre, minimum 250 000 GNF |
+| **Clause** | Texte juridique versionné, variables, règle d'inclusion | Exclusion « conduite sans permis » |
+| **Questionnaire** | Questions de besoin et de déclaration du risque, affichage conditionnel, préremplissage | « Le véhicule sert-il au transport de personnes contre rémunération ? » |
+| **Exigence de pièce** | Type de pièce, alternatives acceptées, condition, moment, profil de validation par l'IA | CNI ou passeport ; carte grise ; 4 photos si garanties dommages |
+| **Règle de souscription** | Expression, type d'effet, message, niveau de délégation | Valeur > seuil : renvoi niveau 2 |
+| **Modèle tarifaire** | Pipeline d'étapes, tables de décision, formules, jeux de tests | Voir §4.3 |
+| **Frais, taxes, contributions** | Références au pack juridictionnel, catégorie fiscale par garantie | Taxe sur les contrats d'assurance, coût de police |
+| **Commissions** | Barèmes par canal, type d'intermédiaire et garantie, plafonds réglementaires | Agent général, courtier |
+| **Modèles de documents** | Devis, proposition, conditions particulières, attestation, Carte Brune, quittance, avenant, courriers | Validés par la Direction Juridique |
+| **Paramètres de cycle de vie** | Validité du devis, effet différé maximal, rétroactivité, renouvellement, préavis, délai de grâce, suspension, base du prorata | Devis valable 30 jours ; prorata au jour |
+| **Paramètres sinistres** | Délais de déclaration, types de sinistres ouvrables par garantie, provisions forfaitaires d'ouverture, pièces sinistres, barèmes de vétusté | Vol : déclaration et plainte sous 48 h ⚠️ |
+
+#### Fiche « garantie »
+
+| Rubrique | Attributs |
+|---|---|
+| Identification | Code, libellé commercial, libellé contractuel, description |
+| Nature | RC, dommages, vol, incendie, bris de glaces, événements naturels et inondation, dommages électriques, assistance, défense et recours, individuelle conducteur, personnes transportées… |
+| Objet couvert | Type d'objet de risque et rôle (véhicule, contenu, bâtiment, conducteur, passagers) |
+| Événements et exclusions | Périls couverts, clauses d'exclusion liées |
+| Base d'indemnisation | Valeur à neuf, valeur vénale, valeur agréée, valeur de remplacement à dire d'expert, coût de réparation, forfait ; table de vétusté |
+| Plafonds et franchises | Un ou plusieurs plafonds, sous-plafonds, franchises, options de franchise, rachat |
+| Délai de carence et territorialité | Pays couverts, extension CEDEAO via la Carte Brune |
+| Caractère | Obligatoire par la loi (RC), obligatoire dans la formule, optionnelle |
+| Dépendances et conditions | Requiert ou exclut d'autres garanties ; conditions de garantie (antivol, gardiennage) |
+| Éligibilité | Règles propres (âge du véhicule, valeur, zone) |
+| Tarification | Composant du modèle tarifaire, prime minimale |
+| Fiscalité | Catégorie fiscale (détermine la taxe applicable) |
+| Distribution | Taux de commission par canal, dans la limite des plafonds |
+| Réassurance | Code de traité, capacité, seuil de facultative |
+| Reporting | Code statistique réglementaire |
+| Sinistres | Types de sinistres et lignes de préjudice ouvrables, provision forfaitaire d'ouverture, pièces exigées, délai de déclaration |
+
+#### Plafonds et franchises
+
+| | Natures prises en charge | Modes de calcul |
+|---|---|---|
+| **Plafonds** | Par sinistre, par année d'assurance, par événement, par victime, par objet, sous-plafond, illimité quand la loi l'impose | Montant fixe, pourcentage de la valeur assurée, pourcentage d'un autre plafond, choix dans une liste, formule |
+| **Franchises** | Montant fixe, pourcentage du sinistre avec minimum et maximum, pourcentage de la valeur assurée, en jours (immobilisation), kilométrique (assistance au-delà de X km du domicile) | Conditionnelles (conducteur novice, conducteur non désigné, sinistres répétés, zone), options au choix du client avec effet sur la prime, rachat contre surprime |
+
+#### Clauses
+
+- **Types** : définition, garantie, exclusion, condition de garantie, déchéance, obligation de l'assuré, clause particulière, mention légale obligatoire.
+- **Contenu** : texte riche avec variables (`{{vehicule.immatriculation}}`, `{{contrat.dateEffet}}`), langue, juridictions, références légales, style « apparent » imposé pour les exclusions et déchéances.
+- **Inclusion** : toujours, si telle garantie est souscrite, ou si une condition (expression) est vraie.
+- **Gouvernance** : la Direction Juridique est propriétaire de la bibliothèque ; statut brouillon, validée ou obsolète ; une clause validée est versionnée et immuable.
+
+#### Questionnaire de déclaration du risque
+
+- Questions de **besoin** (devoir de conseil) séparées des questions de **déclaration du risque**.
+- Types : texte, nombre, montant, date, liste, oui/non, photo, géolocalisation, signature.
+- Affichage conditionnel, aides, validations, ordre, regroupement en étapes adaptées au mobile.
+- Lien explicite vers un attribut d'objet de risque ou une variable tarifaire : le moteur sait quelles questions influencent le prix.
+- **Préremplissage** par la lecture des pièces (source et niveau de confiance affichés, confirmation par l'utilisateur).
+- Indicateur « portée contractuelle » : le libellé exact de la question et la réponse sont archivés avec le devis et le contrat.
+
+#### Règles de souscription
+
+| Effet | Comportement | Exemple illustratif |
+|---|---|---|
+| `EXCLUSION` | Refus, avec message et code | `conducteur.age < 18` |
+| `RENVOI` | Arbitrage par un niveau de délégation donné | Valeur du véhicule > 150 M GNF : renvoi niveau 2 |
+| `AJUSTEMENT` | Surprime, franchise imposée, plafond réduit | Permis de moins de 2 ans : franchise « conducteur novice » |
+| `PIECE` | Pièce supplémentaire exigée | Taxi-moto : carte de membre d'un groupement |
+| `AVERTISSEMENT` | Message à l'utilisateur, sans blocage | Véhicule de plus de 10 ans en Tiers Plus |
+
+Chaque règle porte une expression, un code machine stable (lisible par les agents IA), un message en français, une priorité et le niveau de délégation requis.
+
+### 4.3 Moteur de tarification et de règles
+
+```mermaid
+flowchart LR
+  I["Données du risque<br/>et options"] --> S1["Primes de base<br/>tables"]
+  S1 --> S2["Coefficients<br/>usage, zone, conducteur"]
+  S2 --> S3["Remises et majorations<br/>bornées"]
+  S3 --> S4["Planchers<br/>RC minimum, primes minimales"]
+  S4 --> S5["Durée<br/>court terme, prorata"]
+  S5 --> S6["Fractionnement"]
+  S6 --> S7["Frais<br/>coût de police, Carte Brune"]
+  S7 --> S8["Taxes et<br/>contributions"]
+  S8 --> S9["Arrondis<br/>par devise"]
+  S9 --> O["Prime TTC<br/>et trace détaillée"]
+```
+
+| Type d'étape | Rôle | Exemple |
+|---|---|---|
+| `TABLE` | Recherche dans une table à N dimensions (valeurs exactes, intervalles, défaut) | Prime RC de base selon catégorie d'usage, puissance fiscale et énergie (structure à aligner sur le tarif officiel ⚠️) |
+| `FORMULE` | Calcul par expression | `primeDommages = valeurVenale * tauxDommages` |
+| `COEFFICIENTS` | Facteurs conditionnels | Zone, usage, âge et ancienneté de permis du conducteur, stationnement, antivol, antécédents |
+| `AJUSTEMENT` | Remises et majorations bornées par la délégation | Remise commerciale, fidélité, multi-contrats, flotte (demain) |
+| `PLANCHER` | Minimums réglementaires et commerciaux, appliqués **après** les remises | Tarif minimum RC ; prime minimale par garantie |
+| `DUREE` | Coefficients de court terme ou prorata | Table court terme : 1, 3, 6 mois |
+| `FRACTIONNEMENT` | Majoration et échéancier | Mensuel, trimestriel, semestriel |
+| `FRAIS` | Coût de police (accessoires), frais Carte Brune | Barème du pack juridictionnel |
+| `TAXES` | Taxes et contributions par catégorie fiscale | Taux datés du pack juridictionnel ⚠️ |
+| `ARRONDI` | Règles par devise | GNF et XOF sans décimale, pas d'arrondi paramétrable |
+
+**Décisions ✅**
+
+- **Langage d'expression : CEL (Common Expression Language)**, avec son implémentation Java officielle. Il est non Turing-complet, typé, sans effet de bord, compilé et vérifié au moment de la soumission (les erreurs apparaissent pendant la conception, pas pendant la vente), rapide à l'exécution, et facile à produire ou à expliquer par un modèle d'IA. Alternative écartée : DMN/FEEL, plus lourd à embarquer ; un export DMN pourra être ajouté si un partenaire l'exige.
+- **Tables de décision** inspirées de DMN (politiques de résultat : première règle, règle unique, somme, priorité), éditées dans une grille de type tableur avec **import et export Excel** : les actuaires gardent leurs habitudes.
+- **Calcul par garantie puis agrégation** par formule, par objet et par contrat : prêt pour les contrats multi-objets.
+- **Reproductibilité** : chaque devis stocke l'identifiant de version du produit, l'empreinte du modèle tarifaire, la photographie des données d'entrée et le résultat. Un recalcul donne exactement le même montant, ce qui protège en cas d'audit ou de litige.
+- **Explicabilité** : la trace (arbre des étapes, valeurs intermédiaires, règles déclenchées) est exposée à l'écran et par l'API (`GET /api/v1/quotes/{id}/premium-breakdown`), avec une explication en français simple pour le client.
+- **Cotation manuelle** : en cas de renvoi (et demain pour les risques d'entreprise), un souscripteur habilité saisit une prime ou un ajustement, avec justification obligatoire et bornes de délégation.
+- **Bonus-malus et antécédents** : le moteur sait utiliser un historique de sinistralité ou un relevé d'information ; l'existence et les barèmes d'un système de réduction-majoration sont à confirmer par marché ⚠️.
+- **Performance** : expressions compilées et tables en cache ; objectif inférieur à 150 ms par tarification côté serveur.
+
+**Tests et simulations**
+
+- **Jeux de tests obligatoires** : entrées et primes attendues par garantie, avec tolérance. Au démarrage, les « devis de référence » proviennent des tarifs papier actuels de l'assureur : la version numérique doit les retrouver à 100 %.
+- **Couverture** : chaque ligne de table et chaque règle doivent être atteintes par au moins un test.
+- **Tests de propriétés** : par exemple, la prime ne diminue pas quand la valeur assurée augmente.
+- **Non-régression** entre deux versions et **simulation d'impact** sur un échantillon du portefeuille (répartition des écarts de prime, effet sur le chiffre d'affaires) ; au-delà d'un seuil, un commentaire de la Direction Technique est obligatoire pour soumettre.
+
+### 4.4 Cycle de vie d'une version de produit
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> TECH_REVIEW : revue technique (option)
+  TECH_REVIEW --> DRAFT : corrections
+  DRAFT --> SUBMITTED : soumission au juridique (DT)
+  TECH_REVIEW --> SUBMITTED : visa technique puis soumission
+  SUBMITTED --> CHANGES_REQUESTED : corrections demandées (DJ)
+  CHANGES_REQUESTED --> SUBMITTED : nouvelle soumission (DT)
+  SUBMITTED --> LEGALLY_APPROVED : visa juridique (DJ)
+  SUBMITTED --> REJECTED : rejet motivé (DJ)
+  LEGALLY_APPROVED --> SCHEDULED : publication programmée (ADM)
+  LEGALLY_APPROVED --> PUBLISHED : publication immédiate (ADM)
+  SCHEDULED --> PUBLISHED : date atteinte
+  PUBLISHED --> SUSPENDED : suspension (ADM)
+  SUSPENDED --> PUBLISHED : réactivation (ADM)
+  PUBLISHED --> RETIRED : retrait, gestion extinctive (ADM)
+  SUSPENDED --> RETIRED : retrait (ADM)
+  RETIRED --> ARCHIVED : plus aucun contrat actif
+  REJECTED --> [*]
+  ARCHIVED --> [*]
+```
+
+| Transition | Acteur | Préconditions | Effets |
+|---|---|---|---|
+| Soumettre | Direction Technique | Tous les contrôles automatiques du §4.5 au vert | Version figée en lecture seule, tâche créée pour la Direction Juridique, notification |
+| Demander des corrections | Direction Juridique | Au moins un commentaire bloquant | Retour en édition sur une copie, historique des échanges conservé |
+| Viser | Direction Juridique | Check-list juridictionnelle complète, toutes les clauses validées, modèles de documents validés | Visa signé (authentification forte), horodaté, rattaché à l'empreinte exacte de la version |
+| Publier | Administration globale | Visa valide et correspondant à l'empreinte ; conditions générales publiées ; preuve du dépôt auprès de l'autorité si la juridiction l'exige ⚠️ | Événement `product.version.published`, catalogue mis à jour, version visible des canaux choisis à la date d'effet |
+| Suspendre | Administration globale (souvent à la demande de la Direction Technique) | Motif obligatoire | Plus aucun nouveau devis ; politique paramétrable pour les devis déjà émis (honorés ou à re-tarifer) |
+| Retirer | Administration globale | Version de remplacement publiée ou fin de commercialisation décidée | Plus d'affaires nouvelles ; les contrats en cours restent gérés ; renouvellement selon la politique de migration |
+
+**Revue juridique outillée** : comparaison visuelle entre versions (garanties, clauses, franchises, tarifs), commentaires ancrés sur les éléments, check-list par juridiction avec preuves, délai de traitement suivi, visa signé.
+
+**Politique de migration au renouvellement** (paramètre de produit) : renouveler sur la version publiée courante avec re-tarification, ou maintenir la version d'origine tant qu'elle n'est pas retirée.
+
+### 4.5 Contrôles automatiques avant soumission
+
+1. Structure complète et valide (schémas, références, aucune garantie orpheline).
+2. Chaque garantie a un composant tarifaire, une catégorie fiscale, un code réglementaire de branche et ses clauses.
+3. Produits auto et moto : RC présente dans toutes les formules et non retirable.
+4. Planchers réglementaires (tarif minimum RC) chargés depuis le pack juridictionnel et effectivement appliqués.
+5. Taxes, frais et contributions résolus pour toutes les catégories fiscales utilisées.
+6. Modèles de documents présents : devis, proposition, conditions particulières, attestation, quittance, avenant.
+7. Mentions légales obligatoires de la juridiction présentes.
+8. Questionnaire couvrant toutes les variables tarifaires ; pièces exigées cohérentes avec les règles.
+9. Commissions inférieures ou égales aux plafonds de la juridiction ⚠️.
+10. Jeux de tests au vert, couverture des tables et règles atteinte.
+11. Simulation d'impact effectuée pour toute nouvelle version d'un produit existant.
+12. Libellés présents dans toutes les langues déclarées du produit.
+
+### 4.6 Produits de référence du P0 (Guinée)
+
+Contenu **indicatif**, à concevoir avec la Direction Technique à partir des produits et tarifs existants, puis à faire viser par la Direction Juridique.
+
+#### Auto particulier (véhicules de tourisme, usage promenade et affaires)
+
+| Garantie | Tiers | Tiers Plus | Tous Risques |
+|---|---|---|---|
+| Responsabilité civile (obligatoire, recours des tiers incendie inclus) | ✔ | ✔ | ✔ |
+| Défense et recours | ✔ | ✔ | ✔ |
+| Individuelle conducteur | option | ✔ | ✔ |
+| Bris de glaces | — | ✔ | ✔ |
+| Incendie | — | ✔ | ✔ |
+| Vol (total, partiel, accessoires) | — | ✔ | ✔ |
+| Dommages tous accidents ou collision | — | — | ✔ |
+| Avance sur recours | — | option | ✔ |
+| Assistance (dépannage, remorquage) | option | option | ✔ |
+| Personnes transportées | option | option | option |
+| Extension Carte Brune CEDEAO | option | option | option |
+
+- **Variables tarifaires** : catégorie d'usage, puissance fiscale, énergie, nombre de places, valeur à neuf et valeur vénale, âge du véhicule, zone (Conakry ou intérieur), âge et ancienneté de permis du conducteur, antécédents, durée (court terme), fractionnement.
+- **Éligibilité (exemples)** : conducteur majeur avec permis de catégorie B valide ; Tous Risques réservé aux véhicules de moins de N ans avec photos d'état ; vol au-delà d'une valeur seuil conditionné à un antivol.
+- **Pièces** : pièce d'identité du souscripteur ; carte grise (ou certificat d'immatriculation provisoire) ; permis du conducteur habituel ; photos du véhicule (quatre faces, tableau de bord, numéro de châssis) pour les formules avec dommages ; certificat de visite technique si la juridiction l'exige ⚠️ ; justificatif de valeur pour Tous Risques ; relevé d'antécédents si réduction demandée.
+
+#### Deux et trois-roues
+
+| Garantie | Usage privé | Livraison | Taxi-moto |
+|---|---|---|---|
+| Responsabilité civile (obligatoire) | ✔ | ✔ | ✔ |
+| Défense et recours | ✔ | ✔ | ✔ |
+| Individuelle conducteur | option | ✔ | ✔ |
+| Personnes transportées (passager) | option | — | ✔ |
+| Vol (avec conditions d'antivol et de stationnement) | option | option | option |
+| Incendie | option | option | option |
+| Assistance | option | option | option |
+
+- **Variables tarifaires** : catégorie d'usage réglementaire, cylindrée (tranches), zone, âge du conducteur, durée (le mensuel est fréquent), fractionnement.
+- **Spécificités** : tarification et règles propres au taxi-moto ; remise de groupe possible avec les groupements de conducteurs ; décision métier à prendre sur l'absence de permis de catégorie A ❓.
+- **Pièces** : pièce d'identité, carte grise, permis, photos de l'engin et de la plaque, carte de membre d'un groupement (taxi-moto, si partenariat).
+
+#### Multirisque habitation
+
+| Garantie | Locataire | Propriétaire occupant | Propriétaire non occupant |
+|---|---|---|---|
+| Incendie, explosion, foudre | ✔ (contenu) | ✔ | ✔ (bâtiment) |
+| Dégâts des eaux | ✔ | ✔ | ✔ |
+| Dommages électriques | ✔ | ✔ | option |
+| Vol et vandalisme (avec conditions de protection) | option | option | — |
+| Bris de glaces | option | option | option |
+| RC vie privée | ✔ | ✔ | — |
+| Risques locatifs et recours des voisins et des tiers | ✔ | — | — |
+| RC propriétaire d'immeuble | — | ✔ | ✔ |
+| Inondation et événements naturels (avec zonage) | option | option | option |
+| Objets de valeur (avec inventaire) | option | option | — |
+| Assistance habitation | option | option | — |
+| Défense et recours | ✔ | ✔ | ✔ |
+
+- **Variables tarifaires** : statut de l'occupant, type de logement et matériaux (dur, semi-dur), toiture, nombre de pièces ou surface, capitaux (contenu déclaré ou forfait par pièce, bâtiment), zone et exposition aux inondations, protections (gardiennage, grilles, extincteur), antécédents.
+- **Pièces** : pièce d'identité ; justificatif d'occupation (bail, titre foncier, facture d'électricité ou d'eau récente, attestation de résidence ⚠️) ; photos de la façade et des pièces principales ; factures ou photos des objets de valeur.
+
+### 4.7 Copilote IA pour la conception et la revue
+
+| Pour | Assistance | Garde-fou |
+|---|---|---|
+| Direction Technique | Import d'une fiche produit existante (Word, PDF) en brouillon de méta-modèle ; détection d'incohérences (garantie sans tarif, franchise supérieure au plafond) ; génération de jeux de tests ; explication d'un écart de tarif | Tout reste un brouillon soumis aux contrôles et à la revue humaine |
+| Direction Juridique | Repérage de contradictions entre garanties et exclusions, de clauses manquantes par rapport à la check-list, de formulations peu lisibles ; résumé des différences entre versions ; recherche sémantique dans la bibliothèque de clauses | Aucune validation automatique : le visa reste un acte humain signé |
+
+Toutes les suggestions sont tracées (qui a accepté quoi). Cette assistance est **P1** ; le P0 livre l'outillage sans IA.
+
+### 4.8 Écrans clés du Product Studio
+
+1. Catalogue et tableau de bord (statuts, tâches en attente, produits en fin de commercialisation).
+2. Éditeur de produit : arborescence formules, garanties, plafonds, franchises, avec indicateurs de complétude.
+3. Bibliothèque de clauses : éditeur riche, variables, aperçu dans le document final.
+4. Éditeur de questionnaire : glisser-déposer, conditions, aperçu mobile.
+5. Éditeur de tables tarifaires (grille de type tableur, import et export Excel) et éditeur de règles (expressions avec autocomplétion et tests en ligne).
+6. Simulateur de devis et résultats de tests ; simulation d'impact sur le portefeuille.
+7. Comparaison de versions ; revue juridique (commentaires, check-list, visa).
+8. Publication : programmation, canaux, réseaux, vérifications préalables.
