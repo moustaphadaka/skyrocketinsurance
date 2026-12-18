@@ -5,9 +5,11 @@ Plateforme IARD de bout en bout pour l'Afrique de l'Ouest (Guinée en P0, puis S
 1. **Usine à produits** : conception (Direction Technique), validation juridique (Direction Juridique) et publication (Administration globale) de produits d'assurance configurables.
 2. **Souscription et gestion** : du besoin du client au devis, au contrat, à la mise en gestion et aux sinistres, pour les agents souscripteurs/délégataires, les courtiers et les gestionnaires sinistres.
 
+SkyRocket démarre comme agent général ou délégataire adossé à un assureur porteur en Guinée, et comme éditeur SaaS pour plusieurs assureurs ; la plateforme lui permettra de devenir plus tard assureur agréé.
+
 Frontend React en microfrontends, backend Java/Spring Boot, base PostgreSQL, APIs autoportantes et utilisables par des agents IA.
 
-**Statut : phase de planification.** Aucun développement ne démarre avant la validation du plan directeur.
+**Statut : phase de planification.** Le plan directeur est en version 0.2 : les décisions de la direction du 18 décembre 2026 y sont intégrées (§17). Aucun développement ne démarre avant le GO.
 
 ## Lire le plan directeur
 

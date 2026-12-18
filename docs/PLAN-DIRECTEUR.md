@@ -6,7 +6,7 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 
 | Élément | Valeur |
 |---|---|
-| Version | 0.1 — proposition soumise à validation |
+| Version | 0.2 — décisions de la direction du 18 décembre 2026 intégrées |
 | Date | 18 décembre 2026 |
 | Statut | **Plan uniquement : aucun développement avant votre GO** |
 | Branche de travail | `claude/peaceful-hypatia-xu5w9m` |
@@ -16,9 +16,10 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 
 | Symbole | Signification |
 |---|---|
-| ✅ | Décision proposée, à confirmer au GO |
+| ✅ | Choix de conception ou d'architecture proposé, à confirmer au GO |
+| Décision n°N | Décision de la direction du 18 décembre 2026 (liste au §17.1) |
 | ⚠️ | Point réglementaire ou terrain à faire valider (Direction Juridique, métier) avant tout paramétrage |
-| ❓ | Question ouverte (liste consolidée au §17) |
+| ❓ | Point à préciser (liste consolidée au §17.2) |
 | P0 / P1 / P2 | P0 = MVP Guinée · P1 = Sénégal, Côte d'Ivoire et enrichissements · P2 = IARD Entreprises et canaux avancés |
 
 > **Vocabulaire.** Dans ce document, « agent » désigne l'**agent souscripteur ou délégataire** (un humain du réseau de distribution) et « **agent IA** » désigne un programme autonome qui découvre et appelle les APIs de la plateforme.
@@ -42,7 +43,7 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 - [14. Organisation du dépôt](#14-organisation-du-dépôt)
 - [15. Feuille de route](#15-feuille-de-route)
 - [16. Risques et mitigations](#16-risques-et-mitigations)
-- [17. Décisions attendues pour le GO](#17-décisions-attendues-pour-le-go)
+- [17. Décisions pour le GO](#17-décisions-pour-le-go)
 - [Annexes](#annexes)
 
 ---
@@ -51,24 +52,24 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 
 ### 0.1 La vision en une phrase
 
-SkyRocket Insurance est une plateforme unique qui permet à un assureur opérant en Afrique de l'Ouest de **concevoir ses produits IARD sans écrire de code**, de les **faire valider juridiquement**, de les **publier**, puis de les **distribuer** par ses agents, ses délégataires, ses courtiers et des agents IA, **du besoin du client jusqu'au contrat en gestion et au règlement des sinistres**.
+SkyRocket Insurance est une plateforme unique qui permet à SkyRocket, distributeur délégataire adossé à un assureur porteur, et aux assureurs qui l'utilisent en SaaS, de **concevoir leurs produits IARD sans écrire de code**, de les **faire valider juridiquement**, de les **publier**, puis de les **distribuer** par leurs agents, délégataires et courtiers, par un espace client en ligne et par des agents IA, **du besoin du client jusqu'au contrat en gestion et au règlement des sinistres**. À terme, SkyRocket pourra devenir lui-même assureur agréé sans changer de plateforme.
 
 ### 0.2 Deux concepts, un seul cycle de vie
 
 | Concept | Utilisateurs | Ce qu'il produit |
 |---|---|---|
-| **1. Usine à produits** | Direction Technique (conçoit), Direction Juridique (valide), Administration globale (publie) | Des **versions de produits immuables** : marché, cible, formules, garanties, plafonds, franchises, clauses, questionnaire de risque, pièces exigées, règles de souscription, tarif, modèles de documents contractuels |
-| **2. Souscription et gestion** | Agents souscripteurs et délégataires, courtiers, gestionnaires sinistres, agents IA | Clients, devis, contrats, quittances, attestations, avenants, renouvellements, résiliations, sinistres |
+| **1. Usine à produits** | Direction Technique (conçoit), Direction Juridique (valide), assureur porteur (vise les produits qu'il porte), Administration globale (publie) | Des **versions de produits immuables** : marché, cible, formules, garanties, plafonds, franchises, clauses, questionnaire de risque, pièces exigées, règles de souscription, tarif, modèles de documents contractuels |
+| **2. Souscription et gestion** | Agents souscripteurs et délégataires, courtiers, gestionnaires sinistres, clients (espace client), agents IA | Clients, devis, contrats, quittances, attestations, avenants, renouvellements, résiliations, sinistres |
 
 Le concept 2 ne connaît **que** des produits publiés par le concept 1 : aucune règle métier de produit n'est codée en dur dans la souscription.
 
-### 0.3 Décisions structurantes proposées
+### 0.3 Décisions structurantes
 
 | # | Décision ✅ | Pourquoi |
 |---|---|---|
 | 1 | **Le produit est une donnée versionnée, jamais du code** | Lancer ou modifier un produit = configuration, validation, publication. Aucune livraison logicielle, traçabilité totale, contrats toujours rattachés à la version exacte souscrite. |
 | 2 | **Packs juridictionnels** par pays | La Guinée relève de son propre code des assurances (loi L/2016/034/AN), le Sénégal et la Côte d'Ivoire du Code CIMA. Taxes, règles de prise d'effet, mentions légales, documents et référentiels deviennent des paramètres datés : ajouter un pays = configuration. |
-| 3 | **Multi-tenant, multi-entités, multi-devises dès le P0** | Une entité agréée par pays (GNF, XOF, USD possible), réseau multi-intermédiaires. Aucune refonte à l'ouverture du Sénégal, de la Côte d'Ivoire ou d'une offre SaaS. |
+| 3 | **Multi-locataire, multi-entités, multi-devises dès le P0** | SkyRocket distribue pour un assureur porteur et loue la plateforme en SaaS à d'autres assureurs (décision n°1) : locataires isolés, marque propre à chacun, entités par pays (GNF, XOF, USD possible), réseau multi-intermédiaires. Aucune refonte à l'ouverture du Sénégal, de la Côte d'Ivoire, d'un nouvel assureur client, ni le jour où SkyRocket deviendra assureur agréé. |
 | 4 | **Personnes physiques et morales, objets de risque génériques et multiples** | Les mêmes structures porteront les flottes, les multi-sites, la coassurance et la réassurance de l'IARD Entreprises. |
 | 5 | **Monolithe modulaire Spring Boot + 2 processus spécialisés** | Équipe resserrée, cohérence transactionnelle (contrat + quittance + attestation), exploitation simple. Frontières de modules vérifiées automatiquement : extraction en microservices possible sans réécriture. |
 | 6 | **Microfrontends React (Module Federation) découpés par domaine métier** | Équipes autonomes, déploiements indépendants, PWA mobile-first avec saisie hors-ligne pour le terrain. |
@@ -77,27 +78,33 @@ Le concept 2 ne connaît **que** des produits publiés par le concept 1 : aucune
 | 9 | **Validation documentaire automatique : « le modèle lit, les règles décident »** | Extraction multimodale, contrôles déterministes, cohérence croisée et anti-fraude. Intervention humaine uniquement par exception, plus un audit par échantillonnage. |
 | 10 | **Conformité dès la conception** | Prise d'effet subordonnée au paiement (art. 13 du Code CIMA), traçabilité de chaque étape de la vente numérique (règlement CIMA n°01 de 2024), protection des données (Guinée, Sénégal, Côte d'Ivoire), dossier de preuve électronique. |
 | 11 | **Séparation des pouvoirs et délégations chiffrées** | Concevoir ≠ valider ≠ publier. Plafonds de souscription et de règlement par utilisateur, double validation au-delà des seuils. |
-| 12 | **Mobile money d'abord** | Orange Money représente environ 92 % des comptes de monnaie mobile en Guinée (mi-2025). Caisse agence tracée en secours. Attestations numériques à QR code et gestion des stocks papier. |
+| 12 | **Mobile money d'abord** | Orange Money représente environ 92 % des comptes de monnaie mobile en Guinée (mi-2025) ; comptes marchands de l'assureur et, en cas d'agrégation, du distributeur (décision n°8). Caisse agence, virement et chèque au lot 1 ; carte bancaire, prélèvement et autres portefeuilles au lot 2 (décision n°19). Attestations papier sécurisées et numériques à QR code (décision n°7). |
 | 13 | **Indépendance vis-à-vis des fournisseurs d'IA** | Modèles appelés derrière des interfaces (ports), modèles, prompts et seuils versionnés et évalués en continu. |
-| 14 | **Hébergement portable** | Kubernetes standard. Localisation (cloud ou datacenter régional) décidée en phase 0 selon l'avis juridique sur les transferts de données. |
+| 14 | **Hébergement local, secours dans un cloud international** | Site principal dans le pays ou la région, réplication continue vers un cloud international (décision n°3) ; Kubernetes standard, donc portable. |
+| 15 | **Distribution déléguée outillée** | Convention de délégation avec l'assureur porteur, visa de l'assureur sur les produits qu'il porte, plafonds de délégation appliqués à chaque acte, bordereaux et reversements produits automatiquement (décisions n°1 et n°2). |
+| 16 | **Produits entièrement nouveaux** | Aucun produit ni portefeuille repris (décisions n°5 et n°6) : conception actuarielle dès la phase 0, devis de référence générés à partir de la note technique, aucune migration. |
+| 17 | **Bilingue français-anglais dès le P0** | Écrans, notifications et documents (décision n°14) ; la version française des documents fait foi ⚠️. |
 
 ### 0.4 Phasage résumé
 
 | Phase | Contenu | Durée indicative |
 |---|---|---|
-| 0 | Cadrage, validations juridiques, fondations techniques | 4 semaines |
+| 0 | Cadrage, validations juridiques, convention avec l'assureur porteur, conception actuarielle des produits, fondations techniques | 4 semaines |
 | 1 | Socle et usine à produits (Auto, Moto, MRH Guinée) | 10 semaines |
-| 2 | Souscription de bout en bout (devis → contrat), IA documentaire v1, Orange Money | 14 semaines (en chevauchement) |
-| 3 | Gestion des contrats et des sinistres | 12 semaines (en chevauchement) |
-| 4 | Durcissement, pilote à Conakry, généralisation en Guinée | 10 semaines |
-| 5 | Sénégal et Côte d'Ivoire (Code CIMA) | environ 20 semaines |
+| 2 | Souscription de bout en bout (devis → contrat), espace client, IA documentaire v1, Orange Money | 14 semaines (en chevauchement) |
+| 3 | Gestion des contrats et des sinistres, reversements et bordereaux de l'assureur porteur | 12 semaines (en chevauchement) |
+| 4 | Durcissement, pilote à Conakry, mise en production du lot 1 en Guinée | 10 semaines |
+| Lot 2 | Souscription en ligne, calculateur du corporel, carte bancaire, prélèvement, autres portefeuilles, ERP et CRM | 15 semaines (en chevauchement) ; mise en production environ 8 semaines après le lot 1 |
+| 5 | Sénégal et Côte d'Ivoire (Code CIMA) | environ 24 semaines |
 | 6 | IARD Entreprises | à planifier |
 
-Mise en production en Guinée visée **9 à 10 mois après le GO** avec 4 équipes, ou 14 à 16 mois avec 2 équipes. Détail au [§15](#15-feuille-de-route).
+Mise en production en Guinée visée **environ 9 mois après le GO** avec quatre équipes (décision n°15), en deux lots : le lot 1 à la mi-octobre 2027, le lot 2 environ 8 semaines plus tard. Détail au [§15](#15-feuille-de-route).
 
-### 0.5 Ce qu'il faut trancher pour démarrer
+### 0.5 Décisions prises et points à préciser
 
-Les décisions du [§17](#17-décisions-attendues-pour-le-go), en priorité : le modèle d'affaires (assureur, délégataire adossé à un assureur ou éditeur SaaS), l'hébergement et la position juridique sur l'usage d'un modèle d'IA hébergé hors du pays, les produits et tarifs existants à reprendre, l'ouverture des comptes marchands Orange Money (délai long, à lancer dès la phase 0) et le format des attestations automobiles en Guinée.
+Les 22 décisions demandées dans la version 0.1 ont été prises le 18 décembre 2026 ([§17.1](#171-décisions-prises)). Les plus structurantes : SkyRocket démarre comme agent général ou délégataire adossé à un assureur porteur en Guinée et comme éditeur SaaS pour plusieurs assureurs, avec la possibilité de devenir assureur agréé ; tous les produits sont nouveaux et aucun portefeuille n'est repris ; la plateforme est hébergée localement avec une réplication dans un cloud international, et l'IA peut traiter les pièces hors du pays ; l'espace client, la souscription en ligne et le bilinguisme français-anglais entrent dans le P0.
+
+Ces ajouts élargissent le P0. Pour tenir l'objectif d'environ 9 mois avec quatre équipes, le plan livre le P0 en deux lots (§15.1). Avant le GO, il reste à confirmer la lecture de deux réponses (corporel, canal direct), à choisir entre deux lots et une cinquième équipe, puis à préciser quelques points avant la phase 1 ([§17.2](#172-points-à-préciser)). Le développement ne démarre qu'après le GO.
 
 ---
 
@@ -115,7 +122,7 @@ La Guinée **n'est pas membre de la CIMA** : elle applique son propre code des a
 | Fuseau horaire | UTC+0, sans heure d'été | UTC+0 | UTC+0 |
 | Assurance obligatoire clé | RC automobile vis-à-vis des tiers | RC automobile (Livre II du Code CIMA) | RC automobile (Livre II du Code CIMA) |
 | Vente numérique | Pas de texte équivalent identifié ⚠️ | Règlement CIMA n°01/CIMA/PCMA/CE/2024 sur la distribution et la gestion numériques ⚠️ (numérotation à vérifier) | Idem |
-| Attestation automobile | Format et éventuelle dématérialisation à confirmer ⚠️ | Dématérialisation en cours ⚠️ | **Attestation électronique à QR code** via la plateforme de l'ASA-CI depuis 2023, contrôlable à partir de la plaque ⚠️ |
+| Attestation automobile | Papier sécurisé prénuméroté, attestation numérique à QR code et plateforme nationale (décision n°7) ; modèle réglementaire et existence d'une plateforme à confirmer ⚠️ | Dématérialisation en cours ⚠️ | **Attestation électronique à QR code** via la plateforme de l'ASA-CI depuis 2023, contrôlable à partir de la plaque ⚠️ |
 | Carte Brune CEDEAO | Membre | Membre (bureau national créé en premier, délivrance systématique depuis le 1er octobre 2016) | Membre |
 | Protection des données | Loi **L/2016/037/AN** (cybersécurité et données personnelles) et décret **D/2025/053** du 14 avril 2025 | Loi **2008-12**, Commission de Protection des Données Personnelles (CDP), réforme en cours | Loi **2013-450**, autorité : ARTCI ⚠️ |
 | Mobile money | **Orange Money** (environ 92 % des abonnés en juin 2025), ex-MTN Guinée (cédée à l'État fin 2024, marque et API à confirmer ⚠️), Coris Money (arrivée en 2026) | Wave, Orange Money, Mixx by Yas (ex-Free Money) ⚠️ | Orange Money, MTN MoMo, Moov Money, Wave |
@@ -143,6 +150,7 @@ La Guinée **n'est pas membre de la CIMA** : elle applique son propre code des a
 | R10 | Reporting réglementaire (états statistiques et comptables, provisions pour sinistres à payer) | CRCA, BCRG/DSA ⚠️ | Codes de branche réglementaires portés par chaque garantie ; primes émises et acquises, provisions et sinistres calculables à toute date. |
 | R11 | Fiscalité et parafiscalité (taxe sur les contrats d'assurance par branche, contributions éventuelles à un fonds de garantie automobile, frais Carte Brune, coût de police, timbres) | Codes des impôts nationaux ⚠️ | Moteur de taxes et frais par juridiction, daté et versionné ; aucun taux en dur. |
 | R12 | Conservation des documents (contrats, sinistres, pièces comptables) ⚠️ | Droit national, OHADA | Politique de rétention par type de document, stockage non modifiable, purge contrôlée des données personnelles. |
+| R13 | **Distribution déléguée** : un intermédiaire ne souscrit et ne gère les sinistres qu'en vertu d'un mandat écrit de l'assureur, dans les limites fixées ; les primes encaissées sont dues à l'assureur et lui sont reversées dans les délais convenus ⚠️ | Codes guinéen et CIMA, convention de délégation | Convention de délégation modélisée (produits, plafonds de souscription et de sinistres, rémunération, comptes d'encaissement, délais de reversement, bordereaux, audit) ; chaque acte contrôlé au regard de la convention ; assureur porteur mentionné sur tous les documents (décisions n°1 et n°2). |
 
 ### 1.3 Réalités du terrain et exigences qui en découlent
 
@@ -196,15 +204,20 @@ flowchart LR
 
 | Domaine | Inclus au P0 | Reporté |
 |---|---|---|
-| Produits | Auto particulier (tourisme, promenade et affaires), deux/trois-roues (usage privé, livraison, taxi-moto), MRH (locataire, propriétaire occupant, propriétaire non occupant) | IARD Entreprises (P2), produits affinitaires (P1) |
-| Usine à produits | Méta-modèle complet, tarification, règles, clauses, documents, tests, simulation d'impact, workflow conception → juridique → publication | Import DMN, copilote IA avancé (P1) |
-| Souscription | Parcours complet, devis, transmission courtier → agent, paiement, émission, attestation | Portail client en libre-service (P1), USSD (P2) |
+| Modèle d'affaires | Distribution déléguée pour un assureur porteur (convention, plafonds, visa des produits, bordereaux, reversements) ; offre SaaS multi-assureurs (locataires isolés, double marque) | SkyRocket assureur agréé (cible, sans refonte) |
+| Produits | Auto particulier (tourisme, promenade et affaires), deux/trois-roues (usage privé, livraison, taxi-moto), MRH (locataire, propriétaire occupant, propriétaire non occupant), tous nouveaux | IARD Entreprises (P2), produits affinitaires (P1) |
+| Usine à produits | Méta-modèle complet, tarification, règles, clauses, documents, tests, simulation d'impact, workflow conception → juridique → visa de l'assureur porteur → publication | Import DMN, copilote IA avancé (P1) |
+| Souscription | Parcours complet, devis, transmission courtier → agent, paiement, émission, attestation ; espace client (lot 1) et souscription en ligne par le client (lot 2) | USSD (P2) |
 | Gestion | Avenants principaux, renouvellements, relances, résiliations, suspensions, ristournes | Régularisations de prime (P2) |
-| Encaissement | Orange Money, caisse agence, virement ; quittances ; commissions ; export comptable | Autres portefeuilles mobiles (P1), cartes bancaires (P2) |
-| Sinistres | Déclaration → règlement des dommages matériels (auto, moto, MRH), ouverture et provision des dossiers corporels | Calculateur corporel complet (P1), portail prestataires (P1) |
-| IA | Validation automatique des pièces de souscription (identité, permis, carte grise, photos), extraction des pièces sinistres, score de fraude par règles | Agent conversationnel WhatsApp (P1/P2), estimation des dommages par photo (P1) |
+| Encaissement | Orange Money, caisse agence, virement, chèque (lot 1) ; carte bancaire, prélèvement, autres portefeuilles mobiles (lot 2) ; quittances ; commissions ; mandats d'encaissement des courtiers ; reversements à l'assureur porteur ; export comptable | Moyens de paiement du Sénégal et de la Côte d'Ivoire (P1) |
+| Sinistres | Déclaration → règlement des dommages matériels (auto, moto, MRH) ; corporel : gestion simple (lot 1) puis calculateur paramétrable (lot 2) ; bordereaux de sinistres pour l'assureur porteur | Paramètres du Livre II du Code CIMA (P1), portail prestataires (P1) |
+| IA | Validation automatique des pièces de souscription (identité, permis, carte grise, photos), extraction des pièces sinistres, score de fraude par règles | Agent conversationnel WhatsApp (P1), estimation des dommages par photo (P1) |
 | Agents IA | OpenAPI, `llms.txt`, Arazzo, serveur MCP (catalogue, éligibilité, devis) | Outils MCP à fort impact avec approbation (P1), A2A (P2) |
-| Réassurance et coassurance | Structures de données présentes, codes de traités sur les garanties, contrôle de capacité | Écrans, bordereaux, facultatives (P1/P2) |
+| Langues | Français et anglais : écrans, notifications, documents | Messages vocaux en langues nationales (P2) |
+| Intégrations | Comptabilité et gestion documentaire (lot 1) ; ERP et CRM (lot 2) | — |
+| Réassurance et coassurance | Structures de données présentes, codes de traités sur les garanties, contrôle de capacité | Écrans, bordereaux de réassurance, facultatives (P1/P2) |
+
+Le P0 est livré en **deux lots** : le lot 1 à la mise en production, le lot 2 environ 8 semaines plus tard (§15.2). La répartition de l'espace client, de la souscription en ligne et du calculateur du corporel entre les lots découle d'une lecture des décisions n°12 et n°13 qui reste à confirmer ❓.
 
 ### 2.3 Canaux
 
@@ -215,8 +228,9 @@ flowchart LR
 | Lien sécurisé + WhatsApp + SMS (pièces, devis, acceptation, paiement, attestation) | Clients | P0 |
 | APIs partenaires (assurance embarquée : banques, opérateurs, fintechs) | Partenaires | P1 |
 | Serveur MCP et APIs pour agents IA | Agents IA internes et externes | P0 (lecture et devis) puis P1 |
-| Portail client en libre-service | Clients | P1 |
-| Agent conversationnel WhatsApp (devis, sinistre) | Clients | P1/P2 |
+| Espace client : contrats, attestations, paiements, sinistres (aux couleurs de SkyRocket ou de l'assureur) | Clients | P0 (lot 1) |
+| Souscription en ligne par le client (parcours express RC d'abord, puis MRH) | Clients | P0 (lot 2) |
+| Agent conversationnel WhatsApp (devis, sinistre) | Clients | P1 |
 | USSD pour téléphones basiques (renouvellement, paiement) | Clients | P2 |
 | Application native (si les besoins hors-ligne dépassent la PWA) | Agents | P2 |
 
@@ -260,19 +274,20 @@ Aucune des structures du P0 ne doit être spécifique aux particuliers. Ce qui e
 #### C. Administration globale — publication et droits étendus
 
 - **Mission** : publier les produits validés et administrer tout l'écosystème.
-- **Actions** : publier, programmer, suspendre et retirer les versions de produits ; gérer les tenants, entités, organisations, intermédiaires, conventions, utilisateurs, rôles et délégations ; activer les packs juridictionnels ; administrer référentiels, intégrations (paiement, SMS, WhatsApp, attestation), agents IA (registre, droits, quotas, arrêt d'urgence), stocks d'attestations ; consulter l'audit ; procédure d'accès d'urgence.
+- **Actions** : publier, programmer, suspendre et retirer les versions de produits ; gérer les entités, organisations, intermédiaires, conventions de distribution et de délégation, utilisateurs, rôles et délégations ; activer les packs juridictionnels ; administrer référentiels, intégrations (paiement, SMS, WhatsApp, attestation), agents IA (registre, droits, quotas, arrêt d'urgence), stocks d'attestations ; consulter l'audit ; procédure d'accès d'urgence.
 - **Principe** : des droits absolus, **mais jamais anonymes ni silencieux**. Toute action est journalisée dans l'audit non modifiable ; publier sans visa juridique est interdit par défaut et n'est possible que par une procédure d'urgence explicitement activée, justifiée et notifiée à la Direction Juridique.
+- **Dans l'offre SaaS** : ce profil existe dans chaque locataire (SkyRocket ou un assureur client) et ses droits s'arrêtent à ce locataire. La gestion des locataires eux-mêmes relève de l'administration de la plateforme (§3.2). Un produit porté par un assureur tiers ne peut être publié qu'avec le visa de cet assureur (§4.4).
 
 #### D. Agent souscripteur / délégataire — souscription de bout en bout
 
 - **Mission** : souscrire pour le client de bout en bout, jusqu'à la contractualisation et la mise en gestion.
 - **Actions** : client et besoin, déclaration du risque, pièces, tarification, devis, acceptation, encaissement, **émission du contrat**, attestation, mise en gestion ; avenants, renouvellements, suspensions, résiliations dans la limite de sa délégation ; **reprise des dossiers transmis par les courtiers** ; arbitrage des renvois dans ses limites ; revue des pièces signalées par l'IA (s'il est habilité) ; caisse et stock d'attestations ; suivi de ses commissions.
-- **Variantes** : agent général (mandataire de l'assureur), souscripteur interne (siège ou agence directe), délégataire de souscription (gestion déléguée). Elles diffèrent par la délégation, la rémunération et le périmètre visible.
+- **Variantes** : agent général (mandataire de l'assureur), souscripteur interne (siège ou agence directe), délégataire de souscription (gestion déléguée). Elles diffèrent par la délégation, la rémunération et le périmètre visible. SkyRocket est lui-même agent général ou délégataire de l'assureur porteur en Guinée (décision n°1) : ses souscripteurs agissent dans les limites de la convention de délégation.
 
 #### E. Courtier — souscription jusqu'à la contractualisation, puis transmission
 
 - **Mission** : conseiller le client (mandat, devoir de conseil) et préparer un dossier complet.
-- **Actions** : client et besoin, déclaration du risque, pièces, tarification, devis, acceptation du client, puis **transmission à un agent ou délégataire** qui finalise la contractualisation et la mise en gestion ; suivi du statut du dossier ; demandes d'avenant ou de résiliation pour ses clients ; déclaration de sinistre ; portefeuille et commissions. Si la convention l'autorise, encaissement de la prime pour le compte de l'assureur.
+- **Actions** : client et besoin, déclaration du risque, pièces, tarification, devis, acceptation du client, puis **transmission à un agent ou délégataire** qui finalise la contractualisation et la mise en gestion ; suivi du statut du dossier ; demandes d'avenant ou de résiliation pour ses clients ; déclaration de sinistre ; portefeuille et commissions. Par défaut, le client paie directement l'assureur ; un courtier titulaire d'un **mandat d'encaissement** (décision n°9) encaisse pour le compte de l'assureur et reverse dans les délais de sa convention.
 - **Ne peut pas** : émettre le contrat ni délivrer l'attestation, sauf délégation spécifique (courtier délégataire).
 
 #### F. Gestionnaire sinistres
@@ -280,18 +295,21 @@ Aucune des structures du P0 ne doit être spécifique aux particuliers. Ce qui e
 - **Mission** : instruire et régler les sinistres déclarés sur les contrats, rapidement et sans fuite.
 - **Actions** : enregistrer ou compléter une déclaration, vérifier la garantie, ouvrir le dossier, missionner les experts, fixer et réviser les provisions, proposer les offres, ordonner les règlements dans sa délégation, exercer les recours, clôturer et rouvrir, traiter les alertes de fraude, communiquer avec les assurés, les tiers et les prestataires.
 - **Niveaux** : gestionnaire, gestionnaire senior, responsable sinistres ; double validation des paiements au-delà des seuils.
+- **Gestion déléguée** : sur les contrats de l'assureur porteur, les gestionnaires de SkyRocket instruisent et règlent dans les limites de la délégation de gestion des sinistres ; au-delà, l'accord de l'assureur porteur est demandé par une tâche dédiée.
 
 ### 3.2 Rôles complémentaires recommandés
 
-Ils ne font pas partie des six profils demandés mais sont nécessaires en production ; ils peuvent être activés plus tard sans changement de conception.
+Ils ne font pas partie des six profils demandés mais sont nécessaires en production. L'administration de la plateforme, l'assureur porteur et le client sont utilisés dès le P0 ; les autres rôles peuvent être activés plus tard sans changement de conception.
 
 | Rôle | Pourquoi |
 |---|---|
-| Finance et encaissements | Rapprochements, reversements des intermédiaires, remboursements, exports comptables |
+| Administration de la plateforme (opérateur SkyRocket) | Création et paramétrage des locataires, packs juridictionnels communs, modèles d'IA, intégrations partagées, supervision ; aucun accès aux données métier d'un locataire hors procédure de support tracée, limitée dans le temps et consentie |
+| Assureur porteur | Visa des produits qu'il porte, accord au-delà des délégations de souscription et de sinistres, consultation des bordereaux, des reversements et de l'audit de ses contrats |
+| Finance et encaissements | Rapprochements, reversements des intermédiaires et à l'assureur porteur, remboursements, exports comptables |
 | Audit et conformité (lecture seule) | Contrôle interne, autorité de contrôle, commissaires aux comptes |
 | Superviseur de réseau / chef d'agence | Pilotage d'une agence, réaffectation des dossiers, validation de caisse |
 | Revue documentaire centrale | Traitement des rares pièces que l'IA renvoie en revue, si l'on ne veut pas charger les agents |
-| Client (P1) | Libre-service : devis, paiement, attestation, déclaration de sinistre |
+| Client (P0) | Espace client : contrats, attestations, paiements, déclaration de sinistre ; souscription en ligne au lot 2 (décision n°13) |
 | Agent IA (identité machine) | Droits limités, quotas, approbation humaine des actions sensibles (voir §9) |
 | Prestataires (P1) : experts, garages, dépanneurs | Missions, devis, rapports, factures |
 
@@ -299,23 +317,27 @@ Ils ne font pas partie des six profils demandés mais sont nécessaires en produ
 
 ```mermaid
 flowchart TD
-  T["Tenant<br/>client de la plateforme"] --> E1["Entité légale Guinée<br/>assureur agréé, GNF"]
-  T --> E2["Entité légale Sénégal<br/>XOF"]
-  T --> E3["Entité légale Côte d’Ivoire<br/>XOF"]
-  E1 --> D1["Directions<br/>Technique, Juridique, Sinistres, Finance"]
-  E1 --> N1["Réseau direct<br/>agences et bureaux"]
-  E1 --> N2["Agents généraux<br/>et délégataires"]
-  E1 --> N3["Cabinets de courtage"]
-  N1 --> P1["Points de vente<br/>et utilisateurs"]
-  N2 --> P2["Points de vente<br/>et utilisateurs"]
-  N3 --> P3["Utilisateurs courtiers"]
+  OP["Plateforme SkyRocket<br/>opérateur"] --> T1["Locataire SkyRocket<br/>distribution déléguée"]
+  OP --> T2["Locataires SaaS<br/>assureurs clients"]
+  T1 --> D1["SkyRocket Guinée<br/>agent général ou délégataire, GNF"]
+  AP["Assureur porteur Guinée<br/>porte le risque"] ==>|convention de délégation| D1
+  T1 -.-> F1["SkyRocket assureur agréé<br/>cible, plus tard"]
+  D1 --> DI["Directions<br/>Technique, Juridique, Sinistres, Finance"]
+  D1 --> N1["Souscripteurs<br/>et points de vente"]
+  D1 --> N2["Courtiers partenaires<br/>avec ou sans mandat d’encaissement"]
+  T2 --> E2["Entités légales<br/>par pays"]
+  E2 --> N3["Directions, réseau direct,<br/>agents et courtiers"]
 ```
 
-Chaque intermédiaire est lié à une entité par une **convention de distribution** : produits autorisés, barèmes de commission, droit d'encaisser ou non, délais de reversement, délégation de souscription, agents de rattachement pour les transmissions (courtiers).
+Chaque intermédiaire est lié à une entité par une **convention de distribution** : produits autorisés, barèmes de commission, mandat d'encaissement ou non, délais de reversement, délégation de souscription, agents de rattachement pour les transmissions (courtiers).
+
+La **convention de délégation** lie SkyRocket à l'assureur porteur (décisions n°1 et n°2) : produits délégués, plafonds de souscription et de règlement des sinistres, rémunération (commissions, frais de gestion), comptes d'encaissement, délais de reversement, contenu et fréquence des bordereaux de primes et de sinistres, droit d'audit de l'assureur. La plateforme applique à chaque acte le plus restrictif de la délégation de l'utilisateur et de celle de SkyRocket, et chaque document mentionne l'assureur porteur. Un changement d'assureur porteur, ou le passage de SkyRocket au statut d'assureur agréé, se traduit par une nouvelle entité et de nouvelles versions de produits, appliquées aux affaires nouvelles et aux renouvellements, sans refonte.
+
+Dans l'offre **SaaS**, chaque assureur client est un locataire isolé (données, clés de chiffrement, utilisateurs, marque). Les écrans, les documents et l'espace client portent la marque SkyRocket et, pour un assureur client, la marque de cet assureur (décision n°16). Les assureurs partenaires du Sénégal et de la Côte d'Ivoire pourront être porteurs de risque pour SkyRocket ou clients SaaS (décision n°2 ; rôle à préciser ❓).
 
 ### 3.4 Matrice des droits (vue simplifiée)
 
-Légende : ✔ = autorisé · ◐ = autorisé dans la limite de la délégation ou de la convention · 👁 = lecture · — = interdit. DT = Direction Technique, DJ = Direction Juridique, ADM = Administration globale, AG = agent souscripteur/délégataire, CO = courtier, GS = gestionnaire sinistres.
+Légende : ✔ = autorisé · ◐ = autorisé dans la limite de la délégation ou de la convention · 👁 = lecture · — = interdit. DT = Direction Technique, DJ = Direction Juridique, ADM = Administration globale, AG = agent souscripteur/délégataire, CO = courtier, GS = gestionnaire sinistres, AP = assureur porteur (hors matrice, voir §3.2).
 
 | Capacité | DT | DJ | ADM | AG | CO | GS |
 |---|---|---|---|---|---|---|
@@ -332,7 +354,7 @@ Légende : ✔ = autorisé · ◐ = autorisé dans la limite de la délégation 
 | Accorder une remise commerciale | — | — | ✔ | ◐ | ◐ (proposition) | — |
 | Arbitrer un renvoi de souscription | — | — | ✔ | ◐ | — | — |
 | Transmettre un devis à un agent | — | — | ✔ | ✔ (vers un confrère) | ✔ | — |
-| Encaisser une prime | — | — | ✔ | ✔ | ◐ (convention) | — |
+| Encaisser une prime | — | — | ✔ | ✔ | ◐ (mandat d'encaissement) | — |
 | Émettre le contrat et l'attestation | — | — | ✔ | ✔ | ◐ (courtier délégataire) | — |
 | Avenant, suspension, résiliation | — | — | ✔ | ◐ | demande | — |
 | Déclarer un sinistre | — | — | ✔ | ✔ | ✔ | ✔ |
@@ -340,7 +362,7 @@ Légende : ✔ = autorisé · ◐ = autorisé dans la limite de la délégation 
 | Valider un paiement de sinistre au-delà du seuil | — | — | — | — | — | ◐ (senior, responsable) |
 | Consulter le journal d'audit | 👁 (ses objets) | 👁 | ✔ | 👁 (ses objets) | 👁 (ses objets) | 👁 (ses objets) |
 
-La visibilité des données est en plus restreinte par **périmètre organisationnel** : un courtier ne voit que son portefeuille ; un agent voit ses dossiers et ceux qui lui sont transmis ; un chef d'agence voit son agence ; un gestionnaire sinistres voit les dossiers de son entité ou de son équipe.
+La visibilité des données est en plus restreinte par **périmètre organisationnel** : un courtier ne voit que son portefeuille ; un agent voit ses dossiers et ceux qui lui sont transmis ; un chef d'agence voit son agence ; un gestionnaire sinistres voit les dossiers de son entité ou de son équipe. Un utilisateur ne voit jamais les données d'un autre locataire. L'assureur porteur et l'administration de la plateforme ont leurs propres droits (§3.2) et ne figurent pas dans cette matrice.
 
 ### 3.5 Délégations chiffrées
 
@@ -355,7 +377,7 @@ Les délégations sont des données (par utilisateur ou par organisation, par pr
 | Émission | Oui (hors renvoi) | Oui | Oui | Oui | Non |
 | Résiliation à l'initiative de l'assureur | Non | Non | Oui | Oui | Non |
 
-Côté sinistres, chaque niveau a un plafond de provision et de règlement ; au-delà, la décision est transmise au niveau supérieur, puis à un comité.
+Côté sinistres, chaque niveau a un plafond de provision et de règlement ; au-delà, la décision est transmise au niveau supérieur, puis à un comité. Les délégations des utilisateurs de SkyRocket ne dépassent jamais celles que la convention de délégation accorde à SkyRocket : au-delà, l'accord de l'assureur porteur est requis.
 
 L'API expose un service « puis-je ? » (`GET /api/v1/permissions/check`) qui renvoie la décision **et sa raison** : utile aux écrans comme aux agents IA.
 
@@ -366,6 +388,7 @@ L'API expose un service « puis-je ? » (`GET /api/v1/permissions/check`) qui re
 3. Un agent ne peut pas arbitrer un renvoi sur un dossier qu'il a lui-même créé au-delà de son niveau.
 4. Toute modification de délégation, de taux de taxe ou de barème de commission est soumise à double validation et notifiée.
 5. Les comptes de service et les agents IA n'ont jamais de droits supérieurs à ceux de l'humain pour lequel ils agissent.
+6. L'opérateur de la plateforme n'accède aux données d'un locataire que par une procédure de support tracée, limitée dans le temps et consentie par ce locataire.
 
 ---
 
@@ -407,7 +430,7 @@ classDiagram
 | Concept | Contenu | Exemples |
 |---|---|---|
 | **Ligne de produits** | Famille, code de branche réglementaire (reporting, fiscalité) | Automobile, Habitation ; demain RC générale, Multirisque professionnelle, Transport |
-| **Marché et cible** | Juridiction, entité porteuse, segment, sous-cibles, zones, canaux et intermédiaires autorisés, période de commercialisation | Particuliers de Conakry ; taxis-motos membres d'un groupement partenaire ; fonctionnaires |
+| **Marché et cible** | Juridiction, entité porteuse (assureur), distributeur délégataire éventuel, segment, sous-cibles, zones, canaux et intermédiaires autorisés, période de commercialisation | Particuliers de Conakry ; taxis-motos membres d'un groupement partenaire ; fonctionnaires |
 | **Produit** | Code, nom commercial, description, devises, durées proposées, tacite reconduction ou non, fractionnements autorisés, langues, conditions générales de référence | « Auto Particulier Guinée », annuel ou temporaire 1, 3, 6 mois |
 | **Version** | Numéro, statut, journal des changements, visas, date d'effet commerciale, version précédente, politique de migration au renouvellement | v2.0 : nouvelle table RC, nouvelle clause vol |
 | **Type d'objet de risque** | Schéma typé (JSON Schema) : attributs, contraintes, listes de valeurs liées aux référentiels | Véhicule, deux-roues, logement, contenu, objet de valeur, conducteur ; demain site, activité, marchandises, chantier |
@@ -503,14 +526,14 @@ flowchart LR
 |---|---|---|
 | `TABLE` | Recherche dans une table à N dimensions (valeurs exactes, intervalles, défaut) | Prime RC de base selon catégorie d'usage, puissance fiscale et énergie (structure à aligner sur le tarif officiel ⚠️) |
 | `FORMULE` | Calcul par expression | `primeDommages = valeurVenale * tauxDommages` |
-| `COEFFICIENTS` | Facteurs conditionnels | Zone, usage, âge et ancienneté de permis du conducteur, stationnement, antivol, antécédents |
+| `COEFFICIENTS` | Facteurs conditionnels | Zone, usage, âge et ancienneté de permis du conducteur, stationnement, antivol |
 | `AJUSTEMENT` | Remises et majorations bornées par la délégation | Remise commerciale, fidélité, multi-contrats, flotte (demain) |
 | `PLANCHER` | Minimums réglementaires et commerciaux, appliqués **après** les remises | Tarif minimum RC ; prime minimale par garantie |
 | `DUREE` | Coefficients de court terme ou prorata | Table court terme : 1, 3, 6 mois |
 | `FRACTIONNEMENT` | Majoration et échéancier | Mensuel, trimestriel, semestriel |
 | `FRAIS` | Coût de police (accessoires), frais Carte Brune | Barème du pack juridictionnel |
 | `TAXES` | Taxes et contributions par catégorie fiscale | Taux datés du pack juridictionnel ⚠️ |
-| `ARRONDI` | Règles par devise | GNF et XOF sans décimale, pas d'arrondi paramétrable |
+| `ARRONDI` | Règles par devise, définies par le pack juridictionnel | GNF : total de la quittance arrondi à la centaine, écart porté sur une ligne d'arrondi (décision n°21) ; XOF : règle à fixer au P1 |
 
 **Décisions ✅**
 
@@ -518,14 +541,14 @@ flowchart LR
 - **Tables de décision** inspirées de DMN (politiques de résultat : première règle, règle unique, somme, priorité), éditées dans une grille de type tableur avec **import et export Excel** : les actuaires gardent leurs habitudes.
 - **Calcul par garantie puis agrégation** par formule, par objet et par contrat : prêt pour les contrats multi-objets.
 - **Reproductibilité** : chaque devis stocke l'identifiant de version du produit, l'empreinte du modèle tarifaire, la photographie des données d'entrée et le résultat. Un recalcul donne exactement le même montant, ce qui protège en cas d'audit ou de litige.
-- **Explicabilité** : la trace (arbre des étapes, valeurs intermédiaires, règles déclenchées) est exposée à l'écran et par l'API (`GET /api/v1/quotes/{id}/premium-breakdown`), avec une explication en français simple pour le client.
+- **Explicabilité** : la trace (arbre des étapes, valeurs intermédiaires, règles déclenchées) est exposée à l'écran et par l'API (`GET /api/v1/quotes/{id}/premium-breakdown`), avec une explication simple, en français ou en anglais, pour le client.
 - **Cotation manuelle** : en cas de renvoi (et demain pour les risques d'entreprise), un souscripteur habilité saisit une prime ou un ajustement, avec justification obligatoire et bornes de délégation.
-- **Bonus-malus et antécédents** : le moteur sait utiliser un historique de sinistralité ou un relevé d'information ; l'existence et les barèmes d'un système de réduction-majoration sont à confirmer par marché ⚠️.
+- **Pas de bonus-malus au P0** (décision n°10) : seule une remise commerciale simple, bornée par la délégation, est appliquée ; aucun relevé d'antécédents n'est demandé. Le moteur pourra intégrer plus tard un historique de sinistralité (étape `COEFFICIENTS`) sans refonte.
 - **Performance** : expressions compilées et tables en cache ; objectif inférieur à 150 ms par tarification côté serveur.
 
 **Tests et simulations**
 
-- **Jeux de tests obligatoires** : entrées et primes attendues par garantie, avec tolérance. Au démarrage, les « devis de référence » proviennent des tarifs papier actuels de l'assureur : la version numérique doit les retrouver à 100 %.
+- **Jeux de tests obligatoires** : entrées et primes attendues par garantie, avec tolérance. Tous les produits étant nouveaux (décision n°5), les « devis de référence » sont **générés à partir de la note technique** de l'actuaire (classeur de calcul indépendant de la plateforme, validé par la Direction Technique et l'assureur porteur) : la version configurée doit les retrouver à 100 %.
 - **Couverture** : chaque ligne de table et chaque règle doivent être atteintes par au moins un test.
 - **Tests de propriétés** : par exemple, la prime ne diminue pas quand la valeur assurée augmente.
 - **Non-régression** entre deux versions et **simulation d'impact** sur un échantillon du portefeuille (répartition des écarts de prime, effet sur le chiffre d'affaires) ; au-delà d'un seuil, un commentaire de la Direction Technique est obligatoire pour soumettre.
@@ -543,8 +566,12 @@ stateDiagram-v2
   CHANGES_REQUESTED --> SUBMITTED : nouvelle soumission (DT)
   SUBMITTED --> LEGALLY_APPROVED : visa juridique (DJ)
   SUBMITTED --> REJECTED : rejet motivé (DJ)
-  LEGALLY_APPROVED --> SCHEDULED : publication programmée (ADM)
-  LEGALLY_APPROVED --> PUBLISHED : publication immédiate (ADM)
+  LEGALLY_APPROVED --> CARRIER_APPROVED : visa de l’assureur porteur (AP)
+  LEGALLY_APPROVED --> CHANGES_REQUESTED : corrections demandées (AP)
+  LEGALLY_APPROVED --> SCHEDULED : publication programmée, sans porteur tiers (ADM)
+  LEGALLY_APPROVED --> PUBLISHED : publication immédiate, sans porteur tiers (ADM)
+  CARRIER_APPROVED --> SCHEDULED : publication programmée (ADM)
+  CARRIER_APPROVED --> PUBLISHED : publication immédiate (ADM)
   SCHEDULED --> PUBLISHED : date atteinte
   PUBLISHED --> SUSPENDED : suspension (ADM)
   SUSPENDED --> PUBLISHED : réactivation (ADM)
@@ -560,7 +587,8 @@ stateDiagram-v2
 | Soumettre | Direction Technique | Tous les contrôles automatiques du §4.5 au vert | Version figée en lecture seule, tâche créée pour la Direction Juridique, notification |
 | Demander des corrections | Direction Juridique | Au moins un commentaire bloquant | Retour en édition sur une copie, historique des échanges conservé |
 | Viser | Direction Juridique | Check-list juridictionnelle complète, toutes les clauses validées, modèles de documents validés | Visa signé (authentification forte), horodaté, rattaché à l'empreinte exacte de la version |
-| Publier | Administration globale | Visa valide et correspondant à l'empreinte ; conditions générales publiées ; preuve du dépôt auprès de l'autorité si la juridiction l'exige ⚠️ | Événement `product.version.published`, catalogue mis à jour, version visible des canaux choisis à la date d'effet |
+| Viser (assureur porteur) | Utilisateur habilité de l'assureur porteur, quand le produit est porté par un assureur tiers | Visa juridique obtenu ; note technique, résultats des tests et simulation d'impact joints | Visa signé et rattaché à l'empreinte de la version ; une demande de corrections renvoie la version en édition |
+| Publier | Administration globale | Visa juridique valide et correspondant à l'empreinte ; visa de l'assureur porteur si le produit est porté par un tiers ; conditions générales publiées ; preuve du dépôt auprès de l'autorité si la juridiction l'exige ⚠️ | Événement `product.version.published`, catalogue mis à jour, version visible des canaux choisis à la date d'effet |
 | Suspendre | Administration globale (souvent à la demande de la Direction Technique) | Motif obligatoire | Plus aucun nouveau devis ; politique paramétrable pour les devis déjà émis (honorés ou à re-tarifer) |
 | Retirer | Administration globale | Version de remplacement publiée ou fin de commercialisation décidée | Plus d'affaires nouvelles ; les contrats en cours restent gérés ; renouvellement selon la politique de migration |
 
@@ -581,11 +609,12 @@ stateDiagram-v2
 9. Commissions inférieures ou égales aux plafonds de la juridiction ⚠️.
 10. Jeux de tests au vert, couverture des tables et règles atteinte.
 11. Simulation d'impact effectuée pour toute nouvelle version d'un produit existant.
-12. Libellés présents dans toutes les langues déclarées du produit.
+12. Libellés, clauses et modèles de documents présents dans toutes les langues déclarées du produit (français et anglais au P0, décision n°14).
+13. Produit porté par un assureur tiers : assureur porteur et distributeur mentionnés dans tous les modèles de documents, produit couvert par la convention de délégation.
 
 ### 4.6 Produits de référence du P0 (Guinée)
 
-Contenu **indicatif**, à concevoir avec la Direction Technique à partir des produits et tarifs existants, puis à faire viser par la Direction Juridique.
+Tous les produits sont **nouveaux** (décision n°5) : aucun produit ni tarif existant n'est repris. Le contenu ci-dessous est **indicatif** ; il sera conçu par la Direction Technique avec un actuaire (étude de marché, hypothèses de sinistralité, note technique et tarif), visé par la Direction Juridique puis par l'assureur porteur. Les données de configuration et les devis de référence sont générés à partir de la note technique (§4.3).
 
 #### Auto particulier (véhicules de tourisme, usage promenade et affaires)
 
@@ -603,9 +632,9 @@ Contenu **indicatif**, à concevoir avec la Direction Technique à partir des pr
 | Personnes transportées | option | option | option |
 | Extension Carte Brune CEDEAO | option | option | option |
 
-- **Variables tarifaires** : catégorie d'usage, puissance fiscale, énergie, nombre de places, valeur à neuf et valeur vénale, âge du véhicule, zone (Conakry ou intérieur), âge et ancienneté de permis du conducteur, antécédents, durée (court terme), fractionnement.
+- **Variables tarifaires** : catégorie d'usage, puissance fiscale, énergie, nombre de places, valeur à neuf et valeur vénale, âge du véhicule, zone (Conakry ou intérieur), âge et ancienneté de permis du conducteur, durée (court terme), fractionnement ; pas d'antécédents au P0 (décision n°10).
 - **Éligibilité (exemples)** : conducteur majeur avec permis de catégorie B valide ; Tous Risques réservé aux véhicules de moins de N ans avec photos d'état ; vol au-delà d'une valeur seuil conditionné à un antivol.
-- **Pièces** : pièce d'identité du souscripteur ; carte grise (ou certificat d'immatriculation provisoire) ; permis du conducteur habituel ; photos du véhicule (quatre faces, tableau de bord, numéro de châssis) pour les formules avec dommages ; certificat de visite technique si la juridiction l'exige ⚠️ ; justificatif de valeur pour Tous Risques ; relevé d'antécédents si réduction demandée.
+- **Pièces** : pièce d'identité du souscripteur ; carte grise (ou certificat d'immatriculation provisoire) ; permis du conducteur habituel ; photos du véhicule (quatre faces, tableau de bord, numéro de châssis) pour les formules avec dommages ; certificat de visite technique si la juridiction l'exige ⚠️ ; justificatif de valeur pour Tous Risques.
 
 #### Deux et trois-roues
 
@@ -620,7 +649,8 @@ Contenu **indicatif**, à concevoir avec la Direction Technique à partir des pr
 | Assistance | option | option | option |
 
 - **Variables tarifaires** : catégorie d'usage réglementaire, cylindrée (tranches), zone, âge du conducteur, durée (le mensuel est fréquent), fractionnement.
-- **Spécificités** : tarification et règles propres au taxi-moto ; remise de groupe possible avec les groupements de conducteurs ; décision métier à prendre sur l'absence de permis de catégorie A ❓.
+- **Spécificités** : tarification et règles propres au taxi-moto ; remise de groupe possible avec les groupements de conducteurs.
+- **Taxi-moto dont le conducteur n'a pas de permis de catégorie A** (décision n°18) : acceptation avec surprime ou franchise spécifique (règle d'ajustement), contre un **engagement signé de régularisation sous 12 mois**. La plateforme suit l'engagement : relances avant l'échéance, dépôt du permis validé par l'IA documentaire, levée de la surprime ou de la franchise par avenant ; sans régularisation, le contrat n'est pas renouvelé. Les clauses applicables pendant la période de régularisation (exclusion « conduite sans permis », recours éventuel) sont rédigées par la Direction Juridique ⚠️.
 - **Pièces** : pièce d'identité, carte grise, permis, photos de l'engin et de la plaque, carte de membre d'un groupement (taxi-moto, si partenariat).
 
 #### Multirisque habitation
@@ -640,7 +670,7 @@ Contenu **indicatif**, à concevoir avec la Direction Technique à partir des pr
 | Assistance habitation | option | option | — |
 | Défense et recours | ✔ | ✔ | ✔ |
 
-- **Variables tarifaires** : statut de l'occupant, type de logement et matériaux (dur, semi-dur), toiture, nombre de pièces ou surface, capitaux (contenu déclaré ou forfait par pièce, bâtiment), zone et exposition aux inondations, protections (gardiennage, grilles, extincteur), antécédents.
+- **Variables tarifaires** : statut de l'occupant, type de logement et matériaux (dur, semi-dur), toiture, nombre de pièces ou surface, capitaux (contenu déclaré ou forfait par pièce, bâtiment), zone et exposition aux inondations, protections (gardiennage, grilles, extincteur).
 - **Pièces** : pièce d'identité ; justificatif d'occupation (bail, titre foncier, facture d'électricité ou d'eau récente, attestation de résidence ⚠️) ; photos de la façade et des pièces principales ; factures ou photos des objets de valeur.
 
 ### 4.7 Copilote IA pour la conception et la revue
@@ -660,7 +690,7 @@ Toutes les suggestions sont tracées (qui a accepté quoi). Cette assistance est
 4. Éditeur de questionnaire : glisser-déposer, conditions, aperçu mobile.
 5. Éditeur de tables tarifaires (grille de type tableur, import et export Excel) et éditeur de règles (expressions avec autocomplétion et tests en ligne).
 6. Simulateur de devis et résultats de tests ; simulation d'impact sur le portefeuille.
-7. Comparaison de versions ; revue juridique (commentaires, check-list, visa).
+7. Comparaison de versions ; revue juridique (commentaires, check-list, visa) ; visa de l'assureur porteur.
 8. Publication : programmation, canaux, réseaux, vérifications préalables.
 
 ---
@@ -712,11 +742,13 @@ sequenceDiagram
 | 7 | Émettre le devis | Envoi au client | Numéro, date de validité, PDF, lien de consultation, QR code ; envoi WhatsApp, SMS ou e-mail ; révisions numérotées |
 | 8 | Recueillir l'acceptation | Le client accepte | Remise des documents précontractuels, consentement par code à usage unique ou signature, chaque étape enregistrée dans le dossier de preuve |
 | 9 | Transmettre (courtier) | Choix de l'agent ou routage automatique | Dossier complet transmis, tâche chez l'agent, suivi des délais |
-| 10 | Encaisser | Demande de paiement ou encaissement en caisse | Demande mobile money, reçu de caisse, virement ; confirmation et rapprochement automatiques |
+| 10 | Encaisser | Demande de paiement ou encaissement en caisse | Demande mobile money sur le compte de l'assureur (ou du distributeur s'il agrège), reçu de caisse, virement, chèque ; carte bancaire et prélèvement au lot 2 ; confirmation et rapprochement automatiques |
 | 11 | Émettre le contrat | Validation finale | Numéro de police, conditions particulières, signatures, attestation, Carte Brune, quittance, envoi au client |
 | 12 | Mettre en gestion | — | Portefeuille, échéancier, renouvellement programmé, commissions, écritures comptables, cessions en réassurance, registres externes, garanties ouvertes aux sinistres |
 
 **Parcours express RC** (auto et moto) : questions minimales, trois pièces, paiement, attestation. Objectif : moins de 5 minutes pour un agent entraîné.
+
+**Souscription en ligne par le client** (décision n°13, lot 2) : le même parcours, sans intermédiaire, dans l'espace client. Seuls les produits et formules ouverts au canal direct par leur version sont proposés ; le client s'identifie par code à usage unique, envoie ses pièces (validées par l'IA), paie en ligne, signe et reçoit immédiatement ses documents. Un dossier qui sort des règles (renvoi, pièce douteuse) est confié à un agent souscripteur. Démarrage par le parcours express RC auto et moto, puis la MRH.
 
 ### 5.2 Cycle de vie du devis
 
@@ -759,10 +791,10 @@ stateDiagram-v2
 
 | Élément | Règle |
 |---|---|
-| Contenu du dossier | Devis accepté, déclaration signée, pièces et statut de validation, mandat, commentaires, preuve de paiement si le courtier a encaissé |
+| Contenu du dossier | Devis accepté, déclaration signée, pièces et statut de validation, mandat, commentaires, preuve de paiement si le courtier a encaissé (mandat d'encaissement) |
 | Choix du destinataire | Agent ou délégataire de la convention du courtier, routage automatique (zone, produit, charge) ou corbeille d'agence |
 | Statuts visibles par le courtier | Transmis, pris en charge, complément demandé, émis, refusé (avec motif) |
-| Délais | Délai cible de prise en charge (par exemple 24 heures ouvrées ❓), relance puis escalade au superviseur |
+| Délais | Prise en charge sous **72 heures** (décision n°20) : relance à mi-délai, escalade au superviseur à l'échéance |
 | Rémunération | Commission du courtier ; éventuels frais de gestion de l'agent émetteur selon la convention |
 | Responsabilités tracées | Devoir de conseil : courtier ; décision de souscription : agent ou assureur |
 
@@ -771,6 +803,8 @@ stateDiagram-v2
 - **Demande de paiement** : montant, devise, payeur, moyen, référence unique, expiration. États : créée, en attente (client notifié), confirmée, échouée, expirée, annulée. Remboursements par le même canal quand c'est possible.
 - **Prise d'effet** : règle du pack juridictionnel. Dans la zone CIMA, la garantie commence au plus tôt à l'horodatage du paiement confirmé ; aucune attestation n'est délivrée avant. Les délais dérogatoires (jusqu'à 60 jours pour certains risques) sont des paramètres par produit et segment. La règle guinéenne est à confirmer ⚠️.
 - **Mobile money** : intégration de l'API marchande de l'opérateur ou d'un agrégateur, notifications signées, interrogation de statut en secours, rapprochement quotidien automatique, traitement des paiements orphelins ou en double.
+- **Comptes marchands** (décision n°8) : chaque paiement est dirigé vers le compte de l'assureur qui porte le risque, ou vers le compte du distributeur quand il agrège les encaissements de plusieurs assureurs ; dans ce cas, la plateforme calcule les reversements dus à chaque assureur, produit les bordereaux et suit les délais de la convention. Le paiement au distributeur ou à un courtier mandaté vaut-il paiement à l'assureur pour la prise d'effet ? À confirmer ⚠️.
+- **Autres moyens** (décision n°19) : virement et chèque au lot 1 (rapprochement sur relevés bancaires ; pour le chèque, prise d'effet à réception ou à encaissement selon le pack ⚠️, traitement des impayés) ; au lot 2, carte bancaire par un prestataire de paiement (authentification 3-D Secure, aucune donnée de carte conservée par la plateforme), prélèvement sur compte bancaire ou portefeuille mobile pour les échéanciers, autres portefeuilles mobiles.
 - **Caisse agence** : session de caisse par agent, reçus numérotés, plafond d'encaissement, clôture journalière avec écarts justifiés, dépôt bancaire, validation par le superviseur.
 - **Garde-fous** : aucun marquage manuel « payé » sans preuve et double validation ; toute anomalie de rapprochement crée une tâche Finance.
 
@@ -786,7 +820,8 @@ stateDiagram-v2
 | Quittance, reçu, échéancier | Montants détaillés : prime nette, accessoires, taxes, contributions | Cachet électronique |
 
 - **Niveau de signature (P0)** : signature électronique simple par code à usage unique (SMS ou WhatsApp), complétée par un **dossier de preuve** : empreinte SHA-256 de chaque PDF, horodatage, identité vérifiée, appareil, adresse IP, géolocalisation si consentie, et cachet électronique de l'assureur (certificat X.509, format PAdES). Les documents sont produits au format PDF/A pour l'archivage.
-- **P1** : signature avancée ou qualifiée via un prestataire de services de confiance reconnu localement ⚠️.
+- **P1** (décision n°11) : signature qualifiée via un prestataire de services de confiance reconnu localement ⚠️.
+- **Langues et marques** : documents produits en français et en anglais (décision n°14) ; en cas de divergence, la version française fait foi ⚠️. Chaque document mentionne l'assureur porteur et l'intermédiaire, et porte la marque du locataire : SkyRocket, ou SkyRocket et l'assureur client dans l'offre SaaS (décision n°16).
 - **Repli papier** : impression, signature manuscrite, numérisation ; l'IA vérifie la présence des signatures.
 - Le dossier de preuve est conservé dans un stockage non modifiable (verrouillage d'objets) et répond aux exigences de traçabilité du règlement CIMA sur la vente numérique.
 
@@ -816,7 +851,7 @@ Le contrat est géré comme une **suite de transactions immuables**. Chaque tran
 | Affaire nouvelle | Émission depuis un devis | Quittance initiale, attestation |
 | Avenant | Changement de véhicule, d'adresse, de conducteur ; ajout ou retrait de garantie ; changement de formule ou de capital ; demain incorporation ou retrait d'un véhicule de flotte | Prime complémentaire ou ristourne, nouvelles conditions particulières, nouvelle attestation si nécessaire |
 | Suspension / remise en vigueur | Véhicule immobilisé, échéance impayée | Garantie suspendue puis rétablie, report éventuel de l'échéance |
-| Renouvellement | Échéance annuelle ou nouveau terme court | Nouvelle période, nouvelle quittance, bonus-malus éventuel |
+| Renouvellement | Échéance annuelle ou nouveau terme court | Nouvelle période, nouvelle quittance, remise commerciale revue |
 | Résiliation | À l'échéance, pour non-paiement, vente du véhicule, après sinistre, à la demande de l'assuré, pour aggravation refusée, décès | Ristourne éventuelle, courrier, révocation de l'attestation |
 | Annulation | Erreur d'émission avant effet, nullité | Annulation des écritures et des documents |
 | Duplicata | Attestation ou conditions particulières perdues | Nouveau document, traçabilité |
@@ -825,7 +860,7 @@ Les **avenants et résiliations** proposent toujours un mode **simulation** (imp
 
 ### 5.7 Renouvellements et relances
 
-- Génération d'une **proposition de renouvellement** N jours avant l'échéance (paramètre de produit) : re-tarification selon la politique de migration de version, mise à jour du bonus-malus éventuel, contrôle des pièces expirées (permis, visite technique).
+- Génération d'une **proposition de renouvellement** N jours avant l'échéance (paramètre de produit) : re-tarification selon la politique de migration de version, revue de la remise commerciale (pas de bonus-malus au P0), contrôle des pièces expirées (permis, visite technique) et des engagements de régularisation échus (taxi-moto sans permis de catégorie A).
 - **Relances** multicanal (WhatsApp, SMS, appel de l'agent) à J-30, J-7, J-1 et J+1 (paramétrables), avec lien de paiement.
 - **Contrat à tacite reconduction** : la quittance de renouvellement est émise ; sans paiement, la procédure de non-paiement du pack juridictionnel s'applique (mise en demeure, suspension, résiliation) ⚠️.
 - **Contrat temporaire** (court terme) : pas de reconduction automatique ; le paiement du nouveau terme crée la nouvelle période ; sinon le contrat passe à `EXPIRED` et la garantie cesse.
@@ -834,21 +869,23 @@ Les **avenants et résiliations** proposent toujours un mode **simulation** (imp
 ### 5.8 Quittancement, encaissements et commissions
 
 - **Quittance** : avis de prime (prime nette par garantie, accessoires, taxes, contributions). États : émise, partiellement payée, payée, annulée, remboursée. Lettrage des paiements sur les quittances.
-- **Moyens de paiement** : Orange Money (P0) ; autres portefeuilles mobiles de Guinée (P1) ; Wave, Orange Money, MTN, Moov et autres au Sénégal et en Côte d'Ivoire (P1) ; espèces en agence ; virement ; carte bancaire (P2) ; prélèvement récurrent sur portefeuille mobile si l'opérateur le permet (P1).
-- **Comptes des intermédiaires** : primes encaissées pour le compte de l'assureur, bordereaux de reversement, délais, relevés, compensation éventuelle avec les commissions selon la convention.
+- **Moyens de paiement** (décision n°19) : Orange Money, espèces en agence, virement et chèque (lot 1) ; carte bancaire, prélèvement et autres portefeuilles mobiles de Guinée (lot 2) ; Wave, Orange Money, MTN, Moov et autres au Sénégal et en Côte d'Ivoire (P1).
+- **Comptes des intermédiaires** : réservés aux courtiers titulaires d'un mandat d'encaissement (décision n°9) : primes encaissées pour le compte de l'assureur, bordereaux de reversement, délais, relevés, compensation éventuelle avec les commissions selon la convention, plafond d'encours et blocage des encaissements en cas de retard ; garantie financière éventuelle ⚠️.
+- **Reversements à l'assureur porteur** : primes encaissées par SkyRocket (agrégation) ou par les courtiers mandatés, nettes des commissions et frais de gestion prévus par la convention ; bordereaux de primes et de sinistres à la fréquence convenue ; rapprochement et suivi des retards.
 - **Commissions** : calculées à l'émission, acquises selon la règle de la convention (à l'émission ou à l'encaissement), reprises en cas d'annulation, bordereaux mensuels.
-- **Comptabilité** : schéma de comptabilisation paramétrable (primes émises, taxes collectées, commissions, encaissements, sinistres) exporté vers l'ERP de l'assureur. La comptabilité générale reste hors périmètre.
+- **Comptabilité** : schéma de comptabilisation paramétrable (primes émises, taxes collectées, commissions, encaissements, reversements, sinistres) exporté vers la comptabilité et l'ERP de SkyRocket et de l'assureur porteur (décision n°17 ; export de fichiers au lot 1, API au lot 2). La comptabilité générale reste hors périmètre.
 - **Devises** : montants toujours accompagnés de leur devise ; taux de change datés pour le reporting.
+- **Arrondi** (décision n°21) : en GNF, le total de chaque quittance (affaire nouvelle, avenant, ristourne, échéance) est arrondi à la centaine ; les lignes restent au franc près et l'écart figure sur une ligne d'arrondi distincte, hors assiette des taxes. Le mode d'arrondi et le traitement comptable de l'écart sont à valider par la Finance ⚠️.
 
 ### 5.9 Attestations et Carte Brune
 
 - **Attestation numérique** : PDF et QR code renvoyant vers une URL de vérification signée. La page publique affiche uniquement le strict nécessaire (valide, expirée ou annulée, plaque, période, assureur) ; révocation immédiate en cas d'annulation ou de résiliation.
-- **Stocks d'attestations physiques** (si le marché ou la réglementation l'exige ⚠️) : réception de lots numérotés, affectation aux agences et aux agents, consommation à l'émission (numéro saisi ou scanné), annulation et destruction avec procès-verbal, inventaires, alertes de rupture, rapprochement entre émissions et consommations pour détecter les attestations sans contrat.
-- **Intégrations** : plateforme nationale de l'attestation automobile là où elle existe (Côte d'Ivoire : plateforme de l'ASA-CI ; Sénégal et Guinée à confirmer ⚠️) et bureau national de la Carte Brune (version numérique annoncée pour janvier 2027), chacun derrière un adaptateur dédié.
+- **Attestations papier sécurisées et prénumérotées** (décision n°7) : réception de lots numérotés, affectation aux agences et aux agents, consommation à l'émission (numéro saisi ou scanné), annulation et destruction avec procès-verbal, inventaires, alertes de rupture, rapprochement entre émissions et consommations pour détecter les attestations sans contrat. Quand la plateforme imprime l'attestation papier, elle y ajoute le QR code de vérification.
+- **Intégrations** : plateforme nationale de l'attestation automobile (Guinée : raccordement décidé, décision n°7, existence, calendrier et API à confirmer ⚠️ ; Côte d'Ivoire : plateforme de l'ASA-CI ; Sénégal à confirmer ⚠️) et bureau national de la Carte Brune (version numérique annoncée pour janvier 2027), chacun derrière un adaptateur dédié. Tant que la plateforme guinéenne n'expose pas d'API, les attestations émises sont mises en file d'attente pour une transmission ultérieure.
 
 ### 5.10 Réclamations
 
-Exigées par le règlement CIMA sur la vente numérique et utiles partout : enregistrement multicanal, accusé de réception, délais de traitement, escalade, motifs normalisés, lien avec le contrat ou le sinistre, statistiques. Pilotage par la Direction Juridique ou la qualité. P0 : registre et circuit simple.
+Exigées par le règlement CIMA sur la vente numérique et utiles partout : enregistrement multicanal (dont l'espace client), accusé de réception, délai interne de traitement de **96 heures** (décision n°20, sous réserve de délais réglementaires plus courts ⚠️), escalade, motifs normalisés, lien avec le contrat ou le sinistre, statistiques. Pilotage par la Direction Juridique ou la qualité. P0 : registre et circuit simple.
 
 ### 5.11 Notifications au client
 
@@ -859,15 +896,17 @@ Exigées par le règlement CIMA sur la vente numérique et utiles partout : enre
 | Paiement demandé ou confirmé | Montant, référence, reçu |
 | Contrat émis | Conditions particulières, attestation, quittance |
 | Échéance proche | Montant du renouvellement, lien de paiement |
+| Engagement de régularisation à échéance | Rappel de l'engagement (permis de catégorie A), lien de dépôt du permis |
 | Sinistre enregistré | Numéro de dossier, prochaines étapes, pièces attendues |
 | Offre ou règlement de sinistre | Montant, moyen de paiement, acceptation |
 
-Modèles versionnés, validés par la Direction Juridique quand ils ont une portée contractuelle ; accusés de réception et de lecture conservés quand le canal les fournit.
+Modèles versionnés, en français et en anglais selon la langue choisie par le client, validés par la Direction Juridique quand ils ont une portée contractuelle ; accusés de réception et de lecture conservés quand le canal les fournit.
 
 ### 5.12 Écrans clés
 
 - **Souscription** : tableau de bord de l'intermédiaire (devis en cours, à relancer, transmis, renvois), fiche client, assistant de souscription en étapes, comparateur de formules, capture des pièces, récapitulatif avant acceptation, suivi du paiement, corbeille des dossiers transmis.
 - **Gestion** : fiche contrat (versions, transactions, documents, quittances, sinistres), assistant d'avenant avec simulation, renouvellements, caisse, stock d'attestations, commissions.
+- **Espace client** (décision n°13) : contrats, attestations, quittances et paiements, déclaration et suivi des sinistres, dépôt de pièces, réclamations ; souscription en ligne au lot 2 ; aux couleurs du locataire, en français ou en anglais.
 
 ---
 
@@ -875,7 +914,7 @@ Modèles versionnés, validés par la Direction Juridique quand ils ont une port
 
 ### 6.1 Déclaration (premier avis)
 
-- **Canaux** : agent ou courtier (back-office), client par lien sécurisé ou WhatsApp (assistant conversationnel en P1/P2), centre d'appels, agent IA via l'outil MCP de déclaration.
+- **Canaux** : agent ou courtier (back-office), client par l'espace client, un lien sécurisé ou WhatsApp (assistant conversationnel au P1), centre d'appels, agent IA via l'outil MCP de déclaration.
 - **Informations** : contrat (recherche par numéro, plaque ou téléphone), date, heure et lieu (GPS), circonstances (texte ou message vocal transcrit), nature (collision, vol, incendie, bris de glace, dégât des eaux, inondation, corporel…), tiers impliqués (véhicule, assureur, Carte Brune), victimes, référence du procès-verbal de police ou de gendarmerie, constat amiable s'il existe, photos et vidéos, témoins.
 
 ### 6.2 Vérification automatique de garantie
@@ -935,7 +974,7 @@ Experts agréés (missions, délais, rapports extraits automatiquement), garages
 
 - **Dommages matériels** : coût de réparation (devis ou facture), moins franchise et vétusté (barème du produit). Véhicule économiquement irréparable : valeur de remplacement à dire d'expert, moins épave et franchise.
 - **Habitation** : valeur à neuf ou vétusté selon le contrat ; règle proportionnelle en cas de sous-assurance ⚠️.
-- **Corporel automobile (zone CIMA)** : préjudices indemnisables du Livre II (frais, incapacités temporaire et permanente, souffrances endurées, préjudice esthétique, préjudice économique, préjudice moral des ayants droit…), tables de conversion des rentes, délais légaux d'offre. Un **calculateur paramétrable** est prévu en P1 ; au P0, ouverture, provision et suivi des échéances. Régime guinéen à paramétrer ⚠️.
+- **Corporel automobile** (décision n°12, lecture à confirmer ❓) : au lot 1, ouverture, provision, suivi des échéances et gestion simple des offres ; au lot 2, **calculateur paramétrable** (postes de préjudice, barèmes, tables de capitalisation des rentes, plafonds, délais d'offre), alimenté par les règles du régime guinéen ⚠️ ; au P1, paramètres du Livre II du Code CIMA pour le Sénégal et la Côte d'Ivoire (frais, incapacités temporaire et permanente, souffrances endurées, préjudice esthétique, préjudice économique, préjudice moral des ayants droit…, tables de conversion des rentes, délais légaux d'offre).
 - **Avant paiement** : quittance d'indemnité ou subrogative signée électroniquement, contrôle du bénéficiaire.
 
 ### 6.7 Délégations et contrôles
@@ -943,6 +982,7 @@ Experts agréés (missions, délais, rapports extraits automatiquement), garages
 - Plafonds de provision et de règlement par niveau de gestionnaire ; au-delà, validation par le niveau supérieur puis par un comité.
 - Double validation des paiements au-delà d'un seuil ; la personne qui crée un bénéficiaire ne valide pas le paiement.
 - Détection des factures en double, contrôle des bénéficiaires (identité, listes de sanctions pour les montants élevés).
+- **Gestion déléguée** : au-delà de la délégation de gestion accordée par l'assureur porteur, son accord est demandé par une tâche dédiée ; les bordereaux de sinistres (dossiers ouverts, provisions, règlements, recours) lui sont transmis à la fréquence prévue par la convention.
 
 ### 6.8 IA et lutte contre la fraude
 
@@ -953,7 +993,7 @@ Experts agréés (missions, délais, rapports extraits automatiquement), garages
 | Score de fraude explicable | P0 (règles), P2 (modèle) | Sinistre précoce, déclaration tardive, incohérence entre la localisation ou l'horodatage des photos et la déclaration, photos réutilisées (empreinte perceptuelle), mêmes garages, témoins ou experts récurrents |
 | Estimation préliminaire des dommages par photos | P1 | Indicative, jamais seule base de décision |
 | Rédaction assistée des courriers (offre, refus motivé) | P1 | Toujours relue et validée par le gestionnaire |
-| Déclaration conversationnelle sur WhatsApp | P1/P2 | Crée un dossier structuré et demande les pièces manquantes |
+| Déclaration conversationnelle sur WhatsApp | P1 | Crée un dossier structuré et demande les pièces manquantes |
 
 ### 6.9 Indicateurs
 
@@ -1003,7 +1043,7 @@ Corbeille du gestionnaire (priorités, échéances légales, alertes), déclarat
 | Photos du logement | MRH | Type de construction, toiture, protections visibles | Cohérence avec la déclaration |
 | Justificatif d'occupation (bail, titre foncier, facture d'électricité ou d'eau, attestation de résidence) | MRH | Nom, adresse, date | Nom cohérent, ancienneté maximale (par exemple 3 mois pour une facture) |
 | Facture d'achat, inventaire d'objets de valeur | Valeur assurée | Montant, date, vendeur, désignation | Cohérence avec les capitaux déclarés |
-| Relevé d'antécédents ou attestation de non-sinistralité | Réduction | Assureur, période, sinistres | Cohérence, authenticité |
+| Relevé d'antécédents ou attestation de non-sinistralité (non utilisé au P0, décision n°10) | Réduction (P1 et au-delà) | Assureur, période, sinistres | Cohérence, authenticité |
 | Pièces sinistres : procès-verbal, constat amiable, récépissé de plainte, devis et factures, rapport d'expertise, certificat médical, rapport des pompiers | Sinistres | Selon le document | Dates cohérentes avec la déclaration, montants, doublons de factures |
 | Selfie avec preuve de vie (optionnel, P1, fournisseur spécialisé) | Identité | Correspondance faciale, score de vivacité | Seuils du fournisseur, consentement explicite |
 
@@ -1054,7 +1094,7 @@ Les « agents » de la chaîne sont des **étapes spécialisées orchestrées pa
 | Cohérence | Compare les pièces entre elles et avec la déclaration ; le modèle n'intervient que pour départager un cas ambigu, avec justification |
 | Anti-fraude | Signale falsifications, doublons, réutilisations |
 | Décision | Applique la politique versionnée |
-| Remédiation | Rédige la consigne à l'utilisateur en français simple (langues locales en P2) |
+| Remédiation | Rédige la consigne à l'utilisateur en français ou en anglais simple (langues locales en P2) |
 
 **Exécution** : processus `docai-worker` (Java) déclenché par l'événement `document.uploaded` ; étapes idempotentes, reprises avec temporisation exponentielle, file des messages en échec, délais maximaux par étape, métriques par étape. Chaque décision enregistre les versions de modèle, de prompt, de schéma et de politique utilisées.
 
@@ -1077,7 +1117,7 @@ La concordance des noms est la première cause d'échec des contrôles d'identit
 
 ### 7.7 Revue humaine par exception
 
-Console dédiée : file priorisée selon le délai de service, image et champs extraits côte à côte avec surlignage des zones, valeurs corrigeables, résultats des contrôles, décision avec motif obligatoire. Les corrections alimentent le jeu d'évaluation. La revue peut être confiée aux agents habilités ou à une cellule centrale (§3.2).
+Console dédiée : file priorisée selon le délai de service (**72 heures** au plus, décision n°20, paramétrable par produit, par exemple plus court pour le parcours express RC), image et champs extraits côte à côte avec surlignage des zones, valeurs corrigeables, résultats des contrôles, décision avec motif obligatoire. Les corrections alimentent le jeu d'évaluation. La revue peut être confiée aux agents habilités ou à une cellule centrale (§3.2).
 
 ### 7.8 Évaluation continue
 
@@ -1090,8 +1130,8 @@ Console dédiée : file priorisée selon le délai de service, image et champs e
 
 - ✅ **Modèles Claude d'Anthropic**, appelés via le **SDK Java officiel** derrière un port `DocumentUnderstandingPort` remplaçable. Capacités utilisées : vision haute résolution, lecture de PDF, **sorties structurées garanties par schéma JSON**, coordonnées de zones en pixels (les PDF sont convertis en images par nos soins pour des coordonnées fiables), cache des instructions et schémas stables, **traitement par lots à coût réduit de 50 %** pour les traitements non urgents (re-validation du portefeuille, évaluations), gestion explicite des refus du modèle.
 - **Choix du modèle par étape = configuration** : un modèle rapide et économique pour la classification, un modèle plus capable pour l'extraction et les arbitrages, revus trimestriellement à l'aide des évaluations. Aucun identifiant de modèle n'est codé en dur.
-- **Transferts de données** : l'inférence a lieu hors d'Afrique (régions mondiales ou américaines). C'est un transfert transfrontalier de données personnelles qui exige un avis juridique et les formalités auprès des autorités (Guinée ⚠️, CDP au Sénégal, ARTCI en Côte d'Ivoire), un contrat de sous-traitance, la demande de non-conservation des données lorsque l'offre y est éligible, la minimisation (recadrage, masquage des champs inutiles) et la journalisation. **Repli** si l'autorité l'exige : OCR et modèles auto-hébergés pour les pièces les plus sensibles, au prix d'un taux d'automatisation plus faible. Les mêmes modèles sont aussi disponibles via les grandes plateformes cloud (AWS, Google Cloud, Microsoft), utile si l'assureur y a déjà un contrat.
-- **Coûts** : budget par dossier, suivi par tenant et par produit, alertes ; leviers : modèle économique pour les étapes simples, cache, traitements par lots, refus précoce des images de mauvaise qualité.
+- **Transferts de données** : l'inférence a lieu hors d'Afrique (régions mondiales ou américaines). La direction autorise l'usage de modèles hébergés hors du pays pour l'ensemble des pièces et des données (décision n°4). Cette décision ne dispense pas des obligations légales d'un transfert transfrontalier de données personnelles : formalités auprès des autorités (Guinée ⚠️, CDP au Sénégal, ARTCI en Côte d'Ivoire), contrat de sous-traitance, demande de non-conservation des données lorsque l'offre y est éligible, minimisation (recadrage, masquage des champs inutiles) et journalisation. Dans l'offre SaaS, chaque assureur client reste responsable de traitement : SkyRocket est son sous-traitant et le fournisseur de modèles un sous-traitant ultérieur autorisé par contrat. **Repli**, seulement si une autorité l'exige : OCR et modèles auto-hébergés pour les pièces les plus sensibles, au prix d'un taux d'automatisation plus faible. Les mêmes modèles sont aussi disponibles via les grandes plateformes cloud (AWS, Google Cloud, Microsoft), utile si l'assureur y a déjà un contrat.
+- **Coûts** : budget par dossier, suivi par locataire et par produit, alertes ; leviers : modèle économique pour les étapes simples, cache, traitements par lots, refus précoce des images de mauvaise qualité.
 
 ### 7.10 Gouvernance de l'IA
 
@@ -1107,12 +1147,13 @@ Registre des cas d'usage de l'IA, analyse d'impact sur la protection des donnée
 flowchart TB
   subgraph USERS["Utilisateurs"]
     U1["6 profils métier<br/>navigateur ou PWA"]
-    U2["Clients<br/>WhatsApp, SMS, lien"]
+    U2["Clients<br/>espace client, WhatsApp, SMS"]
     U3["Agents IA"]
   end
   subgraph FE["Frontend React · Module Federation"]
     SH["Shell"]
     MFE["Microfrontends<br/>product-studio, subscription, policy,<br/>claims, docai-review, admin, analytics"]
+    CP["Espace client<br/>customer-portal"]
   end
   GW["Passerelle d’entrée<br/>TLS, WAF, limitation de débit"]
   subgraph BE["Backend Java · Spring Boot"]
@@ -1126,16 +1167,17 @@ flowchart TB
   MQ["RabbitMQ<br/>CloudEvents"]
   PDF["Gotenberg<br/>PDF/A"]
   subgraph EXT["Services externes"]
-    PAY["Mobile money et banques"]
+    PAY["Mobile money,<br/>cartes et banques"]
     MSG["SMS, WhatsApp, e-mail"]
     LLM["API Claude"]
     REG["Attestations, Carte Brune"]
-    ERP["ERP comptable"]
+    ERP["Comptabilité, ERP,<br/>CRM, GED"]
   end
   U1 --> SH
   SH --> MFE
   MFE --> GW
-  U2 --> GW
+  U2 --> CP
+  CP --> GW
   U3 --> AGW
   GW --> CORE
   AGW --> CORE
@@ -1159,18 +1201,18 @@ flowchart TB
 
 | Module | Responsabilité | Événements publiés (exemples) |
 |---|---|---|
-| `org` | Tenants, entités, réseau, intermédiaires, conventions, utilisateurs, délégations | `intermediary.accredited`, `delegation.changed` |
+| `org` | Locataires, marques, entités, réseau, intermédiaires, conventions de distribution et de délégation, utilisateurs, délégations | `intermediary.accredited`, `delegation.changed`, `delegation_agreement.changed` |
 | `referential` | Pays, devises, géographie, marques et modèles, catégories, types de pièces, jours fériés, barèmes, packs juridictionnels | `jurisdiction.pack.published` |
 | `product` | Méta-modèle, versions, workflow, tests, publication, catalogue | `product.version.submitted`, `product.version.published`, `product.version.suspended` |
 | `rating` | Moteur de tarification et de règles (utilisé par `product` et `quote`) | — |
 | `party` | Personnes physiques et morales, contacts, adresses, KYC, consentements, dédoublonnage | `party.created`, `party.merged` |
 | `quote` | Devis, révisions, renvois, transmissions, acceptations | `quote.issued`, `quote.accepted`, `quote.transferred`, `quote.converted` |
-| `policy` | Contrats, transactions, versions bi-temporelles, renouvellements, résiliations | `policy.issued`, `policy.activated`, `policy.endorsed`, `policy.cancelled` |
-| `billing` | Quittances, paiements, caisse, rapprochement, commissions, comptes intermédiaires, export comptable | `payment.confirmed`, `invoice.paid`, `commission.computed` |
+| `policy` | Contrats, transactions, versions bi-temporelles, renouvellements, résiliations, engagements de l'assuré (régularisation) | `policy.issued`, `policy.activated`, `policy.endorsed`, `policy.cancelled` |
+| `billing` | Quittances, paiements, comptes marchands, caisse, rapprochement, commissions, mandats d'encaissement et comptes intermédiaires, reversements et bordereaux de primes, export comptable | `payment.confirmed`, `invoice.paid`, `commission.computed`, `remittance.due` |
 | `document` | Stockage, génération, signature, dossier de preuve, archivage | `document.uploaded`, `document.generated` |
 | `docai` | Résultats de l'intelligence documentaire (le traitement tourne dans `docai-worker`) | `document.validated`, `document.rejected`, `document.review_required` |
 | `attestation` | Stocks, numérotation, QR codes, registres externes, Carte Brune | `attestation.issued`, `attestation.revoked` |
-| `claims` | Sinistres, lignes, provisions, règlements, recours | `claim.declared`, `claim.reserved`, `claim.paid`, `claim.closed` |
+| `claims` | Sinistres, lignes, provisions, règlements, recours, calculateur du corporel, bordereaux de sinistres | `claim.declared`, `claim.reserved`, `claim.paid`, `claim.closed` |
 | `task` | Corbeilles, tâches humaines, délais, escalades (renvois, revue juridique, revue de pièces, validations de paiement) | `task.created`, `task.completed` |
 | `notification` | SMS, WhatsApp, e-mail, push ; modèles, préférences, accusés | — |
 | `complaint` | Réclamations | `complaint.received` |
@@ -1223,8 +1265,9 @@ Pas de moteur BPMN au P0 ✅ : les circuits humains (renvois, revue juridique, r
 | `mfe-docai-review` | Agents habilités, cellule de revue | Revue des pièces par exception |
 | `mfe-admin` | Administration globale | Organisations, utilisateurs, délégations, référentiels, packs, intégrations, agents IA, stocks d'attestations, audit |
 | `mfe-analytics` | Tous, selon le périmètre | Tableaux de bord |
+| `mfe-customer-portal` | Clients | Espace client et souscription en ligne (décision n°13) : application publique légère, chargée indépendamment du shell du back-office, aux couleurs du locataire |
 
-**Bibliothèques partagées** : `design-system` (composants accessibles et composants métier : montant avec devise, saisie de téléphone par pays, adresse avec GPS, capture de pièce, détail de prime, statuts, chronologie), `api-client` (généré depuis l'OpenAPI), `form-engine` (formulaires dynamiques depuis le JSON Schema et le schéma d'interface du produit), `auth`, `i18n`, `telemetry`.
+**Bibliothèques partagées** : `design-system` (thèmes par locataire pour la double marque, décision n°16 ; composants accessibles et composants métier : montant avec devise, saisie de téléphone par pays, adresse avec GPS, capture de pièce, détail de prime, statuts, chronologie), `api-client` (généré depuis l'OpenAPI), `form-engine` (formulaires dynamiques depuis le JSON Schema et le schéma d'interface du produit), `auth`, `i18n`, `telemetry`.
 
 | Besoin | Choix ✅ |
 |---|---|
@@ -1236,7 +1279,7 @@ Pas de moteur BPMN au P0 ✅ : les circuits humains (renvois, revue juridique, r
 | Formulaires | React Hook Form et moteur de formulaires dynamiques maison piloté par JSON Schema (validation Ajv) |
 | Design system | Radix UI et Tailwind CSS (approche « shadcn/ui ») ; TanStack Table pour les grilles |
 | Authentification | OIDC avec Keycloak (oidc-client-ts) |
-| Internationalisation | i18next ; formats GNF et XOF, dates, numéros de téléphone E.164 |
+| Internationalisation | i18next ; français et anglais dès le P0 (décision n°14) ; formats GNF et XOF, dates, numéros de téléphone E.164 |
 | Hors-ligne | Service worker, IndexedDB chiffrée pour les brouillons et les pièces en attente, synchronisation en arrière-plan |
 | Qualité | Vitest, Testing Library, Storybook avec régression visuelle, Playwright, axe, MSW (simulations générées depuis l'OpenAPI) |
 
@@ -1251,11 +1294,11 @@ Pas de moteur BPMN au P0 ✅ : les circuits humains (renvois, revue juridique, r
 - **Attributs souples** : JSONB validé par le schéma de la version de produit pour les objets de risque et les définitions de produits ; colonnes extraites et indexées pour les attributs recherchés (plaque, VIN, numéro de pièce).
 - **Contrats bi-temporels** : chaque version de contrat porte une période de validité métier et une date d'enregistrement ; les contraintes temporelles natives de PostgreSQL 18 (`WITHOUT OVERLAPS`) garantissent l'absence de chevauchement.
 - **Montants** : `numeric(19,4)` et code devise ; arrondis appliqués aux étapes définies par le pack.
-- **Multi-tenant** : colonne `tenant_id` et sécurité au niveau des lignes (RLS) ; filtrage par entité et par périmètre dans la couche applicative.
+- **Multi-locataire** : colonne `tenant_id` et sécurité au niveau des lignes (RLS), clés de chiffrement applicatif distinctes par locataire ; filtrage par entité et par périmètre dans la couche applicative ; tests automatisés d'isolation entre locataires.
 - **Audit** : table en ajout seul, chaque enregistrement contenant l'empreinte du précédent (chaînage) et des points de contrôle signés périodiquement : toute altération est détectable.
 - **Volumétrie** : partitionnement mensuel de l'audit, des événements, des notifications et des résultats d'IA.
 - **Extensions** : `pg_trgm`, `unaccent`, `fuzzystrmatch` (recherche approximative et phonétique), `pgcrypto`, `pgvector` (recherche sémantique de clauses), `pg_stat_statements`.
-- **Sauvegardes** : restauration à un instant donné (archivage continu des journaux de transactions) vers un second site ; tests de restauration mensuels ; RPO ≤ 15 min, RTO ≤ 4 h au P0.
+- **Sauvegardes et secours** : restauration à un instant donné (archivage continu des journaux de transactions) ; réplication continue vers le site de secours dans un cloud international (décision n°3) ; tests de restauration mensuels et exercice de bascule trimestriel ; RPO ≤ 15 min, RTO ≤ 4 h au P0, y compris en cas de perte du site principal.
 - **Rétention et confidentialité** : purges planifiées selon la politique de rétention, pseudonymisation pour l'analytique, jeux de données masqués pour les environnements hors production.
 - **Reporting** : réplique de lecture et schéma `reporting` (vues matérialisées), outil de BI open source en P1.
 
@@ -1265,35 +1308,43 @@ Chaque service externe est isolé derrière un adaptateur (port) avec simulateur
 
 | Domaine | P0 | P1 et au-delà | Mode dégradé |
 |---|---|---|---|
-| Mobile money | Orange Money Guinée (API marchande ou agrégateur) | Autres portefeuilles de Guinée ; Wave, Orange, MTN, Moov et autres au Sénégal et en Côte d'Ivoire | Caisse agence, lien de paiement différé |
+| Mobile money | Orange Money Guinée (API marchande ou agrégateur), comptes de l'assureur et du distributeur ; autres portefeuilles de Guinée au lot 2 | Wave, Orange, MTN, Moov et autres au Sénégal et en Côte d'Ivoire | Caisse agence, lien de paiement différé |
+| Cartes bancaires | Lot 2 : prestataire de paiement ou agrégateur (page de paiement hébergée, 3-D Secure) | — | Autres moyens de paiement |
+| Banques | Virement et chèque : import des relevés et rapprochement (lot 1) ; prélèvement (lot 2) | API bancaires quand elles existent | Rapprochement manuel contrôlé |
 | SMS | Agrégateur local ou API d'opérateur | Second fournisseur | Bascule automatique |
-| WhatsApp | API WhatsApp Business : modèles de notifications, envoi de documents | Conversations (assistant) | SMS |
+| WhatsApp | API WhatsApp Business : modèles de notifications, envoi de documents | Conversations (assistant, décision n°13) | SMS |
 | E-mail | Service transactionnel | — | — |
-| Signature | Code à usage unique et cachet électronique maison | Prestataire de confiance reconnu localement ⚠️ | Papier signé et numérisé |
+| Signature | Code à usage unique et cachet électronique maison | Signature qualifiée par un prestataire de confiance reconnu localement ⚠️ | Papier signé et numérisé |
 | Identité | Validation documentaire autonome (§7) | Fournisseur de vivacité et de correspondance faciale ; registres nationaux (RNPP en Guinée…) quand des APIs existeront | Revue humaine |
-| Attestations | Attestation numérique maison et stocks papier | Plateforme ASA-CI (Côte d'Ivoire), Sénégal et Guinée ⚠️ | File d'attente et reprise |
+| Attestations | Attestation numérique à QR code, stocks papier sécurisés, adaptateur de la plateforme nationale guinéenne (raccordement dès que son API est disponible ⚠️) | Plateforme ASA-CI (Côte d'Ivoire), Sénégal ⚠️ | File d'attente et reprise |
 | Carte Brune | Numérotation et stock | Bureau national, version numérique (2027) | Procédure papier |
-| Comptabilité | Export de fichiers d'écritures | API vers l'ERP | — |
+| Comptabilité et ERP | Export de fichiers d'écritures (lot 1) ; API vers l'ERP (lot 2) | — | Export de fichiers |
+| CRM | Lot 2 : synchronisation des clients, prospects, devis et contrats | — | Exports périodiques |
+| Gestion documentaire (GED) | Lot 1 : versement des documents émis et des pièces validées, avec leurs métadonnées | — | File d'attente et reprise |
 | Réassurance | Codes de traités | Bordereaux | — |
 | Géographie | OpenStreetMap, Plus Codes | Zonage inondation à partir de données publiques | Saisie manuelle |
 | IA | API Claude via le SDK Java | Autres fournisseurs via les mêmes ports | Revue humaine |
 
+Les logiciels de comptabilité, d'ERP, de CRM et de GED restent à identifier ❓ (§17.2) ; leurs adaptateurs suivent le même modèle (port, simulateur, disjoncteur).
+
 ### 8.8 Sécurité
 
-- **Identité** : Keycloak (OIDC, OAuth 2.1), un realm par tenant ou organisations Keycloak ; authentification forte obligatoire pour le back-office (TOTP ou WebAuthn, code SMS en secours) ; sessions courtes ; rattachement d'appareil possible pour les agents terrain.
+- **Identité** : Keycloak (OIDC, OAuth 2.1), un realm par locataire ou organisations Keycloak ; authentification forte obligatoire pour le back-office (TOTP ou WebAuthn, code SMS en secours) ; sessions courtes ; rattachement d'appareil possible pour les agents terrain.
 - **Autorisation** : rôles (Keycloak), attributs et délégations évalués par un service applicatif dont les décisions sont expliquées et testées.
 - **Protection des données** : TLS partout ; chiffrement des disques ; chiffrement applicatif des données sensibles (numéros de pièces, données médicales des sinistres corporels) avec des clés gérées dans Vault ou un KMS ; empreintes HMAC pour rechercher sur les numéros sans les déchiffrer.
 - **Secrets** : Vault (ou gestionnaire de secrets du cloud retenu), rotation.
 - **Sécurité applicative** : OWASP ASVS niveau 2 (niveau 3 pour les paiements), analyse statique et des dépendances, analyse dynamique en intégration continue, détection de secrets, SBOM, images signées, test d'intrusion externe avant la mise en production.
 - **APIs** : limitation de débit par client et par agent IA, pare-feu applicatif, validation stricte des schémas, tailles maximales, analyse antivirus des fichiers déposés, protection anti-automatisation des pages publiques (vérification d'attestation).
 - **Agents IA** : droits minimaux, approbation humaine des actions sensibles, quotas, journalisation complète, arrêt d'urgence par agent (§9).
+- **Locataires** : isolation stricte des données, des clés, des utilisateurs et des journaux ; accès de support de l'opérateur tracé, limité dans le temps et consenti (§3.6).
+- **Espace client** : connexion par code à usage unique (SMS ou WhatsApp) et appareil de confiance, protection anti-automatisation et limitation de débit ; paiement par carte sur une page hébergée par le prestataire, sans donnée de carte dans la plateforme.
 - **Supervision** : journaux centralisés, alertes (connexions anormales, exports massifs, changements de délégation, publications).
 - **Vie privée** : registre des traitements, analyses d'impact, gestion des consentements, droits des personnes (accès, rectification, effacement), procédure de notification des violations, délégué à la protection des données.
 
 ### 8.9 Infrastructure, déploiement et exploitation
 
 - **Conteneurs et Kubernetes** (managé ou sur site), Helm, déploiement GitOps (Argo CD), infrastructure décrite en code (OpenTofu ou Terraform).
-- **Hébergement** ❓ : (a) région cloud européenne, la plus simple ; (b) datacenter en Afrique de l'Ouest pour la souveraineté ; (c) hybride, avec données personnelles et pièces dans le pays et calcul ailleurs. L'architecture est portable dès le P0 ; le choix se fait en phase 0 après avis juridique (BCRG/DSA, autorité guinéenne de protection des données).
+- **Hébergement** (décision n°3) : site principal **local**, dans un datacenter en Guinée ou, si l'offre locale ne tient pas les exigences de disponibilité, dans la région ; **réplication continue vers un cloud international** (sauvegardes et environnement de secours prêt à démarrer, RPO ≤ 15 min, RTO ≤ 4 h). Critères de choix du datacenter en phase 0 : certification (Tier III visé), alimentation électrique doublée et autonomie, connectivité redondante, Kubernetes managé ou infrastructure prête à l'emploi, support local 24 h/24, coûts. Les formalités de transfert hors du pays (réplication et IA) suivent l'avis juridique ⚠️. Au Sénégal et en Côte d'Ivoire, même schéma si la réglementation impose un hébergement dans le pays ⚠️.
 - **Environnements** : développement (Docker Compose local), intégration, recette (données synthétiques), préproduction (données anonymisées), production, et **bac à sable public** pour les partenaires et les agents IA.
 - **Intégration et déploiement continus** (GitHub Actions) : compilation, tests, barrières qualité (couverture, règles Spectral, vérification des modules, sécurité), images, déploiement automatique en intégration, promotion contrôlée ensuite ; migrations de base rétrocompatibles (expansion puis contraction).
 - **Observabilité** : OpenTelemetry (traces, métriques, journaux) vers la pile Grafana (Tempo, Prometheus ou Mimir, Loki) ; tableaux de bord métier (devis par heure, part de décisions automatiques, succès des paiements) ; objectifs de niveau de service et alertes.
@@ -1308,7 +1359,7 @@ Chaque service externe est isolé derrière un adaptateur (port) avec simulateur
 
 Un agent IA, **sans documentation externe ni code spécifique**, doit pouvoir découvrir la plateforme, comprendre ce qu'elle sait faire, obtenir des droits limités, exécuter un parcours complet (par exemple du devis automobile jusqu'à l'émission) en respectant les règles métier et les délégations, puis expliquer à l'humain ce qu'il a fait.
 
-Les mêmes APIs servent les microfrontends, les partenaires et les agents IA : **il n'existe pas d'API « spéciale IA » moins contrôlée**.
+Les mêmes APIs servent les microfrontends, l'espace client, les partenaires et les agents IA : **il n'existe pas d'API « spéciale IA » moins contrôlée**.
 
 ### 9.2 Découverte
 
@@ -1538,6 +1589,7 @@ workflows:
 | Contrats | `GET /api/v1/policies/{id}`, `GET /api/v1/policies/{id}/versions?asOf=`, `POST …/{id}/endorsements` (avec `dryRun`), `POST …/{id}/cancellations`, `POST …/{id}/renewals`, `GET …/{id}/attestation` |
 | Vérification publique | `GET /verify/attestations/{id}` (page et JSON minimaux) |
 | Sinistres | `POST /api/v1/claims`, `POST /api/v1/claims/{id}/coverage-check`, `POST …/{id}/reserves`, `POST …/{id}/payments`, `POST …/{id}/recoveries`, `POST …/{id}/close` |
+| Distribution déléguée | `GET /api/v1/delegation-agreements/{id}`, `POST /api/v1/product-studio/products/{id}/versions/{v}/carrier-review/approve`, `GET /api/v1/bordereaux?type=premiums&period=`, `GET /api/v1/remittances` |
 | Tâches | `GET /api/v1/tasks?assignee=me`, `POST /api/v1/tasks/{id}/complete` |
 | Plateforme | `GET /api/v1/glossary`, `GET /api/v1/permissions/check`, `GET /api/v1/operations/{id}`, `POST /api/v1/webhook-subscriptions`, `GET /api/v1/approvals/{id}` |
 
@@ -1557,6 +1609,8 @@ workflows:
 ```mermaid
 erDiagram
   LEGAL_ENTITY ||--o{ PRODUCT : porte
+  LEGAL_ENTITY ||--o{ DELEGATION_AGREEMENT : "confie ou recoit"
+  DELEGATION_AGREEMENT ||--o{ BORDEREAU : "donne lieu a"
   PRODUCT ||--o{ PRODUCT_VERSION : versionne
   PRODUCT_VERSION ||--o{ PLAN : propose
   PLAN }o--o{ COVERAGE_DEF : compose
@@ -1598,18 +1652,18 @@ erDiagram
 
 | Schéma | Principales tables |
 |---|---|
-| `org` | `tenant`, `legal_entity`, `organization`, `intermediary`, `distribution_agreement`, `user_account`, `delegation` |
+| `org` | `tenant`, `brand_theme`, `legal_entity`, `organization`, `intermediary`, `distribution_agreement`, `delegation_agreement`, `user_account`, `delegation` |
 | `referential` | `country`, `currency`, `admin_division`, `vehicle_make`, `vehicle_model`, `usage_category`, `document_type`, `holiday`, `jurisdiction_pack` |
 | `product` | `product`, `product_version`, `plan`, `coverage_def`, `limit_def`, `deductible_def`, `clause`, `questionnaire`, `document_requirement`, `uw_rule`, `test_case`, `review_comment`, `approval` |
 | `rating` | `rating_model`, `rating_step`, `decision_table`, `decision_rule`, `compiled_model` |
-| `party` | `party`, `person`, `organization_party`, `identifier`, `contact`, `address`, `consent`, `kyc_check` |
+| `party` | `party`, `person`, `organization_party`, `identifier`, `contact`, `address`, `consent`, `kyc_check`, `portal_account` |
 | `quote` | `quote`, `quote_revision`, `risk_object`, `quote_coverage`, `rating_trace`, `referral`, `transfer`, `acceptance` |
-| `policy` | `policy`, `policy_term`, `policy_transaction`, `policy_version`, `coverage_instance`, `risk_share` |
-| `billing` | `invoice`, `invoice_line`, `payment_request`, `payment`, `payment_allocation`, `cash_session`, `commission_line`, `intermediary_account`, `accounting_entry` |
+| `policy` | `policy`, `policy_term`, `policy_transaction`, `policy_version`, `coverage_instance`, `risk_share`, `policy_commitment` |
+| `billing` | `invoice`, `invoice_line`, `payment_request`, `payment`, `payment_allocation`, `merchant_account`, `cash_session`, `commission_line`, `collection_mandate`, `intermediary_account`, `remittance`, `premium_bordereau`, `accounting_entry` |
 | `document` | `document`, `document_version`, `template`, `signature`, `evidence_package` |
 | `docai` | `analysis`, `extraction`, `document_check`, `decision`, `review` |
 | `attestation` | `attestation`, `attestation_stock_batch`, `stock_movement`, `carte_brune` |
-| `claims` | `claim`, `claim_party`, `exposure`, `reserve`, `claim_payment`, `recovery`, `expert_mission`, `catastrophe_event` |
+| `claims` | `claim`, `claim_party`, `exposure`, `reserve`, `claim_payment`, `recovery`, `expert_mission`, `catastrophe_event`, `injury_assessment`, `claims_bordereau` |
 | `task`, `notification`, `complaint` | Tâches, messages, réclamations |
 | `audit` | `audit_event` (partitionnée, chaînée), `checkpoint` |
 | `reporting` | Vues matérialisées et tables d'agrégats pour les tableaux de bord et les états réglementaires |
@@ -1650,18 +1704,20 @@ Un pack est **versionné et daté** comme un produit : la Direction Juridique es
 |---|---|
 | Régime | Code des assurances, loi L/2016/034/AN du 28 juillet 2016 |
 | Autorité | BCRG, Direction de la Supervision des Assurances |
-| Devise | GNF, sans décimale ; règle d'arrondi à définir ❓ |
+| Distribution déléguée | Statut de SkyRocket (agent général ou délégataire), agrément et contenu de la convention avec l'assureur porteur : à confirmer avec la DSA ⚠️ |
+| Devise | GNF, sans décimale ; total de chaque quittance arrondi à la centaine, écart sur une ligne d'arrondi (décision n°21) ; mode d'arrondi à confirmer ⚠️ |
 | Fuseau | UTC+0 |
 | Téléphone | +224, 9 chiffres |
+| Langues | Français et anglais (décision n°14) ; la version française des documents fait foi ⚠️ |
 | Prise d'effet et paiement | À confirmer ⚠️ (règle CIMA appliquée par défaut si l'avis juridique le valide) |
 | Tarif RC réglementé et catégories | À collecter auprès de la Direction Technique et des textes en vigueur ⚠️ |
 | Taxes et contributions | À collecter ⚠️ (aucun taux n'est présumé) |
-| Attestation | Format, sécurisation, éventuelle plateforme nationale : à confirmer ⚠️ |
+| Attestation | Papier sécurisé prénuméroté, numérique à QR code et plateforme nationale (décision n°7) ; modèle réglementaire, sécurisation et API de la plateforme à confirmer ⚠️ |
 | Carte Brune | Bureau national guinéen : modalités à confirmer ⚠️ |
-| Protection des données | Loi L/2016/037/AN, décret D/2025/053 ; autorité compétente et formalités à confirmer ⚠️ |
+| Protection des données | Loi L/2016/037/AN, décret D/2025/053 ; transferts hors du pays autorisés par la direction pour l'IA et la réplication (décisions n°3 et n°4) ; autorité compétente et formalités à confirmer ⚠️ |
 | Pièces d'identité | CNI biométrique (et anciennes générations), passeport, carte d'électeur avec NPI (acceptabilité à confirmer ⚠️), titres de séjour |
 | Découpage administratif | Régions, préfectures, sous-préfectures, communes ; communes de Conakry |
-| Paiement | Orange Money au P0 ; autres portefeuilles au P1 |
+| Paiement | Orange Money, espèces, virement, chèque (lot 1) ; carte bancaire, prélèvement, autres portefeuilles (lot 2) |
 
 Extrait de configuration (structure ; les valeurs marquées `TODO` seront saisies après validation) :
 
@@ -1670,8 +1726,9 @@ jurisdiction: GN
 version: "2027.1"
 effectiveFrom: 2027-09-01
 legalRegime: GN_CODE_ASSURANCES_2016
-currency: { code: GNF, decimals: 0, rounding: TODO }
+currency: { code: GNF, decimals: 0, rounding: { increment: 100, scope: INVOICE_TOTAL, mode: HALF_UP } }   # décision n°21 ; mode à confirmer ⚠️
 timezone: UTC
+languages: [fr, en]                       # décision n°14 ; le français fait foi ⚠️
 phone: { countryCode: "+224", nationalLength: 9 }
 coverEffect:
   requiresPaymentBeforeEffect: TODO        # ⚠️ avis juridique
@@ -1687,11 +1744,14 @@ policyFees:
 mandatoryCoverages:
   AUTOMOBILE: [RC]
   DEUX_TROIS_ROUES: [RC]
+attestation:
+  formats: [SECURE_PREPRINTED_PAPER, DIGITAL_QR]   # décision n°7
+  nationalPlatform: TODO                  # ⚠️ existence et API
 digitalSales:
   evidenceSteps: [CONSENT, PRECONTRACTUAL_DOCS, ACCEPTANCE, SUBSCRIPTION_CONFIRMATION]
 dataProtection:
   law: "L/2016/037/AN"
-  crossBorderTransfer: TODO               # ⚠️ formalités
+  crossBorderTransfer: { allowed: true, formalities: TODO }   # décisions n°3 et n°4 ; ⚠️ formalités
 ```
 
 ### 11.4 Packs Sénégal et Côte d'Ivoire (P1)
@@ -1699,6 +1759,7 @@ dataProtection:
 | Élément | Sénégal | Côte d'Ivoire |
 |---|---|---|
 | Régime | Code CIMA | Code CIMA |
+| Assureurs partenaires | Porteurs de risque pour SkyRocket ou clients SaaS (décision n°2, rôle à préciser) | Idem |
 | Prise d'effet | Article 13 (paiement préalable, délais dérogatoires encadrés) | Idem |
 | Vente numérique | Règlement CIMA de 2024 | Idem |
 | Tarif RC | Tarif minimum CIMA et catégories ⚠️ | Idem, tarif minimum rappelé par l'ASA-CI ⚠️ |
@@ -1722,13 +1783,15 @@ Marques et modèles de véhicules (avec genre et puissance usuelle), catégories
 | Performance API | Lectures : 95e centile < 300 ms ; tarification : < 500 ms de bout en bout ; émission d'un contrat (hors paiement) : < 5 s |
 | IA documentaire | Décision par pièce : 95e centile < 60 s (cible) |
 | Frontend | Shell interactif en moins de 3 s sur un réseau 3G correct et un téléphone d'entrée de gamme ; budgets de poids du §8.5 |
-| Capacité (hypothèses ❓) | Environ 500 utilisateurs du back-office, 50 000 contrats et 200 000 pièces par an au P0 ; croissance d'un facteur 10 sans refonte |
+| Capacité (décision n°22) | Environ 500 utilisateurs du back-office, 50 000 contrats et 200 000 pièces par an au P0 (hypothèses confirmées) ; croissance d'un facteur 10 sans refonte |
 | Hors-ligne | Brouillons de devis et capture de pièces sans réseau, synchronisation automatique |
 | Sécurité | OWASP ASVS niveau 2 (niveau 3 pour les paiements), authentification forte du back-office, chiffrement en transit et au repos |
-| Données | RPO ≤ 15 min, RTO ≤ 4 h ; rétention conforme aux packs |
+| Données | RPO ≤ 15 min, RTO ≤ 4 h, y compris en cas de perte du site principal (bascule vers le cloud international) ; rétention conforme aux packs |
 | Auditabilité | 100 % des actions métier journalisées dans l'audit chaîné ; tarification reproductible à l'identique |
-| Accessibilité | WCAG 2.2 niveau AA ; français simple et clair |
-| Internationalisation | Français au P0 ; architecture prête pour l'anglais et les langues locales (contenus destinés aux clients) |
+| Accessibilité | WCAG 2.2 niveau AA ; français et anglais simples et clairs |
+| Isolation des locataires | Aucune donnée d'un locataire accessible à un autre ; tests automatisés d'isolation à chaque livraison |
+| Délais de service internes | Prise en charge des dossiers transmis par les courtiers et revue humaine des pièces : 72 h ; réclamations : 96 h (décision n°20) ; alertes et tableaux de bord de respect des délais |
+| Internationalisation | Français et anglais au P0 (décision n°14) : écrans, notifications, documents ; messages vocaux en langues locales au P2 |
 | Observabilité | Traces distribuées, objectifs de niveau de service et alertes sur les parcours critiques |
 | Portabilité | Kubernetes standard ; aucun service propriétaire d'un cloud sans abstraction |
 | Coûts | Budget d'IA par dossier et suivi FinOps mensuel |
@@ -1750,14 +1813,16 @@ Marques et modèles de véhicules (avec genre et puissance usuelle), catégories
 
 **Tests propres à l'assurance**
 
-- Non-régression tarifaire sur les devis de référence ; tests des règles et des tables ; tests de propriétés.
+- Non-régression tarifaire sur les devis de référence générés à partir des notes techniques (§4.3) ; tests des règles et des tables ; tests de propriétés.
 - Documents générés : comparaison du texte et comparaison visuelle des PDF.
 - Calendrier : horloge injectable pour simuler expirations, échéances, renouvellements et délais légaux.
 - Bi-temporalité : avenants rétroactifs, sinistres pendant une suspension, annulations.
+- Locataires : tests automatisés de non-fuite de données entre locataires et de respect des marques.
+- Bilinguisme : complétude des traductions, mise en page des documents anglais, revue juridique des modèles traduits.
 - IA : évaluations des pièces (§7.8), évaluation agentique (§9.12), exercices d'attaque (documents falsifiés, injection de consignes dans les images).
-- Recette métier avec la Direction Technique, la Direction Juridique, des agents, des courtiers et des gestionnaires sinistres ; pilote terrain à Conakry.
+- Recette métier avec la Direction Technique, la Direction Juridique, l'assureur porteur, des agents, des courtiers, des gestionnaires sinistres et des clients (espace client) ; pilote terrain à Conakry.
 
-**Définition de « terminé »** : code relu ; tests au vert ; contrat OpenAPI et exemples à jour, règles Spectral au vert ; événements documentés ; actions métier journalisées ; autorisations testées ; accessibilité vérifiée ; textes en français relus ; métriques et traces en place ; démonstration validée par le responsable produit.
+**Définition de « terminé »** : code relu ; tests au vert ; contrat OpenAPI et exemples à jour, règles Spectral au vert ; événements documentés ; actions métier journalisées ; autorisations testées ; accessibilité vérifiée ; textes en français et en anglais relus ; métriques et traces en place ; démonstration validée par le responsable produit.
 
 ---
 
@@ -1801,7 +1866,8 @@ skyrocketinsurance/
 │   │   ├── mfe-claims/
 │   │   ├── mfe-docai-review/
 │   │   ├── mfe-admin/
-│   │   └── mfe-analytics/
+│   │   ├── mfe-analytics/
+│   │   └── mfe-customer-portal/   ← espace client et souscription en ligne
 │   └── packages/
 │       ├── design-system/
 │       ├── api-client/
@@ -1832,19 +1898,21 @@ skyrocketinsurance/
 
 - **Tranches verticales** : chaque phase livre des parcours utilisables de bout en bout (écran, API, données, tests), démontrés toutes les deux semaines.
 - **Chevauchement maîtrisé** : la souscription démarre dès que le catalogue sait publier un premier produit, et les sinistres dès qu'un contrat peut être émis.
-- **Démarches longues lancées dès la phase 0** : comptes marchands et accès API Orange Money, compte WhatsApp Business vérifié, noms d'expéditeur SMS, avis juridiques, collecte des tarifs et des pièces d'exemple.
-- **Hypothèse de calendrier** : GO le 11 janvier 2027 (S1 = semaine du 11 janvier), quatre équipes. Les dates se décalent d'autant si le GO est donné plus tard.
+- **Démarches longues lancées dès la phase 0** : convention de délégation avec l'assureur porteur et statut de SkyRocket auprès de la DSA ; comptes marchands et accès API Orange Money (assureur porteur et SkyRocket) ; prestataire de paiement par carte ; compte WhatsApp Business vérifié, noms d'expéditeur SMS ; choix du datacenter local et du cloud de secours ; avis juridiques ; conception actuarielle des nouveaux produits ; collecte de pièces d'exemple.
+- **Hypothèse de calendrier** : GO le 11 janvier 2027 (S1 = semaine du 11 janvier), quatre équipes (décision n°15). Les dates se décalent d'autant si le GO est donné plus tard.
+- **P0 en deux lots** : les décisions de décembre 2026 élargissent le P0 (espace client et souscription en ligne, bilinguisme, intégrations, moyens de paiement, calculateur du corporel, distribution déléguée). Pour tenir la mise en production environ 9 mois après le GO, le **lot 1** porte tout ce qu'exigent la distribution par le réseau et la gestion des sinistres ; le **lot 2** suit environ 8 semaines plus tard. Une cinquième équipe permettrait de tout livrer au lot 1 (choix à faire ❓, §15.4).
 
 ### 15.2 Phases, livrables et critères de sortie
 
 | Phase | Semaines | Livrables principaux | Critères de sortie |
 |---|---|---|---|
-| **0 — Cadrage et fondations** | S1–S4 | Décisions bloquantes du §17 ; avis juridiques (régime guinéen de prise d'effet, attestation, taxes, données et transfert hors du pays, signature électronique) ; démarches Orange Money, WhatsApp et SMS lancées ; ateliers terrain avec des agents, des courtiers et des gestionnaires à Conakry ; collecte des produits, tarifs, conditions générales et d'un échantillon de pièces anonymisées ; monorepo, intégration continue, environnements, Keycloak ; squelette de bout en bout (shell → microfrontend → API → base) ; premières ADR ; règles d'API et Spectral ; amorce du design system | Décisions bloquantes prises ; squelette déployé en recette ; carnet de produit du P0 priorisé et estimé ; avis juridiques reçus ou datés |
-| **1 — Socle et usine à produits** | S5–S14 | Organisations, utilisateurs, rôles et délégations ; référentiels ; méta-modèle produit ; moteur de tarification CEL et tables de décision (import et export Excel) ; tests et simulations ; circuit Direction Technique → Direction Juridique → Administration ; Product Studio ; pack Guinée v0 ; audit chaîné ; corbeille de tâches ; découverte des APIs (`api-catalog`, `llms.txt`, OpenAPI) | Les trois produits de référence (Auto, Deux et trois-roues, MRH) configurés avec les tarifs réels, retrouvant 100 % des devis de référence, et publiés en recette après visas DT et DJ ; tarification par API en simulation |
-| **2 — Souscription de bout en bout** | S11–S24 | Clients et KYC ; devis et révisions ; questionnaire dynamique ; transmission courtier → agent ; pièces et IA documentaire v1 (identité, permis, carte grise, photos) ; console de revue ; paiement Orange Money et caisse agence ; émission (contrat, conditions particulières, quittance, attestation à QR code) ; acceptation par code à usage unique et dossier de preuve ; SMS et WhatsApp ; parcours mobile avec brouillons hors-ligne ; serveur MCP (outils `read` et `low`) ; workflows Arazzo | Souscription complète en recette, du besoin au contrat émis, paiement en bac à sable Orange Money ; IA documentaire ≥ 60 % de décisions automatiques et < 1 % de faux acceptés sur le jeu d'évaluation ; évaluation agentique ≥ 90 % |
-| **3 — Gestion des contrats et sinistres** | S21–S32 | Avenants, suspensions, résiliations, remises en vigueur ; renouvellements et relances ; quittancement, encaissements, commissions et export comptable ; stocks d'attestations ; réclamations ; déclaration de sinistre, vérification de garantie, provisions, expertise, règlements, recours simples ; tableaux de bord | Cycle de vie complet testé avec voyage dans le temps (renouvellement, résiliation pour non-paiement, sinistre sur avenant rétroactif) ; export comptable validé par la finance |
-| **4 — Durcissement, pilote et généralisation** | S30–S39 | Tests de charge et d'endurance ; test d'intrusion externe ; exercice de restauration ; objectifs de niveau de service et alertes ; procédures d'exploitation ; formation de tous les profils ; reprise du portefeuille existant si nécessaire ; pilote à Conakry (par exemple deux agences et trois courtiers pendant quatre semaines) ; décision de généralisation | Aucune anomalie critique ou majeure ouverte ; objectifs de service tenus pendant deux semaines de pilote ; restauration réussie ; constats du test d'intrusion corrigés ; visa juridique ; personnes formées ; **mise en production en Guinée** |
-| **5 — Sénégal et Côte d'Ivoire** | ≈ 20 semaines après la mise en production (préparation juridique pendant les phases 3 et 4) | Packs CIMA (article 13, règlement de 2024 sur la vente numérique, tarif minimum RC, corporel) ; XOF ; Wave, MTN MoMo, Moov Money ; plateforme d'attestation de l'ASA-CI ; Carte Brune par bureau national ; calculateur du corporel (Livre II) ; pièces sénégalaises et ivoiriennes dans l'IA documentaire ; formalités CDP et ARTCI ; outils MCP `high` et `critical` avec approbations | Premiers contrats émis à Dakar et à Abidjan |
+| **0 — Cadrage et fondations** | S1–S4 | Points du §17.2 tranchés ; convention de délégation avec l'assureur porteur ; avis juridiques (statut de SkyRocket, régime guinéen de prise d'effet, attestation, taxes, formalités de transfert hors du pays, signature électronique) ; démarches Orange Money, WhatsApp et SMS lancées ; ateliers terrain avec des agents, des courtiers et des gestionnaires à Conakry ; lancement de la conception actuarielle des nouveaux produits (étude de marché, notes techniques) ; collecte d'un échantillon de pièces anonymisées ; choix du datacenter local et du cloud de secours ; inventaire des systèmes à intégrer ; monorepo, intégration continue, environnements, Keycloak ; squelette de bout en bout (shell → microfrontend → API → base) ; premières ADR ; règles d'API et Spectral ; amorce du design system | Points du §17.2 tranchés ; convention de délégation signée ou datée ; squelette déployé en recette ; carnet de produit du P0 priorisé, estimé et réparti entre les deux lots ; avis juridiques reçus ou datés |
+| **1 — Socle et usine à produits** | S5–S14 | Locataires, marques, organisations, utilisateurs, rôles, délégations et convention de délégation ; référentiels ; méta-modèle produit ; moteur de tarification CEL et tables de décision (import et export Excel) ; tests et simulations ; circuit Direction Technique → Direction Juridique → assureur porteur → Administration ; Product Studio ; pack Guinée v0 ; audit chaîné ; corbeille de tâches ; découverte des APIs (`api-catalog`, `llms.txt`, OpenAPI) | Les trois nouveaux produits (Auto, Deux et trois-roues, MRH) configurés selon leurs notes techniques, retrouvant 100 % des devis de référence générés, et publiés en recette après les visas de la DT, de la DJ et de l'assureur porteur ; tarification par API en simulation |
+| **2 — Souscription de bout en bout** | S11–S24 | Clients et KYC ; devis et révisions ; questionnaire dynamique ; transmission courtier → agent ; pièces et IA documentaire v1 (identité, permis, carte grise, photos) ; console de revue ; paiement Orange Money (comptes de l'assureur et du distributeur), caisse agence, virement et chèque ; émission (contrat, conditions particulières, quittance, attestation à QR code ou sur papier sécurisé) ; acceptation par code à usage unique et dossier de preuve ; SMS et WhatsApp ; espace client (contrats, attestations, paiements, pièces) ; écrans, notifications et documents en français et en anglais ; parcours mobile avec brouillons hors-ligne ; serveur MCP (outils `read` et `low`) ; workflows Arazzo | Souscription complète en recette, du besoin au contrat émis, paiement en bac à sable Orange Money ; IA documentaire ≥ 60 % de décisions automatiques et < 1 % de faux acceptés sur le jeu d'évaluation ; évaluation agentique ≥ 90 % |
+| **3 — Gestion des contrats et sinistres** | S21–S32 | Avenants, suspensions, résiliations, remises en vigueur ; renouvellements et relances ; quittancement, encaissements, commissions, mandats d'encaissement des courtiers, reversements et bordereaux de l'assureur porteur, export comptable et versement en GED ; stocks d'attestations ; réclamations ; déclaration de sinistre, vérification de garantie, provisions, expertise, règlements, recours simples, gestion simple du corporel ; tableaux de bord | Cycle de vie complet testé avec voyage dans le temps (renouvellement, résiliation pour non-paiement, sinistre sur avenant rétroactif) ; export comptable et bordereaux validés par la finance et par l'assureur porteur |
+| **4 — Durcissement, pilote et généralisation** | S30–S39 | Tests de charge et d'endurance ; test d'intrusion externe ; exercices de restauration et de bascule vers le cloud de secours ; objectifs de niveau de service et alertes ; procédures d'exploitation ; formation de tous les profils ; pilote à Conakry (par exemple deux agences et trois courtiers pendant quatre semaines) ; décision de généralisation | Aucune anomalie critique ou majeure ouverte ; objectifs de service tenus pendant deux semaines de pilote ; restauration et bascule réussies ; constats du test d'intrusion corrigés ; visa juridique ; personnes formées ; **mise en production en Guinée (lot 1)** |
+| **Lot 2 du P0** | S33–S47 (mise en production début décembre 2027) | Souscription en ligne par le client (parcours express RC, puis MRH) ; calculateur du corporel ; carte bancaire, prélèvement et autres portefeuilles mobiles ; intégrations ERP et CRM ; plateforme nationale d'attestation si son API est disponible | Mêmes exigences de qualité qu'au lot 1 ; premiers contrats souscrits en ligne ; premiers paiements par carte |
+| **5 — Sénégal et Côte d'Ivoire** | ≈ 24 semaines après le lot 1, en partie en parallèle du lot 2 (préparation juridique pendant les phases 3 et 4) | Conventions avec les assureurs partenaires (porteurs ou clients SaaS) ; packs CIMA (article 13, règlement de 2024 sur la vente numérique, tarif minimum RC, corporel) ; XOF ; Wave, MTN MoMo, Moov Money ; plateforme d'attestation de l'ASA-CI ; Carte Brune par bureau national ; paramètres du Livre II dans le calculateur du corporel ; pièces sénégalaises et ivoiriennes dans l'IA documentaire ; formalités CDP et ARTCI ; outils MCP `high` et `critical` avec approbations | Premiers contrats émis à Dakar et à Abidjan |
 | **6 — IARD Entreprises** | À planifier | Flottes automobiles, multirisque professionnelle, RC générale, bris de machine, marchandises transportées ; multi-sites ; visites de risque ; cotation et appels d'offres des courtiers ; écrans de coassurance et de réassurance | Premier contrat flotte et premier contrat multirisque professionnelle émis |
 
 ### 15.3 Calendrier indicatif
@@ -1861,25 +1929,27 @@ gantt
   Phase 2 Souscription de bout en bout :p2, 2027-03-22, 14w
   Phase 3 Contrats et sinistres        :p3, 2027-05-31, 12w
   Phase 4 Durcissement et pilote       :p4, 2027-08-02, 10w
-  Mise en production Guinée            :milestone, golive, after p4, 0d
+  Mise en production lot 1             :milestone, golive, after p4, 0d
+  Lot 2 du P0                          :l2, 2027-08-23, 15w
+  Mise en production lot 2             :milestone, golive2, after l2, 0d
   section Extension
-  Phase 5 Sénégal et Côte d’Ivoire     :p5, after p4, 20w
+  Phase 5 Sénégal et Côte d’Ivoire     :p5, after p4, 24w
   Phase 6 IARD Entreprises (indicatif) :p6, after p5, 24w
 ```
 
-Mise en production en Guinée visée vers la **mi-octobre 2027** (environ 9 mois après le GO), Sénégal et Côte d'Ivoire au **premier trimestre 2028**.
+Mise en production en Guinée visée vers la **mi-octobre 2027** pour le lot 1 (environ 9 mois après le GO) et **début décembre 2027** pour le lot 2 ; Sénégal et Côte d'Ivoire vers la **fin du premier trimestre 2028**.
 
 ### 15.4 Équipe proposée
 
 | Équipe | Périmètre | Composition indicative |
 |---|---|---|
-| **Produit** | Usine à produits, tarification, packs juridictionnels | Responsable produit, référent technique, 3 développeurs backend, 2 frontend, 1 testeur ; un analyste tarifaire de la Direction Technique associé |
-| **Distribution** | Clients, devis, transmission, pièces, paiements, émission | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur, 1 designer UX |
-| **Gestion et Sinistres** | Contrats, quittancement, commissions, sinistres, réclamations | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur |
-| **Plateforme et IA** | Infrastructure, sécurité, identités, observabilité, IA documentaire, passerelle agents et MCP | Référent technique, 2 ingénieurs plateforme, 2 ingénieurs IA, 1 backend |
+| **Produit** | Usine à produits, tarification, packs juridictionnels, visa de l'assureur porteur, contenus bilingues | Responsable produit, référent technique, 3 développeurs backend, 2 frontend, 1 testeur ; un analyste tarifaire de la Direction Technique associé |
+| **Distribution** | Clients, devis, transmission, pièces, paiements (tous moyens), émission, espace client et souscription en ligne | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur, 1 designer UX |
+| **Gestion et Sinistres** | Contrats, quittancement, commissions, mandats d'encaissement, reversements et bordereaux de l'assureur porteur, sinistres et calculateur du corporel, réclamations | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur |
+| **Plateforme et IA** | Infrastructure (site local et secours dans le cloud), sécurité, identités, multi-locataire et marques, observabilité, IA documentaire, passerelle agents et MCP, intégrations (comptabilité, ERP, CRM, GED) | Référent technique, 2 ingénieurs plateforme, 2 ingénieurs IA, 1 backend |
 | **Transverse** | Cohérence d'ensemble et conduite du changement | Directeur de programme, architecte, designer UI, expert métier IARD, référent conformité et protection des données, responsable sécurité, responsable formation et accompagnement |
 
-Environ 38 personnes. **Option resserrée** : deux équipes pluridisciplinaires et un noyau transverse réduit (≈ 20 personnes), en séquençant usine à produits, souscription puis gestion ; mise en production en Guinée entre **14 et 16 mois** après le GO.
+Environ 38 personnes (décision n°15). Côté métier, la conception des nouveaux produits mobilise dès la phase 0 la Direction Technique, un actuaire (interne ou conseil) et l'assureur porteur ; la traduction juridique des modèles de documents en anglais est confiée à un traducteur spécialisé. **Option de renfort** : une cinquième équipe « Canaux et intégrations » (environ 7 personnes, soit environ 45 au total) livrerait le contenu du lot 2 dès la mise en production.
 
 ### 15.5 Gouvernance du programme
 
@@ -1887,6 +1957,7 @@ Environ 38 personnes. **Option resserrée** : deux équipes pluridisciplinaires 
 |---|---|---|
 | Comité de pilotage | Mensuel | Arbitrages de périmètre, budget, calendrier, risques |
 | Comité produit (DT, DJ, Administration) | Toutes les deux semaines | Priorités du catalogue, visas, calendrier de publication |
+| Comité de la convention (SkyRocket et assureur porteur) | Mensuel | Produits portés, délégations, reversements, bordereaux, sinistralité |
 | Revue d'architecture | Hebdomadaire | ADR, contrats d'API, dette technique |
 | Démonstration de fin d'itération | Toutes les deux semaines | Validation par les métiers, retours du terrain |
 | Comité IA | Mensuel | Résultats des évaluations, seuils de décision, incidents, coûts |
@@ -1899,52 +1970,76 @@ Environ 38 personnes. **Option resserrée** : deux équipes pluridisciplinaires 
 | # | Risque | Probabilité | Impact | Mitigation |
 |---|---|---|---|---|
 | 1 | Règles guinéennes mal documentées ou en évolution (prise d'effet, attestation, taxes, tarif RC) | Élevée | Élevé | Avis juridiques en phase 0 ; packs datés et modifiables sans développement ; veille réglementaire ; contact avec la DSA de la BCRG |
-| 2 | Transfert de données personnelles hors du pays pour l'IA non autorisé ou contesté | Moyenne | Élevé | Avis juridique ; minimisation et pseudonymisation ; contrat de traitement et conservation nulle ; repli sur un OCR auto-hébergé ; option d'hébergement régional |
+| 2 | Formalités de transfert hors du pays (IA, réplication dans le cloud) non obtenues à temps ou contestées par une autorité | Moyenne | Élevé | Usage autorisé par la direction (décisions n°3 et n°4) ; formalités lancées dès la phase 0 ; minimisation, contrat de sous-traitance, conservation nulle ; repli sur un OCR auto-hébergé et sauvegardes dans le pays si une autorité l'exige |
 | 3 | Pièces de mauvaise qualité (photos floues, documents anciens ou manuscrits) | Élevée | Moyen | Contrôle qualité dès la capture avec guidage ; revue humaine par exception ; enrichissement continu du jeu d'évaluation |
 | 4 | Fraude documentaire ou sinistres frauduleux | Élevée | Élevé | Contrôles d'authenticité et de cohérence croisée ; signaux de fraude ; audit par échantillonnage ; gel des règlements suspects |
 | 5 | Faux acceptés de l'IA documentaire (pièce invalide validée) | Moyenne | Élevé | « Le modèle lit, les règles décident » ; seuils prudents au démarrage ; audit de 2 à 5 % des décisions ; arrêt d'urgence de l'automatisation par type de pièce |
-| 6 | Dépendance à Orange Money (délais d'ouverture, indisponibilités) | Moyenne | Élevé | Démarches dès la phase 0 ; caisse agence tracée ; réconciliation automatique ; autres portefeuilles au P1 |
+| 6 | Dépendance à Orange Money (délais d'ouverture, indisponibilités) | Moyenne | Élevé | Démarches dès la phase 0 (comptes de l'assureur porteur et de SkyRocket) ; caisse agence, virement et chèque ; réconciliation automatique ; carte bancaire et autres portefeuilles au lot 2 |
 | 7 | Réseau mobile instable et terminaux d'entrée de gamme | Élevée | Moyen | Application mobile légère, brouillons hors-ligne, budgets de poids, liens SMS de secours |
 | 8 | Faible adoption par les agents et les courtiers | Moyenne | Élevé | Co-conception sur le terrain ; ambassadeurs ; formation ; parcours rapides (RC express) ; commissions visibles en temps réel |
 | 9 | Référentiels absents ou incomplets (marques et modèles, découpage, zones) | Élevée | Moyen | Constitution dès les phases 0 et 1 ; imports Excel ; saisie libre contrôlée puis normalisation |
 | 10 | Configuration produit trop complexe pour la Direction Technique | Moyenne | Moyen | Modèles prêts à l'emploi ; copilote IA ; contrôles automatiques avant soumission ; accompagnement |
-| 11 | Dérive du périmètre | Élevée | Élevé | Périmètre P0 strict ; comité produit ; toute demande nouvelle est chiffrée et arbitrée |
+| 11 | Dérive du périmètre, déjà élargi par les décisions de décembre 2026 (espace client, bilinguisme, intégrations, moyens de paiement, calculateur) | Élevée | Élevé | P0 livré en deux lots ; comité produit ; toute demande nouvelle est chiffrée et arbitrée ; option d'une cinquième équipe |
 | 12 | Incident de sécurité (fuite de données, comptes compromis, agent IA malveillant) | Moyenne | Élevé | Authentification forte, ASVS, test d'intrusion ; portées minimales ; approbations ; quotas et révocation immédiate des agents IA ; journalisation |
 | 13 | Coûts ou latence de l'IA supérieurs aux prévisions ; évolution des modèles et des prix | Moyenne | Moyen | Budget par dossier ; traitement par lots ; mise en cache ; routage par difficulté ; interfaces indépendantes du fournisseur |
 | 14 | Compétences rares (Java, React, IA et assurance) | Moyenne | Élevé | Mélange d'équipes locales et de partenaires ; binômage ; documentation et ADR ; formation continue |
-| 15 | Reprise du portefeuille existant (qualité des données) | Moyenne | Élevé | Étude en phase 0 ; outils de contrôle et de correction ; migration progressive avec double exploitation courte |
+| 15 | Nouveaux produits sans historique de sinistralité : tarif inadapté (sous-tarification ou prix non compétitifs) | Moyenne | Élevé | Étude de marché et note technique actuarielle ; validation par l'assureur porteur ; marges de prudence ; suivi mensuel du ratio sinistres/primes par produit dès le pilote ; révision rapide du tarif, qui est une donnée versionnée |
 | 16 | Agent IA tiers qui interprète mal les APIs ou tente des actions interdites | Moyenne | Moyen | Validation côté serveur ; simulation ; idempotence ; approbations ; délégations appliquées à l'agent comme à l'humain ; évaluation agentique continue |
+| 17 | Dépendance à l'assureur porteur (convention signée tardivement, conditions restrictives, retrait) | Moyenne | Élevé | Convention négociée dès la phase 0, avec durée, préavis et restitution des données ; plateforme capable de changer d'assureur porteur au renouvellement ; trajectoire vers le statut d'assureur agréé |
+| 18 | Statut de SkyRocket en Guinée (agent général ou délégataire) soumis à conditions : agrément, garantie financière, exclusivité | Moyenne | Élevé | Avis juridique et échanges avec la DSA dès la phase 0 ; demande d'agrément anticipée ; activité d'éditeur SaaS juridiquement séparée de l'activité de distribution |
+| 19 | Fuite de données entre assureurs clients de l'offre SaaS, ou conflit d'intérêts avec l'activité de distribution | Faible | Élevé | Isolation stricte (RLS, clés par locataire) ; tests automatisés d'isolation ; accès de support tracé et consenti ; gouvernance séparée des deux activités ; audits externes |
+| 20 | Disponibilité de l'hébergement local (électricité, connectivité, compétences) | Moyenne | Élevé | Critères de choix exigeants ; réplication continue et bascule vers le cloud international testée chaque trimestre ; supervision 24 h/24 |
 
 ---
 
-## 17. Décisions attendues pour le GO
+## 17. Décisions pour le GO
 
-Les décisions 1 à 8 conditionnent le démarrage de la phase 1 ; les autres sont à prendre avant l'échéance indiquée (S2 = deuxième semaine après le GO). Les questions marquées ❓ dans le document sont toutes reprises ici.
+Les 22 décisions demandées dans la version 0.1 ont été prises le 18 décembre 2026. Le §17.1 les reprend avec leurs conséquences dans le plan ; le §17.2 regroupe les points qui restent à préciser, dont toutes les questions marquées ❓ dans le document. Le développement démarre au GO.
 
-| # | Décision | Options | Pourquoi c'est important | Échéance |
-|---|---|---|---|---|
-| 1 | **Modèle d'affaires** | Assureur agréé ; agent général ou délégataire adossé à un assureur ; éditeur SaaS pour plusieurs assureurs | Multi-locataire, marque, contrats, reporting, responsabilité | Avant le GO |
-| 2 | **Entités porteuses et agréments** | Assureur porteur en Guinée ; partenaires au Sénégal et en Côte d'Ivoire | Mentions légales, numérotation, comptabilité, reporting | S2 |
-| 3 | **Hébergement** | Cloud international, cloud ou datacenter régional, hébergement local (§8.9) | Conformité, latence, coûts, exploitation | S3 |
-| 4 | **Usage d'un modèle d'IA hébergé hors du pays** | Autorisé avec garanties (contrat, conservation nulle, minimisation) ; limité à des données pseudonymisées ; interdit (OCR auto-hébergé seulement) | Taux d'automatisation atteignable, coûts, calendrier | S3 |
-| 5 | **Produits et tarifs existants** | Reprise des produits actuels ; nouveaux produits ; mixte | Données de configuration et devis de référence | S2 |
-| 6 | **Reprise du portefeuille existant** | Aucune ; contrats en cours seulement ; historique complet | Effort de migration, calendrier de la phase 4 | S4 |
-| 7 | **Format de l'attestation automobile en Guinée** | Papier sécurisé prénuméroté ; numérique à QR code ; plateforme nationale | Module attestation, stocks, intégrations | S3 |
-| 8 | **Comptes marchands Orange Money** | Portés par l'assureur, par le distributeur ou par un agrégateur de paiement | Délais, réconciliation, flux financiers | S1 |
-| 9 | **Encaissement par les courtiers** | Le client paie toujours l'assureur ; mandat d'encaissement pour certains courtiers | Comptes intermédiaires, réconciliation, risques | S4 |
-| 10 | **Bonus-malus et antécédents** | Système existant à appliquer ; remise commerciale simple ; rien au P0 | Tarification, pièces exigées | S4 |
-| 11 | **Signature électronique** | Code à usage unique et dossier de preuve (P0) ; signature qualifiée (P1) | Valeur probante, coûts, parcours | S4 |
-| 12 | **Indemnisation du corporel** | Gestion simple au P0 et calculateur au P1 ; calculateur dès le P0 | Périmètre de la phase 3 | S4 |
-| 13 | **Canal client direct** | Espace client et souscription en ligne au P0 ; au P1 ; WhatsApp conversationnel | Périmètre, sécurité, marketing | S4 |
-| 14 | **Langues** | Français seul ; français et anglais ; messages vocaux ou SMS en langues nationales (poular, soussou, malinké) | Contenus, tests, accessibilité | S4 |
-| 15 | **Budget, équipe et date cible** | Quatre équipes (≈ 9 mois) ; deux équipes (14 à 16 mois) | Calendrier, recrutement | Avant le GO |
-| 16 | **Identité visuelle** | Marque SkyRocket ; marque de l'assureur ; marque blanche par client | Design system, documents | S3 |
-| 17 | **Systèmes existants à intégrer** | Comptabilité ou ERP, CRM, gestion documentaire, ancien système de gestion | Intégrations, migration | S2 |
-| 18 | **Taxi-moto sans permis de catégorie A** | Refus ; acceptation avec surprime ou franchise ; acceptation temporaire avec engagement de régularisation | Règles de souscription, risque, inclusion | S6 |
-| 19 | **Moyens de paiement complémentaires** | Carte bancaire, virement, chèque, autres portefeuilles | Module paiement, réconciliation | S6 |
-| 20 | **Niveaux de service internes** | Délai de prise en charge d'un dossier transmis par un courtier (par exemple 24 heures ouvrées), délai de revue humaine des pièces, délai de traitement des réclamations | Paramétrage des tâches et des escalades, engagements envers les courtiers | S6 |
-| 21 | **Arrondi des montants en GNF** | Au franc, à la centaine ou au millier ; par garantie ou sur le total | Tarification, documents, réconciliation | S4 |
-| 22 | **Volumes cibles** | Confirmer ou corriger les hypothèses du §12 (≈ 500 utilisateurs, 50 000 contrats et 200 000 pièces par an) | Dimensionnement, coûts d'infrastructure et d'IA | S4 |
+### 17.1 Décisions prises
+
+| # | Sujet | Décision | Conséquences dans le plan |
+|---|---|---|---|
+| 1 | Modèle d'affaires | D'abord agent général ou délégataire adossé à un assureur, et éditeur SaaS pour plusieurs assureurs ; possibilité de devenir assureur agréé une fois la maturité et la réputation acquises | Convention de délégation, visa de l'assureur porteur, bordereaux et reversements, locataires SaaS isolés ; le futur statut d'assureur agréé se traduira par une nouvelle entité, sans refonte (§2.2, §3.3, §4.4, §5.8) |
+| 2 | Entités porteuses et agréments | Assureur porteur en Guinée ; partenaires au Sénégal et en Côte d'Ivoire | Assureur porteur mentionné sur tous les documents ; numérotation, comptabilité et reporting par entité (§3.3, §11.3, §11.4) |
+| 3 | Hébergement | Hébergement local (ou régional) en premier, avec réplication dans un cloud international | Critères de choix du datacenter ; secours et sauvegardes dans le cloud (§8.6, §8.9, §16) |
+| 4 | Modèle d'IA hébergé hors du pays | Autorisé pour l'ensemble des pièces et des données | Objectifs d'automatisation maintenus ; formalités légales toujours requises (§7.9, §16) |
+| 5 | Produits et tarifs existants | Aucun : tous les produits sont nouveaux ; données de configuration et devis de référence à générer | Conception actuarielle dès la phase 0 ; devis de référence générés depuis la note technique (§4.3, §4.6, §15.2) |
+| 6 | Reprise du portefeuille existant | Aucune | Pas de migration ; phase 4 allégée (§15.2) |
+| 7 | Attestation automobile en Guinée | Papier sécurisé prénuméroté, numérique à QR code et plateforme nationale | Stocks papier, QR code, adaptateur de la plateforme nationale (§5.9, §8.7, §11.3) |
+| 8 | Comptes marchands Orange Money | Portés par l'assureur, et par le distributeur en cas d'agrégation | Routage des paiements par compte, reversements, rapprochement (§5.4, §5.8) |
+| 9 | Encaissement par les courtiers | Le client paie toujours l'assureur ; mandat d'encaissement pour certains courtiers | Comptes des courtiers mandatés, délais de reversement, plafonds d'encours (§3.1, §5.8) |
+| 10 | Bonus-malus et antécédents | Remise commerciale simple | Ni bonus-malus ni relevé d'antécédents au P0 (§4.3, §4.6, §7.2) |
+| 11 | Signature électronique | Code à usage unique et dossier de preuve au P0 ; signature qualifiée au P1 | Conforme au plan (§5.5) |
+| 12 | Indemnisation du corporel | Gestion simple et calculateur ; lecture retenue à confirmer (§17.2) | Gestion simple au lot 1, calculateur paramétrable au lot 2, paramètres CIMA au P1 (§6.6) |
+| 13 | Canal client direct | Espace client, souscription en ligne et WhatsApp conversationnel ; lecture retenue à confirmer (§17.2) | Espace client au lot 1, souscription en ligne au lot 2, WhatsApp conversationnel au P1 (§2.3, §5.1, §8.5) |
+| 14 | Langues | Français et anglais | Écrans, notifications et documents bilingues dès le P0 ; version française de référence ⚠️ (§4.5, §5.5, §12) |
+| 15 | Budget, équipe et date cible | Quatre équipes, environ 9 mois | P0 livré en deux lots pour tenir la date ; option d'une cinquième équipe (§15.1, §15.4) |
+| 16 | Identité visuelle | Marque SkyRocket, et marque de l'assureur dans l'offre SaaS multi-assureurs | Thèmes par locataire, documents à double marque (§3.3, §5.5, §8.5) |
+| 17 | Systèmes existants à intégrer | Comptabilité, ERP, CRM, gestion documentaire | Comptabilité et GED au lot 1, ERP et CRM au lot 2 ; logiciels à identifier (§8.7) |
+| 18 | Taxi-moto sans permis de catégorie A | Acceptation avec surprime ou franchise, avec engagement de régularisation sous un an | Règle d'ajustement, engagement signé, suivi à 12 mois, pas de renouvellement sans régularisation (§4.6, §5.7) |
+| 19 | Moyens de paiement complémentaires | Carte bancaire, virement, chèque, prélèvement, autres portefeuilles | Virement et chèque au lot 1 ; carte, prélèvement et autres portefeuilles au lot 2 (§5.4, §5.8, §8.7) |
+| 20 | Niveaux de service internes | Prise en charge d'un dossier transmis par un courtier : 72 h ; revue humaine des pièces : 72 h ; traitement des réclamations : 96 h | Délais des tâches, relances et escalades (§5.3, §5.10, §7.7, §12) |
+| 21 | Arrondi des montants en GNF | À la centaine, sur le total | Total de chaque quittance arrondi, écart sur une ligne d'arrondi (§4.3, §5.8, §11.3) |
+| 22 | Volumes cibles | Hypothèses du §12 confirmées (≈ 500 utilisateurs, 50 000 contrats et 200 000 pièces par an) | Dimensionnement confirmé (§12) |
+
+### 17.2 Points à préciser
+
+| # | Point | Pourquoi c'est important | Échéance |
+|---|---|---|---|
+| 1 | **Corporel** (décision n°12) : confirmer la lecture retenue, gestion simple au lot 1, calculateur paramétrable au lot 2, paramètres du Code CIMA au P1 | Périmètre de la phase 3 et du lot 2 | Avant le GO |
+| 2 | **Canal direct** (décision n°13) : confirmer l'espace client au lot 1, la souscription en ligne au lot 2 et le WhatsApp conversationnel au P1 | Périmètre, sécurité, marketing | Avant le GO |
+| 3 | **Calendrier** : deux lots avec quatre équipes, ou une cinquième équipe pour tout livrer au lot 1 | Budget, recrutement | Avant le GO |
+| 4 | **Assureur porteur en Guinée** : identité et convention de délégation (produits, plafonds, rémunération, reversements, bordereaux, audit) | Visa des produits, flux financiers, mentions légales | S4 |
+| 5 | **Statut de SkyRocket en Guinée** (agent général ou délégataire, agrément, garantie financière) ⚠️ | Conditions d'exercice | S4 |
+| 6 | **Logiciels à intégrer** : noms et versions des outils de comptabilité, d'ERP, de CRM et de GED ; propriétaire (SkyRocket ou assureur porteur) | Adaptateurs et calendrier des intégrations | S2 |
+| 7 | **Datacenter local ou régional et cloud de secours** | Contrats, délais de mise à disposition | S4 |
+| 8 | **Assureurs partenaires au Sénégal et en Côte d'Ivoire** : porteurs de risque pour SkyRocket ou clients SaaS | Packs et calendrier de la phase 5 | Avant la phase 5 |
+| 9 | **Arrondi en GNF** : à la centaine la plus proche ou supérieure ; traitement comptable de l'écart | Tarification, comptabilité | S4 |
+| 10 | **Décompte des délais de service** : heures ouvrées ou calendaires | Paramétrage des tâches et des escalades | S4 |
+| 11 | **Documents en anglais** : langue qui fait foi et traduction juridique des modèles ⚠️ | Valeur des documents | S6 |
+| 12 | **Prestataire de paiement par carte et banques partenaires** (virement, chèque, prélèvement) | Intégrations du lot 2 | S8 |
+| 13 | **Plateforme nationale de l'attestation en Guinée** : existence, calendrier, API ⚠️ | Adaptateur | S6 |
 
 ---
 
@@ -1952,7 +2047,7 @@ Les décisions 1 à 8 conditionnent le démarrage de la phase 1 ; les autres son
 
 ### A. Glossaire et correspondance français ↔ anglais
 
-Les APIs sont en anglais (noms de champs et de ressources) ; les écrans, documents et messages sont en français. Le glossaire est aussi servi par `GET /api/v1/glossary`.
+Les APIs sont en anglais (noms de champs et de ressources) ; les écrans, documents et messages sont en français et en anglais (décision n°14). Le glossaire est aussi servi par `GET /api/v1/glossary`.
 
 | Français | Anglais (API) | Remarque |
 |---|---|---|
@@ -1994,10 +2089,19 @@ Les APIs sont en anglais (noms de champs et de ressources) ; les écrans, docume
 | Coassurance, réassurance | `coinsurance`, `reinsurance` | |
 | Pack juridictionnel | `jurisdictionPack` | |
 | Délégation | `delegation` | Plafonds de pouvoir par utilisateur |
+| Assureur porteur | `riskCarrier` | Assureur qui porte le risque des produits distribués par délégation |
+| Convention de délégation | `delegationAgreement` | Mandat de souscription et de gestion confié par l'assureur porteur |
+| Bordereau (de primes, de sinistres) | `bordereau` | Relevé périodique transmis à l'assureur porteur |
+| Reversement | `remittance` | Primes reversées à l'assureur, nettes des commissions |
+| Mandat d'encaissement | `collectionMandate` | Droit d'un courtier d'encaisser pour le compte de l'assureur |
+| Compte marchand | `merchantAccount` | Compte de paiement mobile money ou carte d'une entité |
+| Locataire | `tenant` | Client de la plateforme : SkyRocket ou un assureur de l'offre SaaS |
+| Espace client | `customerPortal` | Libre-service et souscription en ligne |
+| Engagement de régularisation | `policyCommitment` | Par exemple, obtenir un permis de catégorie A sous 12 mois |
 
 ### B. Exemple de configuration produit (Auto particulier, Guinée)
 
-Extrait **illustratif** : la structure est celle proposée, les valeurs sont fictives et seront remplacées par les données de la Direction Technique.
+Extrait **illustratif** : la structure est celle proposée, les valeurs sont fictives et seront remplacées par celles de la note technique (décision n°5).
 
 ```yaml
 product:
@@ -2006,7 +2110,10 @@ product:
   lineOfBusiness: AUTOMOBILE
   jurisdiction: GN
   legalEntity: ASSUREUR-GN            # entité porteuse (décision n°2)
+  distributor: SKYROCKET-GN           # distributeur délégataire (décision n°1)
+  carrierApprovalRequired: true       # visa de l'assureur porteur (§4.4)
   currency: GNF
+  languages: [fr, en]                 # décision n°14
   durations: [P1M, P3M, P6M, P1Y]
   tacitRenewal: false
   installments: [ANNUAL, SEMI_ANNUAL, QUARTERLY]
@@ -2016,7 +2123,7 @@ version:
   quoteValidityDays: 30
 target:
   segments: [PARTICULIER]
-  channels: [AGENT, BROKER]
+  channels: [AGENT, BROKER, DIRECT_ONLINE]   # souscription en ligne au lot 2
   zones: [GN-CONAKRY, GN-INTERIEUR]
 riskObjectTypes:
   - code: VEHICLE
@@ -2211,6 +2318,8 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | APIs autoportantes, découvrables et utilisables par des agents IA | §9 |
 | Guinée en P0, Sénégal et Côte d'Ivoire ensuite | §1, §11, §15 |
 | Commits réguliers sur une branche dédiée | Branche `claude/peaceful-hypatia-xu5w9m` |
+| Plan publié sur une page GitHub par une action GitHub | §14 (`tools/docs-site`, `.github/workflows/pages.yml`) |
+| Décisions de la direction du 18 décembre 2026 | §17.1, puis les sections citées dans le tableau |
 
 ### F. ADR initiales
 
@@ -2233,6 +2342,10 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | ADR-0015 | Messagerie RabbitMQ, CloudEvents et boîte d'envoi transactionnelle |
 | ADR-0016 | Moteur de tâches interne plutôt qu'un moteur BPMN au P0 |
 | ADR-0017 | Génération des documents en PDF/A et dossier de preuve |
+| ADR-0018 | Hébergement local et réplication continue dans un cloud international |
+| ADR-0019 | Distribution déléguée : convention, visa de l'assureur porteur, bordereaux et reversements |
+| ADR-0020 | Thèmes et double marque par locataire |
+| ADR-0021 | Internationalisation français-anglais des écrans, des notifications et des documents |
 
 ### G. Indicateurs de pilotage
 
@@ -2246,6 +2359,9 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | Sinistres | Délai de déclaration à règlement ; coût moyen ; part des sinistres réglés sans expertise ; taux de réouverture ; fraude détectée |
 | Clients | Réclamations et délais de traitement ; satisfaction après souscription et après sinistre |
 | Agents IA | Taux de réussite des scénarios ; appels refusés ; approbations demandées et accordées |
+| Distribution déléguée | Respect des plafonds de délégation ; délais de reversement à l'assureur porteur ; écarts sur les bordereaux |
+| Niveaux de service | Part des dossiers de courtiers pris en charge et des pièces revues en moins de 72 h ; part des réclamations traitées en moins de 96 h |
+| Canal direct | Part des souscriptions en ligne ; taux d'abandon par étape du parcours |
 | Exploitation | Disponibilité ; temps de réponse ; incidents ; coûts d'infrastructure et d'IA |
 
 ### H. Sources consultées
@@ -2306,6 +2422,13 @@ Les points réglementaires et de marché de ce plan ont été recherchés dans l
 - [Spécification Arazzo](https://spec.openapis.org/arazzo/latest.html) · [Spécification AsyncAPI 3](https://www.asyncapi.com/docs/reference/specification/v3.0.0) · [CloudEvents](https://cloudevents.io/) · [Standard Webhooks](https://www.standardwebhooks.com/) · [HAL-FORMS](https://rwcbook.github.io/hal-forms/)
 - [Model Context Protocol](https://modelcontextprotocol.io/specification) · [llms.txt](https://llmstxt.org/) · [Common Expression Language](https://cel.dev/) · [Spring Modulith](https://spring.io/projects/spring-modulith) · [SDK Java d'Anthropic](https://github.com/anthropics/anthropic-sdk-java)
 
+### I. Historique des versions
+
+| Version | Date | Changements |
+|---|---|---|
+| 0.1 | 18 décembre 2026 | Première version du plan, soumise à validation |
+| 0.2 | 18 décembre 2026 | Intégration des 22 décisions de la direction (§17.1) : distribution déléguée pour un assureur porteur et offre SaaS multi-assureurs, hébergement local avec réplication dans le cloud, IA hors du pays autorisée, produits entièrement nouveaux sans reprise de portefeuille, attestations, comptes marchands et mandats d'encaissement, espace client et souscription en ligne, français et anglais, moyens de paiement, délais de service, arrondi en GNF ; P0 livré en deux lots ; nouveaux risques ; points à préciser (§17.2) |
+
 ---
 
-*Fin du plan directeur — version 0.1. Prochaine étape : revue de ce document, réponses aux décisions du §17, puis GO pour la phase 0.*
+*Fin du plan directeur — version 0.2. Prochaine étape : confirmation des points du §17.2 marqués « Avant le GO », puis GO pour la phase 0.*
