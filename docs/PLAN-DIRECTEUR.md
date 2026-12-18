@@ -661,3 +661,303 @@ Toutes les suggestions sont tracées (qui a accepté quoi). Cette assistance est
 6. Simulateur de devis et résultats de tests ; simulation d'impact sur le portefeuille.
 7. Comparaison de versions ; revue juridique (commentaires, check-list, visa).
 8. Publication : programmation, canaux, réseaux, vérifications préalables.
+
+---
+
+## 5. Souscription, devis et contrat (concept 2)
+
+### 5.1 Parcours de bout en bout
+
+Cas illustré : un courtier prépare le dossier et le transmet à un agent souscripteur qui contractualise. Quand l'agent travaille seul, l'étape de transmission disparaît.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor CL as Client
+  actor CO as Courtier
+  actor AG as Agent souscripteur
+  participant PF as Plateforme
+  participant IA as IA documentaire
+  participant MM as Mobile money
+  CO->>PF: Rechercher ou créer le client
+  CO->>PF: Analyse du besoin, choix du produit et de la formule
+  CO->>PF: Déclaration du risque (préremplie par lecture des pièces)
+  CL->>PF: Envoi des pièces par lien ou WhatsApp
+  PF->>IA: Validation automatique des pièces
+  IA-->>PF: Pièces validées, ou consignes de reprise
+  PF-->>CO: Tarif détaillé et devis PDF
+  CO->>CL: Présentation et explication du devis
+  CL->>PF: Acceptation par code OTP et remise des documents précontractuels
+  CO->>PF: Transmission du dossier à un agent
+  PF-->>AG: Tâche « dossier prêt à émettre »
+  AG->>PF: Contrôle final et demande de paiement
+  PF->>MM: Demande de paiement sur le téléphone du client
+  CL->>MM: Confirmation du paiement
+  MM-->>PF: Paiement confirmé (notification signée)
+  PF->>PF: Prise d’effet de la garantie
+  AG->>PF: Émission du contrat
+  PF-->>CL: Conditions particulières, attestation à QR code, quittance
+  PF-->>CO: Statut « émis » et commission
+```
+
+| # | Étape | Ce que fait l'utilisateur | Ce que fait la plateforme |
+|---|---|---|---|
+| 1 | Identifier le client | Recherche par téléphone, numéro de pièce ou nom ; création d'une personne physique ou morale | Recherche approximative et phonétique, alerte de doublon, consentements (données, communications, traitement automatisé des pièces), niveau de KYC requis par le produit |
+| 2 | Analyser le besoin | Questionnaire de besoin | Liste des produits et formules éligibles, recommandation tracée (devoir de conseil), mandat du courtier archivé |
+| 3 | Déclarer le risque | Formulaire dynamique adapté au mobile | Formulaire généré depuis la version de produit ; préremplissage à partir des pièces ; validations en temps réel |
+| 4 | Collecter les pièces | Photo guidée, import, ou lien envoyé au client | Liste calculée par les règles du produit ; contrôle de qualité sur l'appareil ; validation par l'IA en arrière-plan ; statut et consignes en temps réel |
+| 5 | Tarifer | Choix de formule, d'options, de franchises, de fractionnement, remise éventuelle | Calcul à chaque modification, comparaison des formules côte à côte, trace détaillée, remise bornée par la délégation |
+| 6 | Appliquer les règles | — | Accepté ; renvoi vers un niveau habilité (tâche avec délai) ; refus motivé |
+| 7 | Émettre le devis | Envoi au client | Numéro, date de validité, PDF, lien de consultation, QR code ; envoi WhatsApp, SMS ou e-mail ; révisions numérotées |
+| 8 | Recueillir l'acceptation | Le client accepte | Remise des documents précontractuels, consentement par code à usage unique ou signature, chaque étape enregistrée dans le dossier de preuve |
+| 9 | Transmettre (courtier) | Choix de l'agent ou routage automatique | Dossier complet transmis, tâche chez l'agent, suivi des délais |
+| 10 | Encaisser | Demande de paiement ou encaissement en caisse | Demande mobile money, reçu de caisse, virement ; confirmation et rapprochement automatiques |
+| 11 | Émettre le contrat | Validation finale | Numéro de police, conditions particulières, signatures, attestation, Carte Brune, quittance, envoi au client |
+| 12 | Mettre en gestion | — | Portefeuille, échéancier, renouvellement programmé, commissions, écritures comptables, cessions en réassurance, registres externes, garanties ouvertes aux sinistres |
+
+**Parcours express RC** (auto et moto) : questions minimales, trois pièces, paiement, attestation. Objectif : moins de 5 minutes pour un agent entraîné.
+
+### 5.2 Cycle de vie du devis
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT
+  DRAFT --> PRICED : tarification
+  PRICED --> DRAFT : modification du risque
+  PRICED --> REFERRED : règle de renvoi
+  REFERRED --> PRICED : accord, avec ajustements éventuels
+  REFERRED --> DECLINED : refus
+  PRICED --> DECLINED : règle d’exclusion
+  PRICED --> ISSUED : émission du devis
+  ISSUED --> SUPERSEDED : révision
+  ISSUED --> ACCEPTED : consentement du client
+  ISSUED --> EXPIRED : fin de validité
+  ACCEPTED --> TRANSFERRED : transmission courtier vers agent
+  TRANSFERRED --> TRANSFERRED : complément demandé puis fourni
+  TRANSFERRED --> READY_TO_BIND : prise en charge par l’agent
+  TRANSFERRED --> DECLINED : refus motivé de l’agent
+  ACCEPTED --> READY_TO_BIND : pièces validées et contrôles au vert
+  ACCEPTED --> EXPIRED : fin de validité
+  READY_TO_BIND --> CONVERTED : émission du contrat
+  DRAFT --> CANCELLED : abandon
+  PRICED --> CANCELLED : abandon
+  ISSUED --> CANCELLED : refus du client
+  CONVERTED --> [*]
+```
+
+**Règles de gestion**
+
+- Un devis émis **fige** la version de produit, les données du risque, le prix, les taxes et la date de validité. Toute modification ultérieure crée une **révision** ; l'ancienne passe à `SUPERSEDED`.
+- Expiration automatique à la date de validité, relance du client trois jours avant (paramétrable).
+- **Reprendre un devis** : tout utilisateur habilité (créateur, agent destinataire, superviseur) peut reprendre un devis existant ; verrouillage optimiste (pas d'écrasement silencieux) et historique complet de qui a fait quoi.
+- Si la version de produit a été retirée ou si le prix n'est plus garanti, la reprise impose une re-tarification (règle paramétrable).
+- La conversion en contrat est **idempotente** : un devis donne au plus un contrat, même si l'action est rejouée.
+- Les pièces requises « avant devis » ou « avant émission » sont définies par le produit : on peut donner un prix tout de suite et exiger les pièces seulement avant la contractualisation.
+
+### 5.3 Transmission du courtier vers l'agent
+
+| Élément | Règle |
+|---|---|
+| Contenu du dossier | Devis accepté, déclaration signée, pièces et statut de validation, mandat, commentaires, preuve de paiement si le courtier a encaissé |
+| Choix du destinataire | Agent ou délégataire de la convention du courtier, routage automatique (zone, produit, charge) ou corbeille d'agence |
+| Statuts visibles par le courtier | Transmis, pris en charge, complément demandé, émis, refusé (avec motif) |
+| Délais | Délai cible de prise en charge (par exemple 24 heures ouvrées ❓), relance puis escalade au superviseur |
+| Rémunération | Commission du courtier ; éventuels frais de gestion de l'agent émetteur selon la convention |
+| Responsabilités tracées | Devoir de conseil : courtier ; décision de souscription : agent ou assureur |
+
+### 5.4 Paiement et prise d'effet
+
+- **Demande de paiement** : montant, devise, payeur, moyen, référence unique, expiration. États : créée, en attente (client notifié), confirmée, échouée, expirée, annulée. Remboursements par le même canal quand c'est possible.
+- **Prise d'effet** : règle du pack juridictionnel. Dans la zone CIMA, la garantie commence au plus tôt à l'horodatage du paiement confirmé ; aucune attestation n'est délivrée avant. Les délais dérogatoires (jusqu'à 60 jours pour certains risques) sont des paramètres par produit et segment. La règle guinéenne est à confirmer ⚠️.
+- **Mobile money** : intégration de l'API marchande de l'opérateur ou d'un agrégateur, notifications signées, interrogation de statut en secours, rapprochement quotidien automatique, traitement des paiements orphelins ou en double.
+- **Caisse agence** : session de caisse par agent, reçus numérotés, plafond d'encaissement, clôture journalière avec écarts justifiés, dépôt bancaire, validation par le superviseur.
+- **Garde-fous** : aucun marquage manuel « payé » sans preuve et double validation ; toute anomalie de rapprochement crée une tâche Finance.
+
+### 5.5 Émission, documents et preuves
+
+| Document | Contenu | Signature |
+|---|---|---|
+| Proposition / déclaration du risque | Questions et réponses exactes, version du questionnaire | Client (code à usage unique ou signature) |
+| Conditions particulières | Parties, objets, formule, garanties, plafonds, franchises, clauses incluses, prime détaillée | Assureur (cachet électronique) et client |
+| Conditions générales | Version liée au produit | Remise tracée |
+| Attestation d'assurance | Format réglementaire, numéro, QR code de vérification | Cachet électronique |
+| Carte Brune (si option) | Selon le bureau national | Selon le bureau national |
+| Quittance, reçu, échéancier | Montants détaillés : prime nette, accessoires, taxes, contributions | Cachet électronique |
+
+- **Niveau de signature (P0)** : signature électronique simple par code à usage unique (SMS ou WhatsApp), complétée par un **dossier de preuve** : empreinte SHA-256 de chaque PDF, horodatage, identité vérifiée, appareil, adresse IP, géolocalisation si consentie, et cachet électronique de l'assureur (certificat X.509, format PAdES). Les documents sont produits au format PDF/A pour l'archivage.
+- **P1** : signature avancée ou qualifiée via un prestataire de services de confiance reconnu localement ⚠️.
+- **Repli papier** : impression, signature manuscrite, numérisation ; l'IA vérifie la présence des signatures.
+- Le dossier de preuve est conservé dans un stockage non modifiable (verrouillage d'objets) et répond aux exigences de traçabilité du règlement CIMA sur la vente numérique.
+
+### 5.6 Cycle de vie du contrat
+
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING_PAYMENT : émission
+  PENDING_PAYMENT --> IN_FORCE : paiement confirmé, prise d’effet
+  PENDING_PAYMENT --> VOID : délai de paiement dépassé
+  IN_FORCE --> IN_FORCE : avenant ou renouvellement payé
+  IN_FORCE --> SUSPENDED : échéance impayée ou immobilisation
+  SUSPENDED --> IN_FORCE : régularisation, remise en vigueur
+  SUSPENDED --> CANCELLED : résiliation
+  IN_FORCE --> CANCELLED : résiliation motivée
+  IN_FORCE --> EXPIRED : terme atteint sans renouvellement
+  IN_FORCE --> VOID : nullité
+  CANCELLED --> [*]
+  EXPIRED --> [*]
+  VOID --> [*]
+```
+
+Le contrat est géré comme une **suite de transactions immuables**. Chaque transaction porte une date d'effet et une date d'enregistrement, produit une nouvelle version du contrat (modèle bi-temporel, voir §10), calcule son impact financier au prorata, génère ses documents et publie un événement.
+
+| Transaction | Exemples | Impact |
+|---|---|---|
+| Affaire nouvelle | Émission depuis un devis | Quittance initiale, attestation |
+| Avenant | Changement de véhicule, d'adresse, de conducteur ; ajout ou retrait de garantie ; changement de formule ou de capital ; demain incorporation ou retrait d'un véhicule de flotte | Prime complémentaire ou ristourne, nouvelles conditions particulières, nouvelle attestation si nécessaire |
+| Suspension / remise en vigueur | Véhicule immobilisé, échéance impayée | Garantie suspendue puis rétablie, report éventuel de l'échéance |
+| Renouvellement | Échéance annuelle ou nouveau terme court | Nouvelle période, nouvelle quittance, bonus-malus éventuel |
+| Résiliation | À l'échéance, pour non-paiement, vente du véhicule, après sinistre, à la demande de l'assuré, pour aggravation refusée, décès | Ristourne éventuelle, courrier, révocation de l'attestation |
+| Annulation | Erreur d'émission avant effet, nullité | Annulation des écritures et des documents |
+| Duplicata | Attestation ou conditions particulières perdues | Nouveau document, traçabilité |
+
+Les **avenants et résiliations** proposent toujours un mode **simulation** (impact financier et documents en aperçu, sans effet) avant validation.
+
+### 5.7 Renouvellements et relances
+
+- Génération d'une **proposition de renouvellement** N jours avant l'échéance (paramètre de produit) : re-tarification selon la politique de migration de version, mise à jour du bonus-malus éventuel, contrôle des pièces expirées (permis, visite technique).
+- **Relances** multicanal (WhatsApp, SMS, appel de l'agent) à J-30, J-7, J-1 et J+1 (paramétrables), avec lien de paiement.
+- **Contrat à tacite reconduction** : la quittance de renouvellement est émise ; sans paiement, la procédure de non-paiement du pack juridictionnel s'applique (mise en demeure, suspension, résiliation) ⚠️.
+- **Contrat temporaire** (court terme) : pas de reconduction automatique ; le paiement du nouveau terme crée la nouvelle période ; sinon le contrat passe à `EXPIRED` et la garantie cesse.
+- Portefeuille « à renouveler » par agent avec priorités (valeur, risque de départ).
+
+### 5.8 Quittancement, encaissements et commissions
+
+- **Quittance** : avis de prime (prime nette par garantie, accessoires, taxes, contributions). États : émise, partiellement payée, payée, annulée, remboursée. Lettrage des paiements sur les quittances.
+- **Moyens de paiement** : Orange Money (P0) ; autres portefeuilles mobiles de Guinée (P1) ; Wave, Orange Money, MTN, Moov et autres au Sénégal et en Côte d'Ivoire (P1) ; espèces en agence ; virement ; carte bancaire (P2) ; prélèvement récurrent sur portefeuille mobile si l'opérateur le permet (P1).
+- **Comptes des intermédiaires** : primes encaissées pour le compte de l'assureur, bordereaux de reversement, délais, relevés, compensation éventuelle avec les commissions selon la convention.
+- **Commissions** : calculées à l'émission, acquises selon la règle de la convention (à l'émission ou à l'encaissement), reprises en cas d'annulation, bordereaux mensuels.
+- **Comptabilité** : schéma de comptabilisation paramétrable (primes émises, taxes collectées, commissions, encaissements, sinistres) exporté vers l'ERP de l'assureur. La comptabilité générale reste hors périmètre.
+- **Devises** : montants toujours accompagnés de leur devise ; taux de change datés pour le reporting.
+
+### 5.9 Attestations et Carte Brune
+
+- **Attestation numérique** : PDF et QR code renvoyant vers une URL de vérification signée. La page publique affiche uniquement le strict nécessaire (valide, expirée ou annulée, plaque, période, assureur) ; révocation immédiate en cas d'annulation ou de résiliation.
+- **Stocks d'attestations physiques** (si le marché ou la réglementation l'exige ⚠️) : réception de lots numérotés, affectation aux agences et aux agents, consommation à l'émission (numéro saisi ou scanné), annulation et destruction avec procès-verbal, inventaires, alertes de rupture, rapprochement entre émissions et consommations pour détecter les attestations sans contrat.
+- **Intégrations** : plateforme nationale de l'attestation automobile là où elle existe (Côte d'Ivoire : plateforme de l'ASA-CI ; Sénégal et Guinée à confirmer ⚠️) et bureau national de la Carte Brune (version numérique annoncée pour janvier 2027), chacun derrière un adaptateur dédié.
+
+### 5.10 Réclamations
+
+Exigées par le règlement CIMA sur la vente numérique et utiles partout : enregistrement multicanal, accusé de réception, délais de traitement, escalade, motifs normalisés, lien avec le contrat ou le sinistre, statistiques. Pilotage par la Direction Juridique ou la qualité. P0 : registre et circuit simple.
+
+### 5.11 Notifications au client
+
+| Événement | Message (WhatsApp, SMS ou e-mail selon les préférences) |
+|---|---|
+| Devis émis | Lien vers le devis, validité, contact de l'intermédiaire |
+| Pièce rejetée | Motif simple et consigne de reprise, lien de dépôt |
+| Paiement demandé ou confirmé | Montant, référence, reçu |
+| Contrat émis | Conditions particulières, attestation, quittance |
+| Échéance proche | Montant du renouvellement, lien de paiement |
+| Sinistre enregistré | Numéro de dossier, prochaines étapes, pièces attendues |
+| Offre ou règlement de sinistre | Montant, moyen de paiement, acceptation |
+
+Modèles versionnés, validés par la Direction Juridique quand ils ont une portée contractuelle ; accusés de réception et de lecture conservés quand le canal les fournit.
+
+### 5.12 Écrans clés
+
+- **Souscription** : tableau de bord de l'intermédiaire (devis en cours, à relancer, transmis, renvois), fiche client, assistant de souscription en étapes, comparateur de formules, capture des pièces, récapitulatif avant acceptation, suivi du paiement, corbeille des dossiers transmis.
+- **Gestion** : fiche contrat (versions, transactions, documents, quittances, sinistres), assistant d'avenant avec simulation, renouvellements, caisse, stock d'attestations, commissions.
+
+---
+
+## 6. Gestion des sinistres
+
+### 6.1 Déclaration (premier avis)
+
+- **Canaux** : agent ou courtier (back-office), client par lien sécurisé ou WhatsApp (assistant conversationnel en P1/P2), centre d'appels, agent IA via l'outil MCP de déclaration.
+- **Informations** : contrat (recherche par numéro, plaque ou téléphone), date, heure et lieu (GPS), circonstances (texte ou message vocal transcrit), nature (collision, vol, incendie, bris de glace, dégât des eaux, inondation, corporel…), tiers impliqués (véhicule, assureur, Carte Brune), victimes, référence du procès-verbal de police ou de gendarmerie, constat amiable s'il existe, photos et vidéos, témoins.
+
+### 6.2 Vérification automatique de garantie
+
+Dès la déclaration, la plateforme répond de façon expliquée :
+
+1. Le contrat était-il **en vigueur à la date du sinistre** (lecture bi-temporelle) ?
+2. La prime était-elle **payée avant** l'heure du sinistre (horodatage du paiement) ?
+3. La garantie concernée est-elle souscrite ? Quels plafonds et franchises s'appliquent ?
+4. Une exclusion est-elle probable (conducteur sans permis valide, usage non déclaré) ?
+5. Le délai de déclaration est-il respecté ?
+6. Le sinistre survient-il très peu de temps après la prise d'effet (**sinistre précoce**, alerte de fraude) ?
+
+### 6.3 Cycle de vie du sinistre
+
+```mermaid
+stateDiagram-v2
+  [*] --> DECLARED
+  DECLARED --> COVERAGE_REVIEW : vérification automatique
+  COVERAGE_REVIEW --> OPEN : garantie acquise
+  COVERAGE_REVIEW --> REJECTED : refus motivé
+  OPEN --> EXPERTISE : mission confiée à un expert
+  EXPERTISE --> EVALUATED : rapport reçu
+  OPEN --> EVALUATED : évaluation directe (circuit rapide)
+  EVALUATED --> OFFER_MADE : offre au bénéficiaire
+  OFFER_MADE --> SETTLED : acceptation et paiement
+  OFFER_MADE --> LITIGATION : contestation
+  LITIGATION --> SETTLED : décision ou transaction
+  SETTLED --> RECOVERY : recours contre un tiers
+  RECOVERY --> CLOSED : recours soldé
+  SETTLED --> CLOSED : clôture
+  REJECTED --> CLOSED : clôture
+  CLOSED --> REOPENED : élément nouveau
+  REOPENED --> OPEN : reprise de l’instruction
+  CLOSED --> [*]
+```
+
+### 6.4 Structure d'un dossier
+
+| Élément | Contenu |
+|---|---|
+| Sinistre | Contrat et version applicable, événement, circonstances, statut, gestionnaire, indicateurs de fraude |
+| Lignes de préjudice | Une par garantie et par victime ou bien : dommages au véhicule assuré, dommages matériels d'un tiers, préjudice corporel d'une victime… |
+| Provisions | Ouverture au forfait par type de ligne, révisions motivées, historique complet (base des provisions pour sinistres à payer) |
+| Règlements | Bénéficiaires (assuré, tiers, garage, expert, hôpital, avocat), moyen de paiement (mobile money, virement, chèque), quittance d'indemnité ou subrogative |
+| Recours et récupérations | Contre le tiers responsable ou son assureur, entre bureaux Carte Brune ; épave et sauvetage |
+| Documents et échanges | Pièces, rapports, courriers, messages |
+| Tâches et échéances légales | Délais d'offre, relances, rendez-vous d'expertise |
+
+L'**événement** (par exemple une inondation à Conakry) regroupe plusieurs sinistres pour la réassurance et le pilotage.
+
+### 6.5 Expertise et prestataires
+
+Experts agréés (missions, délais, rapports extraits automatiquement), garages partenaires (devis, factures, suivi de réparation), dépanneurs, médecins-conseils, avocats. P0 : échanges par lien sécurisé ; P1 : portail prestataires.
+
+### 6.6 Indemnisation
+
+- **Dommages matériels** : coût de réparation (devis ou facture), moins franchise et vétusté (barème du produit). Véhicule économiquement irréparable : valeur de remplacement à dire d'expert, moins épave et franchise.
+- **Habitation** : valeur à neuf ou vétusté selon le contrat ; règle proportionnelle en cas de sous-assurance ⚠️.
+- **Corporel automobile (zone CIMA)** : préjudices indemnisables du Livre II (frais, incapacités temporaire et permanente, souffrances endurées, préjudice esthétique, préjudice économique, préjudice moral des ayants droit…), tables de conversion des rentes, délais légaux d'offre. Un **calculateur paramétrable** est prévu en P1 ; au P0, ouverture, provision et suivi des échéances. Régime guinéen à paramétrer ⚠️.
+- **Avant paiement** : quittance d'indemnité ou subrogative signée électroniquement, contrôle du bénéficiaire.
+
+### 6.7 Délégations et contrôles
+
+- Plafonds de provision et de règlement par niveau de gestionnaire ; au-delà, validation par le niveau supérieur puis par un comité.
+- Double validation des paiements au-delà d'un seuil ; la personne qui crée un bénéficiaire ne valide pas le paiement.
+- Détection des factures en double, contrôle des bénéficiaires (identité, listes de sanctions pour les montants élevés).
+
+### 6.8 IA et lutte contre la fraude
+
+| Usage | Phase | Principe |
+|---|---|---|
+| Lecture des pièces sinistres (procès-verbal, devis, factures, rapports d'expertise, certificats) | P0 | Même pipeline que la souscription (§7) |
+| Tri et orientation des dossiers (complexité, montant estimé, risque de fraude) | P0 (règles), P1 (modèle) | Circuit rapide pour les cas simples, par exemple bris de glace sous un seuil chez un réparateur partenaire |
+| Score de fraude explicable | P0 (règles), P2 (modèle) | Sinistre précoce, déclaration tardive, incohérence entre la localisation ou l'horodatage des photos et la déclaration, photos réutilisées (empreinte perceptuelle), mêmes garages, témoins ou experts récurrents |
+| Estimation préliminaire des dommages par photos | P1 | Indicative, jamais seule base de décision |
+| Rédaction assistée des courriers (offre, refus motivé) | P1 | Toujours relue et validée par le gestionnaire |
+| Déclaration conversationnelle sur WhatsApp | P1/P2 | Crée un dossier structuré et demande les pièces manquantes |
+
+### 6.9 Indicateurs
+
+Délai moyen de règlement, part des dossiers traités en circuit rapide, ratio sinistres/primes par produit, canal et zone, fréquence et coût moyen, provisions pour sinistres à payer, taux de recours, fraude détectée et évitée, satisfaction après règlement.
+
+### 6.10 Écrans clés
+
+Corbeille du gestionnaire (priorités, échéances légales, alertes), déclaration guidée, fiche sinistre (lignes, provisions, règlements, recours, documents, chronologie), mission d'expertise, validation des paiements, tableau de bord sinistres.
