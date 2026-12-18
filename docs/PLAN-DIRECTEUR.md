@@ -10,6 +10,7 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 | Date | 18 décembre 2026 |
 | Statut | **Plan uniquement : aucun développement avant votre GO** |
 | Branche de travail | `claude/peaceful-hypatia-xu5w9m` |
+| Version en ligne | [moustaphadaka.github.io/skyrocketinsurance](https://moustaphadaka.github.io/skyrocketinsurance/) |
 
 **Légende**
 
@@ -1818,8 +1819,9 @@ skyrocketinsurance/
 ├── tools/
 │   ├── spectral/                  ← règles agent-ready
 │   ├── agent-evals/               ← scénarios d'évaluation agentique
-│   └── docai-evals/               ← évaluations de l'IA documentaire
-└── .github/workflows/
+│   ├── docai-evals/               ← évaluations de l'IA documentaire
+│   └── docs-site/                 ← génération du site GitHub Pages du plan
+└── .github/workflows/             ← intégration continue, publication du plan (pages.yml)
 ```
 
 ---
@@ -1851,7 +1853,8 @@ skyrocketinsurance/
 gantt
   title Calendrier indicatif (GO supposé le 11 janvier 2027)
   dateFormat YYYY-MM-DD
-  axisFormat %b %Y
+  axisFormat %m/%Y
+  todayMarker off
   section Guinée
   Phase 0 Cadrage et fondations        :p0, 2027-01-11, 4w
   Phase 1 Socle et usine à produits    :p1, after p0, 10w
