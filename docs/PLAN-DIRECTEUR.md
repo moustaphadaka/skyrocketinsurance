@@ -1599,7 +1599,8 @@ erDiagram
 |---|---|
 | `org` | `tenant`, `legal_entity`, `organization`, `intermediary`, `distribution_agreement`, `user_account`, `delegation` |
 | `referential` | `country`, `currency`, `admin_division`, `vehicle_make`, `vehicle_model`, `usage_category`, `document_type`, `holiday`, `jurisdiction_pack` |
-| `product` | `product`, `product_version`, `plan`, `coverage_def`, `limit_def`, `deductible_def`, `clause`, `questionnaire`, `document_requirement`, `uw_rule`, `rating_model`, `rating_table`, `test_case`, `review_comment`, `approval` |
+| `product` | `product`, `product_version`, `plan`, `coverage_def`, `limit_def`, `deductible_def`, `clause`, `questionnaire`, `document_requirement`, `uw_rule`, `test_case`, `review_comment`, `approval` |
+| `rating` | `rating_model`, `rating_step`, `decision_table`, `decision_rule`, `compiled_model` |
 | `party` | `party`, `person`, `organization_party`, `identifier`, `contact`, `address`, `consent`, `kyc_check` |
 | `quote` | `quote`, `quote_revision`, `risk_object`, `quote_coverage`, `rating_trace`, `referral`, `transfer`, `acceptance` |
 | `policy` | `policy`, `policy_term`, `policy_transaction`, `policy_version`, `coverage_instance`, `risk_share` |
@@ -1610,6 +1611,7 @@ erDiagram
 | `claims` | `claim`, `claim_party`, `exposure`, `reserve`, `claim_payment`, `recovery`, `expert_mission`, `catastrophe_event` |
 | `task`, `notification`, `complaint` | Tâches, messages, réclamations |
 | `audit` | `audit_event` (partitionnée, chaînée), `checkpoint` |
+| `reporting` | Vues matérialisées et tables d'agrégats pour les tableaux de bord et les états réglementaires |
 
 ### 10.4 La bi-temporalité en pratique
 
@@ -1819,3 +1821,485 @@ skyrocketinsurance/
 │   └── docai-evals/               ← évaluations de l'IA documentaire
 └── .github/workflows/
 ```
+
+---
+
+## 15. Feuille de route
+
+### 15.1 Principes
+
+- **Tranches verticales** : chaque phase livre des parcours utilisables de bout en bout (écran, API, données, tests), démontrés toutes les deux semaines.
+- **Chevauchement maîtrisé** : la souscription démarre dès que le catalogue sait publier un premier produit, et les sinistres dès qu'un contrat peut être émis.
+- **Démarches longues lancées dès la phase 0** : comptes marchands et accès API Orange Money, compte WhatsApp Business vérifié, noms d'expéditeur SMS, avis juridiques, collecte des tarifs et des pièces d'exemple.
+- **Hypothèse de calendrier** : GO le 11 janvier 2027 (S1 = semaine du 11 janvier), quatre équipes. Les dates se décalent d'autant si le GO est donné plus tard.
+
+### 15.2 Phases, livrables et critères de sortie
+
+| Phase | Semaines | Livrables principaux | Critères de sortie |
+|---|---|---|---|
+| **0 — Cadrage et fondations** | S1–S4 | Décisions bloquantes du §17 ; avis juridiques (régime guinéen de prise d'effet, attestation, taxes, données et transfert hors du pays, signature électronique) ; démarches Orange Money, WhatsApp et SMS lancées ; ateliers terrain avec des agents, des courtiers et des gestionnaires à Conakry ; collecte des produits, tarifs, conditions générales et d'un échantillon de pièces anonymisées ; monorepo, intégration continue, environnements, Keycloak ; squelette de bout en bout (shell → microfrontend → API → base) ; premières ADR ; règles d'API et Spectral ; amorce du design system | Décisions bloquantes prises ; squelette déployé en recette ; carnet de produit du P0 priorisé et estimé ; avis juridiques reçus ou datés |
+| **1 — Socle et usine à produits** | S5–S14 | Organisations, utilisateurs, rôles et délégations ; référentiels ; méta-modèle produit ; moteur de tarification CEL et tables de décision (import et export Excel) ; tests et simulations ; circuit Direction Technique → Direction Juridique → Administration ; Product Studio ; pack Guinée v0 ; audit chaîné ; corbeille de tâches ; découverte des APIs (`api-catalog`, `llms.txt`, OpenAPI) | Les trois produits de référence (Auto, Deux et trois-roues, MRH) configurés avec les tarifs réels, retrouvant 100 % des devis de référence, et publiés en recette après visas DT et DJ ; tarification par API en simulation |
+| **2 — Souscription de bout en bout** | S11–S24 | Clients et KYC ; devis et révisions ; questionnaire dynamique ; transmission courtier → agent ; pièces et IA documentaire v1 (identité, permis, carte grise, photos) ; console de revue ; paiement Orange Money et caisse agence ; émission (contrat, conditions particulières, quittance, attestation à QR code) ; acceptation par code à usage unique et dossier de preuve ; SMS et WhatsApp ; parcours mobile avec brouillons hors-ligne ; serveur MCP (outils `read` et `low`) ; workflows Arazzo | Souscription complète en recette, du besoin au contrat émis, paiement en bac à sable Orange Money ; IA documentaire ≥ 60 % de décisions automatiques et < 1 % de faux acceptés sur le jeu d'évaluation ; évaluation agentique ≥ 90 % |
+| **3 — Gestion des contrats et sinistres** | S21–S32 | Avenants, suspensions, résiliations, remises en vigueur ; renouvellements et relances ; quittancement, encaissements, commissions et export comptable ; stocks d'attestations ; réclamations ; déclaration de sinistre, vérification de garantie, provisions, expertise, règlements, recours simples ; tableaux de bord | Cycle de vie complet testé avec voyage dans le temps (renouvellement, résiliation pour non-paiement, sinistre sur avenant rétroactif) ; export comptable validé par la finance |
+| **4 — Durcissement, pilote et généralisation** | S30–S39 | Tests de charge et d'endurance ; test d'intrusion externe ; exercice de restauration ; objectifs de niveau de service et alertes ; procédures d'exploitation ; formation de tous les profils ; reprise du portefeuille existant si nécessaire ; pilote à Conakry (par exemple deux agences et trois courtiers pendant quatre semaines) ; décision de généralisation | Aucune anomalie critique ou majeure ouverte ; objectifs de service tenus pendant deux semaines de pilote ; restauration réussie ; constats du test d'intrusion corrigés ; visa juridique ; personnes formées ; **mise en production en Guinée** |
+| **5 — Sénégal et Côte d'Ivoire** | ≈ 20 semaines après la mise en production (préparation juridique pendant les phases 3 et 4) | Packs CIMA (article 13, règlement de 2024 sur la vente numérique, tarif minimum RC, corporel) ; XOF ; Wave, MTN MoMo, Moov Money ; plateforme d'attestation de l'ASA-CI ; Carte Brune par bureau national ; calculateur du corporel (Livre II) ; pièces sénégalaises et ivoiriennes dans l'IA documentaire ; formalités CDP et ARTCI ; outils MCP `high` et `critical` avec approbations | Premiers contrats émis à Dakar et à Abidjan |
+| **6 — IARD Entreprises** | À planifier | Flottes automobiles, multirisque professionnelle, RC générale, bris de machine, marchandises transportées ; multi-sites ; visites de risque ; cotation et appels d'offres des courtiers ; écrans de coassurance et de réassurance | Premier contrat flotte et premier contrat multirisque professionnelle émis |
+
+### 15.3 Calendrier indicatif
+
+```mermaid
+gantt
+  title Calendrier indicatif (GO supposé le 11 janvier 2027)
+  dateFormat YYYY-MM-DD
+  axisFormat %b %Y
+  section Guinée
+  Phase 0 Cadrage et fondations        :p0, 2027-01-11, 4w
+  Phase 1 Socle et usine à produits    :p1, after p0, 10w
+  Phase 2 Souscription de bout en bout :p2, 2027-03-22, 14w
+  Phase 3 Contrats et sinistres        :p3, 2027-05-31, 12w
+  Phase 4 Durcissement et pilote       :p4, 2027-08-02, 10w
+  Mise en production Guinée            :milestone, golive, after p4, 0d
+  section Extension
+  Phase 5 Sénégal et Côte d’Ivoire     :p5, after p4, 20w
+  Phase 6 IARD Entreprises (indicatif) :p6, after p5, 24w
+```
+
+Mise en production en Guinée visée vers la **mi-octobre 2027** (environ 9 mois après le GO), Sénégal et Côte d'Ivoire au **premier trimestre 2028**.
+
+### 15.4 Équipe proposée
+
+| Équipe | Périmètre | Composition indicative |
+|---|---|---|
+| **Produit** | Usine à produits, tarification, packs juridictionnels | Responsable produit, référent technique, 3 développeurs backend, 2 frontend, 1 testeur ; un analyste tarifaire de la Direction Technique associé |
+| **Distribution** | Clients, devis, transmission, pièces, paiements, émission | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur, 1 designer UX |
+| **Gestion et Sinistres** | Contrats, quittancement, commissions, sinistres, réclamations | Responsable produit, référent technique, 3 backend, 2 frontend, 1 testeur |
+| **Plateforme et IA** | Infrastructure, sécurité, identités, observabilité, IA documentaire, passerelle agents et MCP | Référent technique, 2 ingénieurs plateforme, 2 ingénieurs IA, 1 backend |
+| **Transverse** | Cohérence d'ensemble et conduite du changement | Directeur de programme, architecte, designer UI, expert métier IARD, référent conformité et protection des données, responsable sécurité, responsable formation et accompagnement |
+
+Environ 38 personnes. **Option resserrée** : deux équipes pluridisciplinaires et un noyau transverse réduit (≈ 20 personnes), en séquençant usine à produits, souscription puis gestion ; mise en production en Guinée entre **14 et 16 mois** après le GO.
+
+### 15.5 Gouvernance du programme
+
+| Instance | Fréquence | Rôle |
+|---|---|---|
+| Comité de pilotage | Mensuel | Arbitrages de périmètre, budget, calendrier, risques |
+| Comité produit (DT, DJ, Administration) | Toutes les deux semaines | Priorités du catalogue, visas, calendrier de publication |
+| Revue d'architecture | Hebdomadaire | ADR, contrats d'API, dette technique |
+| Démonstration de fin d'itération | Toutes les deux semaines | Validation par les métiers, retours du terrain |
+| Comité IA | Mensuel | Résultats des évaluations, seuils de décision, incidents, coûts |
+| Comité sécurité et conformité | Mensuel | Vulnérabilités, accès, protection des données, exigences réglementaires |
+
+---
+
+## 16. Risques et mitigations
+
+| # | Risque | Probabilité | Impact | Mitigation |
+|---|---|---|---|---|
+| 1 | Règles guinéennes mal documentées ou en évolution (prise d'effet, attestation, taxes, tarif RC) | Élevée | Élevé | Avis juridiques en phase 0 ; packs datés et modifiables sans développement ; veille réglementaire ; contact avec la DSA de la BCRG |
+| 2 | Transfert de données personnelles hors du pays pour l'IA non autorisé ou contesté | Moyenne | Élevé | Avis juridique ; minimisation et pseudonymisation ; contrat de traitement et conservation nulle ; repli sur un OCR auto-hébergé ; option d'hébergement régional |
+| 3 | Pièces de mauvaise qualité (photos floues, documents anciens ou manuscrits) | Élevée | Moyen | Contrôle qualité dès la capture avec guidage ; revue humaine par exception ; enrichissement continu du jeu d'évaluation |
+| 4 | Fraude documentaire ou sinistres frauduleux | Élevée | Élevé | Contrôles d'authenticité et de cohérence croisée ; signaux de fraude ; audit par échantillonnage ; gel des règlements suspects |
+| 5 | Faux acceptés de l'IA documentaire (pièce invalide validée) | Moyenne | Élevé | « Le modèle lit, les règles décident » ; seuils prudents au démarrage ; audit de 2 à 5 % des décisions ; arrêt d'urgence de l'automatisation par type de pièce |
+| 6 | Dépendance à Orange Money (délais d'ouverture, indisponibilités) | Moyenne | Élevé | Démarches dès la phase 0 ; caisse agence tracée ; réconciliation automatique ; autres portefeuilles au P1 |
+| 7 | Réseau mobile instable et terminaux d'entrée de gamme | Élevée | Moyen | Application mobile légère, brouillons hors-ligne, budgets de poids, liens SMS de secours |
+| 8 | Faible adoption par les agents et les courtiers | Moyenne | Élevé | Co-conception sur le terrain ; ambassadeurs ; formation ; parcours rapides (RC express) ; commissions visibles en temps réel |
+| 9 | Référentiels absents ou incomplets (marques et modèles, découpage, zones) | Élevée | Moyen | Constitution dès les phases 0 et 1 ; imports Excel ; saisie libre contrôlée puis normalisation |
+| 10 | Configuration produit trop complexe pour la Direction Technique | Moyenne | Moyen | Modèles prêts à l'emploi ; copilote IA ; contrôles automatiques avant soumission ; accompagnement |
+| 11 | Dérive du périmètre | Élevée | Élevé | Périmètre P0 strict ; comité produit ; toute demande nouvelle est chiffrée et arbitrée |
+| 12 | Incident de sécurité (fuite de données, comptes compromis, agent IA malveillant) | Moyenne | Élevé | Authentification forte, ASVS, test d'intrusion ; portées minimales ; approbations ; quotas et révocation immédiate des agents IA ; journalisation |
+| 13 | Coûts ou latence de l'IA supérieurs aux prévisions ; évolution des modèles et des prix | Moyenne | Moyen | Budget par dossier ; traitement par lots ; mise en cache ; routage par difficulté ; interfaces indépendantes du fournisseur |
+| 14 | Compétences rares (Java, React, IA et assurance) | Moyenne | Élevé | Mélange d'équipes locales et de partenaires ; binômage ; documentation et ADR ; formation continue |
+| 15 | Reprise du portefeuille existant (qualité des données) | Moyenne | Élevé | Étude en phase 0 ; outils de contrôle et de correction ; migration progressive avec double exploitation courte |
+| 16 | Agent IA tiers qui interprète mal les APIs ou tente des actions interdites | Moyenne | Moyen | Validation côté serveur ; simulation ; idempotence ; approbations ; délégations appliquées à l'agent comme à l'humain ; évaluation agentique continue |
+
+---
+
+## 17. Décisions attendues pour le GO
+
+Les décisions 1 à 8 bloquent le démarrage de la phase 1 ; les autres peuvent être prises pendant la phase 0.
+
+| # | Décision | Options | Pourquoi c'est important | Échéance |
+|---|---|---|---|---|
+| 1 | **Modèle d'affaires** | Assureur agréé ; agent général ou délégataire adossé à un assureur ; éditeur SaaS pour plusieurs assureurs | Multi-locataire, marque, contrats, reporting, responsabilité | Avant le GO |
+| 2 | **Entités porteuses et agréments** | Assureur porteur en Guinée ; partenaires au Sénégal et en Côte d'Ivoire | Mentions légales, numérotation, comptabilité, reporting | S2 |
+| 3 | **Hébergement** | Cloud international, cloud ou datacenter régional, hébergement local (§8.9) | Conformité, latence, coûts, exploitation | S3 |
+| 4 | **Usage d'un modèle d'IA hébergé hors du pays** | Autorisé avec garanties (contrat, conservation nulle, minimisation) ; limité à des données pseudonymisées ; interdit (OCR auto-hébergé seulement) | Taux d'automatisation atteignable, coûts, calendrier | S3 |
+| 5 | **Produits et tarifs existants** | Reprise des produits actuels ; nouveaux produits ; mixte | Données de configuration et devis de référence | S2 |
+| 6 | **Reprise du portefeuille existant** | Aucune ; contrats en cours seulement ; historique complet | Effort de migration, calendrier de la phase 4 | S4 |
+| 7 | **Format de l'attestation automobile en Guinée** | Papier sécurisé prénuméroté ; numérique à QR code ; plateforme nationale | Module attestation, stocks, intégrations | S3 |
+| 8 | **Comptes marchands Orange Money** | Portés par l'assureur, par le distributeur ou par un agrégateur de paiement | Délais, réconciliation, flux financiers | S1 |
+| 9 | **Encaissement par les courtiers** | Le client paie toujours l'assureur ; mandat d'encaissement pour certains courtiers | Comptes intermédiaires, réconciliation, risques | S4 |
+| 10 | **Bonus-malus et antécédents** | Système existant à appliquer ; remise commerciale simple ; rien au P0 | Tarification, pièces exigées | S4 |
+| 11 | **Signature électronique** | Code à usage unique et dossier de preuve (P0) ; signature qualifiée (P1) | Valeur probante, coûts, parcours | S4 |
+| 12 | **Indemnisation du corporel** | Gestion simple au P0 et calculateur au P1 ; calculateur dès le P0 | Périmètre de la phase 3 | S4 |
+| 13 | **Canal client direct** | Espace client et souscription en ligne au P0 ; au P1 ; WhatsApp conversationnel | Périmètre, sécurité, marketing | S4 |
+| 14 | **Langues** | Français seul ; français et anglais ; messages vocaux ou SMS en langues nationales (poular, soussou, malinké) | Contenus, tests, accessibilité | S4 |
+| 15 | **Budget, équipe et date cible** | Quatre équipes (≈ 9 mois) ; deux équipes (14 à 16 mois) | Calendrier, recrutement | Avant le GO |
+| 16 | **Identité visuelle** | Marque SkyRocket ; marque de l'assureur ; marque blanche par client | Design system, documents | S3 |
+| 17 | **Systèmes existants à intégrer** | Comptabilité ou ERP, CRM, gestion documentaire, ancien système de gestion | Intégrations, migration | S2 |
+| 18 | **Taxi-moto sans permis de catégorie A** | Refus ; acceptation avec surprime ou franchise ; acceptation temporaire avec engagement de régularisation | Règles de souscription, risque, inclusion | S6 |
+| 19 | **Moyens de paiement complémentaires** | Carte bancaire, virement, chèque, autres portefeuilles | Module paiement, réconciliation | S6 |
+
+---
+
+## Annexes
+
+### A. Glossaire et correspondance français ↔ anglais
+
+Les APIs sont en anglais (noms de champs et de ressources) ; les écrans, documents et messages sont en français. Le glossaire est aussi servi par `GET /api/v1/glossary`.
+
+| Français | Anglais (API) | Remarque |
+|---|---|---|
+| Produit, version de produit | `product`, `productVersion` | |
+| Formule | `plan` | Tiers, Tiers Plus, Tous Risques |
+| Garantie | `coverage` | |
+| Plafond, sous-plafond | `limit`, `subLimit` | |
+| Franchise | `deductible` | |
+| Clause, exclusion | `clause`, `exclusion` | |
+| Règle de souscription | `underwritingRule` | |
+| Renvoi (pour arbitrage) | `referral` | |
+| Modèle tarifaire, table | `ratingModel`, `rateTable` | |
+| Prime nette, accessoires, taxes, prime TTC | `netPremium`, `policyFee`, `taxes`, `totalPremium` | |
+| Devis, révision de devis | `quote`, `quoteRevision` | |
+| Émission | `issuance` (`issue`, `bind`) | Émettre un devis : `issue` ; émettre le contrat : `bind` |
+| Contrat (police) | `policy` | |
+| Période d'assurance | `policyTerm` | |
+| Avenant | `endorsement` | |
+| Suspension, remise en vigueur | `suspension`, `reinstatement` | |
+| Résiliation | `cancellation` | |
+| Renouvellement, échéance | `renewal`, `expiryDate` | |
+| Quittance | `invoice` | Avis d'échéance et quittance |
+| Encaissement | `payment` | |
+| Commission | `commission` | |
+| Attestation d'assurance | `attestation` | Certificat d'assurance automobile |
+| Carte Brune CEDEAO | `brownCard` | |
+| Souscripteur (preneur d'assurance) | `policyholder` | À ne pas confondre avec l'**agent souscripteur** (`underwriter`) |
+| Assuré, bénéficiaire | `insured`, `beneficiary` | |
+| Partie (personne physique ou morale) | `party` | |
+| Intermédiaire, courtier | `intermediary`, `broker` | |
+| Agent général, délégataire | `agent`, `delegatedUnderwriter` | |
+| Pièce justificative | `document` | |
+| Sinistre, déclaration de sinistre | `claim`, `firstNoticeOfLoss` | |
+| Ligne de préjudice | `exposure` | Par victime ou par bien endommagé |
+| Provision (réserve) | `reserve` | |
+| Expertise, expert | `appraisal`, `appraiser` | |
+| Règlement | `claimPayment` | |
+| Recours | `recovery` | Subrogation |
+| Coassurance, réassurance | `coinsurance`, `reinsurance` | |
+| Pack juridictionnel | `jurisdictionPack` | |
+| Délégation | `delegation` | Plafonds de pouvoir par utilisateur |
+
+### B. Exemple de configuration produit (Auto particulier, Guinée)
+
+Extrait **illustratif** : la structure est celle proposée, les valeurs sont fictives et seront remplacées par les données de la Direction Technique.
+
+```yaml
+product:
+  code: AUTO-PART-GN
+  name: Auto Particulier Guinée
+  lineOfBusiness: AUTOMOBILE
+  jurisdiction: GN
+  legalEntity: ASSUREUR-GN            # entité porteuse (décision n°2)
+  currency: GNF
+  durations: [P1M, P3M, P6M, P1Y]
+  tacitRenewal: false
+  installments: [ANNUAL, SEMI_ANNUAL, QUARTERLY]
+version:
+  number: "1.0"
+  commercialStart: 2027-09-01
+  quoteValidityDays: 30
+target:
+  segments: [PARTICULIER]
+  channels: [AGENT, BROKER]
+  zones: [GN-CONAKRY, GN-INTERIEUR]
+riskObjectTypes:
+  - code: VEHICLE
+    schema: schemas/vehicle-gn.json
+  - code: DRIVER
+    schema: schemas/driver.json
+plans:
+  - code: TIERS
+    coverages: { included: [RC, DEFENSE_RECOURS], optional: [INDIVIDUELLE_CONDUCTEUR, ASSISTANCE, PERSONNES_TRANSPORTEES, CARTE_BRUNE] }
+  - code: TIERS_PLUS
+    coverages: { included: [RC, DEFENSE_RECOURS, INDIVIDUELLE_CONDUCTEUR, BRIS_GLACES, INCENDIE, VOL], optional: [AVANCE_RECOURS, ASSISTANCE, PERSONNES_TRANSPORTEES, CARTE_BRUNE] }
+  - code: TOUS_RISQUES
+    coverages: { included: [RC, DEFENSE_RECOURS, INDIVIDUELLE_CONDUCTEUR, BRIS_GLACES, INCENDIE, VOL, DOMMAGES_TOUS_ACCIDENTS, AVANCE_RECOURS, ASSISTANCE], optional: [PERSONNES_TRANSPORTEES, CARTE_BRUNE] }
+coverages:
+  - code: VOL
+    label: Vol et tentative de vol
+    indemnityBasis: VALEUR_VENALE
+    limits:
+      - { kind: PER_CLAIM, expression: "risk.vehicle.marketValue" }
+      - { kind: SUB_LIMIT, label: Accessoires, amount: "2000000" }
+    deductibles:
+      - { kind: PERCENT_OF_LOSS, rate: 0.10, min: "250000" }
+    conditions: [ANTIVOL_SI_VALEUR_SUPERIEURE_AU_SEUIL]
+    taxCategory: AUTO_DOMMAGES
+    clauses: [CL-VOL-001, CL-EXCL-CLES-SUR-CONTACT]
+underwritingRules:
+  - code: DRIVER_MINOR
+    effect: EXCLUSION
+    when: "driver.age < 18"
+    message: "Le conducteur doit être majeur."
+  - code: HIGH_VALUE_REFERRAL
+    effect: RENVOI
+    when: "risk.vehicle.marketValue > 150000000"
+    delegationLevel: 2
+    message: "Véhicule de forte valeur : arbitrage d'un souscripteur de niveau 2."
+  - code: NOVICE_DRIVER
+    effect: AJUSTEMENT
+    when: "driver.licenseYears < 2"
+    action: { addDeductible: FRANCHISE_CONDUCTEUR_NOVICE }
+  - code: OLD_VEHICLE_ALL_RISKS
+    effect: EXCLUSION
+    when: "plan.code == 'TOUS_RISQUES' && risk.vehicle.ageYears > 10"
+    message: "Tous Risques réservé aux véhicules de 10 ans au plus."
+documentRequirements:
+  - { type: IDENTITY, alternatives: [CNI_GN, PASSPORT, CARTE_ELECTEUR_GN], for: POLICYHOLDER, at: BEFORE_ISSUE }  # carte d'électeur : à confirmer ⚠️
+  - { type: VEHICLE_REGISTRATION, for: VEHICLE, at: BEFORE_ISSUE }
+  - { type: DRIVING_LICENCE, for: DRIVER, at: BEFORE_ISSUE }
+  - { type: VEHICLE_PHOTOS, for: VEHICLE, at: BEFORE_ISSUE, when: "plan.code != 'TIERS'" }
+rating:
+  steps:
+    - { type: TABLE, id: rc_base, table: RC_BASE_GN, keys: [usageCategory, fiscalPower, energy] }
+    - { type: COEFFICIENTS, id: rc_factors, factors: [zone, driverAge, licenseYears] }
+    - { type: FORMULE, id: vol, expression: "risk.vehicle.marketValue * rates.vol" }
+    - { type: AJUSTEMENT, id: discount, maxRateFromDelegation: true }
+    - { type: PLANCHER, id: rc_minimum, source: JURISDICTION_PACK }
+    - { type: DUREE, id: short_term, table: COURT_TERME_GN }
+    - { type: FRAIS, id: policy_fee, source: JURISDICTION_PACK }
+    - { type: TAXES, id: taxes, source: JURISDICTION_PACK }
+    - { type: ARRONDI, id: rounding, source: JURISDICTION_PACK }
+  goldenTests: tests/auto-part-gn/*.yaml
+```
+
+### C. Exemple d'appels par un agent IA
+
+Un agent IA agissant pour un agent souscripteur (mode B) prépare un devis. Les identifiants et montants sont fictifs.
+
+**1. Découverte**
+
+```http
+GET /.well-known/api-catalog HTTP/1.1
+Host: api.skyrocket.example
+Accept: application/linkset+json
+```
+
+```json
+{
+  "linkset": [
+    {
+      "anchor": "https://api.skyrocket.example/api/v1",
+      "service-desc": [ { "href": "https://api.skyrocket.example/openapi/all.json", "type": "application/vnd.oai.openapi+json" } ],
+      "service-doc":  [ { "href": "https://api.skyrocket.example/llms.txt", "type": "text/markdown" } ]
+    }
+  ]
+}
+```
+
+**2. Création du devis**
+
+```http
+POST /api/v1/quotes HTTP/1.1
+Host: api.skyrocket.example
+Authorization: Bearer <jeton délégué>
+Idempotency-Key: 0193f6d4-1a2b-7c3d-8e4f-5a6b7c8d9e0f
+X-Agent-Intent: Devis auto Tiers Plus demandé par le client au guichet
+Content-Type: application/json
+
+{
+  "partyId": "0193f6d1-0b2c-7d3e-9f40-a1b2c3d4e5f6",
+  "productCode": "AUTO-PART-GN",
+  "plan": "TIERS_PLUS",
+  "effectiveDate": "2027-05-01",
+  "duration": "P1Y",
+  "riskObjects": [
+    { "type": "VEHICLE", "data": { "plate": "RC-1234-A", "make": "TOYOTA", "model": "COROLLA", "firstRegistration": "2019-03-15", "fiscalPower": 7, "energy": "ESSENCE", "usageCategory": "PROMENADE_AFFAIRES", "marketValue": { "amount": "95000000", "currency": "GNF" } } },
+    { "type": "DRIVER", "data": { "partyRef": "0193f6d1-0b2c-7d3e-9f40-a1b2c3d4e5f6", "licenseDate": "2014-06-02", "licenseCategory": "B" } }
+  ]
+}
+```
+
+Réponse `201 Created` avec l'en-tête `Location` et un corps qui expose l'action suivante disponible (`_templates.price`).
+
+**3. Tarification** : `POST /api/v1/quotes/{id}/price` renvoie la prime détaillée ([§9.4](#94-réponses-auto-descriptives)) et le lien vers la trace de calcul.
+
+**4. Émission du devis (action `high`)**
+
+```http
+POST /api/v1/quotes/0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11/issue HTTP/1.1
+Authorization: Bearer <jeton délégué>
+Idempotency-Key: 0193f6d5-2b3c-7d4e-9f50-6a7b8c9d0e1f
+If-Match: "rev-3"
+```
+
+```http
+HTTP/1.1 202 Accepted
+Location: /api/v1/approvals/0193f6d6-3c4d-7e5f-8a61-7b8c9d0e1f2a
+Content-Type: application/json
+
+{
+  "code": "APPROVAL_REQUIRED",
+  "message": "L'émission du devis doit être confirmée par l'agent souscripteur mandant.",
+  "approval": {
+    "id": "0193f6d6-3c4d-7e5f-8a61-7b8c9d0e1f2a",
+    "status": "PENDING",
+    "action": "issueQuote",
+    "expiresAt": "2027-04-12T10:15:00Z",
+    "_links": { "self": { "href": "/api/v1/approvals/0193f6d6-3c4d-7e5f-8a61-7b8c9d0e1f2a" } }
+  }
+}
+```
+
+L'agent IA suit l'approbation (lecture de la ressource ou flux SSE). Une fois l'émission confirmée, il propose l'étape suivante lue dans `_templates` : demander l'acceptation du client, qui la donnera lui-même par code à usage unique.
+
+### D. Exemple de définition d'outil MCP
+
+```json
+{
+  "name": "price_quote",
+  "title": "Tarifer un devis",
+  "description": "Calcule la prime d'un devis existant à partir du risque déclaré et de la formule choisie. À appeler après toute modification du risque ou des options. Ne crée aucune obligation pour le client. Renvoie la prime nette, les frais, les taxes, la prime totale en GNF ou XOF, les règles déclenchées (renvoi, ajustement) et la liste des pièces encore exigées.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "quoteId": { "type": "string", "format": "uuid", "description": "Identifiant du devis" },
+      "discountRate": { "type": "number", "minimum": 0, "maximum": 1, "description": "Remise commerciale souhaitée, bornée par la délégation de l'utilisateur mandant" }
+    },
+    "required": ["quoteId"]
+  },
+  "annotations": {
+    "title": "Tarifer un devis",
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false
+  },
+  "_meta": {
+    "com.skyrocket/risk": "low",
+    "com.skyrocket/requiresApproval": false,
+    "com.skyrocket/operationId": "priceQuote"
+  }
+}
+```
+
+Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "critical"` et `"com.skyrocket/requiresApproval": true`, avec `openWorldHint: true` puisque l'outil déclenche l'envoi de documents au client et, selon le pays, l'enregistrement de l'attestation sur une plateforme externe.
+
+### E. Traçabilité des exigences
+
+| Exigence exprimée | Où elle est traitée |
+|---|---|
+| Deux concepts dans le même dépôt et la même application | §0.2, §2.1, §8.1, §14 |
+| Six profils (DT, DJ, Administration, agents, courtiers, gestionnaires de sinistres) | §3.1 à §3.6 |
+| Concevoir, construire, configurer et assembler des produits (marché, cible, garanties, franchises, limites, clauses) | §4.1 à §4.8 |
+| Validation juridique après soumission, publication par l'Administration | §4.4, §4.5, §3.6 |
+| Souscription : besoin, risque, informations complémentaires, tarification, devis, validation, reprise, contractualisation | §5.1 à §5.6 |
+| Courtier jusqu'à la contractualisation, puis transmission à un agent | §5.1, §5.3 |
+| Mise en gestion et cycle de vie complet du devis et du contrat | §5.2, §5.6 à §5.11 |
+| Gestion des sinistres déclarés sur le contrat | §6 |
+| Pièces, lecture automatique et validation par des agents IA sans intervention humaine | §7 |
+| IARD Particuliers (auto, moto, habitation) d'abord, IARD Entreprises ensuite sans choix bloquant | §2.2, §2.4, §4.6, §10.2, §15 |
+| Frontend React en microfrontends | §8.5 |
+| Backend Java, Spring, Spring Boot | §8.3, §8.4 |
+| PostgreSQL | §8.6, §10 |
+| APIs autoportantes, découvrables et utilisables par des agents IA | §9 |
+| Guinée en P0, Sénégal et Côte d'Ivoire ensuite | §1, §11, §15 |
+| Commits réguliers sur une branche dédiée | Branche `claude/peaceful-hypatia-xu5w9m` |
+
+### F. ADR initiales
+
+| N° | Décision d'architecture |
+|---|---|
+| ADR-0001 | Monolithe modulaire (Spring Modulith) et deux processus spécialisés |
+| ADR-0002 | Contract-first OpenAPI 3.1, règles Spectral et extensions `x-agent-*` |
+| ADR-0003 | Produit configuré comme une donnée versionnée et immuable |
+| ADR-0004 | CEL pour les expressions et tables de décision inspirées de DMN |
+| ADR-0005 | Packs juridictionnels datés |
+| ADR-0006 | Contrats bi-temporels et transactions immuables |
+| ADR-0007 | Multi-locataire par colonne et sécurité au niveau des lignes de PostgreSQL |
+| ADR-0008 | Keycloak pour l'identité, OAuth 2.1, échange de jetons et CIBA |
+| ADR-0009 | HAL-FORMS pour les actions possibles et RFC 9457 pour les erreurs |
+| ADR-0010 | Idempotence, ETag et opérations longues |
+| ADR-0011 | Serveur MCP dans une passerelle dédiée, sans droits propres |
+| ADR-0012 | Chaîne d'IA documentaire : « le modèle lit, les règles décident » |
+| ADR-0013 | Abstraction du fournisseur de modèles et politique de données |
+| ADR-0014 | Microfrontends avec Module Federation 2 et design system partagé |
+| ADR-0015 | Messagerie RabbitMQ, CloudEvents et boîte d'envoi transactionnelle |
+| ADR-0016 | Moteur de tâches interne plutôt qu'un moteur BPMN au P0 |
+| ADR-0017 | Génération des documents en PDF/A et dossier de preuve |
+
+### G. Indicateurs de pilotage
+
+| Domaine | Indicateurs |
+|---|---|
+| Usine à produits | Délai de conception à publication ; nombre d'allers-retours avec la Direction Juridique ; couverture des tests tarifaires |
+| Souscription | Délai du premier contact à l'émission ; taux de transformation des devis ; part des souscriptions sans ressaisie ; part réalisée par les courtiers |
+| IA documentaire | Taux de décisions automatiques ; faux acceptés et faux rejets ; délai de décision ; coût par dossier |
+| Paiements | Délai de confirmation ; taux d'échec ; écarts de réconciliation |
+| Portefeuille | Primes émises ; taux de renouvellement ; résiliations pour non-paiement |
+| Sinistres | Délai de déclaration à règlement ; coût moyen ; part des sinistres réglés sans expertise ; taux de réouverture ; fraude détectée |
+| Clients | Réclamations et délais de traitement ; satisfaction après souscription et après sinistre |
+| Agents IA | Taux de réussite des scénarios ; appels refusés ; approbations demandées et accordées |
+| Exploitation | Disponibilité ; temps de réponse ; incidents ; coûts d'infrastructure et d'IA |
+
+### H. Sources consultées
+
+Les points réglementaires et de marché de ce plan ont été recherchés dans les sources ci-dessous à la date du document. Ce qui reste marqué ⚠️ doit être confirmé par la Direction Juridique ou un conseil local avant tout paramétrage.
+
+**Guinée**
+
+- [Code des assurances de la République de Guinée, loi L/2016/034/AN (BCRG)](https://www.bcrg-guinee.org/wp-content/uploads/2025/02/Code-des-assurances.pdf)
+- [Communiqué de la BCRG concernant SONAG et MUTRAGUI (février 2025)](https://www.bcrg-guinee.org/wp-content/uploads/2025/02/Communique-SONAG-MUTRAGUI.pdf)
+- [L'obligation d'assurance en Guinée (Guinéenews, février 2019)](https://guineenews.org/2019/02/28/pourquoi-sassure-t-on-que-de-recriminations-a-lencontre-de-cette-obligation/)
+- [Loi L/2016/037/AN relative à la cybersécurité et à la protection des données à caractère personnel (base législative de l'OMS)](https://extranet.who.int/cpcd/health-legislation/loi-2016037an-relative-la-cyber-securite-et-la-protection-des-donnees-caractere)
+- [Protection des données en Guinée (DLA Piper)](https://www.dlapiperdataprotection.com/index.html?c=GN&t=law)
+- [Protection des données en Guinée (DataGuidance)](https://www.dataguidance.com/jurisdiction/guinea)
+- [Carte d'identité biométrique gratuite : les nouvelles règles (Guinéenews, mars 2025)](https://guineenews.org/2025/03/27/carte-didentite-gratuite-en-guinee-ce-quil-faut-savoir-sur-les-nouvelles-regles/)
+- [Gratuité de la carte nationale biométrique décrétée (AllAfrica, février 2025)](https://fr.allafrica.com/stories/202502030414.html)
+- [Orange Finances Mobiles Guinée (GSMA)](https://www.gsma.com/mobilefordevelopment/m/orange-finances-mobiles-guinee/)
+- [Coris rejoint le marché du mobile money en Guinée (Osiris)](https://www.osiris.sn/guinee-coris-rejoint-le-marche-du-mobile-money.html)
+- [Marché des opérateurs mobiles en Guinée (Mordor Intelligence)](https://www.mordorintelligence.com/fr/industry-reports/guinea-telecom-mno-market)
+
+**Zone CIMA (Sénégal, Côte d'Ivoire)**
+
+- [Code des assurances CIMA, édition 2019](https://cima-afrique.org/wp-content/uploads/2023/06/CODE-CIMA-2019.pdf)
+- [Modalités d'application de l'article 13 du Code CIMA, séminaire de 2011 (FANAF)](https://fanaf.org//article_ressources/file/2011_support_seminaire_modalites_application_article-13_bis.pdf)
+- [La CIMA adopte un règlement sur la distribution et la gestion du contrat d'assurance par voie numérique (Droit Médias Finance)](https://droitmediasfinance.com/index.php/actualites/droit-des-assurances/716-assurtech-cima-la-cima-adopte-enfin-un-reglement-sur-la-distribution-et-la-gestion-du-contrat-dassurance-par-voie-numerique-et-electronique)
+- [Note de la CIMA sur l'assurance électronique (février 2023)](https://cima-afrique.org/wp-content/uploads/2023/02/Note_Electronic_Insurance_022023.pdf)
+- [Contrats d'assurance : la dématérialisation en marche (L'Essentiel Droits africains des affaires, 2024)](https://www.labase-lextenso.fr/l-essentiel-droits-africains-des-affaires/2024-n8/contrats-d-assurance-la-dematerialisation-en-marche-DAA202m8)
+- [Catégories d'assurance automobile et principes de tarification en zone CIMA (Mémoire Online)](https://www.memoireonline.com/01/19/10550/m_Categories-d-assurances-automobiles-et-principes-de-tarification--l-Ugan-agence-de-Maradi14.html)
+- [Accidents de la circulation : préjudices indemnisables (Trésor public de Côte d'Ivoire)](https://tresor.gouv.ci/tres/wp-content/uploads/2018/01/ACCIDENT-DE-LA-CIRCULATION-PREJUDICES-INDEMNISABLES-v3.pdf)
+
+**Carte Brune CEDEAO**
+
+- [Carte Brune : Dakar accélère la réforme et le passage au numérique dès janvier 2027 (Financial Afrik, octobre 2026)](https://www.financialafrik.com/2026/10/20/carte-brune-de-la-cedeao-dakar-accelere-la-reforme-et-le-passage-au-numerique-des-janvier-2027/)
+- [Deuxième réunion de zone 2025 de la Carte Brune à Dakar (AllAfrica, août 2025)](https://fr.allafrica.com/stories/202508070527.html)
+- [Entrée en vigueur de la Carte Brune au Sénégal (Financial Afrik, 2016)](https://www.financialafrik.com/2016/11/09/entretien-avec-mouhamadou-moustapha-noba-sur-lentree-en-vigueur-de-la-carte-brune-de-la-cedeao/)
+
+**Côte d'Ivoire**
+
+- [Digitalisation de l'attestation d'assurance automobile en Côte d'Ivoire (Atlas Magazine)](https://atlas-mag.net/fr/articles/digitalisation-de-lattestation-dassurance-automobile-en-cote-divoire)
+- [Plateforme de gestion des attestations d'assurance automobile en Côte d'Ivoire (Atlas Magazine)](https://atlas-mag.net/fr/articles/developpement-dune-plateforme-de-gestion-des-attestations-dassurance-automobile-en-cote)
+- [Digitalisation de l'assurance automobile : impacts et avantages (Digital Mag CI)](https://digitalmag.ci/cote-divoire-digitalisation-de-lassurance-automobile-impacts-et-avantages/)
+- [Numérisation des attestations d'assurance automobile au 1er janvier 2023 (KOACI)](https://www.koaci.com/article/2022/10/18/cote-divoire/societe/cote-divoire-comment-va-se-faire-la-numerisation-des-attestations-dassurance-automobile-a-partir-du-1er-janvier-2023_164018.html)
+- [Communication de l'ASACI sur la digitalisation (FANAF, 2024)](https://fanaf.org/wp-content/uploads/2024/11/ASACI_COMMUNICATION-SUR-LA-DIGITALISATION.pdf)
+- [Refus d'assurance pour des véhicules non mutés (Abidjan.net)](https://news.abidjan.net/articles/721506/cote-divoire-interdiction-de-lassurance-automobile-a-un-millier-de-vehicules-pour-refus-de-mutation)
+- [Hausse des primes et nouvelle plateforme de souscription (Afrique-sur7 ; source unique, à confirmer ⚠️)](https://www.afrique-sur7.fr/assurance-auto-cote-divoire-hausse-prime-asa-ci)
+- [Loi n°2013-450 relative à la protection des données à caractère personnel (AFAPDP)](https://www.afapdp.org/wp-content/uploads/2018/05/Cote-Ivoire-LOI-SUR-LA-PROTECTION-DES-DONNEES-A-CARACTERE-PERSONNEL.pdf)
+- [Orange intègre l'assurance automobile Baloon dans Max it (Capmad)](https://www.capmad.com/article/orange-integre-lassurance-automobile-baloon-dans-sa-super-app-max-it-en-cote-divoire)
+
+**Sénégal**
+
+- [Le Sénégal va réviser la loi sur la protection des données personnelles (Osiris)](https://www.osiris.sn/le-senegal-va-reviser-la-loi-sur-la-protection-des-donnees-personnelles.html)
+- [La CDP resserre l'étau sur la conformité des entreprises et la finance digitale (AllAfrica, novembre 2026)](https://fr.allafrica.com/stories/202611240540.html)
+- [Usage de l'intelligence artificielle : la CDP met en garde (AllAfrica, octobre 2025)](https://fr.allafrica.com/stories/202510080510.html)
+
+**Références techniques citées**
+
+- [RFC 9727 — api-catalog](https://www.rfc-editor.org/rfc/rfc9727) · [RFC 9457 — Problem Details](https://www.rfc-editor.org/rfc/rfc9457) · [RFC 9728 — métadonnées de ressource protégée OAuth](https://www.rfc-editor.org/rfc/rfc9728) · [RFC 8693 — échange de jetons OAuth](https://www.rfc-editor.org/rfc/rfc8693) · [RFC 9745 — en-tête Deprecation](https://www.rfc-editor.org/rfc/rfc9745) · [RFC 8594 — en-tête Sunset](https://www.rfc-editor.org/rfc/rfc8594)
+- [Spécification Arazzo](https://spec.openapis.org/arazzo/latest.html) · [Spécification AsyncAPI 3](https://www.asyncapi.com/docs/reference/specification/v3.0.0) · [CloudEvents](https://cloudevents.io/) · [Standard Webhooks](https://www.standardwebhooks.com/) · [HAL-FORMS](https://rwcbook.github.io/hal-forms/)
+- [Model Context Protocol](https://modelcontextprotocol.io/specification) · [llms.txt](https://llmstxt.org/) · [Common Expression Language](https://cel.dev/) · [Spring Modulith](https://spring.io/projects/spring-modulith) · [SDK Java d'Anthropic](https://github.com/anthropics/anthropic-sdk-java)
+
+---
+
+*Fin du plan directeur — version 0.1. Prochaine étape : revue de ce document, réponses aux décisions du §17, puis GO pour la phase 0.*
