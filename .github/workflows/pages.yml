@@ -8,8 +8,6 @@ on:
   push:
     branches:
       - main
-      # Branche de travail du plan : à retirer une fois le plan fusionné dans main.
-      - claude/peaceful-hypatia-xu5w9m
     paths:
       - "docs/**"
       - "tools/docs-site/**"
