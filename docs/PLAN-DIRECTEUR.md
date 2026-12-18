@@ -1916,7 +1916,7 @@ Environ 38 personnes. **Option resserrée** : deux équipes pluridisciplinaires 
 
 ## 17. Décisions attendues pour le GO
 
-Les décisions 1 à 8 bloquent le démarrage de la phase 1 ; les autres peuvent être prises pendant la phase 0.
+Les décisions 1 à 8 conditionnent le démarrage de la phase 1 ; les autres sont à prendre avant l'échéance indiquée (S2 = deuxième semaine après le GO). Les questions marquées ❓ dans le document sont toutes reprises ici.
 
 | # | Décision | Options | Pourquoi c'est important | Échéance |
 |---|---|---|---|---|
@@ -1939,6 +1939,9 @@ Les décisions 1 à 8 bloquent le démarrage de la phase 1 ; les autres peuvent 
 | 17 | **Systèmes existants à intégrer** | Comptabilité ou ERP, CRM, gestion documentaire, ancien système de gestion | Intégrations, migration | S2 |
 | 18 | **Taxi-moto sans permis de catégorie A** | Refus ; acceptation avec surprime ou franchise ; acceptation temporaire avec engagement de régularisation | Règles de souscription, risque, inclusion | S6 |
 | 19 | **Moyens de paiement complémentaires** | Carte bancaire, virement, chèque, autres portefeuilles | Module paiement, réconciliation | S6 |
+| 20 | **Niveaux de service internes** | Délai de prise en charge d'un dossier transmis par un courtier (par exemple 24 heures ouvrées), délai de revue humaine des pièces, délai de traitement des réclamations | Paramétrage des tâches et des escalades, engagements envers les courtiers | S6 |
+| 21 | **Arrondi des montants en GNF** | Au franc, à la centaine ou au millier ; par garantie ou sur le total | Tarification, documents, réconciliation | S4 |
+| 22 | **Volumes cibles** | Confirmer ou corriger les hypothèses du §12 (≈ 500 utilisateurs, 50 000 contrats et 200 000 pièces par an) | Dimensionnement, coûts d'infrastructure et d'IA | S4 |
 
 ---
 
