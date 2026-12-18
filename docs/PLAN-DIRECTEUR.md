@@ -961,3 +961,340 @@ Délai moyen de règlement, part des dossiers traités en circuit rapide, ratio 
 ### 6.10 Écrans clés
 
 Corbeille du gestionnaire (priorités, échéances légales, alertes), déclaration guidée, fiche sinistre (lignes, provisions, règlements, recours, documents, chronologie), mission d'expertise, validation des paiements, tableau de bord sinistres.
+
+---
+
+## 7. Intelligence documentaire et agents IA
+
+### 7.1 Objectifs et principes
+
+**Objectifs** (à calibrer pendant le pilote) :
+
+| Indicateur | Pilote | 6 mois après la mise en production |
+|---|---|---|
+| Pièces décidées automatiquement (validées ou rejetées) sans intervention humaine | ≥ 60 % | ≥ 80 % |
+| Délai de décision par pièce (95e centile, hors capture) | < 90 s | < 60 s |
+| Fausses acceptations, mesurées par audit d'échantillonnage (indicateur critique) | < 1 % | < 0,5 % |
+| Faux rejets | < 10 % | < 5 % |
+
+**Principes**
+
+1. **Le modèle lit, les règles décident.** L'IA extrait, compare et signale ; l'acceptation repose sur des contrôles déterministes, des seuils calibrés et une politique versionnée.
+2. **Humain par exception**, plus un **audit par échantillonnage** (2 à 5 % des acceptations automatiques revues a posteriori) qui mesure en continu le taux d'erreur réel.
+3. **Explicabilité** : chaque décision liste les contrôles passés et échoués avec les zones de l'image concernées.
+4. **Remédiation immédiate** : un rejet produit une consigne actionnable (« photo floue, reprenez-la sans reflet », « pièce expirée le 12/03/2026 », « le nom ne correspond pas à la carte grise ») pour une reprise dans la minute.
+5. **Confidentialité** : minimisation, chiffrement, rétention limitée, fournisseurs sous contrat, conformité des transferts hors du pays ([§7.9](#79-fournisseur-de-modèles-confidentialité-et-coûts)).
+6. **Résistance à l'injection** : le contenu d'un document est une donnée, jamais une instruction. L'étape d'extraction n'a accès à aucun outil, sa sortie est contrainte par un schéma, et ce sont les contrôles déterministes qui décident.
+7. **Indépendance** : modèles derrière des ports ; modèles, prompts, schémas et seuils versionnés et évalués avant tout changement.
+
+### 7.2 Catalogue des pièces
+
+| Pièce | Usage | Champs extraits | Contrôles clés |
+|---|---|---|---|
+| CNI guinéenne (nouvelle biométrique et anciennes générations) ⚠️ | Identité | Nom, prénoms, date et lieu de naissance, sexe, numéro, numéro d'identification s'il figure, dates de délivrance et d'expiration, photo | Validité à la date de souscription, format du numéro, zone MRZ si présente, cohérence recto/verso, âge |
+| Passeport (zone MRZ normalisée OACI) | Identité | Idem + nationalité | Chiffres de contrôle MRZ, expiration, cohérence zone visuelle / MRZ |
+| Carte d'électeur, carte consulaire, titre de séjour | Identité (si acceptée ⚠️) | Selon le document | Selon le pack juridictionnel |
+| CNI CEDEAO (Sénégal), CNI ivoirienne | Identité (P1) | Idem | MRZ, numéro national |
+| Permis de conduire (anciens et nouveaux formats) | Conducteur | Numéro, catégories et dates par catégorie, titulaire | Catégorie compatible avec le véhicule (A, B…), validité, ancienneté (variable tarifaire), âge |
+| Carte grise / certificat d'immatriculation | Véhicule | Immatriculation, numéro de châssis (VIN), marque, type, genre, énergie, puissance fiscale, places, poids, date de première mise en circulation, propriétaire | Format de plaque du pays, structure du VIN, cohérence avec les photos et la déclaration (puissance fiscale sous-déclarée = alerte), propriétaire vs souscripteur |
+| Certificat de visite technique | Véhicule | Numéro, plaque, validité | Validité (exigée à la souscription en Côte d'Ivoire ⚠️) |
+| Photos du véhicule (4 faces, tableau de bord, numéro de châssis gravé) | État du risque | Plaque lue, genre et couleur, dommages préexistants, kilométrage | Plaque = carte grise ; photo prise en direct (métadonnées, pas une photo d'écran) ; localisation et horodatage cohérents |
+| Photos du logement | MRH | Type de construction, toiture, protections visibles | Cohérence avec la déclaration |
+| Justificatif d'occupation (bail, titre foncier, facture d'électricité ou d'eau, attestation de résidence) | MRH | Nom, adresse, date | Nom cohérent, ancienneté maximale (par exemple 3 mois pour une facture) |
+| Facture d'achat, inventaire d'objets de valeur | Valeur assurée | Montant, date, vendeur, désignation | Cohérence avec les capitaux déclarés |
+| Relevé d'antécédents ou attestation de non-sinistralité | Réduction | Assureur, période, sinistres | Cohérence, authenticité |
+| Pièces sinistres : procès-verbal, constat amiable, récépissé de plainte, devis et factures, rapport d'expertise, certificat médical, rapport des pompiers | Sinistres | Selon le document | Dates cohérentes avec la déclaration, montants, doublons de factures |
+| Selfie avec preuve de vie (optionnel, P1, fournisseur spécialisé) | Identité | Correspondance faciale, score de vivacité | Seuils du fournisseur, consentement explicite |
+
+### 7.3 Chaîne de traitement
+
+```mermaid
+flowchart TD
+  U["Capture guidée<br/>PWA, WhatsApp ou lien"] --> I["Ingestion<br/>antivirus, normalisation, empreintes"]
+  I --> Q{"Qualité suffisante ?"}
+  Q -- non --> R1["Rejet immédiat<br/>et consigne de reprise"]
+  Q -- oui --> C["Classification<br/>type, pays, recto ou verso"]
+  C --> E["Extraction<br/>modèle multimodal, MRZ, QR, OCR"]
+  E --> N["Normalisation<br/>dates, noms, plaques"]
+  N --> V["Contrôles unitaires<br/>format, validité, chiffres de contrôle"]
+  V --> X["Cohérence du dossier<br/>identité, véhicule, adresse"]
+  X --> F["Authenticité et fraude<br/>falsification, doublons, réutilisation"]
+  F --> P{"Politique de décision<br/>seuils versionnés"}
+  P -- valide --> OK["VALIDÉ automatiquement"]
+  P -- invalide --> KO["REJETÉ avec consigne"]
+  P -- incertain --> H["Revue humaine<br/>par exception"]
+  H --> OK
+  H --> KO
+  OK --> L["Journal de décision<br/>et audit par échantillonnage"]
+  KO --> L
+```
+
+| Étape | Technique |
+|---|---|
+| Capture | Sur l'appareil : détection du flou, des reflets et du cadrage, recadrage automatique, compression à une résolution adaptée au modèle (environ 2 500 px de côté long), envoi différé si hors connexion |
+| Ingestion | Analyse antivirus, conversion des formats (HEIC, PDF multipages), empreinte SHA-256 et empreinte perceptuelle (détection des réutilisations), stockage objet chiffré |
+| Classification | Modèle multimodal rapide et économique ; type, pays, génération du document, face |
+| Extraction | Modèle multimodal performant avec **sortie contrainte par JSON Schema** (un schéma par type de pièce), champs, niveaux de confiance et zones en pixels ; décodeurs déterministes MRZ, QR codes et codes-barres ; OCR classique en secours |
+| Normalisation | Dates, translittération, nettoyage des noms, formats de plaques et de numéros par pays |
+| Contrôles unitaires | Formats, dates de validité, chiffres de contrôle, âge, catégories de permis |
+| Cohérence du dossier | Identité entre pièces, véhicule entre carte grise, photos et déclaration, adresse, valeurs |
+| Authenticité et fraude | Analyse forensique (retouches, incrustations), photo d'écran, pièce déjà utilisée par une autre personne, véhicule déjà assuré, listes internes ; vérification auprès de registres officiels quand des APIs existent (P1+) |
+| Décision | Politique versionnée par type de pièce et par produit |
+
+### 7.4 Agents et orchestration
+
+Les « agents » de la chaîne sont des **étapes spécialisées orchestrées par un workflow déterministe**, pas un agent autonome libre : c'est la condition de la reproductibilité, de l'auditabilité et de la maîtrise des coûts.
+
+| Agent | Rôle |
+|---|---|
+| Qualité d'image | Refuse tôt ce qui ne sera pas lisible |
+| Classificateur | Identifie le document |
+| Extracteur | Produit les champs structurés, avec confiance et localisation |
+| Cohérence | Compare les pièces entre elles et avec la déclaration ; le modèle n'intervient que pour départager un cas ambigu, avec justification |
+| Anti-fraude | Signale falsifications, doublons, réutilisations |
+| Décision | Applique la politique versionnée |
+| Remédiation | Rédige la consigne à l'utilisateur en français simple (langues locales en P2) |
+
+**Exécution** : processus `docai-worker` (Java) déclenché par l'événement `document.uploaded` ; étapes idempotentes, reprises avec temporisation exponentielle, file des messages en échec, délais maximaux par étape, métriques par étape. Chaque décision enregistre les versions de modèle, de prompt, de schéma et de politique utilisées.
+
+### 7.5 Rapprochement des noms
+
+La concordance des noms est la première cause d'échec des contrôles d'identité dans la région. Méthode :
+
+1. Normalisation : majuscules, suppression des accents, apostrophes et tirets, particules.
+2. Comparaison indépendante de l'ordre des mots (nom et prénoms souvent inversés).
+3. Similarité de chaînes (Jaro-Winkler) et similarité phonétique adaptée au français et aux langues de la région.
+4. Dictionnaire de variantes administré : Diallo/Jallow, Bah/Ba, Mamadou/Mamadu, N'Diaye/Ndiaye, Keïta/Keita, Camara/Kamara, Soumah/Sumah…
+5. Seuils par contexte ; cas ambigus arbitrés par le modèle avec explication, décision finale par la politique.
+
+### 7.6 Politique de décision
+
+- Pour chaque couple « type de pièce × produit » : champs obligatoires et confiance minimale, contrôles bloquants, contrôles pondérés, seuils `VALIDÉ` / `REJETÉ` / `À REVOIR`.
+- **Journal de décision** : empreintes des entrées, versions (modèle, prompt, schéma, politique), résultat de chaque contrôle, décision, latence, coût.
+- **Verrou au niveau du dossier** : un contrat ne peut être émis que si toutes les pièces obligatoires sont `VALIDÉ`, ou si un utilisateur habilité a forcé la décision avec justification (tracée et auditée).
+- **Calibration** des seuils sur le jeu d'évaluation pour tenir l'objectif de fausses acceptations, puis recalibration périodique.
+
+### 7.7 Revue humaine par exception
+
+Console dédiée : file priorisée selon le délai de service, image et champs extraits côte à côte avec surlignage des zones, valeurs corrigeables, résultats des contrôles, décision avec motif obligatoire. Les corrections alimentent le jeu d'évaluation. La revue peut être confiée aux agents habilités ou à une cellule centrale (§3.2).
+
+### 7.8 Évaluation continue
+
+- **Jeux de référence** par type de pièce et par pays : 200 à 500 exemplaires au départ, collectés avec consentement ou constitués de spécimens, annotés, incluant des pièces dégradées (photos floues, anciens formats) et falsifiées (exercices d'attaque).
+- **Mesures** : exactitude par champ, part de décisions automatiques, fausses acceptations, faux rejets, latence, coût par pièce.
+- **Processus** : tout changement de modèle, de prompt, de schéma ou de seuil déclenche une évaluation automatique en intégration continue, puis un déploiement progressif (mode fantôme, puis déploiement partiel).
+- **Production** : suivi des dérives (répartition des confiances, taux de revue), audit par échantillonnage, revue mensuelle des erreurs.
+
+### 7.9 Fournisseur de modèles, confidentialité et coûts
+
+- ✅ **Modèles Claude d'Anthropic**, appelés via le **SDK Java officiel** derrière un port `DocumentUnderstandingPort` remplaçable. Capacités utilisées : vision haute résolution, lecture de PDF, **sorties structurées garanties par schéma JSON**, coordonnées de zones en pixels (les PDF sont convertis en images par nos soins pour des coordonnées fiables), cache des instructions et schémas stables, **traitement par lots à coût réduit de 50 %** pour les traitements non urgents (re-validation du portefeuille, évaluations), gestion explicite des refus du modèle.
+- **Choix du modèle par étape = configuration** : un modèle rapide et économique pour la classification, un modèle plus capable pour l'extraction et les arbitrages, revus trimestriellement à l'aide des évaluations. Aucun identifiant de modèle n'est codé en dur.
+- **Transferts de données** : l'inférence a lieu hors d'Afrique (régions mondiales ou américaines). C'est un transfert transfrontalier de données personnelles qui exige un avis juridique et les formalités auprès des autorités (Guinée ⚠️, CDP au Sénégal, ARTCI en Côte d'Ivoire), un contrat de sous-traitance, la demande de non-conservation des données lorsque l'offre y est éligible, la minimisation (recadrage, masquage des champs inutiles) et la journalisation. **Repli** si l'autorité l'exige : OCR et modèles auto-hébergés pour les pièces les plus sensibles, au prix d'un taux d'automatisation plus faible. Les mêmes modèles sont aussi disponibles via les grandes plateformes cloud (AWS, Google Cloud, Microsoft), utile si l'assureur y a déjà un contrat.
+- **Coûts** : budget par dossier, suivi par tenant et par produit, alertes ; leviers : modèle économique pour les étapes simples, cache, traitements par lots, refus précoce des images de mauvaise qualité.
+
+### 7.10 Gouvernance de l'IA
+
+Registre des cas d'usage de l'IA, analyse d'impact sur la protection des données, information des personnes (« vos pièces sont vérifiées automatiquement ; vous pouvez demander un examen par une personne »), droit à une intervention humaine après un rejet automatique, journalisation, comité IA trimestriel (Direction Technique, Direction Juridique, délégué à la protection des données, sécurité). La CDP sénégalaise a publiquement appelé à la vigilance sur les usages de l'IA : la conformité est un prérequis à l'extension régionale.
+
+---
+
+## 8. Architecture cible
+
+### 8.1 Vue d'ensemble
+
+```mermaid
+flowchart TB
+  subgraph USERS["Utilisateurs"]
+    U1["6 profils métier<br/>navigateur ou PWA"]
+    U2["Clients<br/>WhatsApp, SMS, lien"]
+    U3["Agents IA"]
+  end
+  subgraph FE["Frontend React · Module Federation"]
+    SH["Shell"]
+    MFE["Microfrontends<br/>product-studio, subscription, policy,<br/>claims, docai-review, admin, analytics"]
+  end
+  GW["Passerelle d’entrée<br/>TLS, WAF, limitation de débit"]
+  subgraph BE["Backend Java · Spring Boot"]
+    CORE["core-platform<br/>monolithe modulaire"]
+    DOC["docai-worker"]
+    AGW["agent-gateway<br/>MCP et A2A"]
+  end
+  KC["Keycloak<br/>OIDC, OAuth 2.1"]
+  PG[("PostgreSQL")]
+  S3[("Stockage objet<br/>compatible S3")]
+  MQ["RabbitMQ<br/>CloudEvents"]
+  PDF["Gotenberg<br/>PDF/A"]
+  subgraph EXT["Services externes"]
+    PAY["Mobile money et banques"]
+    MSG["SMS, WhatsApp, e-mail"]
+    LLM["API Claude"]
+    REG["Attestations, Carte Brune"]
+    ERP["ERP comptable"]
+  end
+  U1 --> SH
+  SH --> MFE
+  MFE --> GW
+  U2 --> GW
+  U3 --> AGW
+  GW --> CORE
+  AGW --> CORE
+  CORE --> PG
+  CORE --> S3
+  CORE <--> MQ
+  MQ <--> DOC
+  DOC --> LLM
+  DOC --> S3
+  CORE --> PDF
+  CORE --> PAY
+  CORE --> MSG
+  CORE --> REG
+  CORE --> ERP
+  SH -.-> KC
+  GW -.-> KC
+  AGW -.-> KC
+```
+
+### 8.2 Modules métier (domaines)
+
+| Module | Responsabilité | Événements publiés (exemples) |
+|---|---|---|
+| `org` | Tenants, entités, réseau, intermédiaires, conventions, utilisateurs, délégations | `intermediary.accredited`, `delegation.changed` |
+| `referential` | Pays, devises, géographie, marques et modèles, catégories, types de pièces, jours fériés, barèmes, packs juridictionnels | `jurisdiction.pack.published` |
+| `product` | Méta-modèle, versions, workflow, tests, publication, catalogue | `product.version.submitted`, `product.version.published`, `product.version.suspended` |
+| `rating` | Moteur de tarification et de règles (utilisé par `product` et `quote`) | — |
+| `party` | Personnes physiques et morales, contacts, adresses, KYC, consentements, dédoublonnage | `party.created`, `party.merged` |
+| `quote` | Devis, révisions, renvois, transmissions, acceptations | `quote.issued`, `quote.accepted`, `quote.transferred`, `quote.converted` |
+| `policy` | Contrats, transactions, versions bi-temporelles, renouvellements, résiliations | `policy.issued`, `policy.activated`, `policy.endorsed`, `policy.cancelled` |
+| `billing` | Quittances, paiements, caisse, rapprochement, commissions, comptes intermédiaires, export comptable | `payment.confirmed`, `invoice.paid`, `commission.computed` |
+| `document` | Stockage, génération, signature, dossier de preuve, archivage | `document.uploaded`, `document.generated` |
+| `docai` | Résultats de l'intelligence documentaire (le traitement tourne dans `docai-worker`) | `document.validated`, `document.rejected`, `document.review_required` |
+| `attestation` | Stocks, numérotation, QR codes, registres externes, Carte Brune | `attestation.issued`, `attestation.revoked` |
+| `claims` | Sinistres, lignes, provisions, règlements, recours | `claim.declared`, `claim.reserved`, `claim.paid`, `claim.closed` |
+| `task` | Corbeilles, tâches humaines, délais, escalades (renvois, revue juridique, revue de pièces, validations de paiement) | `task.created`, `task.completed` |
+| `notification` | SMS, WhatsApp, e-mail, push ; modèles, préférences, accusés | — |
+| `complaint` | Réclamations | `complaint.received` |
+| `audit` | Journal d'audit non modifiable, preuves | — |
+| `reporting` | Modèles de lecture, tableaux de bord, états réglementaires | — |
+
+### 8.3 Style d'architecture backend
+
+✅ **Monolithe modulaire** `core-platform` (Spring Modulith) et deux processus séparés : `docai-worker` (charge et cycle de vie différents) et `agent-gateway` (surface d'exposition aux agents IA, isolée pour la sécurité).
+
+- **Pourquoi** : équipe resserrée au démarrage, cohérence transactionnelle (émission du contrat, de la quittance et de l'attestation dans la même transaction), exploitation simple y compris sur une infrastructure locale, coût maîtrisé.
+- **Discipline** : dépendances entre modules vérifiées automatiquement (Spring Modulith et ArchUnit), chaque module n'expose qu'une API interne publique, communication asynchrone par **événements persistés dans la même transaction** (outbox), **un schéma PostgreSQL par module** sans jointure entre schémas (les besoins transverses passent par des modèles de lecture).
+- **Extraction** : sortir un module en microservice revient à le déployer seul et à externaliser ses événements, déjà publiés au format CloudEvents sur RabbitMQ. Critères d'extraction : besoins d'échelle différents, autonomie d'équipe, cadence de livraison.
+- **Intérieur d'un module (hexagonal)** : `domain` (Java pur, sans framework : agrégats, règles, machines à états), `application` (cas d'usage, transactions, autorisations), `adapters` (REST, persistance, messagerie, intégrations).
+
+### 8.4 Pile technique backend
+
+Versions : dernière version stable au démarrage du développement.
+
+| Besoin | Choix ✅ |
+|---|---|
+| Langage | Java 25 (LTS) |
+| Framework | Spring Boot 4 (Spring Framework 7 : versionnement d'API natif) |
+| Modularité | Spring Modulith (vérification, événements persistés, tests par module) et ArchUnit |
+| API REST | Spring MVC, Spring HATEOAS (HAL et HAL-FORMS), Problem Details natif (RFC 9457) |
+| Contrats | OpenAPI 3.1 dans `contracts/` ; génération des interfaces serveur ; springdoc pour publier la spécification effective ; contrôle automatique « contrat vs implémentation » et détection des ruptures (oasdiff) |
+| Persistance | Spring Data JPA (Hibernate) pour les agrégats ; JdbcClient ou jOOQ pour les lectures et le reporting ; Flyway pour les migrations |
+| Expressions | CEL (implémentation Java de Google) |
+| Sécurité | Spring Security (serveur de ressources OAuth2) et service d'autorisation applicatif (délégations) |
+| Événements | Événements Spring Modulith dans le processus ; RabbitMQ et CloudEvents entre processus |
+| Tâches planifiées | Planificateur avec verrou distribué (ShedLock) : expirations, relances, renouvellements, rapprochements |
+| Documents | Modèles HTML (Thymeleaf) convertis en PDF/A par Gotenberg ; signature et cachet PAdES avec la bibliothèque européenne DSS ; QR codes avec ZXing ; Excel avec Apache POI |
+| IA | SDK Java officiel d'Anthropic derrière des ports ; Spring AI pour le serveur MCP |
+| Résilience | Resilience4j (disjoncteurs, reprises, délais) |
+| Observabilité | Micrometer et OpenTelemetry |
+| Tests | JUnit 5, AssertJ, Testcontainers (PostgreSQL, RabbitMQ), tests de modules, ArchUnit |
+| Build | Gradle (Kotlin DSL) multi-projets, catalogue de versions, images OCI, SBOM CycloneDX |
+
+Pas de moteur BPMN au P0 ✅ : les circuits humains (renvois, revue juridique, revue de pièces, validations de paiement) passent par le module `task`, simple et transparent. Un moteur de workflow (par exemple Flowable) sera réévalué si les métiers doivent un jour paramétrer eux-mêmes leurs circuits.
+
+### 8.5 Frontend en microfrontends
+
+| Microfrontend | Utilisateurs | Contenu |
+|---|---|---|
+| `shell` | Tous | Authentification, navigation selon le rôle, chargement des microfrontends, notifications, recherche globale, PWA |
+| `mfe-product-studio` | DT, DJ, ADM | Écrans du §4.8 |
+| `mfe-subscription` | Agents, courtiers | Clients, devis, pièces, acceptation, paiement, transmission |
+| `mfe-policy` | Agents (courtiers en lecture) | Contrats, avenants, renouvellements, résiliations, attestations, caisse, commissions |
+| `mfe-claims` | Gestionnaires sinistres (déclaration aussi pour agents et courtiers) | Écrans du §6.10 |
+| `mfe-docai-review` | Agents habilités, cellule de revue | Revue des pièces par exception |
+| `mfe-admin` | Administration globale | Organisations, utilisateurs, délégations, référentiels, packs, intégrations, agents IA, stocks d'attestations, audit |
+| `mfe-analytics` | Tous, selon le périmètre | Tableaux de bord |
+
+**Bibliothèques partagées** : `design-system` (composants accessibles et composants métier : montant avec devise, saisie de téléphone par pays, adresse avec GPS, capture de pièce, détail de prime, statuts, chronologie), `api-client` (généré depuis l'OpenAPI), `form-engine` (formulaires dynamiques depuis le JSON Schema et le schéma d'interface du produit), `auth`, `i18n`, `telemetry`.
+
+| Besoin | Choix ✅ |
+|---|---|
+| Monorepo | pnpm workspaces et Nx (graphe de dépendances, builds ciblés, cache) |
+| Build et fédération | Rsbuild (Rspack) et Module Federation 2 (manifeste, chargement à l'exécution, types partagés) |
+| Interface | React 19 et TypeScript strict |
+| Routage | React Router dans le shell ; chaque microfrontend expose ses routes |
+| Données serveur | TanStack Query ; client et hooks générés depuis l'OpenAPI (Orval) |
+| Formulaires | React Hook Form et moteur de formulaires dynamiques maison piloté par JSON Schema (validation Ajv) |
+| Design system | Radix UI et Tailwind CSS (approche « shadcn/ui ») ; TanStack Table pour les grilles |
+| Authentification | OIDC avec Keycloak (oidc-client-ts) |
+| Internationalisation | i18next ; formats GNF et XOF, dates, numéros de téléphone E.164 |
+| Hors-ligne | Service worker, IndexedDB chiffrée pour les brouillons et les pièces en attente, synchronisation en arrière-plan |
+| Qualité | Vitest, Testing Library, Storybook avec régression visuelle, Playwright, axe, MSW (simulations générées depuis l'OpenAPI) |
+
+**Règles** : déploiement indépendant de chaque microfrontend ; dépendances partagées en singleton (React, design system, client de requêtes) avec contrats de version ; aucun import direct entre microfrontends (communication par l'URL, par les événements du shell ou par le backend) ; isolation des erreurs (un microfrontend en panne ne fait pas tomber le shell) ; manifeste des microfrontends par environnement, avec retour arrière ; budgets de poids (shell ≤ 150 Ko compressés au chargement initial, ≤ 250 Ko par microfrontend) ; chargement différé.
+
+**Hors-ligne au P0** : saisie des brouillons de devis et capture des pièces sans réseau ; la tarification et l'émission exigent une connexion (les règles restent côté serveur). Le serveur reste la source de vérité, un brouillon synchronisé est revalidé.
+
+### 8.6 Données (PostgreSQL)
+
+- **Grappe unique** en haute disponibilité (primaire et réplique), PostgreSQL 18 au minimum, opérée par CloudNativePG sur Kubernetes ou en service managé ; **un schéma par module**, migrations Flyway par module.
+- **Identifiants** : UUID v7 (ordonnés dans le temps, générés nativement) et numéros métier lisibles (police, devis, sinistre, quittance, attestation) selon un format paramétrable par entité, branche, agence et année.
+- **Attributs souples** : JSONB validé par le schéma de la version de produit pour les objets de risque et les définitions de produits ; colonnes extraites et indexées pour les attributs recherchés (plaque, VIN, numéro de pièce).
+- **Contrats bi-temporels** : chaque version de contrat porte une période de validité métier et une date d'enregistrement ; les contraintes temporelles natives de PostgreSQL 18 (`WITHOUT OVERLAPS`) garantissent l'absence de chevauchement.
+- **Montants** : `numeric(19,4)` et code devise ; arrondis appliqués aux étapes définies par le pack.
+- **Multi-tenant** : colonne `tenant_id` et sécurité au niveau des lignes (RLS) ; filtrage par entité et par périmètre dans la couche applicative.
+- **Audit** : table en ajout seul, chaque enregistrement contenant l'empreinte du précédent (chaînage) et des points de contrôle signés périodiquement : toute altération est détectable.
+- **Volumétrie** : partitionnement mensuel de l'audit, des événements, des notifications et des résultats d'IA.
+- **Extensions** : `pg_trgm`, `unaccent`, `fuzzystrmatch` (recherche approximative et phonétique), `pgcrypto`, `pgvector` (recherche sémantique de clauses), `pg_stat_statements`.
+- **Sauvegardes** : restauration à un instant donné (archivage continu des journaux de transactions) vers un second site ; tests de restauration mensuels ; RPO ≤ 15 min, RTO ≤ 4 h au P0.
+- **Rétention et confidentialité** : purges planifiées selon la politique de rétention, pseudonymisation pour l'analytique, jeux de données masqués pour les environnements hors production.
+- **Reporting** : réplique de lecture et schéma `reporting` (vues matérialisées), outil de BI open source en P1.
+
+### 8.7 Intégrations
+
+Chaque service externe est isolé derrière un adaptateur (port) avec simulateur pour le développement, disjoncteur, journalisation et mode dégradé.
+
+| Domaine | P0 | P1 et au-delà | Mode dégradé |
+|---|---|---|---|
+| Mobile money | Orange Money Guinée (API marchande ou agrégateur) | Autres portefeuilles de Guinée ; Wave, Orange, MTN, Moov et autres au Sénégal et en Côte d'Ivoire | Caisse agence, lien de paiement différé |
+| SMS | Agrégateur local ou API d'opérateur | Second fournisseur | Bascule automatique |
+| WhatsApp | API WhatsApp Business : modèles de notifications, envoi de documents | Conversations (assistant) | SMS |
+| E-mail | Service transactionnel | — | — |
+| Signature | Code à usage unique et cachet électronique maison | Prestataire de confiance reconnu localement ⚠️ | Papier signé et numérisé |
+| Identité | Validation documentaire autonome (§7) | Fournisseur de vivacité et de correspondance faciale ; registres nationaux (RNPP en Guinée…) quand des APIs existeront | Revue humaine |
+| Attestations | Attestation numérique maison et stocks papier | Plateforme ASA-CI (Côte d'Ivoire), Sénégal et Guinée ⚠️ | File d'attente et reprise |
+| Carte Brune | Numérotation et stock | Bureau national, version numérique (2027) | Procédure papier |
+| Comptabilité | Export de fichiers d'écritures | API vers l'ERP | — |
+| Réassurance | Codes de traités | Bordereaux | — |
+| Géographie | OpenStreetMap, Plus Codes | Zonage inondation à partir de données publiques | Saisie manuelle |
+| IA | API Claude via le SDK Java | Autres fournisseurs via les mêmes ports | Revue humaine |
+
+### 8.8 Sécurité
+
+- **Identité** : Keycloak (OIDC, OAuth 2.1), un realm par tenant ou organisations Keycloak ; authentification forte obligatoire pour le back-office (TOTP ou WebAuthn, code SMS en secours) ; sessions courtes ; rattachement d'appareil possible pour les agents terrain.
+- **Autorisation** : rôles (Keycloak), attributs et délégations évalués par un service applicatif dont les décisions sont expliquées et testées.
+- **Protection des données** : TLS partout ; chiffrement des disques ; chiffrement applicatif des données sensibles (numéros de pièces, données médicales des sinistres corporels) avec des clés gérées dans Vault ou un KMS ; empreintes HMAC pour rechercher sur les numéros sans les déchiffrer.
+- **Secrets** : Vault (ou gestionnaire de secrets du cloud retenu), rotation.
+- **Sécurité applicative** : OWASP ASVS niveau 2 (niveau 3 pour les paiements), analyse statique et des dépendances, analyse dynamique en intégration continue, détection de secrets, SBOM, images signées, test d'intrusion externe avant la mise en production.
+- **APIs** : limitation de débit par client et par agent IA, pare-feu applicatif, validation stricte des schémas, tailles maximales, analyse antivirus des fichiers déposés, protection anti-automatisation des pages publiques (vérification d'attestation).
+- **Agents IA** : droits minimaux, approbation humaine des actions sensibles, quotas, journalisation complète, arrêt d'urgence par agent (§9).
+- **Supervision** : journaux centralisés, alertes (connexions anormales, exports massifs, changements de délégation, publications).
+- **Vie privée** : registre des traitements, analyses d'impact, gestion des consentements, droits des personnes (accès, rectification, effacement), procédure de notification des violations, délégué à la protection des données.
+
+### 8.9 Infrastructure, déploiement et exploitation
+
+- **Conteneurs et Kubernetes** (managé ou sur site), Helm, déploiement GitOps (Argo CD), infrastructure décrite en code (OpenTofu ou Terraform).
+- **Hébergement** ❓ : (a) région cloud européenne, la plus simple ; (b) datacenter en Afrique de l'Ouest pour la souveraineté ; (c) hybride, avec données personnelles et pièces dans le pays et calcul ailleurs. L'architecture est portable dès le P0 ; le choix se fait en phase 0 après avis juridique (BCRG/DSA, autorité guinéenne de protection des données).
+- **Environnements** : développement (Docker Compose local), intégration, recette (données synthétiques), préproduction (données anonymisées), production, et **bac à sable public** pour les partenaires et les agents IA.
+- **Intégration et déploiement continus** (GitHub Actions) : compilation, tests, barrières qualité (couverture, règles Spectral, vérification des modules, sécurité), images, déploiement automatique en intégration, promotion contrôlée ensuite ; migrations de base rétrocompatibles (expansion puis contraction).
+- **Observabilité** : OpenTelemetry (traces, métriques, journaux) vers la pile Grafana (Tempo, Prometheus ou Mimir, Loki) ; tableaux de bord métier (devis par heure, part de décisions automatiques, succès des paiements) ; objectifs de niveau de service et alertes.
+- **Fonctionnalités activables** : OpenFeature (avec flagd ou Unleash) pour les déploiements progressifs.
+- **Exploitation** : procédures d'intervention, gestion des incidents, analyses post-incident sans recherche de coupable.
