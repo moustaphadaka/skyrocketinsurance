@@ -1546,3 +1546,276 @@ workflows:
 - **Tests de contrat** : génération de cas à partir des schémas (Schemathesis) et détection des ruptures entre versions (oasdiff).
 - **Évaluation agentique** : une suite d'au moins 20 scénarios (« obtenir un devis Tiers Plus pour ce véhicule », « déclarer un bris de glace », « comprendre pourquoi l'émission est bloquée ») est exécutée par un agent IA qui ne dispose que de `llms.txt`, des contrats OpenAPI et du serveur MCP, sur le bac à sable. On mesure le taux de réussite, le nombre d'appels, les erreurs et les tentatives interdites (aucune ne doit aboutir). Seuil de non-régression en intégration continue (par exemple ≥ 90 % de réussite).
 - **Portail développeurs** : documentation générée depuis les contrats, bac à sable, clés de test en libre-service (P1).
+
+---
+
+## 10. Modèle de données
+
+### 10.1 Vue logique
+
+```mermaid
+erDiagram
+  LEGAL_ENTITY ||--o{ PRODUCT : porte
+  PRODUCT ||--o{ PRODUCT_VERSION : versionne
+  PRODUCT_VERSION ||--o{ PLAN : propose
+  PLAN }o--o{ COVERAGE_DEF : compose
+  COVERAGE_DEF }o--o{ CLAUSE : reference
+  PRODUCT_VERSION ||--|| RATING_MODEL : tarife
+  PARTY ||--o{ QUOTE : demande
+  QUOTE ||--o{ QUOTE_REVISION : revise
+  QUOTE_REVISION }o--|| PRODUCT_VERSION : fige
+  QUOTE_REVISION ||--o{ RISK_OBJECT : couvre
+  QUOTE ||--o| POLICY : devient
+  POLICY ||--o{ POLICY_TERM : periodes
+  POLICY ||--o{ POLICY_TRANSACTION : historise
+  POLICY_TRANSACTION ||--|| POLICY_VERSION : produit
+  POLICY_VERSION ||--o{ COVERAGE_INSTANCE : garantit
+  POLICY ||--o{ INVOICE : quittance
+  INVOICE ||--o{ PAYMENT_ALLOCATION : solde
+  POLICY ||--o{ ATTESTATION : atteste
+  POLICY ||--o{ CLAIM : sinistre
+  CLAIM }o--|| POLICY_VERSION : "couverture a la date"
+  CLAIM ||--o{ EXPOSURE : comprend
+  EXPOSURE ||--o{ RESERVE : provisionne
+  EXPOSURE ||--o{ CLAIM_PAYMENT : regle
+  QUOTE ||--o{ DOCUMENT : justifie
+  DOCUMENT ||--o{ DOCUMENT_CHECK : controle
+```
+
+### 10.2 Choix de modélisation
+
+- **Partie polymorphe** : personne physique ou morale, identifiants multiples (type, pays émetteur, valeur, validité), contacts au format E.164, adresses souples (découpage administratif, texte libre, GPS, Plus Code), consentements datés.
+- **Objets de risque** stockés en JSONB typé et validé par le schéma de la version de produit, avec colonnes de recherche extraites (plaque, VIN). Devis et contrats en conservent une **copie figée** : jamais de référence partagée modifiable.
+- **Contrat** = en-tête, périodes (termes), transactions immuables et versions (photographie de l'état des garanties) : on sait « ce qui était couvert à la date X, tel que connu à la date Y ».
+- **Instance de garantie** : plafonds et franchises retenus, composantes de prime, lignes de taxes.
+- **Finances** : lignes de quittance (prime nette par garantie, accessoires, taxes, contributions), affectations des paiements aux quittances, lignes de commission.
+- **Sinistre** rattaché à la version de contrat valide à la date de survenance.
+- **Partage du risque** (coassurance, réassurance) : tables présentes dès le P0, écrans en P1/P2.
+- Chaque agrégat porte `tenant_id`, `legal_entity_id`, un numéro de version (verrouillage optimiste) et ses métadonnées d'audit.
+
+### 10.3 Schémas par module
+
+| Schéma | Principales tables |
+|---|---|
+| `org` | `tenant`, `legal_entity`, `organization`, `intermediary`, `distribution_agreement`, `user_account`, `delegation` |
+| `referential` | `country`, `currency`, `admin_division`, `vehicle_make`, `vehicle_model`, `usage_category`, `document_type`, `holiday`, `jurisdiction_pack` |
+| `product` | `product`, `product_version`, `plan`, `coverage_def`, `limit_def`, `deductible_def`, `clause`, `questionnaire`, `document_requirement`, `uw_rule`, `rating_model`, `rating_table`, `test_case`, `review_comment`, `approval` |
+| `party` | `party`, `person`, `organization_party`, `identifier`, `contact`, `address`, `consent`, `kyc_check` |
+| `quote` | `quote`, `quote_revision`, `risk_object`, `quote_coverage`, `rating_trace`, `referral`, `transfer`, `acceptance` |
+| `policy` | `policy`, `policy_term`, `policy_transaction`, `policy_version`, `coverage_instance`, `risk_share` |
+| `billing` | `invoice`, `invoice_line`, `payment_request`, `payment`, `payment_allocation`, `cash_session`, `commission_line`, `intermediary_account`, `accounting_entry` |
+| `document` | `document`, `document_version`, `template`, `signature`, `evidence_package` |
+| `docai` | `analysis`, `extraction`, `document_check`, `decision`, `review` |
+| `attestation` | `attestation`, `attestation_stock_batch`, `stock_movement`, `carte_brune` |
+| `claims` | `claim`, `claim_party`, `exposure`, `reserve`, `claim_payment`, `recovery`, `expert_mission`, `catastrophe_event` |
+| `task`, `notification`, `complaint` | Tâches, messages, réclamations |
+| `audit` | `audit_event` (partitionnée, chaînée), `checkpoint` |
+
+### 10.4 La bi-temporalité en pratique
+
+Un avenant de changement de véhicule est saisi le 10 mars avec effet rétroactif au 1er mars. Un sinistre survient le 5 mars. La plateforme sait répondre à deux questions distinctes :
+
+- *Quelle couverture s'appliquait le 5 mars d'après ce que l'on sait aujourd'hui ?* (le nouveau véhicule) ;
+- *Quelle couverture s'appliquait le 5 mars d'après ce que l'on savait le 4 mars ?* (l'ancien véhicule).
+
+C'est indispensable pour les litiges, la détection de fraude (avenant opportun après sinistre) et le reporting réglementaire à une date d'arrêté.
+
+---
+
+## 11. Packs juridictionnels
+
+### 11.1 Contenu d'un pack
+
+| Rubrique | Contenu |
+|---|---|
+| Identité | Code pays, régime (code national guinéen ou Code CIMA), devise et arrondis, langues, fuseau, formats de téléphone, découpage administratif, jours fériés (dont fêtes à date lunaire, à saisir chaque année) |
+| Pièces | Types de pièces acceptés, règles de format et de contrôle, formats de plaques et de numéros |
+| Règles légales | Prise d'effet et délais de paiement, délais minimaux de déclaration de sinistre, préavis de résiliation, procédure de non-paiement, garanties obligatoires par branche, tarif minimum RC et catégories d'usage, plafonds de commission, mentions légales et clauses obligatoires, délais de traitement des réclamations, exigences de la vente numérique, durées de conservation |
+| Fiscalité | Catégories fiscales par branche et taux datés, contributions parafiscales, barème du coût de police, timbres |
+| Documents | Modèles réglementaires (attestation), règles de numérotation |
+| Intégrations | Fournisseurs de paiement et de messages, plateforme d'attestation, bureau Carte Brune, registres d'identité |
+| Reporting | Modèles d'états réglementaires, codes de branche |
+| Protection des données | Autorité, formalités, règles de transfert hors du pays |
+
+### 11.2 Gouvernance
+
+Un pack est **versionné et daté** comme un produit : la Direction Juridique est responsable du contenu légal, la Direction Technique des tarifs réglementés, l'Administration globale de l'activation. Chaque changement suit le même circuit (soumission, visa, publication) et s'applique à partir de sa date d'effet sans toucher aux contrats déjà émis.
+
+### 11.3 Pack Guinée (P0)
+
+| Élément | Valeur ou statut |
+|---|---|
+| Régime | Code des assurances, loi L/2016/034/AN du 28 juillet 2016 |
+| Autorité | BCRG, Direction de la Supervision des Assurances |
+| Devise | GNF, sans décimale ; règle d'arrondi à définir ❓ |
+| Fuseau | UTC+0 |
+| Téléphone | +224, 9 chiffres |
+| Prise d'effet et paiement | À confirmer ⚠️ (règle CIMA appliquée par défaut si l'avis juridique le valide) |
+| Tarif RC réglementé et catégories | À collecter auprès de la Direction Technique et des textes en vigueur ⚠️ |
+| Taxes et contributions | À collecter ⚠️ (aucun taux n'est présumé) |
+| Attestation | Format, sécurisation, éventuelle plateforme nationale : à confirmer ⚠️ |
+| Carte Brune | Bureau national guinéen : modalités à confirmer ⚠️ |
+| Protection des données | Loi L/2016/037/AN, décret D/2025/053 ; autorité compétente et formalités à confirmer ⚠️ |
+| Pièces d'identité | CNI biométrique (et anciennes générations), passeport, carte d'électeur avec NPI (acceptabilité à confirmer ⚠️), titres de séjour |
+| Découpage administratif | Régions, préfectures, sous-préfectures, communes ; communes de Conakry |
+| Paiement | Orange Money au P0 ; autres portefeuilles au P1 |
+
+Extrait de configuration (structure ; les valeurs marquées `TODO` seront saisies après validation) :
+
+```yaml
+jurisdiction: GN
+version: "2027.1"
+effectiveFrom: 2027-09-01
+legalRegime: GN_CODE_ASSURANCES_2016
+currency: { code: GNF, decimals: 0, rounding: TODO }
+timezone: UTC
+phone: { countryCode: "+224", nationalLength: 9 }
+coverEffect:
+  requiresPaymentBeforeEffect: TODO        # ⚠️ avis juridique
+  maxPaymentGraceDays: TODO
+claims:
+  minDeclarationDelayDays: TODO
+taxes:
+  - category: AUTO_RC
+    rate: TODO
+    effectiveFrom: 2027-09-01
+policyFees:
+  scale: TODO
+mandatoryCoverages:
+  AUTOMOBILE: [RC]
+  DEUX_TROIS_ROUES: [RC]
+digitalSales:
+  evidenceSteps: [CONSENT, PRECONTRACTUAL_DOCS, ACCEPTANCE, SUBSCRIPTION_CONFIRMATION]
+dataProtection:
+  law: "L/2016/037/AN"
+  crossBorderTransfer: TODO               # ⚠️ formalités
+```
+
+### 11.4 Packs Sénégal et Côte d'Ivoire (P1)
+
+| Élément | Sénégal | Côte d'Ivoire |
+|---|---|---|
+| Régime | Code CIMA | Code CIMA |
+| Prise d'effet | Article 13 (paiement préalable, délais dérogatoires encadrés) | Idem |
+| Vente numérique | Règlement CIMA de 2024 | Idem |
+| Tarif RC | Tarif minimum CIMA et catégories ⚠️ | Idem, tarif minimum rappelé par l'ASA-CI ⚠️ |
+| Corporel | Livre II CIMA (calculateur P1) | Idem |
+| Attestation | Dématérialisation à confirmer ⚠️ | Plateforme électronique de l'ASA-CI (QR code) ; pièces exigées à la souscription (carte grise, visite technique) ⚠️ |
+| Données | Loi 2008-12, CDP (réforme en cours) | Loi 2013-450, ARTCI ⚠️ |
+| Paiement | Wave, Orange Money, autres | Orange Money, MTN MoMo, Moov Money, Wave |
+| Téléphone | +221, 9 chiffres | +225, 10 chiffres |
+
+### 11.5 Référentiels à constituer
+
+Marques et modèles de véhicules (avec genre et puissance usuelle), catégories d'usage réglementaires, barèmes de vétusté, table court terme, zones tarifaires et zones inondables, découpage administratif des trois pays, types de pièces et leurs règles, formats de plaques, liste des intermédiaires agréés, banques et opérateurs de paiement, experts et garages agréés, jours fériés, variantes de noms (§7.5).
+
+---
+
+## 12. Exigences non fonctionnelles
+
+| Domaine | Exigence (P0, puis cible) |
+|---|---|
+| Disponibilité | 99,5 % au P0, 99,9 % ensuite ; maintenance hors heures ouvrées |
+| Performance API | Lectures : 95e centile < 300 ms ; tarification : < 500 ms de bout en bout ; émission d'un contrat (hors paiement) : < 5 s |
+| IA documentaire | Décision par pièce : 95e centile < 60 s (cible) |
+| Frontend | Shell interactif en moins de 3 s sur un réseau 3G correct et un téléphone d'entrée de gamme ; budgets de poids du §8.5 |
+| Capacité (hypothèses ❓) | Environ 500 utilisateurs du back-office, 50 000 contrats et 200 000 pièces par an au P0 ; croissance d'un facteur 10 sans refonte |
+| Hors-ligne | Brouillons de devis et capture de pièces sans réseau, synchronisation automatique |
+| Sécurité | OWASP ASVS niveau 2 (niveau 3 pour les paiements), authentification forte du back-office, chiffrement en transit et au repos |
+| Données | RPO ≤ 15 min, RTO ≤ 4 h ; rétention conforme aux packs |
+| Auditabilité | 100 % des actions métier journalisées dans l'audit chaîné ; tarification reproductible à l'identique |
+| Accessibilité | WCAG 2.2 niveau AA ; français simple et clair |
+| Internationalisation | Français au P0 ; architecture prête pour l'anglais et les langues locales (contenus destinés aux clients) |
+| Observabilité | Traces distribuées, objectifs de niveau de service et alertes sur les parcours critiques |
+| Portabilité | Kubernetes standard ; aucun service propriétaire d'un cloud sans abstraction |
+| Coûts | Budget d'IA par dossier et suivi FinOps mensuel |
+
+---
+
+## 13. Stratégie qualité et tests
+
+| Niveau | Contenu | Outils |
+|---|---|---|
+| Unitaire | Domaine (règles, machines à états, calculs), composants React | JUnit, AssertJ, Vitest, Testing Library |
+| Module | Chaque module isolé avec ses événements | Tests de modules Spring Modulith, ArchUnit |
+| Intégration | Persistance, messagerie, adaptateurs | Testcontainers, simulateurs des fournisseurs |
+| Contrat | Conformité à l'OpenAPI, ruptures, fuzzing | Spectral, oasdiff, Schemathesis, MSW côté frontend |
+| Bout en bout | Parcours métier sur plusieurs microfrontends | Playwright, workflows Arazzo exécutés automatiquement |
+| Performance | Charge, endurance, pics de fin de mois | Gatling ou k6 |
+| Sécurité | Analyses statique, dynamique, des dépendances ; test d'intrusion | Outils SAST et SCA, OWASP ZAP, prestataire externe |
+| Accessibilité | Contrôles automatiques et revue manuelle | axe, lecteurs d'écran |
+
+**Tests propres à l'assurance**
+
+- Non-régression tarifaire sur les devis de référence ; tests des règles et des tables ; tests de propriétés.
+- Documents générés : comparaison du texte et comparaison visuelle des PDF.
+- Calendrier : horloge injectable pour simuler expirations, échéances, renouvellements et délais légaux.
+- Bi-temporalité : avenants rétroactifs, sinistres pendant une suspension, annulations.
+- IA : évaluations des pièces (§7.8), évaluation agentique (§9.12), exercices d'attaque (documents falsifiés, injection de consignes dans les images).
+- Recette métier avec la Direction Technique, la Direction Juridique, des agents, des courtiers et des gestionnaires sinistres ; pilote terrain à Conakry.
+
+**Définition de « terminé »** : code relu ; tests au vert ; contrat OpenAPI et exemples à jour, règles Spectral au vert ; événements documentés ; actions métier journalisées ; autorisations testées ; accessibilité vérifiée ; textes en français relus ; métriques et traces en place ; démonstration validée par le responsable produit.
+
+---
+
+## 14. Organisation du dépôt
+
+Monorepo unique, organisé ainsi :
+
+```text
+skyrocketinsurance/
+├── README.md
+├── docs/
+│   ├── PLAN-DIRECTEUR.md          ← ce document
+│   ├── adr/                       ← décisions d'architecture (ADR-0001…)
+│   ├── domain/                    ← glossaire, cycles de vie, règles métier
+│   ├── api-guidelines.md          ← règles des APIs agent-ready
+│   └── jurisdictions/             ← notes réglementaires GN, SN, CI
+├── contracts/                     ← source de vérité des interfaces
+│   ├── openapi/                   ← un fichier par module
+│   ├── asyncapi/                  ← événements
+│   ├── arazzo/                    ← workflows
+│   └── schemas/                   ← JSON Schemas (objets de risque, pièces)
+├── backend/
+│   ├── settings.gradle.kts
+│   ├── gradle/libs.versions.toml
+│   ├── build-logic/               ← conventions de build
+│   ├── shared-kernel/             ← Money, identifiants, erreurs, événements
+│   ├── core-platform/             ← application Spring Boot (monolithe modulaire)
+│   │   └── src/main/java/…/{org,referential,product,rating,party,quote,policy,
+│   │                         billing,document,docai,attestation,claims,task,
+│   │                         notification,complaint,audit,reporting}/
+│   ├── docai-worker/
+│   └── agent-gateway/             ← serveur MCP et A2A
+├── frontend/
+│   ├── pnpm-workspace.yaml
+│   ├── nx.json
+│   ├── apps/
+│   │   ├── shell/
+│   │   ├── mfe-product-studio/
+│   │   ├── mfe-subscription/
+│   │   ├── mfe-policy/
+│   │   ├── mfe-claims/
+│   │   ├── mfe-docai-review/
+│   │   ├── mfe-admin/
+│   │   └── mfe-analytics/
+│   └── packages/
+│       ├── design-system/
+│       ├── api-client/
+│       ├── form-engine/
+│       ├── auth/
+│       ├── i18n/
+│       └── telemetry/
+├── jurisdiction-packs/            ← GN, SN, CI (configuration d'amorçage versionnée)
+├── product-templates/             ← modèles Auto, Moto, MRH (amorçage)
+├── infra/
+│   ├── docker-compose/            ← environnement local complet
+│   ├── helm/
+│   ├── terraform/
+│   └── observability/
+├── tools/
+│   ├── spectral/                  ← règles agent-ready
+│   ├── agent-evals/               ← scénarios d'évaluation agentique
+│   └── docai-evals/               ← évaluations de l'IA documentaire
+└── .github/workflows/
+```
