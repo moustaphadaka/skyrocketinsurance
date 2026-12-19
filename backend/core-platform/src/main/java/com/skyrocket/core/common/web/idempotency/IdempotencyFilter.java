@@ -28,6 +28,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingResponseWrapper;
 
@@ -112,11 +114,17 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         }
     }
 
-    /** Empreinte de la requête : méthode, chemin, paramètres, version visée et corps. */
+    /**
+     * Empreinte de la requête : appelant, méthode, chemin, paramètres, version visée et corps. L'appelant
+     * en fait partie : la clé d'un autre utilisateur du locataire est refusée au lieu de lui rendre une
+     * réponse qu'il n'est peut-être pas autorisé à lire.
+     */
     static String requestHash(HttpServletRequest request, byte[] body) {
         try {
             MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+            Authentication caller = SecurityContextHolder.getContext().getAuthentication();
             for (String part : new String[] {
+                caller == null ? "" : caller.getName(),
                 request.getMethod(),
                 request.getRequestURI(),
                 String.valueOf(request.getQueryString()),

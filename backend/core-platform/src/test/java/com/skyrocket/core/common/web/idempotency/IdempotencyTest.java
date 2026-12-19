@@ -153,6 +153,28 @@ class IdempotencyTest extends IntegrationTest {
     }
 
     @Test
+    void la_cle_d_un_autre_utilisateur_du_locataire_ne_rend_pas_sa_reponse() throws Exception {
+        String key = newKey();
+        mvc.perform(post(ECHO)
+                        .with(jwt().jwt(token -> token.subject("alice").claim("tenant_id", TENANT_A.toString())))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"montant\": 100}"))
+                .andExpect(status().isCreated());
+        int before = echo.calls.get();
+
+        mvc.perform(post(ECHO)
+                        .with(jwt().jwt(token -> token.subject("bob").claim("tenant_id", TENANT_A.toString())))
+                        .header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"montant\": 100}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"));
+
+        assertThat(echo.calls.get()).isEqualTo(before);
+    }
+
+    @Test
     void la_meme_cle_chez_un_autre_locataire_est_independante() throws Exception {
         String key = newKey();
         int before = echo.calls.get();
