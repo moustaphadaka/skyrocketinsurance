@@ -35,8 +35,11 @@ import com.skyrocket.core.product.studio.pricing.PricingContext;
 import com.skyrocket.core.product.studio.pricing.PricingEngine;
 import com.skyrocket.core.product.studio.pricing.PricingFailure;
 import com.skyrocket.core.product.studio.pricing.PricingRequest;
+import com.skyrocket.core.product.studio.pricing.PricingRegression;
 import com.skyrocket.core.product.studio.pricing.PricingResult;
+import com.skyrocket.core.product.studio.pricing.RegressionReport;
 import com.skyrocket.core.product.studio.pricing.TestReport;
+import com.skyrocket.core.referential.JurisdictionPack;
 import com.skyrocket.core.referential.JurisdictionPacks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
@@ -123,6 +126,45 @@ class ProductStudioService {
         actor.requireAnyRole(READERS);
         return priced(find(TenantContext.require(), code, number));
     }
+
+    /**
+     * Non-régression de la version {@code number} contre la version {@code against} du même produit (§4.3) :
+     * les deux modèles sont tarifés à la date de référence de la version comparée, avec le pack juridictionnel en
+     * vigueur à cette date. 400 sans {@code against}, 404 si l'une des versions n'existe pas.
+     */
+    @Transactional(readOnly = true)
+    RegressionRun regression(Actor actor, String code, String number, String against) {
+        actor.requireAnyRole(READERS);
+        if (against == null || against.isBlank()) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(
+                            "Indiquez la version de référence (paramètre against).",
+                            "Give the reference version (against parameter)."),
+                    List.of(new FieldViolation("/query/against", "REQUIRED", LocalizedMessage.of(
+                            "Paramètre obligatoire : numéro de la version de référence, par exemple 1.0.",
+                            "Required parameter: number of the reference version, for example 1.0."))),
+                    List.of());
+        }
+        UUID tenant = TenantContext.require();
+        VersionPricing version = priced(find(tenant, code, number));
+        PricingContext context = version.context();
+        VersionRow other = find(tenant, code, against.strip());
+        VersionPricing reference = priced(other, context(other, context.date()));
+        RegressionReport report = PricingRegression.compare(
+                new PricingRegression.Side(number, version.evaluation().compiled(), version.definition(), context),
+                new PricingRegression.Side(other.number(), reference.evaluation().compiled(), reference.definition(),
+                        reference.context()));
+        return new RegressionRun(version, reference, context.date(), context.pack(), report);
+    }
+
+    /** Versions comparées, date de référence commune, pack en vigueur à cette date (nul sans pack) et écarts. */
+    record RegressionRun(
+            VersionPricing version,
+            VersionPricing against,
+            LocalDate date,
+            JurisdictionPack pack,
+            RegressionReport report) {}
 
     /**
      * Prime nette d'une formule : 400 si la demande est fausse, 422 {@code PRICING_FAILED} si le modèle ne compile
@@ -473,9 +515,13 @@ class ProductStudioService {
 
     /** Définition lue et son évaluation tarifaire (cache) ; définition nulle, et constats de lecture, si illisible. */
     private VersionPricing priced(VersionRow row) {
+        return priced(row, context(row));
+    }
+
+    /** Idem, dans un contexte de calcul donné (une autre date de référence). */
+    private VersionPricing priced(VersionRow row, PricingContext context) {
         JsonNode definition = json.readTree(row.definition());
         String fingerprint = DefinitionFingerprint.of(row.code(), row.number(), definition);
-        PricingContext context = context(row);
         try {
             ProductDefinition read = DefinitionReader.read(definition);
             return new VersionPricing(

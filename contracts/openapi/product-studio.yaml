@@ -731,6 +731,83 @@ paths:
           $ref: '#/components/responses/StudioNotFound'
         '422':
           $ref: '#/components/responses/StudioPricingFailed'
+  /api/v1/product-studio/products/{code}/versions/{version}/regression:
+    get:
+      operationId: compareProductVersions
+      summary: Comparer deux versions d'un produit (non-régression)
+      description: >-
+        Non-régression entre la version {version} et la version de référence against du même produit (§4.3) :
+        chaque jeu de test de l'une ou de l'autre est tarifé sur les deux modèles, à la date de référence de la
+        version comparée (début de commercialisation, sinon aujourd'hui) et avec le pack juridictionnel en
+        vigueur à cette date. Rend, par cas, les primes de chaque côté, l'écart de prime nette, l'écart relatif
+        (à 4 décimales, rapporté à la prime de référence) et l'écart TTC, puis la répartition des écarts. Un cas
+        qu'un des modèles ne sait pas tarifer est NOT_COMPARABLE, avec son motif. Lecture seule, ouverte aux
+        quatre rôles de l'atelier, quel que soit le statut.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - name: against
+          in: query
+          required: true
+          description: Numéro de la version de référence du même produit, par exemple la version publiée.
+          schema:
+            type: string
+            pattern: '^[0-9]+\.[0-9]+$'
+          example: '1.0'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Écarts par cas et répartition.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegressionReport'
+              example:
+                version: '1.1'
+                against: '1.0'
+                date: '2026-12-19'
+                pack: { jurisdiction: GN, version: '2026.1', effectiveFrom: '2026-01-01' }
+                summary:
+                  cases: 2
+                  unchanged: 1
+                  increased: 1
+                  decreased: 0
+                  changed: 0
+                  notComparable: 0
+                  largestIncrease: '0.0889'
+                cases:
+                  - code: TIERS_CONAKRY
+                    label: Tiers, essence, Conakry
+                    source: BOTH
+                    status: INCREASED
+                    version: { coverages: { RC: '132000', DEFENSE_RECOURS: '15000' }, total: '147000', invoiceTotal: '170900' }
+                    against: { coverages: { RC: '120000', DEFENSE_RECOURS: '15000' }, total: '135000', invoiceTotal: '157000' }
+                    gap: { total: '12000', rate: '0.0889', invoiceTotal: '13900' }
+                    findings: []
+                  - code: TOUS_RISQUES
+                    label: Tous risques
+                    source: BOTH
+                    status: UNCHANGED
+                    version: { coverages: { RC: '180000' }, total: '180000' }
+                    against: { coverages: { RC: '180000' }, total: '180000' }
+                    gap: { total: '0', rate: '0.0000' }
+                    findings: []
+                findings: []
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
   /api/v1/product-studio/products/{code}/versions/{version}/submit:
     post:
       operationId: submitProductVersion
@@ -2383,6 +2460,93 @@ components:
         uncovered:
           type: array
           description: Lignes de table et facteurs qu'aucun test n'atteint.
+          items:
+            $ref: '#/components/schemas/PricingFinding'
+    RegressionReport:
+      type: object
+      description: Non-régression entre deux versions d'un produit.
+      required: [version, against, date, summary, cases, findings]
+      properties:
+        version:
+          type: string
+          description: Version comparée.
+        against:
+          type: string
+          description: Version de référence.
+        date:
+          type: string
+          format: date
+          description: Date de référence commune des deux tarifications.
+        pack:
+          $ref: '#/components/schemas/PackReference'
+        summary:
+          $ref: '#/components/schemas/RegressionSummary'
+        cases:
+          type: array
+          description: >-
+            Les jeux de tests de la version comparée, dans leur ordre, puis ceux que seule la version de
+            référence porte.
+          items:
+            $ref: '#/components/schemas/RegressionCase'
+        findings:
+          type: array
+          description: Constats généraux (modèle tarifaire non exécutable d'un côté).
+          items:
+            $ref: '#/components/schemas/PricingFinding'
+    RegressionSummary:
+      type: object
+      description: Répartition des écarts ; plus forte hausse et plus forte baisse relatives, si elles existent.
+      required: [cases, unchanged, increased, decreased, changed, notComparable]
+      properties:
+        cases:
+          type: integer
+        unchanged:
+          type: integer
+        increased:
+          type: integer
+        decreased:
+          type: integer
+        changed:
+          type: integer
+          description: Prime nette égale, mais détail par garantie ou prime TTC différents.
+        notComparable:
+          type: integer
+        largestIncrease:
+          $ref: '#/components/schemas/SignedDecimal'
+        largestDecrease:
+          $ref: '#/components/schemas/SignedDecimal'
+    RegressionCase:
+      type: object
+      required: [code, source, status, findings]
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        source:
+          type: string
+          description: Version qui porte le jeu de test (les deux, la version comparée, la version de référence).
+          enum: [BOTH, VERSION, AGAINST]
+        status:
+          type: string
+          enum: [UNCHANGED, INCREASED, DECREASED, CHANGED, NOT_COMPARABLE]
+        version:
+          $ref: '#/components/schemas/PremiumAmounts'
+        against:
+          $ref: '#/components/schemas/PremiumAmounts'
+        gap:
+          type: object
+          description: Écarts (version comparée moins version de référence), quand le cas est tarifé des deux côtés.
+          required: [total]
+          properties:
+            total:
+              $ref: '#/components/schemas/SignedDecimal'
+            rate:
+              $ref: '#/components/schemas/SignedDecimal'
+            invoiceTotal:
+              $ref: '#/components/schemas/SignedDecimal'
+        findings:
+          type: array
           items:
             $ref: '#/components/schemas/PricingFinding'
     SimulationRequest:

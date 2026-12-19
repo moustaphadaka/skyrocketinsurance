@@ -197,6 +197,16 @@ class ProductStudioController {
         return localized(language, SimulationResult.of(studio.simulate(Actor.current(), code, version, body)));
     }
 
+    @GetMapping(path = StudioLinks.VERSION + "/regression", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<RegressionResult> compareProductVersions(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestParam(required = false) String against,
+            HttpServletRequest request) {
+        String language = Languages.resolve(request);
+        return localized(language, RegressionResult.of(studio.regression(Actor.current(), code, version, against), language));
+    }
+
     @GetMapping(path = StudioLinks.VERSION + "/allowed-actions", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<AllowedActions> getProductVersionAllowedActions(
             @PathVariable String code, @PathVariable String version, HttpServletRequest request) {
