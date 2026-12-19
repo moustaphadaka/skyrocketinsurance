@@ -1,7 +1,8 @@
 // Parcours complet du circuit produit (§4.5) sur la pile locale réelle, dans Chromium : le concepteur
 // (dt) crée un produit, saisit une définition puis un modèle tarifaire (variable, table de décision,
-// étape de calcul, deux jeux de tests) qui passent tous les contrôles, vérifie le bilan des tests et
-// le simulateur, et soumet la version ; la direction
+// étape de calcul, tarif minimum RC du pack juridictionnel, deux jeux de tests dont un attend la prime
+// TTC) qui passent les neuf contrôles, vérifie le bilan des tests, le simulateur et la quittance du
+// pack, et soumet la version ; la direction
 // juridique (dj) vise ; l'assureur porteur (porteur) vise ; l'administration (adm) publie. Le catalogue
 // doit alors afficher le produit, et l'historique de la version lister chaque étape.
 //
@@ -89,7 +90,7 @@ async function enterDefinition(page) {
   await coverage.getByRole('textbox', { name: 'Libellé (anglais)' }).fill('Third-party liability');
   await coverage.getByRole('combobox', { name: 'Nature' }).selectOption('LIABILITY');
   await coverage.getByRole('checkbox', { name: 'Obligatoire par la loi' }).check();
-  await coverage.getByRole('textbox', { name: 'Catégorie fiscale' }).fill('TSCA_RC');
+  await coverage.getByRole('textbox', { name: 'Catégorie fiscale' }).fill('AUTO_RC');
   await coverage.getByRole('textbox', { name: 'Code réglementaire' }).fill('CIMA-RC');
   await coverage.getByRole('button', { name: 'Ajouter un plafond' }).click();
   await coverage.getByRole('combobox', { name: 'Type de plafond 1' }).selectOption('FIXED');
@@ -104,8 +105,8 @@ async function enterDefinition(page) {
   await page.getByRole('status').filter({ hasText: 'Définition enregistrée.' }).waitFor();
 }
 
-/** Jeu de test de la formule TIERS : puissance fiscale et prime RC attendue (égale au total). */
-async function enterTest(form, n, testCode, label, power, premium) {
+/** Jeu de test de la formule TIERS : puissance fiscale, prime RC attendue (égale au total), prime TTC facultative. */
+async function enterTest(form, n, testCode, label, power, premium, invoiceTotal) {
   await form.getByRole('button', { name: 'Ajouter un jeu de test' }).click();
   const test = form.getByRole('group', { name: `Jeu de test ${n}`, exact: true });
   await test.getByRole('textbox', { name: 'Code', exact: true }).fill(testCode);
@@ -113,11 +114,17 @@ async function enterTest(form, n, testCode, label, power, premium) {
   await test.getByRole('textbox', { name: 'Puissance fiscale', exact: true }).fill(power);
   await test.getByRole('textbox', { name: 'Prime attendue — Responsabilité civile' }).fill(premium);
   await test.getByRole('textbox', { name: 'Prime totale attendue' }).fill(premium);
+  if (invoiceTotal) {
+    await test.getByRole('textbox', { name: 'Prime TTC attendue (facultative)' }).fill(invoiceTotal);
+  }
 }
 
 /**
- * Modèle tarifaire qui passe les contrôles PRICING et TESTS : variable puissanceFiscale, table RC_BASE
- * ([1..8[ → 100000, >= 8 → 150000), prime RC lue dans la table, un test par ligne de la table.
+ * Modèle tarifaire qui passe les neuf contrôles : variable puissanceFiscale, table RC_BASE
+ * ([1..8[ → 100000, >= 8 → 150000), prime RC lue dans la table puis portée au tarif minimum RC du
+ * pack GN, un test par ligne de la table. À 10 CV, la quittance du pack de développement donne
+ * 150 000 + 5 000 (coût de police) + 15 500 (taxe sur les contrats) + 3 750 (fonds de garantie)
+ * + 50 (arrondi à 100) = 174 300 FG TTC.
  */
 async function enterPricing(page) {
   await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
@@ -148,9 +155,15 @@ async function enterPricing(page) {
   await rc.getByRole('combobox', { name: 'Nouvelle étape' }).selectOption('TABLE');
   await rc.getByRole('button', { name: 'Ajouter l’étape' }).click();
   await rc.getByRole('group', { name: 'Étape 1 — Table', exact: true }).getByRole('combobox', { name: 'Table', exact: true }).selectOption('RC_BASE');
+  await rc.getByRole('combobox', { name: 'Nouvelle étape' }).selectOption('FLOOR');
+  await rc.getByRole('button', { name: 'Ajouter l’étape' }).click();
+  await rc
+    .getByRole('group', { name: 'Étape 2 — Minimum', exact: true })
+    .getByRole('combobox', { name: 'Origine du minimum' })
+    .selectOption('JURISDICTION_PACK');
 
   await enterTest(form, 1, 'TIERS_7CV', 'Tiers, 7 CV', '7', '100000');
-  await enterTest(form, 2, 'TIERS_10CV', 'Tiers, 10 CV', '10', '150000');
+  await enterTest(form, 2, 'TIERS_10CV', 'Tiers, 10 CV', '10', '150000', '174300');
   await form.getByRole('button', { name: 'Enregistrer' }).click();
   await page.getByRole('status').filter({ hasText: 'Modèle tarifaire enregistré.' }).waitFor();
   await form.getByText('Tous les contrôles sont satisfaits.').waitFor();
@@ -176,7 +189,9 @@ try {
 
   await step('dt saisit une définition complète et l’enregistre', () => enterDefinition(page));
 
-  await step('dt saisit le modèle tarifaire et deux jeux de tests ; tous les contrôles passent', () => enterPricing(page));
+  await step('dt saisit le modèle tarifaire, le tarif minimum RC du pack et deux jeux de tests ; les neuf contrôles passent', () =>
+    enterPricing(page),
+  );
 
   await step('l’onglet Tests montre « 2 tests sur 2 réussis »', async () => {
     await page.getByRole('tab', { name: 'Tests', exact: true }).click();
@@ -193,6 +208,17 @@ try {
     const text = (await total.innerText()).replace(/[\u00a0\u202f]/g, ' ');
     if (!/150 000\s*FG/.test(text)) {
       throw new Error(`total inattendu : ${text}`);
+    }
+  });
+
+  await step('la quittance du pack GN 2026.1 donne 174 300 FG TTC', async () => {
+    const panel = page.getByRole('tabpanel', { name: 'Simulateur', exact: true });
+    await panel.getByText(/^Pack GN 2026\.1, en vigueur depuis le /).waitFor();
+    const total = panel.getByRole('table', { name: 'Quittance' }).getByRole('row').filter({ hasText: 'Total TTC' });
+    await total.waitFor();
+    const text = (await total.innerText()).replace(/[\u00a0\u202f]/g, ' ');
+    if (!/174 300\s*FG/.test(text)) {
+      throw new Error(`total TTC inattendu : ${text}`);
     }
   });
 

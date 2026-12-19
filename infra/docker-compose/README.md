@@ -21,7 +21,7 @@ Le test de fumée (prérequis : `curl` et `jq`) vérifie la découverte OIDC, ob
 lit le catalogue du locataire de développement (3 produits), obtient un jeton pour `porteur` et lit l'atelier
 des produits avec ce jeton, puis contrôle le refus sans jeton (401).
 
-Le circuit complet (création, définition, modèle tarifaire, jeux de tests, simulateur, visas, publication) se rejoue dans Chromium avec
+Le circuit complet (création, définition, modèle tarifaire, jeux de tests, simulateur et quittance TTC, visas, publication) se rejoue dans Chromium avec
 `cd frontend && pnpm e2e:circuit` : voir [frontend](../../frontend/README.md).
 
 Images de remplacement (miroir, registre interne) : variables `POSTGRES_IMAGE` et `KEYCLOAK_IMAGE`.
@@ -37,7 +37,10 @@ Images de remplacement (miroir, registre interne) : variables `POSTGRES_IMAGE` e
 L'application se connecte avec `skyrocket_app`, rôle créé par la première migration : il ne possède
 aucune table et reste soumis à l'isolation des locataires (RLS). Le profil `dev` ajoute les données de
 démonstration : locataire `SKYROCKET` (`0193f6d0-0000-7000-8000-000000000001`) et les produits
-`AUTO-PART-GN`, `DEUX-TROIS-ROUES-GN` et `MRH-GN` en version `0.1` publiée.
+`AUTO-PART-GN`, `DEUX-TROIS-ROUES-GN` et `MRH-GN` en version `0.1` publiée. Il remplace aussi les packs
+juridictionnels de production (`jurisdiction-packs/`, encore sans taux ni frais) par le pack GN 2026.1 de
+développement aux valeurs fictives (`backend/core-platform/src/main/resources/jurisdiction-packs-dev/`), lisible
+sans jeton : `curl http://localhost:8080/api/v1/jurisdiction-packs/GN` (ADR-0005).
 
 ## Realm `skyrocket`
 

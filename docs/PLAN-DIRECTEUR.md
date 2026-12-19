@@ -6,7 +6,7 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 
 | Élément | Valeur |
 |---|---|
-| Version | 0.6 — incrément 1B : modèle tarifaire, jeux de tests et simulateur (ADR-0004) |
+| Version | 0.7 — incrément 1C : pack juridictionnel Guinée v0 et prime TTC (ADR-0005) |
 | Date | 19 décembre 2026 |
 | Statut | **Phase 0 engagée : squelette technique de la plateforme (§15.2)** |
 | Branche de travail | `claude/great-galileo-973gw4` |
@@ -2397,7 +2397,7 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | ADR-0002 | Contract-first OpenAPI 3.1, règles Spectral et extensions `x-agent-*` |
 | ADR-0003 | Produit configuré comme une donnée versionnée et immuable |
 | ADR-0004 | CEL pour les expressions et tables de décision inspirées de DMN (rédigée avec l'incrément 1B) |
-| ADR-0005 | Packs juridictionnels datés |
+| ADR-0005 | Packs juridictionnels datés (rédigée avec l'incrément 1C) |
 | ADR-0006 | Contrats bi-temporels et transactions immuables |
 | ADR-0007 | Multi-locataire par colonne et sécurité au niveau des lignes de PostgreSQL |
 | ADR-0008 | Keycloak pour l'identité, OAuth 2.1, échange de jetons et CIBA |
@@ -2525,7 +2525,8 @@ Les points réglementaires et de marché de ce plan ont été recherchés dans l
 | 0.4 | 19 décembre 2026 | Début de la phase 0 : build du backend avec Maven au lieu de Gradle (§8.4, §14, ADR-0023) ; routage des microfrontends précisé (§8.5, ADR-0014) ; premières ADR rédigées dans `docs/adr/` (0001, 0002, 0007, 0008, 0009, 0014, 0021, 0023) |
 | 0.5 | 19 décembre 2026 | Phase 1, incrément A : définition d'une version de produit et circuit de validation DT → DJ → assureur porteur → Administration (§4.4, §4.5), actions HAL-FORMS, `Idempotency-Key` et `ETag`/`If-Match` (ADR-0010), journal d'audit chaîné par locataire (§8.6, nouvel ADR-0024), écrans de l'atelier du Product Studio ; parcours de bout en bout vérifié en intégration continue |
 | 0.6 | 19 décembre 2026 | Phase 1, incrément B : modèle tarifaire d'une version de produit (§4.2, §4.3) — variables typées, tables de décision (`UNIQUE`, `FIRST`, `SUM`), étapes `TABLE`, `FORMULA`, `COEFFICIENTS` et `FLOOR` par garantie, expressions CEL compilées (ADR-0004 rédigé) ; jeux de tests et couverture exigés pour soumettre (contrôles `PRICING` et `TESTS`) ; API des résultats de tests et de simulation avec trace (§9.6) ; onglets Tarification, Tests et Simulateur et éditeur du modèle dans l'atelier ; tarifs de démonstration pour les trois produits publiés ; parcours de bout en bout étendu. Reportés à l'incrément 1C : étapes de quittance (ajustement, durée, fractionnement, frais, taxes, arrondi), import et export Excel, tests de propriétés, non-régression et simulation d'impact |
+| 0.7 | 19 décembre 2026 | Phase 1, incrément C : packs juridictionnels datés et immuables, fichiers versionnés du dépôt chargés et validés au démarrage, pack en vigueur à une date exposé par `GET /api/v1/jurisdiction-packs/{jurisdiction}` (§11, ADR-0005 rédigé) ; pack Guinée v0 de production limité à l'identité connue (régime, GNF, arrondi à la centaine, langues), aucune valeur présumée (§11.3) ; pack de développement aux valeurs fictives ; quittance au comptant (coût de police par barème de branche, taxes par catégorie fiscale, arrondi hors assiette, prime TTC) et tarif minimum RC du pack appliqué en dernier par l'étape `FLOOR` de source `JURISDICTION_PACK` (§4.3, annexe B) ; contrôles bloquants `REGULATORY_FLOOR` et `TAXES_AND_FEES` (§4.5 n°4 et n°5) ; prime TTC attendue dans les jeux de tests ; simulation datée avec quittance et trace du plancher ; quittance, panneau du pack et éditeur de l'origine du plancher dans l'atelier ; parcours de bout en bout jusqu'à la prime TTC. Reportés : étapes d'ajustement, de durée et de fractionnement, échéancier, frais Carte Brune, import et export Excel, tests de propriétés, non-régression et simulation d'impact, gouvernance des packs en base (circuit de visa, écran d'édition), ressource MCP `jurisdiction://` ; valeurs réelles du pack Guinée à collecter et à faire valider (⚠️) |
 
 ---
 
-*Fin du plan directeur — version 0.6. Phase 0 engagée ; elle tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*
+*Fin du plan directeur — version 0.7. Phase 0 engagée ; elle tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*
