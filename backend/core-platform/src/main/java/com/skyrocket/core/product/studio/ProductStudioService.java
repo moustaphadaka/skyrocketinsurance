@@ -25,7 +25,13 @@ import com.skyrocket.core.product.studio.lifecycle.Decision;
 import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
 import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import com.skyrocket.core.product.studio.lifecycle.VersionStatus;
+import com.skyrocket.core.product.studio.pricing.CompiledPricing;
 import com.skyrocket.core.product.studio.pricing.PricingCache;
+import com.skyrocket.core.product.studio.pricing.PricingEngine;
+import com.skyrocket.core.product.studio.pricing.PricingFailure;
+import com.skyrocket.core.product.studio.pricing.PricingRequest;
+import com.skyrocket.core.product.studio.pricing.PricingResult;
+import com.skyrocket.core.product.studio.pricing.TestReport;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -94,6 +100,51 @@ class ProductStudioService {
     StudioSnapshot version(Actor actor, String code, String number) {
         actor.requireAnyRole(READERS);
         return snapshot(find(TenantContext.require(), code, number));
+    }
+
+    /** Modèle tarifaire et résultats de ses jeux de tests, à tout statut. */
+    @Transactional(readOnly = true)
+    VersionPricing pricing(Actor actor, String code, String number) {
+        actor.requireAnyRole(READERS);
+        return priced(find(TenantContext.require(), code, number));
+    }
+
+    /**
+     * Prime nette d'une formule : 400 si la demande est fausse, 422 {@code PRICING_FAILED} si le modèle ne compile
+     * pas ou si le calcul est impossible. Lecture seule : rien n'est enregistré ni journalisé.
+     */
+    @Transactional(readOnly = true)
+    PricingResult simulate(Actor actor, String code, String number, JsonNode body) {
+        actor.requireAnyRole(READERS);
+        VersionPricing priced = priced(find(TenantContext.require(), code, number));
+        PricingRequest request = SimulationRequest.read(body);
+        CompiledPricing compiled = priced.evaluation().compiled();
+        if (!compiled.executable()) {
+            throw new BusinessException(
+                    ErrorCode.PRICING_FAILED,
+                    LocalizedMessage.of(
+                            "Le modèle tarifaire de la version " + number + " ne s'exécute pas : corrigez les constats"
+                                    + " du contrôle PRICING.",
+                            "The pricing model of version " + number + " cannot run: fix the PRICING check"
+                                    + " findings."),
+                    compiled.findings().stream()
+                            .map(finding -> new FieldViolation(finding.pointer(), "PRICING", finding.message()))
+                            .toList(),
+                    List.of(new Remediation(
+                            "getProductVersionChecks",
+                            LocalizedMessage.of("Lire les contrôles en échec.", "Read the failing checks."),
+                            "GET",
+                            StudioLinks.version(code, number) + "/checks")));
+        }
+        try {
+            return PricingEngine.price(compiled, priced.definition(), priced.row().currency(), request);
+        } catch (PricingFailure failure) {
+            throw new BusinessException(
+                    ErrorCode.PRICING_FAILED,
+                    failure.message(),
+                    List.of(new FieldViolation(failure.pointer(), "CALCULATION", failure.message())),
+                    List.of());
+        }
     }
 
     @Transactional(readOnly = true)
@@ -269,28 +320,45 @@ class ProductStudioService {
     }
 
     private StudioSnapshot snapshot(VersionRow row) {
-        JsonNode definition = json.readTree(row.definition());
-        String fingerprint = DefinitionFingerprint.of(row.code(), row.number(), definition);
+        VersionPricing priced = priced(row);
         List<CheckResult> checks;
-        try {
-            ProductDefinition read = DefinitionReader.read(definition);
-            PricingCache.Evaluation evaluation = pricing.evaluate(fingerprint, row.currency(), read);
+        if (priced.definition() == null) {
+            // Version antérieure à l'atelier, sans définition : la structure est en échec.
+            checks = List.of(new CheckResult("STRUCTURE", CheckStatus.FAILED, priced.evaluation().compiled().findings()));
+        } else {
             checks = ProductChecks.run(
                     new ProductHeader(row.code(), row.lineOfBusiness(), row.jurisdiction(), row.currency()),
-                    read,
-                    evaluation.compiled().findings(),
-                    evaluation.report().findings());
-        } catch (BusinessException unreadable) {
-            // Version antérieure à l'atelier, sans définition : la structure est en échec.
-            checks = List.of(new CheckResult(
-                    "STRUCTURE",
-                    CheckStatus.FAILED,
-                    unreadable.violations().stream()
-                            .map(violation -> new Finding(violation.pointer(), violation.message()))
-                            .toList()));
+                    priced.definition(),
+                    priced.evaluation().compiled().findings(),
+                    priced.evaluation().report().findings());
         }
-        return new StudioSnapshot(row, definition, checks, fingerprint);
+        return new StudioSnapshot(row, priced.json(), checks, priced.fingerprint());
     }
+
+    /** Définition lue et son évaluation tarifaire (cache) ; définition nulle, et constats de lecture, si illisible. */
+    private VersionPricing priced(VersionRow row) {
+        JsonNode definition = json.readTree(row.definition());
+        String fingerprint = DefinitionFingerprint.of(row.code(), row.number(), definition);
+        try {
+            ProductDefinition read = DefinitionReader.read(definition);
+            return new VersionPricing(
+                    row, definition, fingerprint, read, pricing.evaluate(fingerprint, row.currency(), read));
+        } catch (BusinessException unreadable) {
+            List<Finding> findings = unreadable.violations().stream()
+                    .map(violation -> new Finding(violation.pointer(), violation.message()))
+                    .toList();
+            return new VersionPricing(row, definition, fingerprint, null, new PricingCache.Evaluation(
+                    new CompiledPricing(null, Map.of(), Map.of(), findings), TestReport.notRunnable()));
+        }
+    }
+
+    /** Version, définition lue (nulle si illisible) et évaluation de son modèle tarifaire. */
+    record VersionPricing(
+            VersionRow row,
+            JsonNode json,
+            String fingerprint,
+            ProductDefinition definition,
+            PricingCache.Evaluation evaluation) {}
 
     private VersionRow find(UUID tenant, String code, String number) {
         return repository.version(tenant, code, number).orElseThrow(() -> new BusinessException(

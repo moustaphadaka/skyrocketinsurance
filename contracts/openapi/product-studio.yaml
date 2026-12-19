@@ -466,6 +466,122 @@ paths:
           $ref: '#/components/responses/StudioForbidden'
         '404':
           $ref: '#/components/responses/StudioNotFound'
+  /api/v1/product-studio/products/{code}/versions/{version}/test-results:
+    get:
+      operationId: getProductVersionTestResults
+      summary: Lire les résultats des jeux de tests d'une version
+      description: >-
+        Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque
+        test, les primes attendues et obtenues par garantie et au total, et les écarts au-delà de la tolérance ;
+        puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous
+        au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du
+        contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Résultats des jeux de tests.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestResults'
+              example:
+                status: FAILED
+                outcomes:
+                  - code: TIERS_CONAKRY
+                    label: Tiers, essence, Conakry
+                    passed: false
+                    expected: { coverages: { RC: '125000', DEFENSE_RECOURS: '15000' }, total: '140000' }
+                    actual: { coverages: { RC: '120000', DEFENSE_RECOURS: '15000' }, total: '135000' }
+                    findings:
+                      - pointer: /pricing/tests/0
+                        message: 'Test TIERS_CONAKRY : RC attendue 125000, obtenue 120000 (écart 5000, tolérance 0).'
+                findings: []
+                uncovered:
+                  - pointer: /pricing/tables/0/rows/2
+                    message: 'Table RC_BASE, ligne 3 : aucun test ne l''atteint.'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+  /api/v1/product-studio/products/{code}/versions/{version}/simulations:
+    post:
+      operationId: simulateProductVersionPremium
+      summary: Simuler la prime d'une version
+      description: >-
+        Calcule la prime nette (hors frais et taxes) d'une formule, de ses options et des valeurs de chaque
+        variable tarifaire, avec la trace de chaque étape (table et lignes retenues, facteurs appliqués, valeur
+        obtenue). Rien n'est enregistré ni journalisé. 400 VALIDATION_FAILED si la demande est fausse (un
+        pointeur /inputs/<variable> par erreur) ; 422 PRICING_FAILED si le modèle ne compile pas (constats du
+        contrôle PRICING) ou si le calcul est impossible (pointeur de l'étape en cause). Ouvert aux quatre rôles
+        de l'atelier, quel que soit le statut de la version.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-required-scopes: []
+      x-agent-hints:
+        - Lire d'abord la version (definition.pricing.variables) pour connaître les variables à fournir.
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SimulationRequest'
+            example:
+              plan: TIERS
+              options: []
+              inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+      responses:
+        '200':
+          description: Primes par garantie, total et trace du calcul.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationResult'
+              example:
+                currency: GNF
+                plan: TIERS
+                coverages:
+                  - coverage: RC
+                    premium: { amount: '120000', currency: GNF }
+                    trace:
+                      - { index: 0, type: TABLE, table: RC_BASE, into: base, value: '100000', rows: [0], factors: [] }
+                      - { index: 1, type: FORMULA, into: premium, value: '100000', rows: [], factors: [] }
+                      - { index: 2, type: COEFFICIENTS, into: premium, value: '120000', rows: [], factors: [ZONE_CONAKRY] }
+                      - { index: 3, type: FLOOR, into: premium, value: '120000', rows: [], factors: [] }
+                  - coverage: DEFENSE_RECOURS
+                    premium: { amount: '15000', currency: GNF }
+                    trace:
+                      - { index: 0, type: FORMULA, into: premium, value: '15000', rows: [], factors: [] }
+                total: { amount: '135000', currency: GNF }
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '422':
+          $ref: '#/components/responses/StudioPricingFailed'
   /api/v1/product-studio/products/{code}/versions/{version}/submit:
     post:
       operationId: submitProductVersion
@@ -1158,6 +1274,8 @@ components:
         _links:
           self: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0 }
           checks: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/checks }
+          testResults: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/test-results }
+          simulations: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/simulations }
           allowedActions: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/allowed-actions }
           history: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/history }
           product-versions: { href: '/api/v1/product-studio/versions?product=AUTO-PART-GN' }
@@ -1318,6 +1436,30 @@ components:
                 description: Lire les contrôles en échec.
                 method: GET
                 href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/checks
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioPricingFailed:
+      description: >-
+        Tarification impossible (PRICING_FAILED) : modèle qui ne compile pas (un champ en cause par constat du
+        contrôle PRICING, et la piste getProductVersionChecks) ou calcul impossible (pointeur de l'étape, par
+        exemple une division par zéro ou une prime négative) ; ou clé d'idempotence déjà employée pour une
+        requête différente (IDEMPOTENCY_KEY_REUSED).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/pricing-failed
+            title: Tarification impossible
+            status: 422
+            detail: 'Cette étape donne une valeur non finie (Infinity) : division par zéro ?'
+            instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/simulations
+            code: PRICING_FAILED
+            retryable: false
+            errors:
+              - pointer: /pricing/coverages/0/steps/1
+                code: CALCULATION
+                message: 'Cette étape donne une valeur non finie (Infinity) : division par zéro ?'
+            remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     StudioPreconditionFailed:
       description: La version a changé depuis la lecture (If-Match périmé).
@@ -1817,11 +1959,15 @@ components:
           format: date-time
         _links:
           type: object
-          required: [self, checks, allowedActions, history, product-versions]
+          required: [self, checks, testResults, simulations, allowedActions, history, product-versions]
           properties:
             self:
               $ref: '#/components/schemas/Link'
             checks:
+              $ref: '#/components/schemas/Link'
+            testResults:
+              $ref: '#/components/schemas/Link'
+            simulations:
               $ref: '#/components/schemas/Link'
             allowedActions:
               $ref: '#/components/schemas/Link'
@@ -1980,6 +2126,137 @@ components:
                       description: Pointeur JSON (RFC 6901) dans la définition.
                     message:
                       type: string
+    PricingFinding:
+      type: object
+      required: [pointer, message]
+      properties:
+        pointer:
+          type: string
+          description: Pointeur JSON (RFC 6901) dans la définition.
+        message:
+          type: string
+    PremiumAmounts:
+      type: object
+      required: [coverages, total]
+      properties:
+        coverages:
+          type: object
+          description: Prime de chaque garantie tarifée, en chaîne décimale.
+          additionalProperties:
+            type: string
+        total:
+          type: string
+    TestResults:
+      type: object
+      required: [status, outcomes, findings, uncovered]
+      properties:
+        status:
+          type: string
+          enum: [PASSED, FAILED, NOT_RUNNABLE]
+        outcomes:
+          type: array
+          description: Un résultat par jeu de test, dans l'ordre du modèle.
+          items:
+            type: object
+            required: [code, passed, expected, findings]
+            properties:
+              code:
+                type: string
+              label:
+                type: string
+              passed:
+                type: boolean
+              expected:
+                $ref: '#/components/schemas/PremiumAmounts'
+              actual:
+                $ref: '#/components/schemas/PremiumAmounts'
+              findings:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PricingFinding'
+        findings:
+          type: array
+          description: >-
+            Constats qui ne tiennent à aucun test : ceux du contrôle PRICING quand le statut est NOT_RUNNABLE,
+            l'absence de jeu de test sinon.
+          items:
+            $ref: '#/components/schemas/PricingFinding'
+        uncovered:
+          type: array
+          description: Lignes de table et facteurs qu'aucun test n'atteint.
+          items:
+            $ref: '#/components/schemas/PricingFinding'
+    SimulationRequest:
+      type: object
+      required: [plan]
+      additionalProperties: false
+      properties:
+        plan:
+          type: string
+          description: Code de la formule.
+        options:
+          type: array
+          maxItems: 100
+          description: Garanties optionnelles de la formule à ajouter.
+          items:
+            type: string
+        inputs:
+          type: object
+          maxProperties: 100
+          description: >-
+            Valeur de chaque variable tarifaire, toutes requises : nombre JSON (NUMBER), texte (TEXT) ou booléen
+            (BOOLEAN).
+          additionalProperties:
+            type: [number, string, boolean]
+    SimulationResult:
+      type: object
+      required: [currency, plan, coverages, total]
+      properties:
+        currency:
+          $ref: '#/components/schemas/Currency'
+        plan:
+          type: string
+        coverages:
+          type: array
+          items:
+            type: object
+            required: [coverage, premium, trace]
+            properties:
+              coverage:
+                type: string
+              premium:
+                $ref: '#/components/schemas/Money'
+              trace:
+                type: array
+                items:
+                  type: object
+                  required: [index, type, into, value, rows, factors]
+                  properties:
+                    index:
+                      type: integer
+                    type:
+                      type: string
+                      enum: [TABLE, FORMULA, COEFFICIENTS, FLOOR]
+                    table:
+                      type: string
+                    into:
+                      type: string
+                      description: Nom qui reçoit la valeur (premium pour COEFFICIENTS et FLOOR).
+                    value:
+                      type: string
+                      description: Valeur obtenue, six décimales au plus.
+                    rows:
+                      type: array
+                      description: Lignes retenues de la table (indices à partir de 0).
+                      items:
+                        type: integer
+                    factors:
+                      type: array
+                      description: Facteurs appliqués.
+                      items:
+                        type: string
+        total:
+          $ref: '#/components/schemas/Money'
     AllowedActions:
       type: object
       required: [actions]

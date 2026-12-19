@@ -22,6 +22,8 @@ export function studioVersion(overrides: Partial<StudioVersion> = {}): StudioVer
     _links: {
       self: { href: self },
       checks: { href: `${self}/checks` },
+      testResults: { href: `${self}/test-results` },
+      simulations: { href: `${self}/simulations` },
       allowedActions: { href: `${self}/allowed-actions` },
       history: { href: `${self}/history` },
       'product-versions': { href: '/api/v1/product-studio/versions?product=AUTO-TEST-GN' },

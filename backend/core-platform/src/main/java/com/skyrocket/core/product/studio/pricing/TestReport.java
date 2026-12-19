@@ -17,7 +17,7 @@ public record TestReport(boolean runnable, List<TestOutcome> outcomes, List<Find
         uncovered = List.copyOf(uncovered);
     }
 
-    static TestReport notRunnable() {
+    public static TestReport notRunnable() {
         return new TestReport(false, List.of(), List.of());
     }
 
@@ -27,22 +27,26 @@ public record TestReport(boolean runnable, List<TestOutcome> outcomes, List<Find
     }
 
     /**
-     * Constats du contrôle {@code TESTS} (§4.5 n°10) : un seul « corrigez d'abord le modèle » quand rien n'a pu
-     * être joué ; sinon l'absence de test, les écarts de chaque test, puis les éléments non couverts.
+     * Constats qui ne tiennent à aucun test ni à aucun élément du modèle : « corrigez d'abord le modèle » quand
+     * rien n'a pu être joué, l'absence de jeu de test sinon.
      */
-    public List<Finding> findings() {
+    public List<Finding> general() {
         if (!runnable) {
             return List.of(new Finding("/pricing", LocalizedMessage.of(
                     "Les jeux de tests ne peuvent pas être joués : corrigez d'abord le modèle tarifaire"
                             + " (contrôle PRICING).",
                     "The test cases cannot run: fix the pricing model first (PRICING check).")));
         }
-        List<Finding> findings = new ArrayList<>();
-        if (outcomes.isEmpty()) {
-            findings.add(new Finding("/pricing/tests", LocalizedMessage.of(
-                    "Le modèle tarifaire doit avoir au moins un jeu de test.",
-                    "The pricing model needs at least one test case.")));
-        }
+        return outcomes.isEmpty()
+                ? List.of(new Finding("/pricing/tests", LocalizedMessage.of(
+                        "Le modèle tarifaire doit avoir au moins un jeu de test.",
+                        "The pricing model needs at least one test case.")))
+                : List.of();
+    }
+
+    /** Constats du contrôle {@code TESTS} (§4.5 n°10) : généraux, puis écarts de chaque test, puis non-couverture. */
+    public List<Finding> findings() {
+        List<Finding> findings = new ArrayList<>(general());
         outcomes.forEach(outcome -> findings.addAll(outcome.findings()));
         findings.addAll(uncovered);
         return findings;
