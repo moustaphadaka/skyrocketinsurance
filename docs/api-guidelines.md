@@ -58,7 +58,8 @@ Ces règles déclinent le §9 du [plan directeur](PLAN-DIRECTEUR.md). Elles s'ap
 | `/.well-known/api-catalog` | Catalogue des APIs (RFC 9727) |
 | `/.well-known/oauth-protected-resource` | Où obtenir un jeton (RFC 9728) |
 | `/llms.txt` | Présentation en Markdown pour les modèles |
-| `/openapi/{module}.json`, `/openapi/all.json` | Contrats OpenAPI 3.1 |
+| `/openapi/{module}.json`, `/openapi/all.json` | Contrats OpenAPI 3.1 (modules `platform`, `catalog`, `audit`) |
+| `/api/v1/audit/verification` | Intégrité du journal d'audit chaîné du locataire (rôle `TENANT_ADMIN`) |
 | `/api/v1/glossary` | Glossaire français-anglais |
 
 ## 8. Vérifier un contrat

@@ -59,6 +59,16 @@ class ActorTest {
     }
 
     @Test
+    void exiger_un_role_refuse_l_acteur_qui_n_en_a_aucun() {
+        var designer = new Actor("sub", "dt", java.util.Set.of("PRODUCT_DESIGNER"));
+
+        assertThat(designer.requireAnyRole("LEGAL_REVIEWER", "PRODUCT_DESIGNER")).isSameAs(designer);
+        var error = catchThrowableOfType(BusinessException.class, () -> designer.requireAnyRole("TENANT_ADMIN"));
+        assertThat(error.code()).isEqualTo(ErrorCode.ACCESS_DENIED);
+        assertThat(error.detail().in("en")).contains("TENANT_ADMIN");
+    }
+
+    @Test
     void sans_jeton_il_n_y_a_pas_d_acteur() {
         var error = catchThrowableOfType(BusinessException.class, Actor::current);
 

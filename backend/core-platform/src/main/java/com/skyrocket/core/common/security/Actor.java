@@ -41,6 +41,21 @@ public record Actor(String subject, String username, Set<String> roles) {
         return roles.contains(role);
     }
 
+    /** L'acteur s'il a l'un des rôles donnés ; sinon {@code ACCESS_DENIED} (403) qui nomme les rôles requis. */
+    public Actor requireAnyRole(String... anyOf) {
+        for (String role : anyOf) {
+            if (has(role)) {
+                return this;
+            }
+        }
+        String required = String.join(", ", anyOf);
+        throw new BusinessException(
+                ErrorCode.ACCESS_DENIED,
+                LocalizedMessage.of(
+                        "Vos droits ne permettent pas cette action (rôle requis : " + required + ").",
+                        "Your permissions do not allow this action (required role: " + required + ")."));
+    }
+
     private static Set<String> businessRoles(Jwt jwt) {
         if (!(jwt.getClaims().get("realm_access") instanceof Map<?, ?> realm)
                 || !(realm.get("roles") instanceof Collection<?> roles)) {
