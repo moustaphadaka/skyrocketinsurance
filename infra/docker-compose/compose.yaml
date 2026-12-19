@@ -1,0 +1,52 @@
+# Environnement de développement local : PostgreSQL 18 (application et Keycloak) et Keycloak 26.
+# Usage : docker compose -f infra/docker-compose/compose.yaml up -d — voir README.md.
+name: skyrocket
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:18-alpine}
+    environment:
+      POSTGRES_DB: skyrocket
+      # Rôle propriétaire : exécute les migrations Flyway. L'application se connecte avec skyrocket_app.
+      POSTGRES_USER: skyrocket
+      POSTGRES_PASSWORD: skyrocket
+    ports:
+      - "5432:5432"
+    volumes:
+      # À partir de PostgreSQL 18, les données vivent sous /var/lib/postgresql/<version>/docker.
+      - postgres-data:/var/lib/postgresql
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skyrocket -d skyrocket"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8}
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_HEALTH_ENABLED: "true"
+      # Émetteur des jetons : http://localhost:8180/realms/skyrocket, comme l'attend le backend.
+      KC_HOSTNAME: http://localhost:8180
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak/realm-skyrocket.json:/opt/keycloak/data/import/realm-skyrocket.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres-data:
