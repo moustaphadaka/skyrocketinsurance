@@ -33,6 +33,7 @@
     <spring-modulith.version>2.2.0</spring-modulith.version>
     <archunit.version>1.5.1</archunit.version>
     <uuid-creator.version>6.1.1</uuid-creator.version>
+    <cel.version>0.16.0</cel.version>
   </properties>
 
   <dependencyManagement>
@@ -58,6 +59,11 @@
         <groupId>com.tngtech.archunit</groupId>
         <artifactId>archunit-junit5</artifactId>
         <version>${archunit.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>dev.cel</groupId>
+        <artifactId>cel</artifactId>
+        <version>${cel.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>
