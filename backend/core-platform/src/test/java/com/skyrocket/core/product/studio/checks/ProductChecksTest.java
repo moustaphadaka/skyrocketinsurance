@@ -31,7 +31,7 @@ class ProductChecksTest {
                 header,
                 definition,
                 compiled.findings(),
-                PricingTests.run(compiled, definition, header.currency()).findings());
+                PricingTests.run(compiled, definition, new PricingContext(header.currency(), "AUTOMOBILE", "GN", null, null)).findings());
     }
 
     static CheckResult result(List<CheckResult> results, String code) {

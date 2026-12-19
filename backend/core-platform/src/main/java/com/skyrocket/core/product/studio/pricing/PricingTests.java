@@ -11,7 +11,6 @@ import com.skyrocket.core.product.studio.definition.StepType;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
-import com.skyrocket.kernel.money.CurrencyCode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,7 +29,7 @@ public final class PricingTests {
 
     private PricingTests() {}
 
-    public static TestReport run(CompiledPricing compiled, ProductDefinition definition, CurrencyCode currency) {
+    public static TestReport run(CompiledPricing compiled, ProductDefinition definition, PricingContext context) {
         if (!compiled.executable()) {
             return TestReport.notRunnable();
         }
@@ -39,7 +38,7 @@ public final class PricingTests {
         Set<String> factorsApplied = new HashSet<>();
         List<TestOutcome> outcomes = new ArrayList<>();
         for (int i = 0; i < model.tests().size(); i++) {
-            outcomes.add(run(compiled, definition, currency, model.tests().get(i), "/pricing/tests/" + i, rowsHit,
+            outcomes.add(run(compiled, definition, context, model.tests().get(i), "/pricing/tests/" + i, rowsHit,
                     factorsApplied));
         }
         return new TestReport(true, outcomes, uncovered(model, rowsHit, factorsApplied));
@@ -48,7 +47,7 @@ public final class PricingTests {
     private static TestOutcome run(
             CompiledPricing compiled,
             ProductDefinition definition,
-            CurrencyCode currency,
+            PricingContext context,
             PricingTest test,
             String at,
             Map<String, Set<Integer>> rowsHit,
@@ -56,15 +55,15 @@ public final class PricingTests {
         PricingResult result;
         try {
             result = PricingEngine.price(
-                    compiled, definition, currency, new PricingRequest(test.plan(), test.options(), test.inputs()));
+                    compiled, definition, context, new PricingRequest(test.plan(), test.options(), test.inputs()));
         } catch (BusinessException invalid) {
             List<Finding> findings = new ArrayList<>();
             for (FieldViolation violation : invalid.violations()) {
                 findings.add(new Finding(at + violation.pointer(), violation.message()));
             }
-            return new TestOutcome(test.code(), false, Map.of(), null, findings);
+            return new TestOutcome(test.code(), false, Map.of(), null, null, findings);
         } catch (PricingFailure failure) {
-            return new TestOutcome(test.code(), false, Map.of(), null, List.of(new Finding(
+            return new TestOutcome(test.code(), false, Map.of(), null, null, List.of(new Finding(
                     failure.pointer(),
                     LocalizedMessage.of(
                             "Test " + test.code() + " : " + failure.message().in("fr"),
@@ -89,7 +88,32 @@ public final class PricingTests {
             compare(test, at, coverage, test.expectedCoverages().get(coverage), actual.get(coverage), findings);
         }
         compare(test, at, null, test.expectedTotal(), result.total(), findings);
-        return new TestOutcome(test.code(), findings.isEmpty(), actual, result.total(), findings);
+        BigDecimal invoiceTotal = result.invoice() == null ? null : result.invoice().total();
+        if (test.expectedInvoiceTotal() != null) {
+            if (invoiceTotal == null) {
+                findings.add(new Finding(at + "/expected/invoiceTotal", noInvoice(test, context)));
+            } else {
+                compare(test, at, "TTC", test.expectedInvoiceTotal(), invoiceTotal, findings);
+            }
+        }
+        return new TestOutcome(test.code(), findings.isEmpty(), actual, result.total(), invoiceTotal, findings);
+    }
+
+    /** Pourquoi la prime TTC attendue ne peut pas être comparée : pas de pack, ou pack dans une autre devise. */
+    private static LocalizedMessage noInvoice(PricingTest test, PricingContext context) {
+        if (context.pack() == null) {
+            return LocalizedMessage.of(
+                    "Test " + test.code() + " : prime TTC attendue, mais aucun pack juridictionnel "
+                            + context.jurisdiction() + " n'est en vigueur au " + context.date() + ".",
+                    "Test " + test.code() + ": an all-taxes premium is expected, but no " + context.jurisdiction()
+                            + " jurisdiction pack is in force on " + context.date() + ".");
+        }
+        return LocalizedMessage.of(
+                "Test " + test.code() + " : prime TTC attendue, mais le pack " + context.pack().id() + " est en "
+                        + context.pack().currency() + " et le produit en " + context.currency() + ".",
+                "Test " + test.code() + ": an all-taxes premium is expected, but the " + context.pack().id()
+                        + " pack is in " + context.pack().currency() + " and the product in " + context.currency()
+                        + ".");
     }
 
     /** Compare une prime (garantie, ou total si {@code coverage} est null) ; ajoute un constat en cas d'écart. */

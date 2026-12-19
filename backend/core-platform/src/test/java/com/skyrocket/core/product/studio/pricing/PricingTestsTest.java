@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.skyrocket.core.product.studio.checks.Finding;
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.referential.JurisdictionPack;
+import com.skyrocket.core.referential.TestPacks;
 import com.skyrocket.kernel.money.CurrencyCode;
+import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -14,8 +17,14 @@ import tools.jackson.databind.node.ObjectNode;
 class PricingTestsTest {
 
     static TestReport run(ObjectNode json) {
+        return run(json, null);
+    }
+
+    static TestReport run(ObjectNode json, JurisdictionPack pack) {
         ProductDefinition definition = DefinitionReader.read(json);
-        return PricingTests.run(PricingCompiler.compile(definition, new PricingContext(CurrencyCode.GNF, "AUTOMOBILE", "GN", null, null)), definition, CurrencyCode.GNF);
+        PricingContext context =
+                new PricingContext(CurrencyCode.GNF, "AUTOMOBILE", "GN", LocalDate.parse("2026-12-19"), pack);
+        return PricingTests.run(PricingCompiler.compile(definition, context), definition, context);
     }
 
     static ArrayNode tests(ObjectNode json) {
@@ -108,5 +117,58 @@ class PricingTestsTest {
 
         assertThat(report.runnable()).isFalse();
         assertThat(report.passed()).isFalse();
+    }
+
+    @Test
+    void la_prime_ttc_attendue_est_comparee_a_la_quittance() {
+        ObjectNode json = autoParticulierWithPricing();
+        expected(json, 0).put("invoiceTotal", "157000");
+
+        TestOutcome passed = run(json, TestPacks.guinea()).outcomes().getFirst();
+
+        assertThat(passed.passed()).isTrue();
+        assertThat(passed.actualInvoiceTotal()).isEqualByComparingTo("157000");
+
+        expected(json, 0).put("invoiceTotal", "157100");
+        TestOutcome failed = run(json, TestPacks.guinea()).outcomes().getFirst();
+
+        assertThat(failed.passed()).isFalse();
+        assertThat(failed.findings()).singleElement().satisfies(finding -> {
+            assertThat(finding.pointer()).isEqualTo("/pricing/tests/0");
+            assertThat(finding.message().in("fr")).contains("TTC").contains("157100").contains("157000");
+        });
+    }
+
+    @Test
+    void une_prime_ttc_attendue_sans_pack_en_vigueur_est_signalee() {
+        ObjectNode json = autoParticulierWithPricing();
+        expected(json, 0).put("invoiceTotal", "157000");
+
+        TestOutcome outcome = run(json, null).outcomes().getFirst();
+
+        assertThat(outcome.passed()).isFalse();
+        assertThat(outcome.actualInvoiceTotal()).isNull();
+        assertThat(outcome.findings()).singleElement().satisfies(finding -> {
+            assertThat(finding.pointer()).isEqualTo("/pricing/tests/0/expected/invoiceTotal");
+            assertThat(finding.message().in("fr")).isEqualTo(
+                    "Test TIERS_CONAKRY : prime TTC attendue, mais aucun pack juridictionnel GN n'est en vigueur au"
+                            + " 2026-12-19.");
+            assertThat(finding.message().in("en")).isEqualTo(
+                    "Test TIERS_CONAKRY: an all-taxes premium is expected, but no GN jurisdiction pack is in force on"
+                            + " 2026-12-19.");
+        });
+    }
+
+    @Test
+    void les_lignes_de_la_table_du_pack_ne_comptent_pas_dans_la_couverture() {
+        ObjectNode json = autoParticulierWithPricing();
+        ObjectNode floor = (ObjectNode) json.get("pricing").get("coverages").get(0).get("steps").get(3);
+        floor.remove("minimum");
+        floor.put("source", "JURISDICTION_PACK");
+
+        TestReport report = run(json, TestPacks.guinea());
+
+        assertThat(report.outcomes()).allSatisfy(outcome -> assertThat(outcome.passed()).isTrue());
+        assertThat(report.uncovered()).isEmpty();
     }
 }

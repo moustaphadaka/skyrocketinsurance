@@ -15,12 +15,16 @@ import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.money.CurrencyCode;
+import com.skyrocket.core.referential.JurisdictionPack;
+import com.skyrocket.core.referential.TestPacks;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 class PricingEngineTest {
@@ -39,8 +43,35 @@ class PricingEngineTest {
     }
 
     static PricingResult price(ObjectNode json, CurrencyCode currency, PricingRequest request) {
+        return price(json, new PricingContext(currency, "AUTOMOBILE", "GN", LocalDate.parse("2026-12-19"), null), request);
+    }
+
+    static PricingResult price(ObjectNode json, PricingContext context, PricingRequest request) {
         ProductDefinition definition = DefinitionReader.read(json);
-        return PricingEngine.price(PricingCompiler.compile(definition, new PricingContext(currency, "AUTOMOBILE", "GN", null, null)), definition, currency, request);
+        return PricingEngine.price(PricingCompiler.compile(definition, context), definition, context, request);
+    }
+
+    static PricingContext guinea(CurrencyCode currency, JurisdictionPack pack) {
+        return new PricingContext(currency, "AUTOMOBILE", "GN", LocalDate.parse("2026-12-19"), pack);
+    }
+
+    static PricingContext guinea(JurisdictionPack pack) {
+        return guinea(CurrencyCode.GNF, pack);
+    }
+
+    /** Formule TIERS réduite à la RC, dont la prime nette vaut {@code premium} (expression CEL). */
+    static ObjectNode rcOnly(String premium) {
+        ObjectNode json = autoParticulierWithPricing();
+        ArrayNode steps = (ArrayNode) json.get("pricing").get("coverages").get(0).get("steps");
+        steps.removeAll();
+        steps.addObject().put("type", "FORMULA").put("expression", premium).put("into", "premium");
+        Fixtures.planCoverages(json, 0).remove(1);
+        return json;
+    }
+
+    static PricingRequest tiers(int power) {
+        return new PricingRequest("TIERS", List.of(), inputs("puissanceFiscale", power, "energie", "ESSENCE", "zone",
+                "CONAKRY", "valeurVenale", 5000000, "antivol", false));
     }
 
     static PricingResult price(ObjectNode json, PricingRequest request) {
@@ -193,5 +224,113 @@ class PricingEngineTest {
         assertThat(failure.pointer()).isEqualTo("/plans/0/coverages/" + position + "/coverageCode");
         assertThat(failure.message().in("fr")).contains("BRIS_DE_GLACE");
         assertThat(failure.message().in("en")).contains("BRIS_DE_GLACE");
+    }
+
+    @Test
+    void la_quittance_de_la_formule_tiers_ajoute_cout_de_police_et_taxes() {
+        PricingResult result = price(autoParticulierWithPricing(), guinea(TestPacks.guinea()), tiers(7));
+
+        assertThat(result.total()).isEqualByComparingTo("135000");
+        assertThat(result.pack().id()).isEqualTo("GN 2000.1");
+        Invoice invoice = result.invoice();
+        assertThat(invoice.netPremium()).isEqualByComparingTo("135000");
+        assertThat(invoice.policyFee()).isEqualByComparingTo("5000");
+        assertThat(invoice.taxes())
+                .extracting(TaxLine::code, line -> line.base().toPlainString(), line -> line.amount().toPlainString())
+                .containsExactly(tuple("TAXE_CONTRATS", "140000", "14000"), tuple("CONTRIBUTION_FGA", "120000", "3000"));
+        assertThat(invoice.taxes().getFirst().rate()).isEqualByComparingTo("0.10");
+        assertThat(invoice.taxes().getFirst().label()).containsKey("fr");
+        assertThat(invoice.rounding()).isEqualByComparingTo("0");
+        assertThat(invoice.total().toPlainString()).isEqualTo("157000");
+    }
+
+    @Test
+    void l_arrondi_de_la_quittance_porte_le_ttc_a_la_centaine() {
+        Invoice up = price(rcOnly("150000.0"), guinea(TestPacks.guinea()), tiers(7)).invoice();
+
+        assertThat(up.taxes()).extracting(line -> line.amount().toPlainString()).containsExactly("15500", "3750");
+        assertThat(up.rounding().toPlainString()).isEqualTo("50");
+        assertThat(up.total().toPlainString()).isEqualTo("174300");
+
+        Invoice down = price(rcOnly("149991.0"), guinea(TestPacks.guinea()), tiers(7)).invoice();
+
+        assertThat(down.taxes()).extracting(line -> line.base().toPlainString(), line -> line.amount().toPlainString())
+                .containsExactly(tuple("154991", "15499"), tuple("149991", "3750"));
+        assertThat(down.rounding().toPlainString()).isEqualTo("-40");
+        assertThat(down.total().toPlainString()).isEqualTo("174200");
+    }
+
+    @Test
+    void un_pack_sans_arrondi_laisse_le_sous_total() {
+        ObjectNode pack = TestPacks.json("GN/2000.1.json");
+        pack.remove("invoiceRounding");
+
+        Invoice invoice = price(rcOnly("150000.0"), guinea(TestPacks.read(pack)), tiers(7)).invoice();
+
+        assertThat(invoice.rounding()).isEqualByComparingTo("0");
+        assertThat(invoice.total().toPlainString()).isEqualTo("174250");
+    }
+
+    @Test
+    void sans_pack_ou_dans_une_autre_devise_il_n_y_a_pas_de_quittance() {
+        PricingResult usd = price(autoParticulierWithPricing(), guinea(CurrencyCode.USD, TestPacks.guinea()), tiers(7));
+
+        assertThat(usd.invoice()).isNull();
+
+        PricingResult none = price(autoParticulierWithPricing(), guinea(null), tiers(7));
+
+        assertThat(none.pack()).isNull();
+        assertThat(none.invoice()).isNull();
+        assertThat(none.total()).isEqualByComparingTo("135000");
+        assertThat(none.coverages()).extracting(premium -> premium.premium().toPlainString())
+                .containsExactly("120000", "15000");
+    }
+
+    @Test
+    void une_categorie_fiscale_inconnue_du_pack_n_est_pas_taxee() {
+        ObjectNode json = autoParticulierWithPricing();
+        Fixtures.coverage(json, 0).put("taxCategory", "TSCA_RC");
+
+        Invoice invoice = price(json, guinea(TestPacks.guinea()), tiers(7)).invoice();
+
+        assertThat(invoice.taxes())
+                .extracting(TaxLine::code, line -> line.base().toPlainString(), line -> line.amount().toPlainString())
+                .containsExactly(tuple("TAXE_CONTRATS", "20000", "2000"));
+        assertThat(invoice.total().toPlainString()).isEqualTo("142000");
+    }
+
+    @Test
+    void le_tarif_minimum_rc_du_pack_releve_une_prime_trop_basse() {
+        ObjectNode json = rcOnly("30000.0");
+        ((ArrayNode) json.get("pricing").get("coverages").get(0).get("steps")).addObject()
+                .put("type", "FLOOR").put("source", "JURISDICTION_PACK");
+
+        PricingResult result = price(json, guinea(TestPacks.guinea()), tiers(10));
+
+        assertThat(result.coverages().getFirst().premium()).isEqualByComparingTo("60000");
+        TraceStep floor = result.coverages().getFirst().trace().get(1);
+        assertThat(floor.type()).isEqualTo(StepType.FLOOR);
+        assertThat(floor.source()).isEqualTo("JURISDICTION_PACK");
+        assertThat(floor.table()).isEqualTo("RC_MIN_AUTO");
+        assertThat(floor.rows()).containsExactly(1);
+        assertThat(floor.value()).isEqualByComparingTo("60000");
+        assertThat(result.coverages().getFirst().trace().getFirst().source()).isNull();
+    }
+
+    @Test
+    void une_table_du_pack_sans_ligne_applicable_echoue_a_l_etape() {
+        ObjectNode pack = TestPacks.json("GN/2000.1.json");
+        ObjectNode table = (ObjectNode) pack.get("motorLiabilityMinimums").get(0).get("table");
+        table.put("hitPolicy", "UNIQUE");
+        ((ArrayNode) table.get("rows")).remove(2);
+        ObjectNode json = rcOnly("30000.0");
+        ((ArrayNode) json.get("pricing").get("coverages").get(0).get("steps")).addObject()
+                .put("type", "FLOOR").put("source", "JURISDICTION_PACK");
+
+        PricingFailure failure = catchThrowableOfType(
+                PricingFailure.class, () -> price(json, guinea(TestPacks.read(pack)), tiers(15)));
+
+        assertThat(failure.pointer()).isEqualTo("/pricing/coverages/0/steps/1");
+        assertThat(failure.message().in("fr")).contains("RC_MIN_AUTO").contains("puissanceFiscale = 15");
     }
 }

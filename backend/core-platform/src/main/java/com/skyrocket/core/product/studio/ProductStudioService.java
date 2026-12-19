@@ -27,6 +27,7 @@ import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import com.skyrocket.core.product.studio.lifecycle.VersionStatus;
 import com.skyrocket.core.product.studio.pricing.CompiledPricing;
 import com.skyrocket.core.product.studio.pricing.PricingCache;
+import com.skyrocket.core.product.studio.pricing.PricingContext;
 import com.skyrocket.core.product.studio.pricing.PricingEngine;
 import com.skyrocket.core.product.studio.pricing.PricingFailure;
 import com.skyrocket.core.product.studio.pricing.PricingRequest;
@@ -137,7 +138,7 @@ class ProductStudioService {
                             StudioLinks.version(code, number) + "/checks")));
         }
         try {
-            return PricingEngine.price(compiled, priced.definition(), priced.row().currency(), request);
+            return PricingEngine.price(compiled, priced.definition(), context(priced.row()), request);
         } catch (PricingFailure failure) {
             throw new BusinessException(
                     ErrorCode.PRICING_FAILED,
@@ -335,6 +336,11 @@ class ProductStudioService {
         return new StudioSnapshot(row, priced.json(), checks, priced.fingerprint());
     }
 
+    /** Contexte de calcul de la version ; sans pack juridictionnel jusqu'au raccordement de la date de référence. */
+    private static PricingContext context(VersionRow row) {
+        return new PricingContext(row.currency(), row.lineOfBusiness(), row.jurisdiction(), null, null);
+    }
+
     /** Définition lue et son évaluation tarifaire (cache) ; définition nulle, et constats de lecture, si illisible. */
     private VersionPricing priced(VersionRow row) {
         JsonNode definition = json.readTree(row.definition());
@@ -342,7 +348,7 @@ class ProductStudioService {
         try {
             ProductDefinition read = DefinitionReader.read(definition);
             return new VersionPricing(
-                    row, definition, fingerprint, read, pricing.evaluate(fingerprint, row.currency(), read));
+                    row, definition, fingerprint, read, pricing.evaluate(fingerprint, context(row), read));
         } catch (BusinessException unreadable) {
             List<Finding> findings = unreadable.violations().stream()
                     .map(violation -> new Finding(violation.pointer(), violation.message()))
