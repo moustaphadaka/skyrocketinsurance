@@ -127,7 +127,14 @@ class ProductStudioService {
         actor.requireAnyRole(READERS);
         VersionPricing priced = priced(find(TenantContext.require(), code, number));
         PricingRequest request = SimulationRequest.read(body);
-        CompiledPricing compiled = priced.evaluation().compiled();
+        PricingContext context = priced.context();
+        PricingCache.Evaluation evaluation = priced.evaluation();
+        if (request.date() != null && priced.definition() != null) {
+            // Simulation datée : le pack en vigueur à cette date, compilé et mis en cache comme les autres.
+            context = context(priced.row(), request.date());
+            evaluation = pricing.evaluate(priced.fingerprint(), context, priced.definition());
+        }
+        CompiledPricing compiled = evaluation.compiled();
         if (!compiled.executable()) {
             throw new BusinessException(
                     ErrorCode.PRICING_FAILED,
@@ -146,7 +153,7 @@ class ProductStudioService {
                             StudioLinks.version(code, number) + "/checks")));
         }
         try {
-            return PricingEngine.price(compiled, priced.definition(), priced.context(), request);
+            return PricingEngine.price(compiled, priced.definition(), context, request);
         } catch (PricingFailure failure) {
             throw new BusinessException(
                     ErrorCode.PRICING_FAILED,
@@ -351,7 +358,10 @@ class ProductStudioService {
      * pack juridictionnel en vigueur à cette date.
      */
     private PricingContext context(VersionRow row) {
-        LocalDate date = row.commercialStart() != null ? row.commercialStart() : LocalDate.now(clock);
+        return context(row, row.commercialStart() != null ? row.commercialStart() : LocalDate.now(clock));
+    }
+
+    private PricingContext context(VersionRow row, LocalDate date) {
         return new PricingContext(row.currency(), row.lineOfBusiness(), row.jurisdiction(), date,
                 packs.inForce(row.jurisdiction(), date).orElse(null));
     }

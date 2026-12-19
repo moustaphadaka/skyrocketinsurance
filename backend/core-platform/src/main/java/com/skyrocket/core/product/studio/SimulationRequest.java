@@ -5,6 +5,9 @@ import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,14 +16,15 @@ import java.util.Set;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Corps d'une demande de simulation ({@code SimulationRequest} du contrat) : formule, options et valeurs des
- * variables. Seule la forme est vérifiée ici ; le moteur vérifie ensuite chaque valeur contre le modèle.
+ * Corps d'une demande de simulation ({@code SimulationRequest} du contrat) : formule, options, valeurs des
+ * variables et date facultative du pack juridictionnel. Seule la forme est vérifiée ici ; le moteur vérifie
+ * ensuite chaque valeur contre le modèle.
  */
 final class SimulationRequest {
 
     static final int MAX_OPTIONS = 100;
     static final int MAX_INPUTS = 100;
-    private static final Set<String> FIELDS = Set.of("plan", "options", "inputs");
+    private static final Set<String> FIELDS = Set.of("plan", "options", "inputs", "date");
 
     private SimulationRequest() {}
 
@@ -78,10 +82,21 @@ final class SimulationRequest {
                 }
             }
         }
+        LocalDate date = null;
+        JsonNode dateNode = body.get("date");
+        if (dateNode != null && !dateNode.isNull()) {
+            try {
+                date = LocalDate.parse(dateNode.isString() ? dateNode.asString() : "", DateTimeFormatter.ISO_LOCAL_DATE);
+            } catch (DateTimeParseException e) {
+                violations.add(violation("/date", "INVALID_FORMAT",
+                        "Date attendue au format AAAA-MM-JJ, par exemple 2027-01-01.",
+                        "Date expected as YYYY-MM-DD, for example 2027-01-01."));
+            }
+        }
         if (!violations.isEmpty()) {
             throw invalid(violations);
         }
-        return new PricingRequest(plan, options, inputs);
+        return new PricingRequest(plan, options, inputs, date);
     }
 
     private static FieldViolation violation(String pointer, String code, String fr, String en) {

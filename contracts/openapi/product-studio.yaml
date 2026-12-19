@@ -477,7 +477,9 @@ paths:
       summary: Lire les résultats des jeux de tests d'une version
       description: >-
         Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque
-        test, les primes attendues et obtenues par garantie et au total, et les écarts au-delà de la tolérance ;
+        test, les primes attendues et obtenues par garantie, au total et TTC (quittance du pack juridictionnel
+        en vigueur à la date de référence de la version, rappelé dans pack), et les écarts au-delà de la
+        tolérance ;
         puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous
         au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du
         contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
@@ -501,12 +503,13 @@ paths:
                 $ref: '#/components/schemas/TestResults'
               example:
                 status: FAILED
+                pack: { jurisdiction: GN, version: '2026.1', effectiveFrom: '2026-01-01' }
                 outcomes:
                   - code: TIERS_CONAKRY
                     label: Tiers, essence, Conakry
                     passed: false
-                    expected: { coverages: { RC: '125000', DEFENSE_RECOURS: '15000' }, total: '140000' }
-                    actual: { coverages: { RC: '120000', DEFENSE_RECOURS: '15000' }, total: '135000' }
+                    expected: { coverages: { RC: '125000', DEFENSE_RECOURS: '15000' }, total: '140000', invoiceTotal: '163000' }
+                    actual: { coverages: { RC: '120000', DEFENSE_RECOURS: '15000' }, total: '135000', invoiceTotal: '157000' }
                     findings:
                       - pointer: /pricing/tests/0
                         message: 'Test TIERS_CONAKRY : RC attendue 125000, obtenue 120000 (écart 5000, tolérance 0).'
@@ -525,12 +528,15 @@ paths:
       operationId: simulateProductVersionPremium
       summary: Simuler la prime d'une version
       description: >-
-        Calcule la prime nette (hors frais et taxes) d'une formule, de ses options et des valeurs de chaque
-        variable tarifaire, avec la trace de chaque étape (table et lignes retenues, facteurs appliqués, valeur
-        obtenue). Rien n'est enregistré ni journalisé. 400 VALIDATION_FAILED si la demande est fausse (un
-        pointeur /inputs/<variable> par erreur) ; 422 PRICING_FAILED si le modèle ne compile pas (constats du
-        contrôle PRICING) ou si le calcul est impossible (pointeur de l'étape en cause). Ouvert aux quatre rôles
-        de l'atelier, quel que soit le statut de la version.
+        Calcule la prime nette d'une formule, de ses options et des valeurs de chaque variable tarifaire, avec la
+        trace de chaque étape (table et lignes retenues, facteurs appliqués, valeur obtenue, source du plancher)
+        ; puis, quand un pack juridictionnel de la devise du produit est en vigueur, la quittance : coût de
+        police, taxes, arrondi et prime TTC. Le pack est celui en vigueur à la date demandée (date), sinon au
+        début de commercialisation de la version, sinon à la date du jour. Rien n'est enregistré ni journalisé.
+        400 VALIDATION_FAILED si la demande est fausse (un pointeur /inputs/<variable> ou /date par erreur) ;
+        422 PRICING_FAILED si le modèle ne compile pas à cette date (constats du contrôle PRICING, par exemple
+        un plancher du pack sans pack en vigueur) ou si le calcul est impossible (pointeur de l'étape en cause).
+        Ouvert aux quatre rôles de l'atelier, quel que soit le statut de la version.
       tags: [product-studio]
       x-agent-risk: read
       x-required-scopes: []
@@ -572,11 +578,29 @@ paths:
                       - { index: 1, type: FORMULA, into: premium, value: '100000', rows: [], factors: [] }
                       - { index: 2, type: COEFFICIENTS, into: premium, value: '120000', rows: [], factors: [ZONE_CONAKRY] }
                       - { index: 3, type: FLOOR, into: premium, value: '120000', rows: [], factors: [] }
+                      - { index: 4, type: FLOOR, table: RC_MIN_AUTO, into: premium, value: '120000', rows: [1], factors: [], source: JURISDICTION_PACK }
                   - coverage: DEFENSE_RECOURS
                     premium: { amount: '15000', currency: GNF }
                     trace:
                       - { index: 0, type: FORMULA, into: premium, value: '15000', rows: [], factors: [] }
                 total: { amount: '135000', currency: GNF }
+                pack: { jurisdiction: GN, version: '2026.1', effectiveFrom: '2026-01-01' }
+                invoice:
+                  netPremium: { amount: '135000', currency: GNF }
+                  policyFee: { amount: '5000', currency: GNF }
+                  taxes:
+                    - code: TAXE_CONTRATS
+                      label: { fr: Taxe sur les contrats d'assurance (fictive), en: Insurance contract tax (fictitious) }
+                      rate: '0.1'
+                      base: { amount: '140000', currency: GNF }
+                      amount: { amount: '14000', currency: GNF }
+                    - code: CONTRIBUTION_FGA
+                      label: { fr: Contribution au fonds de garantie (fictive), en: Guarantee fund levy (fictitious) }
+                      rate: '0.025'
+                      base: { amount: '120000', currency: GNF }
+                      amount: { amount: '3000', currency: GNF }
+                  rounding: { amount: '0', currency: GNF }
+                  total: { amount: '157000', currency: GNF }
         '400':
           $ref: '#/components/responses/StudioBadRequest'
         '401':
@@ -2170,6 +2194,9 @@ components:
             type: string
         total:
           type: string
+        invoiceTotal:
+          type: string
+          description: Prime TTC de la quittance, quand elle est attendue (expected) ou calculée (actual).
     TestResults:
       type: object
       required: [status, outcomes, findings, uncovered]
@@ -2177,6 +2204,8 @@ components:
         status:
           type: string
           enum: [PASSED, FAILED, NOT_RUNNABLE]
+        pack:
+          $ref: '#/components/schemas/PackReference'
         outcomes:
           type: array
           description: Un résultat par jeu de test, dans l'ordre du modèle.
@@ -2232,6 +2261,12 @@ components:
             (BOOLEAN).
           additionalProperties:
             type: [number, string, boolean]
+        date:
+          type: string
+          format: date
+          description: >-
+            Date du pack juridictionnel à appliquer (AAAA-MM-JJ) ; par défaut, le début de commercialisation de
+            la version, sinon la date du jour.
     SimulationResult:
       type: object
       required: [currency, plan, coverages, total]
@@ -2279,6 +2314,72 @@ components:
                       description: Facteurs appliqués.
                       items:
                         type: string
+                    source:
+                      type: string
+                      enum: [JURISDICTION_PACK]
+                      description: >-
+                        Plancher lu dans le pack juridictionnel (table est alors la table de tarif minimum RC du
+                        pack).
+        total:
+          $ref: '#/components/schemas/Money'
+        pack:
+          $ref: '#/components/schemas/PackReference'
+        invoice:
+          $ref: '#/components/schemas/Invoice'
+    PackReference:
+      type: object
+      description: Pack juridictionnel appliqué (lisible en entier par getJurisdictionPack du contrat platform).
+      required: [jurisdiction, version, effectiveFrom]
+      properties:
+        jurisdiction:
+          type: string
+        version:
+          type: string
+        effectiveFrom:
+          type: string
+          format: date
+    Invoice:
+      type: object
+      description: >-
+        Quittance (§4.5 n°5) : prime nette, coût de police selon le barème de la branche (absent sans barème),
+        taxes sur l'assiette de leurs catégories fiscales, arrondi du total (signé, hors assiette des taxes) et
+        prime TTC.
+      required: [netPremium, taxes, rounding, total]
+      properties:
+        netPremium:
+          $ref: '#/components/schemas/Money'
+        policyFee:
+          $ref: '#/components/schemas/Money'
+        taxes:
+          type: array
+          items:
+            type: object
+            required: [code, label, rate, base, amount]
+            properties:
+              code:
+                type: string
+              label:
+                type: object
+                description: Libellé du pack par langue (fr toujours présent).
+                required: [fr]
+                additionalProperties:
+                  type: string
+              rate:
+                type: string
+                description: Taux en chaîne décimale, sans zéro inutile (0.1 pour 10 %).
+              base:
+                $ref: '#/components/schemas/Money'
+              amount:
+                $ref: '#/components/schemas/Money'
+        rounding:
+          type: object
+          description: Arrondi du total, signé.
+          required: [amount, currency]
+          properties:
+            amount:
+              $ref: '#/components/schemas/SignedDecimal'
+            currency:
+              $ref: '#/components/schemas/Currency'
         total:
           $ref: '#/components/schemas/Money'
     AllowedActions:

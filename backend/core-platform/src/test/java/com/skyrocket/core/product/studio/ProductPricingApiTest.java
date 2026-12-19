@@ -260,4 +260,85 @@ class ProductPricingApiTest extends IntegrationTest {
         mvc.perform(get(PUBLISHED + "/test-results").with(ProductStudioApiTest.as("dt", other)))
                 .andExpect(status().isNotFound());
     }
+
+    static String tiersConakryOn(String date) {
+        return TIERS_CONAKRY.replace("{\"plan\": \"TIERS\",", "{\"plan\": \"TIERS\", \"date\": \"" + date + "\",");
+    }
+
+    @Test
+    void une_simulation_donne_la_quittance_du_pack_en_vigueur() throws Exception {
+        simulate(PUBLISHED, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total.amount").value("135000"))
+                .andExpect(jsonPath("$.pack.jurisdiction").value("GN"))
+                .andExpect(jsonPath("$.pack.version").value("2000.1"))
+                .andExpect(jsonPath("$.pack.effectiveFrom").value("2000-01-01"))
+                .andExpect(jsonPath("$.invoice.netPremium.amount").value("135000"))
+                .andExpect(jsonPath("$.invoice.policyFee.amount").value("5000"))
+                .andExpect(jsonPath("$.invoice.taxes[*].code").value(contains("TAXE_CONTRATS", "CONTRIBUTION_FGA")))
+                .andExpect(jsonPath("$.invoice.taxes[0].rate").value("0.1"))
+                .andExpect(jsonPath("$.invoice.taxes[0].base.amount").value("140000"))
+                .andExpect(jsonPath("$.invoice.taxes[0].amount.amount").value("14000"))
+                .andExpect(jsonPath("$.invoice.taxes[0].amount.currency").value("GNF"))
+                .andExpect(jsonPath("$.invoice.taxes[0].label.fr").exists())
+                .andExpect(jsonPath("$.invoice.taxes[0].label.en").exists())
+                .andExpect(jsonPath("$.invoice.taxes[1].rate").value("0.025"))
+                .andExpect(jsonPath("$.invoice.taxes[1].amount.amount").value("3000"))
+                .andExpect(jsonPath("$.invoice.rounding.amount").value("0"))
+                .andExpect(jsonPath("$.invoice.total.amount").value("157000"))
+                .andExpect(jsonPath("$.invoice.total.currency").value("GNF"))
+                .andExpect(jsonPath("$.coverages[0].trace[4].type").value("FLOOR"))
+                .andExpect(jsonPath("$.coverages[0].trace[4].source").value("JURISDICTION_PACK"))
+                .andExpect(jsonPath("$.coverages[0].trace[4].table").value("RC_MIN_AUTO"))
+                .andExpect(jsonPath("$.coverages[0].trace[4].rows").value(contains(1)))
+                .andExpect(jsonPath("$.coverages[0].trace[3].source").doesNotExist());
+    }
+
+    @Test
+    void une_simulation_datee_prend_le_pack_en_vigueur_a_cette_date() throws Exception {
+        simulate(PUBLISHED, tiersConakryOn("2999-06-01"), as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pack.version").value("2999.1"))
+                .andExpect(jsonPath("$.invoice.taxes[0].rate").value("0.2"))
+                .andExpect(jsonPath("$.invoice.taxes[0].amount.amount").value("28000"));
+
+        simulate(PUBLISHED, tiersConakryOn("1999-12-31"), as("dt"))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("PRICING_FAILED"))
+                .andExpect(jsonPath("$.errors[*].pointer").value(contains("/pricing/coverages/0/steps/4/source")));
+    }
+
+    @Test
+    void sans_plancher_du_pack_une_simulation_hors_pack_n_a_ni_quittance_ni_pack() throws Exception {
+        ObjectNode definition = autoTestDefinition();
+        ((tools.jackson.databind.node.ArrayNode) definition.get("pricing").get("coverages").get(0).get("steps")).remove(4);
+        draftWith(definition);
+
+        simulate(TEST_VERSION, tiersConakryOn("1999-12-31"), as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total.amount").value("135000"))
+                .andExpect(jsonPath("$.pack").doesNotExist())
+                .andExpect(jsonPath("$.invoice").doesNotExist());
+    }
+
+    @Test
+    void une_date_de_simulation_illisible_donne_400() throws Exception {
+        simulate(PUBLISHED, tiersConakryOn("2026-13-01"), as("dt"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/date"))
+                .andExpect(jsonPath("$.errors[0].code").value("INVALID_FORMAT"));
+    }
+
+    @Test
+    void les_resultats_de_tests_montrent_la_prime_ttc_et_le_pack() throws Exception {
+        mvc.perform(get(PUBLISHED + "/test-results").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PASSED"))
+                .andExpect(jsonPath("$.pack.version").value("2000.1"))
+                .andExpect(jsonPath("$.outcomes[0].expected.invoiceTotal").value("157000"))
+                .andExpect(jsonPath("$.outcomes[0].actual.invoiceTotal").value("157000"))
+                .andExpect(jsonPath("$.outcomes[1].expected.invoiceTotal").doesNotExist())
+                .andExpect(jsonPath("$.outcomes[1].actual.invoiceTotal").value("261300"));
+    }
 }

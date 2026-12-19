@@ -12,14 +12,27 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Résultats des jeux de tests d'une version ({@code TestResults} du contrat), messages dans la langue demandée. */
-record TestResults(String status, List<Outcome> outcomes, List<FindingView> findings, List<FindingView> uncovered) {
+/**
+ * Résultats des jeux de tests d'une version ({@code TestResults} du contrat), messages dans la langue demandée ;
+ * {@code pack} est le pack juridictionnel en vigueur à la date de référence (absent sans pack).
+ */
+record TestResults(
+        String status,
+        @JsonInclude(JsonInclude.Include.NON_NULL) PackReference pack,
+        List<Outcome> outcomes,
+        List<FindingView> findings,
+        List<FindingView> uncovered) {
 
     static TestResults of(VersionPricing priced, String language) {
         TestReport report = priced.evaluation().report();
+        PackReference pack = PackReference.of(priced.context().pack());
         if (!report.runnable()) {
             return new TestResults(
-                    "NOT_RUNNABLE", List.of(), views(priced.evaluation().compiled().findings(), language), List.of());
+                    "NOT_RUNNABLE",
+                    pack,
+                    List.of(),
+                    views(priced.evaluation().compiled().findings(), language),
+                    List.of());
         }
         List<PricingTest> tests = priced.definition().pricing().tests();
         List<Outcome> outcomes = new ArrayList<>();
@@ -28,6 +41,7 @@ record TestResults(String status, List<Outcome> outcomes, List<FindingView> find
         }
         return new TestResults(
                 report.passed() ? "PASSED" : "FAILED",
+                pack,
                 outcomes,
                 views(report.general(), language),
                 views(report.uncovered(), language));
@@ -39,12 +53,16 @@ record TestResults(String status, List<Outcome> outcomes, List<FindingView> find
 
     record FindingView(String pointer, String message) {}
 
-    record Amounts(Map<String, String> coverages, String total) {
+    /** Primes par garantie, total net et prime TTC (absente quand elle n'est ni attendue ni calculée). */
+    record Amounts(
+            Map<String, String> coverages,
+            String total,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String invoiceTotal) {
 
-        static Amounts of(Map<String, BigDecimal> coverages, BigDecimal total) {
+        static Amounts of(Map<String, BigDecimal> coverages, BigDecimal total, BigDecimal invoiceTotal) {
             Map<String, String> plain = new LinkedHashMap<>();
             coverages.forEach((coverage, amount) -> plain.put(coverage, amount.toPlainString()));
-            return new Amounts(plain, total.toPlainString());
+            return new Amounts(plain, total.toPlainString(), invoiceTotal == null ? null : invoiceTotal.toPlainString());
         }
     }
 
@@ -61,8 +79,10 @@ record TestResults(String status, List<Outcome> outcomes, List<FindingView> find
                     test.code(),
                     test.label() == null ? null : test.label().in(language),
                     outcome.passed(),
-                    Amounts.of(test.expectedCoverages(), test.expectedTotal()),
-                    outcome.actualTotal() == null ? null : Amounts.of(outcome.actualCoverages(), outcome.actualTotal()),
+                    Amounts.of(test.expectedCoverages(), test.expectedTotal(), test.expectedInvoiceTotal()),
+                    outcome.actualTotal() == null
+                            ? null
+                            : Amounts.of(outcome.actualCoverages(), outcome.actualTotal(), outcome.actualInvoiceTotal()),
                     views(outcome.findings(), language));
         }
     }
