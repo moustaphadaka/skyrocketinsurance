@@ -7,6 +7,7 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
 import { ApiContext } from './api';
 import { CatalogPage } from './catalog/CatalogPage';
 import { createStudioI18n } from './i18n';
+import { NewProductPage } from './studio/NewProductPage';
 import { StudioListPage } from './studio/StudioListPage';
 import { VersionPage } from './studio/VersionPage';
 import './studio.css';
@@ -57,6 +58,7 @@ export default function ProductStudioApp({ apiBaseUrl, locale, getAccessToken, b
               <Route index element={<Navigate to="catalogue" replace />} />
               <Route path="catalogue" element={<CatalogPage locale={locale} />} />
               <Route path="atelier" element={<StudioListPage locale={locale} />} />
+              <Route path="atelier/nouveau" element={<NewProductPage />} />
               <Route path="atelier/:code/:version" element={<VersionPage locale={locale} />} />
               <Route path="*" element={<NotFound />} />
             </Routes>

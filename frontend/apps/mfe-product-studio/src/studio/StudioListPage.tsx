@@ -56,9 +56,20 @@ export function StudioListPage({ locale }: { locale: Locale }) {
 
   const all = versions.data.pages.flatMap((page) => page.items);
   const shown = filter === 'all' ? all : all.filter((version) => Object.keys(version._templates).length > 0);
+  const create = versions.data.pages[0]?._templates.createProduct;
   return (
     <>
-      {header}
+      <PageHeader
+        title={t('studio.list.title')}
+        subtitle={t('studio.list.subtitle')}
+        actions={
+          create ? (
+            <Link to="/atelier/nouveau" className="sr-button" data-variant="primary">
+              {create.title}
+            </Link>
+          ) : undefined
+        }
+      />
       <div role="group" aria-label={t('studio.list.filterLabel')} className="studio-filter">
         {(['todo', 'all'] as const).map((option) => (
           <Button

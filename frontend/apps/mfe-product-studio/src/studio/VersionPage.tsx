@@ -9,9 +9,11 @@ import { useApi } from '../api';
 import { ActionDialog } from './ActionDialog';
 import { ActionsBar } from './ActionsBar';
 import { ChecksPanel } from './ChecksPanel';
+import { DefinitionEditor } from './DefinitionEditor';
 import { DefinitionView } from './DefinitionView';
 import { HistoryPanel } from './HistoryPanel';
 import { formatDate, formatInstant, localized, STATUS_TONE } from './labels';
+import { NewVersionDialog } from './NewVersionDialog';
 import { QueryError } from './QueryError';
 
 const TABS = ['definition', 'checks', 'history'] as const;
@@ -59,6 +61,8 @@ export function VersionPage({ locale }: { locale: Locale }) {
   const [tab, setTab] = useState<Tab>('definition');
   const [openTemplate, setOpenTemplate] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [newVersion, setNewVersion] = useState(false);
   const ids = useId();
 
   if (query.isPending) {
@@ -70,12 +74,18 @@ export function VersionPage({ locale }: { locale: Locale }) {
 
   const { version, etag } = query.data;
   const template = openTemplate ? version._templates[openTemplate] : undefined;
+  const editTemplate = version._templates.updateDefinition;
 
-  function done(result: VersionWithEtag) {
+  /** Version modifiée par l'utilisateur : elle remplace la version lue, et ce qui en dépend est relu. */
+  function changed(result: VersionWithEtag) {
     queryClient.setQueryData(versionKey, result);
     void queryClient.invalidateQueries({ queryKey: ['studio', 'checks', code, number] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'history', code, number] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'versions'] });
+  }
+
+  function done(result: VersionWithEtag) {
+    changed(result);
     setOpenTemplate(null);
   }
 
@@ -110,6 +120,13 @@ export function VersionPage({ locale }: { locale: Locale }) {
           }}
         />
       )}
+      {version.status === 'PUBLISHED' ? (
+        <div className="studio-actions">
+          <Button variant="secondary" onClick={() => setNewVersion(true)}>
+            {t('studio.newVersion.title')}
+          </Button>
+        </div>
+      ) : null}
       <div role="tablist" className="studio-tabs">
         {TABS.map((name) => (
           <button
@@ -127,7 +144,28 @@ export function VersionPage({ locale }: { locale: Locale }) {
         ))}
       </div>
       <div role="tabpanel" id={`${ids}-panel-${tab}`} aria-labelledby={`${ids}-tab-${tab}`} className="studio-panel">
-        {tab === 'definition' ? <DefinitionView definition={version.definition} locale={locale} /> : null}
+        {tab === 'definition' && editing && editTemplate ? (
+          <DefinitionEditor
+            version={version}
+            etag={etag}
+            locale={locale}
+            onSaved={changed}
+            onReload={async () => (await query.refetch()).data}
+            onClose={() => setEditing(false)}
+          />
+        ) : null}
+        {tab === 'definition' && !(editing && editTemplate) ? (
+          <>
+            {editTemplate ? (
+              <div className="studio-actions">
+                <Button variant="secondary" onClick={() => setEditing(true)}>
+                  {editTemplate.title}
+                </Button>
+              </div>
+            ) : null}
+            <DefinitionView definition={version.definition} locale={locale} />
+          </>
+        ) : null}
         {tab === 'checks' ? <ChecksPanel code={code} number={number} locale={locale} /> : null}
         {tab === 'history' ? <HistoryPanel code={code} number={number} locale={locale} /> : null}
       </div>
@@ -143,6 +181,7 @@ export function VersionPage({ locale }: { locale: Locale }) {
           onClose={() => setOpenTemplate(null)}
         />
       ) : null}
+      {newVersion ? <NewVersionDialog code={version.code} basedOn={version.number} onClose={() => setNewVersion(false)} /> : null}
     </>
   );
 }
