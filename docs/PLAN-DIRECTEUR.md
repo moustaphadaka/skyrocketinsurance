@@ -6,7 +6,7 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 
 | Élément | Valeur |
 |---|---|
-| Version | 0.7 — incrément 1C : pack juridictionnel Guinée v0 et prime TTC (ADR-0005) |
+| Version | 0.8 — incrément 1D : tables de décision en Excel et non-régression entre versions (ADR-0025) |
 | Date | 19 décembre 2026 |
 | Statut | **Phase 0 engagée : squelette technique de la plateforme (§15.2)** |
 | Branche de travail | `claude/great-galileo-973gw4` |
@@ -2417,6 +2417,7 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | ADR-0022 | Logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA (comptabilité, ERP, CRM), Alfresco Community (GED) |
 | ADR-0023 | Maven pour le build du backend (remplace Gradle) |
 | ADR-0024 | Journal d'audit chaîné par locataire |
+| ADR-0025 | Tables de décision en Excel et non-régression entre versions |
 
 Les ADR rédigées sont dans `docs/adr/` (index et modèle).
 
@@ -2526,7 +2527,8 @@ Les points réglementaires et de marché de ce plan ont été recherchés dans l
 | 0.5 | 19 décembre 2026 | Phase 1, incrément A : définition d'une version de produit et circuit de validation DT → DJ → assureur porteur → Administration (§4.4, §4.5), actions HAL-FORMS, `Idempotency-Key` et `ETag`/`If-Match` (ADR-0010), journal d'audit chaîné par locataire (§8.6, nouvel ADR-0024), écrans de l'atelier du Product Studio ; parcours de bout en bout vérifié en intégration continue |
 | 0.6 | 19 décembre 2026 | Phase 1, incrément B : modèle tarifaire d'une version de produit (§4.2, §4.3) — variables typées, tables de décision (`UNIQUE`, `FIRST`, `SUM`), étapes `TABLE`, `FORMULA`, `COEFFICIENTS` et `FLOOR` par garantie, expressions CEL compilées (ADR-0004 rédigé) ; jeux de tests et couverture exigés pour soumettre (contrôles `PRICING` et `TESTS`) ; API des résultats de tests et de simulation avec trace (§9.6) ; onglets Tarification, Tests et Simulateur et éditeur du modèle dans l'atelier ; tarifs de démonstration pour les trois produits publiés ; parcours de bout en bout étendu. Reportés à l'incrément 1C : étapes de quittance (ajustement, durée, fractionnement, frais, taxes, arrondi), import et export Excel, tests de propriétés, non-régression et simulation d'impact |
 | 0.7 | 19 décembre 2026 | Phase 1, incrément C : packs juridictionnels datés et immuables, fichiers versionnés du dépôt chargés et validés au démarrage, pack en vigueur à une date exposé par `GET /api/v1/jurisdiction-packs/{jurisdiction}` (§11, ADR-0005 rédigé) ; pack Guinée v0 de production limité à l'identité connue (régime, GNF, arrondi à la centaine, langues), aucune valeur présumée (§11.3) ; pack de développement aux valeurs fictives ; quittance au comptant (coût de police par barème de branche, taxes par catégorie fiscale, arrondi hors assiette, prime TTC) et tarif minimum RC du pack appliqué en dernier par l'étape `FLOOR` de source `JURISDICTION_PACK` (§4.3, annexe B) ; contrôles bloquants `REGULATORY_FLOOR` et `TAXES_AND_FEES` (§4.5 n°4 et n°5) ; prime TTC attendue dans les jeux de tests ; simulation datée avec quittance et trace du plancher ; quittance, panneau du pack et éditeur de l'origine du plancher dans l'atelier ; parcours de bout en bout jusqu'à la prime TTC. Reportés : étapes d'ajustement, de durée et de fractionnement, échéancier, frais Carte Brune, import et export Excel, tests de propriétés, non-régression et simulation d'impact, gouvernance des packs en base (circuit de visa, écran d'édition), ressource MCP `jurisdiction://` ; valeurs réelles du pack Guinée à collecter et à faire valider (⚠️) |
+| 0.8 | 19 décembre 2026 | Phase 1, incrément D : export et import Excel d'une table de décision, représentation XLSX de la ressource `…/pricing/tables/{table}` (`GET` à tout statut, `PUT` avec `If-Match` sur un brouillon), classeur de deux feuilles lues par position (table, propriétés), cellules Excel ramenées au format des tables (formules, nombres, virgule décimale ; dates refusées), fautes rendues par feuille et cellule, corps limité à 1 Mio et bombes ZIP refusées (§4.3, ADR-0025 rédigé) ; non-régression entre deux versions d'un produit (`GET …/regression?against=`), jeux de tests des deux versions tarifés à la même date et avec le même pack, statut, écart et écart relatif par cas, plus fortes hausse et baisse (§4.4) ; boutons Excel dans l'onglet Tarification et onglet Comparaison dans l'atelier ; parcours de bout en bout avec aller-retour Excel et comparaison de la version suivante. Reportés : simulation d'impact sur un portefeuille (attend les contrats de la phase 2), commentaire obligatoire de la DT au-delà d'un seuil d'écart (seuil à fixer), tests de propriétés, étapes d'ajustement, de durée et de fractionnement, échéancier, frais Carte Brune, gouvernance des packs en base ; valeurs réelles du pack Guinée à collecter et à faire valider (⚠️) |
 
 ---
 
-*Fin du plan directeur — version 0.7. Phase 0 engagée ; elle tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*
+*Fin du plan directeur — version 0.8. Phase 0 engagée ; elle tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*
