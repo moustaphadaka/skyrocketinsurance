@@ -15,6 +15,7 @@ import { useMutation } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useApi } from '../api';
 import { CheckboxField, fieldErrors, SelectField, TextField } from './fields';
+import { InvoiceTable, PackLegend } from './InvoiceTable';
 import { coverageName, localized } from './labels';
 import { testInputValue } from './pricing-state';
 
@@ -39,6 +40,9 @@ function traceText(step: TraceStep, t: TFunction): string {
           rows: step.rows.map((row) => row + 1).join(', '),
           count: step.rows.length,
         });
+  }
+  if (step.type === 'FLOOR' && step.source === 'JURISDICTION_PACK') {
+    return t('studio.simulator.traceStep.FLOOR_PACK', { table: step.table, value: step.value });
   }
   if (step.type === 'COEFFICIENTS') {
     return t('studio.simulator.traceStep.COEFFICIENTS', {
@@ -102,6 +106,7 @@ export function SimulatorPanel({
   const [entries, setEntries] = useState<Record<string, Entry>>(() =>
     Object.fromEntries(variables.map((variable) => [variable.code, initial(variable)])),
   );
+  const [date, setDate] = useState('');
   const simulate = useMutation({
     mutationFn: (request: SimulationRequest) =>
       api.simulateProductVersionPremium(code, number, request, { idempotencyKey: newIdempotencyKey() }),
@@ -116,7 +121,7 @@ export function SimulatorPanel({
   );
   const problem = simulate.error instanceof ApiProblemError ? simulate.error.problem : undefined;
   const errors = problem?.status === 400 ? fieldErrors(problem) : new Map<string, string>();
-  const shown = new Set(['/plan', ...variables.map((variable) => `/inputs/${variable.code}`)]);
+  const shown = new Set(['/plan', '/date', ...variables.map((variable) => `/inputs/${variable.code}`)]);
   const unshown = [...errors].filter(([pointer]) => !shown.has(pointer)).map(([, message]) => message);
   const alert = simulate.isError && (problem?.status !== 400 || unshown.length > 0);
 
@@ -129,7 +134,7 @@ export function SimulatorPanel({
         inputs[variable.code] = value;
       }
     }
-    simulate.mutate({ plan, options, inputs });
+    simulate.mutate({ plan, options, inputs, ...(date ? { date } : {}) });
   }
 
   return (
@@ -203,6 +208,13 @@ export function SimulatorPanel({
             })}
           </fieldset>
         ) : null}
+        <TextField
+          label={t('studio.simulator.date')}
+          type="date"
+          value={date}
+          error={errors.get('/date')}
+          onChange={setDate}
+        />
         <div className="studio-actions">
           <Button type="submit" disabled={simulate.isPending}>
             {t('studio.simulator.calculate')}
@@ -244,6 +256,24 @@ export function SimulatorPanel({
             </tr>
           </tbody>
         </table>
+      ) : null}
+      {simulate.data?.invoice && simulate.data.pack ? (
+        <InvoiceTable invoice={simulate.data.invoice} pack={simulate.data.pack} locale={locale} />
+      ) : null}
+      {simulate.data && !simulate.data.invoice ? (
+        simulate.data.pack ? (
+          <>
+            <PackLegend pack={simulate.data.pack} locale={locale} />
+            <p>
+              {t('studio.invoice.unavailable', {
+                jurisdiction: simulate.data.pack.jurisdiction,
+                version: simulate.data.pack.version,
+              })}
+            </p>
+          </>
+        ) : (
+          <p>{t('studio.invoice.none')}</p>
+        )
       ) : null}
     </>
   );

@@ -1,4 +1,4 @@
-import type { PricingStep, PricingVariable, ProductDefinition } from '@skyrocket/api-client';
+import type { LocalizedText, PricingStep, PricingVariable, ProductDefinition } from '@skyrocket/api-client';
 import type { Locale } from '@skyrocket/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from '@skyrocket/i18n/react';
@@ -23,6 +23,9 @@ function Domain({ variable }: { variable: PricingVariable }) {
 }
 
 function stepText(step: PricingStep, t: TFunction): string {
+  if (step.type === 'FLOOR' && step.source === 'JURISDICTION_PACK') {
+    return t('studio.pricing.step.FLOOR_PACK');
+  }
   const factors = (step.factors ?? [])
     .map((factor) => t('studio.pricing.factor', { code: factor.code, factor: factor.factor, when: factor.when }))
     .join(' ; ');
@@ -56,6 +59,55 @@ function CoverageSteps({
           <li key={index}>{stepText(step, t)}</li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/** Table de décision du produit ou du pack, en grille : une colonne par entrée, le résultat en dernier. */
+export interface DecisionTable {
+  code: string;
+  label?: LocalizedText;
+  hitPolicy: 'UNIQUE' | 'FIRST' | 'SUM';
+  inputs?: string[];
+  rows?: { when: string[]; result: string }[];
+  default?: string;
+}
+
+/** Grille d'une table de décision, avec en légende son code, son libellé, sa règle et une précision facultative. */
+export function DecisionGrid({ table, locale, note }: { table: DecisionTable; locale: Locale; note?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="studio-decision-table">
+      <table className="studio-table">
+        <caption>
+          {table.code}
+          {table.label ? ` — ${localized(table.label, locale)}` : ''} · {t(`studio.pricing.hitPolicy.${table.hitPolicy}`)}
+          {note ? ` · ${note}` : ''}
+        </caption>
+        <thead>
+          <tr>
+            {(table.inputs ?? []).map((input) => (
+              <th key={input} scope="col">
+                {input}
+              </th>
+            ))}
+            <th scope="col">{t('studio.pricing.result')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(table.rows ?? []).map((row, index) => (
+            <tr key={index}>
+              {row.when.map((cell, column) => (
+                <td key={column}>
+                  <code>{cell}</code>
+                </td>
+              ))}
+              <td>{row.result}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {table.default !== undefined ? <p>{t('studio.pricing.default', { value: table.default })}</p> : null}
     </div>
   );
 }
@@ -97,37 +149,7 @@ export function PricingView({ definition, locale }: { definition: ProductDefinit
       </table>
       <h3>{t('studio.pricing.tables')}</h3>
       {(pricing.tables ?? []).map((table) => (
-        <div key={table.code} className="studio-decision-table">
-          <table className="studio-table">
-            <caption>
-              {table.code}
-              {table.label ? ` — ${localized(table.label, locale)}` : ''} · {t(`studio.pricing.hitPolicy.${table.hitPolicy}`)}
-            </caption>
-            <thead>
-              <tr>
-                {(table.inputs ?? []).map((input) => (
-                  <th key={input} scope="col">
-                    {input}
-                  </th>
-                ))}
-                <th scope="col">{t('studio.pricing.result')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(table.rows ?? []).map((row, index) => (
-                <tr key={index}>
-                  {row.when.map((cell, column) => (
-                    <td key={column}>
-                      <code>{cell}</code>
-                    </td>
-                  ))}
-                  <td>{row.result}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {table.default !== undefined ? <p>{t('studio.pricing.default', { value: table.default })}</p> : null}
-        </div>
+        <DecisionGrid key={table.code} table={table} locale={locale} />
       ))}
       <h3>{t('studio.pricing.components')}</h3>
       {(pricing.coverages ?? []).map((component) => (

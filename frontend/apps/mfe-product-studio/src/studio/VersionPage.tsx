@@ -12,6 +12,7 @@ import { ChecksPanel } from './ChecksPanel';
 import { DefinitionEditor } from './DefinitionEditor';
 import { DefinitionView } from './DefinitionView';
 import { HistoryPanel } from './HistoryPanel';
+import { JurisdictionPackPanel } from './JurisdictionPackPanel';
 import { formatDate, formatInstant, localized, STATUS_TONE } from './labels';
 import { NewVersionDialog } from './NewVersionDialog';
 import { PricingEditor } from './PricingEditor';
@@ -192,6 +193,11 @@ export function VersionPage({ locale }: { locale: Locale }) {
               </div>
             ) : null}
             <PricingView definition={version.definition} locale={locale} />
+            <JurisdictionPackPanel
+              jurisdiction={version.jurisdiction}
+              date={version.commercialStart ?? undefined}
+              locale={locale}
+            />
           </>
         ) : null}
         {tab === 'tests' ? (

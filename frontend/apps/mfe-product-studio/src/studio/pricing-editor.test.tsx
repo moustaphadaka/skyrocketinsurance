@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, draft, draftApi, FAILED_CHECKS, renderStudio, VERSION_PATH } from './test-utils';
+import { API, draft, draftApi, FAILED_CHECKS, packHandler, renderStudio, VERSION_PATH } from './test-utils';
 
-const server = setupServer();
+/** L'onglet Tarification lit aussi le pack juridictionnel : celui de développement est servi par défaut. */
+const server = setupServer(packHandler());
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());

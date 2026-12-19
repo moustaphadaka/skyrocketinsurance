@@ -36,6 +36,11 @@ export function formatDate(isoDate: string, locale: Locale): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${isoDate}T00:00:00Z`));
 }
 
+/** Taux décimal (« 0.025 ») écrit en pourcentage dans la langue de l'interface (« 2,5 % », « 2.5% »), sans arrondi binaire. */
+export function formatRate(rate: string, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 6 }).format(rate as `${number}`);
+}
+
 /** Chemin, relatif à l'atelier, de la page d'une version. */
 export function versionRoute(code: string, number: string): string {
   return `/atelier/${encodeURIComponent(code)}/${encodeURIComponent(number)}`;

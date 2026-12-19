@@ -41,6 +41,7 @@ export function TextField({
   maxLength,
   inputMode,
   extra,
+  type = 'text',
 }: FieldProps & {
   value: string;
   onChange: (value: string) => void;
@@ -48,6 +49,7 @@ export function TextField({
   maxLength?: number;
   inputMode?: 'numeric' | 'decimal';
   extra?: ReactNode;
+  type?: 'text' | 'date';
 }) {
   const field = useFieldIds(error);
   return (
@@ -55,7 +57,7 @@ export function TextField({
       <label htmlFor={field.id}>{label}</label>
       <input
         id={field.id}
-        type="text"
+        type={type}
         value={value}
         required={required}
         maxLength={maxLength}

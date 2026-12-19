@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decimalDifference } from './labels';
+import { decimalDifference, formatRate } from './labels';
 
 describe('decimalDifference', () => {
   it('soustrait deux montants entiers et garde le signe', () => {
@@ -15,5 +15,21 @@ describe('decimalDifference', () => {
 
   it('donne zéro pour deux montants égaux écrits différemment', () => {
     expect(decimalDifference('1.50', '1.5')).toBe('0.00');
+  });
+});
+
+describe('formatRate', () => {
+  /** Espaces insécables des nombres formatés remplacés par des espaces simples. */
+  const plain = (value: string) => value.replace(/[\u00a0\u202f]/g, ' ');
+
+  it('écrit un taux décimal en pourcentage français', () => {
+    expect(plain(formatRate('0.1', 'fr'))).toBe('10 %');
+    expect(plain(formatRate('0.10', 'fr'))).toBe('10 %');
+    expect(plain(formatRate('0.025', 'fr'))).toBe('2,5 %');
+  });
+
+  it('écrit un taux décimal en pourcentage anglais', () => {
+    expect(formatRate('0.1', 'en')).toBe('10%');
+    expect(formatRate('0.025', 'en')).toBe('2.5%');
   });
 });

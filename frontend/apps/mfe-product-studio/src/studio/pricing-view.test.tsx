@@ -1,13 +1,14 @@
-import type { Problem, ProductDefinition, SimulationResult, TestResults } from '@skyrocket/api-client';
+import type { ChecksReport, Problem, ProductDefinition, SimulationResult, TestResults } from '@skyrocket/api-client';
 import { studioVersion } from '@skyrocket/api-client/testing';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, renderStudio, VERSION_PATH } from './test-utils';
+import { API, packHandler, renderStudio, VERSION_PATH } from './test-utils';
 
-const server = setupServer();
+/** Le pack de développement est servi par défaut ; un test peut le remplacer (404, URL lues). */
+const server = setupServer(packHandler());
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
@@ -297,5 +298,297 @@ describe('atelier : tarification, tests et simulateur', () => {
     const simulator = await openTab('Simulateur');
     expect(simulator).toHaveTextContent('Aucun modèle tarifaire n’est saisi.');
     expect(within(simulator).queryByRole('button', { name: 'Calculer' })).not.toBeInTheDocument();
+  });
+});
+
+/** RC 150 000 seule avec le pack de développement : coût de police 5 000, taxes 15 500 et 3 750, arrondi +50. */
+const INVOICED: SimulationResult = {
+  currency: 'GNF',
+  plan: 'TIERS',
+  coverages: [
+    {
+      coverage: 'RC',
+      premium: { amount: '150000', currency: 'GNF' },
+      trace: [
+        { index: 0, type: 'TABLE', table: 'RC_BASE', into: 'base', value: '150000', rows: [1], factors: [] },
+        { index: 1, type: 'FORMULA', into: 'premium', value: '150000', rows: [], factors: [] },
+        {
+          index: 2,
+          type: 'FLOOR',
+          table: 'RC_MIN_AUTO',
+          into: 'premium',
+          value: '150000',
+          rows: [1],
+          factors: [],
+          source: 'JURISDICTION_PACK',
+        },
+      ],
+    },
+  ],
+  total: { amount: '150000', currency: 'GNF' },
+  pack: { jurisdiction: 'GN', version: '2026.1', effectiveFrom: '2026-01-01' },
+  invoice: {
+    netPremium: { amount: '150000', currency: 'GNF' },
+    policyFee: { amount: '5000', currency: 'GNF' },
+    taxes: [
+      {
+        code: 'TAXE_CONTRATS',
+        label: { fr: 'Taxe sur les contrats d’assurance (fictive)', en: 'Insurance contract tax (fictitious)' },
+        rate: '0.1',
+        base: { amount: '155000', currency: 'GNF' },
+        amount: { amount: '15500', currency: 'GNF' },
+      },
+      {
+        code: 'CONTRIBUTION_FGA',
+        label: { fr: 'Contribution au fonds de garantie automobile (fictive)', en: 'Motor guarantee fund levy (fictitious)' },
+        rate: '0.025',
+        base: { amount: '150000', currency: 'GNF' },
+        amount: { amount: '3750', currency: 'GNF' },
+      },
+    ],
+    rounding: { amount: '50', currency: 'GNF' },
+    total: { amount: '174300', currency: 'GNF' },
+  },
+};
+
+/** Définition dont la RC finit par le plancher du pack juridictionnel. */
+const WITH_PACK_FLOOR: ProductDefinition = {
+  ...DEFINITION,
+  pricing: {
+    ...DEFINITION.pricing!,
+    coverages: [
+      {
+        coverage: 'RC',
+        steps: [
+          { type: 'TABLE', table: 'RC_BASE', into: 'base' },
+          { type: 'FORMULA', into: 'premium', expression: 'base * 1.0' },
+          { type: 'FLOOR', source: 'JURISDICTION_PACK' },
+        ],
+      },
+    ],
+  },
+};
+
+function packVersionHandler() {
+  return http.get(`${API}${VERSION_PATH}`, () =>
+    HttpResponse.json(studioVersion({ definition: WITH_PACK_FLOOR }), { headers: { ETag: '"3"' } }),
+  );
+}
+
+describe('atelier : quittance et pack juridictionnel', () => {
+  it('le simulateur envoie la date d’effet saisie et affiche la quittance du pack appliqué', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      packVersionHandler(),
+      http.post(`${API}${VERSION_PATH}/simulations`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(INVOICED);
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Simulateur');
+    await userEvent.type(within(panel).getByRole('textbox', { name: 'Puissance fiscale' }), '10');
+    await userEvent.type(within(panel).getByLabelText('Date d’effet'), '2026-03-01');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Calculer' }));
+
+    const invoice = await within(panel).findByRole('table', { name: 'Quittance' });
+    expect(bodies[0]).toEqual({
+      plan: 'TIERS',
+      options: [],
+      inputs: { puissanceFiscale: 10, energie: 'ESSENCE', antivol: false },
+      date: '2026-03-01',
+    });
+    expect(text(within(invoice).getByRole('row', { name: /^Prime nette/ }))).toContain('150 000');
+    expect(text(within(invoice).getByRole('row', { name: /^Coût de police/ }))).toContain('5 000');
+    const levy = within(invoice).getByRole('row', {
+      name: /^Contribution au fonds de garantie automobile \(fictive\) \(2,5\s%\)/,
+    });
+    expect(text(levy)).toContain('150 000');
+    expect(text(levy)).toContain('3 750');
+    expect(text(within(invoice).getByRole('row', { name: /^Taxe sur les contrats/ }))).toContain('(10 %)');
+    expect(text(within(invoice).getByRole('row', { name: /^Arrondi/ }))).toContain('50');
+    expect(text(within(invoice).getByRole('row', { name: /^Total TTC/ }))).toContain('174 300');
+    expect(text(within(panel).getByText(/^Pack GN 2026\.1/))).toBe('Pack GN 2026.1, en vigueur depuis le 1 janv. 2026');
+
+    await userEvent.click(within(panel).getAllByText('Détail du calcul')[0]!);
+    expect(within(panel).getByText('Tarif minimum RC du pack (RC_MIN_AUTO) → premium = 150000')).toBeInTheDocument();
+  });
+
+  it('sans date d’effet, la simulation n’envoie pas de date ; sans pack en vigueur, elle le dit', async () => {
+    const bodies: unknown[] = [];
+    const { pack: _pack, invoice: _invoice, ...withoutInvoice } = INVOICED;
+    server.use(
+      packVersionHandler(),
+      http.post(`${API}${VERSION_PATH}/simulations`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(withoutInvoice);
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Simulateur');
+    await userEvent.type(within(panel).getByRole('textbox', { name: 'Puissance fiscale' }), '10');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Calculer' }));
+
+    expect(
+      await within(panel).findByText('Aucun pack juridictionnel en vigueur à cette date : la prime TTC n’est pas calculée.'),
+    ).toBeInTheDocument();
+    expect(bodies[0]).not.toHaveProperty('date');
+    expect(within(panel).queryByRole('table', { name: 'Quittance' })).not.toBeInTheDocument();
+  });
+
+  it('l’onglet Tests montre la prime TTC attendue et obtenue, et le pack appliqué', async () => {
+    const results: TestResults = {
+      status: 'PASSED',
+      pack: { jurisdiction: 'GN', version: '2026.1', effectiveFrom: '2026-01-01' },
+      outcomes: [
+        {
+          code: 'TIERS_10CV',
+          passed: true,
+          expected: { coverages: { RC: '150000' }, total: '150000', invoiceTotal: '174300' },
+          actual: { coverages: { RC: '150000' }, total: '150000', invoiceTotal: '174300' },
+          findings: [],
+        },
+      ],
+      findings: [],
+      uncovered: [],
+    };
+    server.use(
+      packVersionHandler(),
+      http.get(`${API}${VERSION_PATH}/test-results`, () => HttpResponse.json(results)),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tests');
+
+    const outcome = await within(panel).findByRole('table', { name: 'TIERS_10CV' });
+    const ttc = within(outcome).getByRole('row', { name: /^Prime TTC/ });
+    expect(text(ttc).match(/174 300/g)).toHaveLength(2);
+    expect(text(within(panel).getByText(/^Pack GN 2026\.1/))).toBe('Pack GN 2026.1, en vigueur depuis le 1 janv. 2026');
+  });
+
+  it('sans TTC attendue, l’onglet Tests n’a pas de ligne Prime TTC', async () => {
+    server.use(
+      packVersionHandler(),
+      http.get(`${API}${VERSION_PATH}/test-results`, () => HttpResponse.json(PASSED)),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tests');
+
+    const outcome = await within(panel).findByRole('table', { name: 'TIERS_10CV' });
+    expect(within(outcome).queryByRole('row', { name: /^Prime TTC/ })).not.toBeInTheDocument();
+  });
+
+  it('l’onglet Tarification montre le plancher du pack et le pack juridictionnel en vigueur', async () => {
+    const urls: string[] = [];
+    server.use(packVersionHandler(), packHandler(undefined, urls));
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tarification');
+
+    const steps = within(panel).getByRole('list', { name: 'Responsabilité civile' });
+    expect(within(steps).getAllByRole('listitem').at(-1)?.textContent).toBe(
+      'Plancher : tarif minimum RC du pack juridictionnel',
+    );
+    const pack = await within(panel).findByRole('region', { name: 'Pack juridictionnel' });
+    expect(urls).toEqual([`${API}/api/v1/jurisdiction-packs/GN`]);
+    expect(text(pack)).toContain('GN 2026.1 — Pack Guinée — développement');
+    expect(text(pack)).toContain('1 janv. 2026');
+    expect(text(pack)).toContain('Valeurs fictives pour le développement.');
+    expect(text(pack)).toContain('au plus proche multiple de 100');
+    const categories = within(pack).getByRole('table', { name: 'Catégories fiscales' });
+    expect(within(categories).getByRole('row', { name: /^AUTO_RC/ })).toHaveTextContent('Responsabilité civile automobile');
+    const taxes = within(pack).getByRole('table', { name: 'Taxes' });
+    const contractTax = within(taxes).getByRole('row', { name: /^Taxe sur les contrats/ });
+    expect(text(contractTax)).toContain('10 %');
+    expect(text(contractTax)).toContain('AUTO_RC, AUTO_DOMMAGES, MRH');
+    expect(text(contractTax)).toContain('coût de police inclus');
+    expect(text(within(taxes).getByRole('row', { name: /^Contribution/ }))).not.toContain('coût de police inclus');
+    const fees = within(pack).getByRole('table', { name: 'Coût de police — Automobile, Deux et trois roues' });
+    expect(text(within(fees).getByRole('row', { name: /^jusqu’à 100\s000/ }))).toContain('3 000');
+    expect(text(within(fees).getByRole('row', { name: /^au-delà de 500\s000/ }))).toContain('10 000');
+    const home = within(pack).getByRole('table', { name: 'Coût de police — Habitation' });
+    expect(text(within(home).getByRole('row', { name: /^toute prime/ }))).toContain('2 500');
+    const grid = within(pack).getByRole('table', { name: /RC_MIN_AUTO/ });
+    expect(text(grid)).toContain('Automobile');
+    expect(within(grid).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'puissanceFiscale',
+      'Résultat',
+    ]);
+    expect(within(grid).getByRole('cell', { name: '< 7' })).toBeInTheDocument();
+    expect(within(grid).getByRole('cell', { name: '40000' })).toBeInTheDocument();
+  });
+
+  it('le pack est lu à la date de commercialisation de la version', async () => {
+    const urls: string[] = [];
+    server.use(
+      http.get(`${API}${VERSION_PATH}`, () =>
+        HttpResponse.json(studioVersion({ definition: WITH_PACK_FLOOR, commercialStart: '2027-01-01' }), {
+          headers: { ETag: '"3"' },
+        }),
+      ),
+      packHandler(undefined, urls),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tarification');
+
+    await within(panel).findByRole('region', { name: 'Pack juridictionnel' });
+    expect(urls).toEqual([`${API}/api/v1/jurisdiction-packs/GN?date=2027-01-01`]);
+  });
+
+  it('sans pack en vigueur, l’onglet Tarification le dit', async () => {
+    server.use(packVersionHandler(), packHandler(null));
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tarification');
+
+    expect(await within(panel).findByText('Aucun pack juridictionnel en vigueur pour GN.')).toBeInTheDocument();
+  });
+
+  it('les contrôles du tarif minimum RC et des taxes et frais ont leur libellé', async () => {
+    const report: ChecksReport = {
+      passed: true,
+      checks: [
+        { code: 'REGULATORY_FLOOR', status: 'PASSED', findings: [] },
+        { code: 'TAXES_AND_FEES', status: 'PASSED', findings: [] },
+      ],
+    };
+    server.use(packVersionHandler(), http.get(`${API}${VERSION_PATH}/checks`, () => HttpResponse.json(report)));
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Contrôles');
+
+    expect(await within(panel).findByRole('listitem', { name: 'Tarif minimum RC' })).toBeInTheDocument();
+    expect(within(panel).getByRole('listitem', { name: 'Taxes et frais' })).toBeInTheDocument();
+  });
+
+  it('en anglais, la quittance et les contrôles sont traduits', async () => {
+    const report: ChecksReport = {
+      passed: true,
+      checks: [
+        { code: 'REGULATORY_FLOOR', status: 'PASSED', findings: [] },
+        { code: 'TAXES_AND_FEES', status: 'PASSED', findings: [] },
+      ],
+    };
+    server.use(
+      packVersionHandler(),
+      http.get(`${API}${VERSION_PATH}/checks`, () => HttpResponse.json(report)),
+      http.post(`${API}${VERSION_PATH}/simulations`, () => HttpResponse.json(INVOICED)),
+    );
+    renderStudio('en', PAGE);
+
+    const simulator = await openTab('Simulator');
+    await userEvent.type(within(simulator).getByRole('textbox', { name: 'Fiscal horsepower' }), '10');
+    await userEvent.click(within(simulator).getByRole('button', { name: 'Calculate' }));
+    const invoice = await within(simulator).findByRole('table', { name: 'Invoice' });
+    expect(within(invoice).getByRole('row', { name: /^Motor guarantee fund levy \(fictitious\) \(2\.5%\)/ })).toBeInTheDocument();
+    expect(text(within(invoice).getByRole('row', { name: /^Total incl\. taxes/ }))).toContain('174,300');
+
+    const checks = await openTab('Checks');
+    expect(await within(checks).findByRole('listitem', { name: 'Compulsory liability minimum' })).toBeInTheDocument();
+    expect(within(checks).getByRole('listitem', { name: 'Taxes and fees' })).toBeInTheDocument();
   });
 });
