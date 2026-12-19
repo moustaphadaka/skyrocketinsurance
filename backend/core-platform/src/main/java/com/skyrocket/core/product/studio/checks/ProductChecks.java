@@ -3,16 +3,21 @@ package com.skyrocket.core.product.studio.checks;
 import com.skyrocket.core.product.LocalizedText;
 import com.skyrocket.core.product.studio.definition.Coverage;
 import com.skyrocket.core.product.studio.definition.CoverageNature;
+import com.skyrocket.core.product.studio.definition.CoveragePricing;
 import com.skyrocket.core.product.studio.definition.Deductible;
 import com.skyrocket.core.product.studio.definition.DeductibleType;
 import com.skyrocket.core.product.studio.definition.Inclusion;
 import com.skyrocket.core.product.studio.definition.Limit;
 import com.skyrocket.core.product.studio.definition.LimitType;
 import com.skyrocket.core.product.studio.definition.Plan;
+import com.skyrocket.core.product.studio.definition.PricingStep;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.StepType;
+import com.skyrocket.core.referential.JurisdictionPack;
 import com.skyrocket.kernel.error.LocalizedMessage;
 import com.skyrocket.kernel.money.Money;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -22,8 +27,10 @@ import java.util.stream.Collectors;
 /**
  * Contrôles automatiques d'une version de produit (§4.5), toujours rendus dans le même ordre :
  * {@code STRUCTURE} (n°1), {@code COVERAGE_ATTRIBUTES} (n°2, en partie), {@code MOTOR_LIABILITY} (n°3),
- * {@code AMOUNTS} et {@code TRANSLATIONS} (n°12), {@code PRICING} (modèle tarifaire complet et compilable) et
- * {@code TESTS} (n°10 : jeux de tests au vert et couvrants). Une version ne se soumet que si tous réussissent.
+ * {@code AMOUNTS} et {@code TRANSLATIONS} (n°12), {@code REGULATORY_FLOOR} (n°4 : tarif minimum RC du pack
+ * juridictionnel), {@code TAXES_AND_FEES} (n°5 : catégories fiscales et coût de police résolus par le pack),
+ * {@code PRICING} (modèle tarifaire complet et compilable) et {@code TESTS} (n°10 : jeux de tests au vert et
+ * couvrants). Une version ne se soumet que si tous réussissent.
  */
 public final class ProductChecks {
 
@@ -33,17 +40,25 @@ public final class ProductChecks {
     private ProductChecks() {}
 
     /**
-     * Les sept contrôles. {@code pricing} et {@code tests} sont les constats déjà établis par la compilation du
-     * modèle tarifaire et par ses jeux de tests (paquet {@code pricing}, qui dépend de celui-ci).
+     * Les neuf contrôles. {@code pack} est le pack juridictionnel en vigueur à {@code date}, la date de référence
+     * de la version (null si aucun) ; {@code pricing} et {@code tests} sont les constats déjà établis par la
+     * compilation du modèle tarifaire et par ses jeux de tests (paquet {@code pricing}, qui dépend de celui-ci).
      */
     public static List<CheckResult> run(
-            ProductHeader header, ProductDefinition definition, List<Finding> pricing, List<Finding> tests) {
+            ProductHeader header,
+            ProductDefinition definition,
+            JurisdictionPack pack,
+            LocalDate date,
+            List<Finding> pricing,
+            List<Finding> tests) {
         return List.of(
                 CheckResult.of("STRUCTURE", structure(definition)),
                 CheckResult.of("COVERAGE_ATTRIBUTES", coverageAttributes(definition)),
                 CheckResult.of("MOTOR_LIABILITY", motorLiability(header, definition)),
                 CheckResult.of("AMOUNTS", amounts(header, definition)),
                 CheckResult.of("TRANSLATIONS", translations(definition)),
+                CheckResult.of("REGULATORY_FLOOR", regulatoryFloor(header, definition, pack, date)),
+                CheckResult.of("TAXES_AND_FEES", taxesAndFees(header, definition, pack, date)),
                 CheckResult.of("PRICING", pricing),
                 CheckResult.of("TESTS", tests));
     }
@@ -161,6 +176,106 @@ public final class ProductChecks {
                         "Plan " + plan.code() + " must include (INCLUDED) the compulsory third-party liability ("
                                 + String.join(", ", liabilities.stream().sorted().toList()) + ")."));
             }
+        }
+        return findings;
+    }
+
+    /**
+     * Branches automobiles : le pack en vigueur fixe le tarif minimum RC de la branche, et chaque responsabilité
+     * civile obligatoire se termine par ce plancher (étape {@code FLOOR}, source {@code JURISDICTION_PACK}).
+     */
+    static List<Finding> regulatoryFloor(
+            ProductHeader header, ProductDefinition definition, JurisdictionPack pack, LocalDate date) {
+        List<Finding> findings = new ArrayList<>();
+        if (!MOTOR_LINES.contains(header.lineOfBusiness())) {
+            return findings;
+        }
+        if (pack == null) {
+            findings.add(finding("/pricing",
+                    "Aucun pack juridictionnel " + header.jurisdiction() + " en vigueur au " + date
+                            + " : le tarif minimum RC ne peut pas être vérifié.",
+                    "No " + header.jurisdiction() + " jurisdiction pack in force on " + date
+                            + ": the compulsory liability minimum cannot be checked."));
+        } else if (pack.motorLiabilityMinimum(header.lineOfBusiness()).isEmpty()) {
+            findings.add(finding("/pricing",
+                    "Le pack " + pack.id() + " ne fixe pas encore de tarif minimum RC pour la branche "
+                            + header.lineOfBusiness() + " (à saisir par la Direction Technique).",
+                    "The " + pack.id() + " pack does not yet set a compulsory liability minimum for the "
+                            + header.lineOfBusiness() + " line (to be entered by the Technical Department)."));
+        }
+        List<CoveragePricing> components = definition.pricing() == null ? List.of() : definition.pricing().coverages();
+        for (Coverage coverage : definition.coverages()) {
+            if (coverage.nature() != CoverageNature.LIABILITY || !coverage.mandatoryByLaw()) {
+                continue;
+            }
+            int index = -1;
+            for (int i = 0; i < components.size() && index < 0; i++) {
+                if (components.get(i).coverage().equals(coverage.code())) {
+                    index = i;
+                }
+            }
+            if (index < 0) {
+                findings.add(finding("/pricing/coverages",
+                        "La garantie " + coverage.code() + " n'a pas de composant tarifaire : il doit se terminer"
+                                + " par le tarif minimum RC du pack (étape FLOOR, source JURISDICTION_PACK).",
+                        "Coverage " + coverage.code() + " has no pricing component: it must end with the pack's"
+                                + " compulsory liability minimum (FLOOR step, JURISDICTION_PACK source)."));
+                continue;
+            }
+            List<PricingStep> steps = components.get(index).steps();
+            PricingStep last = steps.isEmpty() ? null : steps.getLast();
+            if (last == null || last.type() != StepType.FLOOR || !PricingStep.JURISDICTION_PACK.equals(last.source())) {
+                findings.add(finding("/pricing/coverages/" + index + "/steps",
+                        "La garantie " + coverage.code() + " doit se terminer par le tarif minimum RC du pack (étape"
+                                + " FLOOR, source JURISDICTION_PACK), appliqué après les autres étapes.",
+                        "Coverage " + coverage.code() + " must end with the pack's compulsory liability minimum"
+                                + " (FLOOR step, JURISDICTION_PACK source), applied after the other steps."));
+            }
+        }
+        return findings;
+    }
+
+    /**
+     * Le pack en vigueur résout les taxes et frais du produit : même devise, catégorie fiscale de chaque garantie
+     * connue du pack, barème de coût de police pour la branche.
+     */
+    static List<Finding> taxesAndFees(
+            ProductHeader header, ProductDefinition definition, JurisdictionPack pack, LocalDate date) {
+        List<Finding> findings = new ArrayList<>();
+        if (pack == null) {
+            findings.add(finding("",
+                    "Aucun pack juridictionnel " + header.jurisdiction() + " en vigueur au " + date
+                            + " : les taxes et frais ne peuvent pas être résolus.",
+                    "No " + header.jurisdiction() + " jurisdiction pack in force on " + date
+                            + ": taxes and fees cannot be resolved."));
+            return findings;
+        }
+        if (pack.currency() != header.currency()) {
+            findings.add(finding("",
+                    "Le pack " + pack.id() + " est en " + pack.currency() + " et le produit en " + header.currency()
+                            + " : la quittance ne peut pas être établie.",
+                    "The " + pack.id() + " pack is in " + pack.currency() + " and the product in "
+                            + header.currency() + ": the invoice cannot be drawn up."));
+        }
+        List<String> known = pack.taxCategories().stream().map(JurisdictionPack.TaxCategory::code).sorted().toList();
+        String knownFr = known.isEmpty() ? "aucune" : String.join(", ", known);
+        String knownEn = known.isEmpty() ? "none" : String.join(", ", known);
+        for (int i = 0; i < definition.coverages().size(); i++) {
+            String category = definition.coverages().get(i).taxCategory();
+            if (!isBlank(category) && !pack.hasTaxCategory(category)) {
+                findings.add(finding("/coverages/" + i + "/taxCategory",
+                        "Catégorie fiscale " + category + " inconnue du pack " + pack.id() + " ; catégories du pack : "
+                                + knownFr + ".",
+                        "Tax category " + category + " is unknown to the " + pack.id() + " pack; pack categories: "
+                                + knownEn + "."));
+            }
+        }
+        if (pack.policyFees(header.lineOfBusiness()).isEmpty()) {
+            findings.add(finding("",
+                    "Le pack " + pack.id() + " ne fixe pas encore de coût de police pour la branche "
+                            + header.lineOfBusiness() + " (à saisir par la Direction Technique).",
+                    "The " + pack.id() + " pack does not yet set a policy fee for the " + header.lineOfBusiness()
+                            + " line (to be entered by the Technical Department)."));
         }
         return findings;
     }

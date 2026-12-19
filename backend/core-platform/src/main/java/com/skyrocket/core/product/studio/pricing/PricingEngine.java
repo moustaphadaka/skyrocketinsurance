@@ -4,9 +4,11 @@ import com.skyrocket.core.product.studio.definition.CoveragePricing;
 import com.skyrocket.core.product.studio.definition.Inclusion;
 import com.skyrocket.core.product.studio.definition.Plan;
 import com.skyrocket.core.product.studio.definition.PlanCoverage;
+import com.skyrocket.core.product.studio.definition.PricingStep;
 import com.skyrocket.core.product.studio.definition.PricingVariable;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
 import com.skyrocket.core.product.studio.definition.StepType;
+import com.skyrocket.core.referential.JurisdictionPack;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -36,7 +38,8 @@ public final class PricingEngine {
      * @throws PricingFailure si le modèle n'est pas exécutable ou si un calcul est impossible
      */
     public static PricingResult price(
-            CompiledPricing compiled, ProductDefinition definition, CurrencyCode currency, PricingRequest request) {
+            CompiledPricing compiled, ProductDefinition definition, PricingContext context, PricingRequest request) {
+        CurrencyCode currency = context.currency();
         if (!compiled.executable()) {
             throw new PricingFailure("/pricing", LocalizedMessage.of(
                     "Le modèle tarifaire n'est pas exécutable : corrigez les constats du contrôle PRICING.",
@@ -64,7 +67,48 @@ public final class PricingEngine {
             premiums.add(premium);
             total = total.add(premium.premium());
         }
-        return new PricingResult(currency, plan.code(), premiums, total);
+        return new PricingResult(
+                currency, plan.code(), premiums, total, context.pack(), invoice(definition, context, premiums, total));
+    }
+
+    /**
+     * Quittance (§4.5 n°5) : coût de police selon le barème de la branche, chaque taxe sur les primes de ses
+     * catégories (et le coût de police si elle l'inclut), arrondie à la précision de la devise et omise si son
+     * assiette est nulle ; l'arrondi du total, hors assiette, porte le TTC sur l'incrément du pack.
+     */
+    private static Invoice invoice(
+            ProductDefinition definition, PricingContext context, List<CoveragePremium> premiums, BigDecimal net) {
+        JurisdictionPack pack = context.pack();
+        if (pack == null || pack.currency() != context.currency()) {
+            return null;
+        }
+        int scale = context.currency().decimals();
+        BigDecimal fee = pack.policyFees(context.lineOfBusiness()).map(fees -> fees.fee(net)).orElse(null);
+        BigDecimal taxedFee = fee == null ? BigDecimal.ZERO : fee;
+        Map<String, String> categories = new HashMap<>();
+        definition.coverages().forEach(coverage -> categories.put(coverage.code(), coverage.taxCategory()));
+        List<TaxLine> taxes = new ArrayList<>();
+        BigDecimal subtotal = net.add(taxedFee);
+        for (JurisdictionPack.Tax tax : pack.taxes()) {
+            BigDecimal base = tax.includeFees() ? taxedFee : BigDecimal.ZERO;
+            for (CoveragePremium premium : premiums) {
+                // Une garantie sans catégorie fiscale n'entre dans aucune assiette (TAXES_AND_FEES le signale).
+                String category = categories.get(premium.coverage());
+                if (category != null && tax.categories().contains(category)) {
+                    base = base.add(premium.premium());
+                }
+            }
+            if (base.signum() == 0) {
+                continue;
+            }
+            BigDecimal amount = base.multiply(tax.rate()).setScale(scale, RoundingMode.HALF_UP);
+            taxes.add(new TaxLine(tax.code(), tax.label(), tax.rate(), base, amount));
+            subtotal = subtotal.add(amount);
+        }
+        BigDecimal rounding = pack.invoiceRounding() == null
+                ? BigDecimal.ZERO.setScale(scale)
+                : pack.invoiceRounding().apply(subtotal).subtract(subtotal);
+        return new Invoice(net, fee, taxes, rounding, subtotal.add(rounding));
     }
 
     private static Plan plan(ProductDefinition definition, PricingRequest request, List<FieldViolation> violations) {
@@ -205,13 +249,13 @@ public final class PricingEngine {
                     double value = finite(lookup.result(), step);
                     values.put(table.into(), value);
                     trace.add(new TraceStep(step.index(), StepType.TABLE, table.table().code(), table.into(),
-                            shown(value), lookup.rows(), List.of()));
+                            shown(value), lookup.rows(), List.of(), null));
                 }
                 case CompiledStep.Formula formula -> {
                     double value = finite(PricingCompiler.number(formula.program(), values, step.pointer()), step);
                     values.put(formula.into(), value);
                     trace.add(new TraceStep(step.index(), StepType.FORMULA, null, formula.into(), shown(value),
-                            List.of(), List.of()));
+                            List.of(), List.of(), null));
                 }
                 case CompiledStep.Coefficients coefficients -> {
                     double premium = (double) values.get(PricingCompiler.PREMIUM);
@@ -225,13 +269,22 @@ public final class PricingEngine {
                     premium = finite(premium, step);
                     values.put(PricingCompiler.PREMIUM, premium);
                     trace.add(new TraceStep(step.index(), StepType.COEFFICIENTS, null, PricingCompiler.PREMIUM,
-                            shown(premium), List.of(), applied));
+                            shown(premium), List.of(), applied, null));
+                }
+                case CompiledStep.PackFloor packFloor -> {
+                    CompiledTable.Lookup lookup = packFloor.table().lookup(values);
+                    double minimum = finite(lookup.result(), step);
+                    double premium = Math.max((double) values.get(PricingCompiler.PREMIUM), minimum);
+                    values.put(PricingCompiler.PREMIUM, premium);
+                    trace.add(new TraceStep(step.index(), StepType.FLOOR, packFloor.table().code(),
+                            PricingCompiler.PREMIUM, shown(premium), lookup.rows(), List.of(),
+                            PricingStep.JURISDICTION_PACK));
                 }
                 case CompiledStep.Floor floor -> {
                     double premium = Math.max((double) values.get(PricingCompiler.PREMIUM), floor.minimum());
                     values.put(PricingCompiler.PREMIUM, premium);
                     trace.add(new TraceStep(step.index(), StepType.FLOOR, null, PricingCompiler.PREMIUM,
-                            shown(premium), List.of(), List.of()));
+                            shown(premium), List.of(), List.of(), null));
                 }
             }
         }

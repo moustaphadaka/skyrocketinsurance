@@ -190,6 +190,24 @@ describe('pricingReducer', () => {
     expect(next.tests?.[0]?.expected.coverages).toEqual({ RC: '100000' });
   });
 
+  it('un plancher prend soit un montant fixe, soit le tarif minimum RC du pack', () => {
+    let next = pricingReducer(MODEL, { type: 'addStep', coverage: 'RC', step: 'FLOOR' });
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { minimum: '50000' } });
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { source: 'JURISDICTION_PACK' } });
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'FLOOR', source: 'JURISDICTION_PACK' });
+
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { minimum: '' } });
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'FLOOR', minimum: '' });
+  });
+
+  it('fixe la prime TTC attendue ; une prime TTC vide est retirée', () => {
+    let next = pricingReducer(MODEL, { type: 'setExpected', index: 0, coverage: 'invoiceTotal', amount: '174300' });
+    expect(next.tests?.[0]?.expected).toEqual({ coverages: { RC: '100000' }, total: '100000', invoiceTotal: '174300' });
+
+    next = pricingReducer(next, { type: 'setExpected', index: 0, coverage: 'invoiceTotal', amount: '' });
+    expect(next.tests?.[0]?.expected).toEqual({ coverages: { RC: '100000' }, total: '100000' });
+  });
+
   it('ajoute un test, change sa formule (ses options repartent de zéro) puis le retire', () => {
     let next = pricingReducer(MODEL, { type: 'addTest', test: emptyTest('TIERS') });
     expect(next.tests?.[1]).toEqual({ code: '', plan: 'TIERS', options: [], inputs: {}, expected: { coverages: {}, total: '' } });

@@ -104,6 +104,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jurisdiction-packs/{jurisdiction}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pack juridictionnel en vigueur
+         * @description Renvoie le pack juridictionnel d'un pays en vigueur à une date (par défaut aujourd'hui, en UTC) : celui dont la date d'effet est la plus récente sans dépasser cette date. Le pack fixe la devise et l'arrondi des quittances, les catégories fiscales, les taxes et contributions avec leurs taux, les barèmes du coût de police par branche et les tables du tarif minimum de la responsabilité civile, dont les entrées sont des variables tarifaires des produits. Montants et taux sont des chaînes décimales. Les valeurs non encore validées sont absentes (aucun taux n'est présumé).
+         */
+        get: operations["getJurisdictionPack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -157,6 +177,73 @@ export interface components {
                 self: components["schemas"]["Link"];
                 next?: components["schemas"]["Link"];
             };
+        };
+        /**
+         * @description Nombre décimal positif ou nul, en chaîne (montant dans la devise du pack, taux, incrément).
+         * @example 5000
+         */
+        Decimal: string;
+        /** @description Libellé en français (obligatoire) et en anglais. */
+        PackLabel: {
+            fr: string;
+            en?: string;
+        };
+        /** @description Pack juridictionnel daté (§11) ; un pack publié ne change plus. */
+        JurisdictionPack: {
+            jurisdiction: string;
+            version: string;
+            /** Format: date */
+            effectiveFrom: string;
+            label: components["schemas"]["PackLabel"];
+            remark?: components["schemas"]["PackLabel"];
+            legalRegime: string;
+            /** @enum {string} */
+            currency: "GNF" | "XOF" | "USD" | "EUR";
+            /** @description Arrondi du total de chaque quittance ; absent si la juridiction n'en impose pas. */
+            invoiceRounding?: {
+                increment: components["schemas"]["Decimal"];
+                /** @enum {string} */
+                mode: "HALF_UP" | "UP" | "DOWN";
+            };
+            languages: ("fr" | "en")[];
+            taxCategories: {
+                code: string;
+                label: components["schemas"]["PackLabel"];
+            }[];
+            taxes: {
+                code: string;
+                label: components["schemas"]["PackLabel"];
+                rate: components["schemas"]["Decimal"];
+                categories: string[];
+                includeFees: boolean;
+            }[];
+            policyFees: {
+                linesOfBusiness: string[];
+                bands: {
+                    upTo?: components["schemas"]["Decimal"];
+                    amount: components["schemas"]["Decimal"];
+                }[];
+            }[];
+            motorLiabilityMinimums: {
+                linesOfBusiness: string[];
+                table: components["schemas"]["PackTable"];
+            }[];
+            _links: {
+                self: components["schemas"]["Link"];
+            };
+        };
+        /** @description Table de décision du pack (format des tables de produit) : une colonne par variable tarifaire des produits, cellules en syntaxe de tests unaires réduite, montant en résultat. */
+        PackTable: {
+            code: string;
+            label: components["schemas"]["PackLabel"];
+            /** @enum {string} */
+            hitPolicy: "UNIQUE" | "FIRST";
+            inputs: string[];
+            rows: {
+                when: string[];
+                result: components["schemas"]["Decimal"];
+            }[];
+            default?: components["schemas"]["Decimal"];
         };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
         Problem: {
@@ -449,6 +536,142 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+        };
+    };
+    getJurisdictionPack: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Date à laquelle le pack doit être en vigueur (AAAA-MM-JJ) ; aujourd'hui par défaut.
+                 * @example 2027-09-01
+                 */
+                date?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Code pays ISO 3166-1 alpha-2 (GN, SN, CI).
+                 * @example GN
+                 */
+                jurisdiction: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pack en vigueur à la date demandée. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "jurisdiction": "GN",
+                     *       "version": "2026.1",
+                     *       "effectiveFrom": "2026-01-01",
+                     *       "label": {
+                     *         "fr": "Pack Guinée — développement",
+                     *         "en": "Guinea pack — development"
+                     *       },
+                     *       "remark": {
+                     *         "fr": "Valeurs fictives pour le développement.",
+                     *         "en": "Fictitious values for development."
+                     *       },
+                     *       "legalRegime": "GN_CODE_ASSURANCES_2016",
+                     *       "currency": "GNF",
+                     *       "invoiceRounding": {
+                     *         "increment": "100",
+                     *         "mode": "HALF_UP"
+                     *       },
+                     *       "languages": [
+                     *         "fr",
+                     *         "en"
+                     *       ],
+                     *       "taxCategories": [
+                     *         {
+                     *           "code": "AUTO_RC",
+                     *           "label": {
+                     *             "fr": "Responsabilité civile automobile",
+                     *             "en": "Motor third-party liability"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "taxes": [
+                     *         {
+                     *           "code": "CONTRIBUTION_FGA",
+                     *           "label": {
+                     *             "fr": "Contribution au fonds de garantie automobile",
+                     *             "en": "Motor guarantee fund levy"
+                     *           },
+                     *           "rate": "0.025",
+                     *           "categories": [
+                     *             "AUTO_RC"
+                     *           ],
+                     *           "includeFees": false
+                     *         }
+                     *       ],
+                     *       "policyFees": [
+                     *         {
+                     *           "linesOfBusiness": [
+                     *             "AUTOMOBILE",
+                     *             "DEUX_TROIS_ROUES"
+                     *           ],
+                     *           "bands": [
+                     *             {
+                     *               "upTo": "100000",
+                     *               "amount": "3000"
+                     *             },
+                     *             {
+                     *               "amount": "5000"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "motorLiabilityMinimums": [
+                     *         {
+                     *           "linesOfBusiness": [
+                     *             "AUTOMOBILE"
+                     *           ],
+                     *           "table": {
+                     *             "code": "RC_MIN_AUTO",
+                     *             "label": {
+                     *               "fr": "Tarif minimum RC automobile",
+                     *               "en": "Minimum motor liability tariff"
+                     *             },
+                     *             "hitPolicy": "FIRST",
+                     *             "inputs": [
+                     *               "puissanceFiscale"
+                     *             ],
+                     *             "rows": [
+                     *               {
+                     *                 "when": [
+                     *                   "< 7"
+                     *                 ],
+                     *                 "result": "40000"
+                     *               },
+                     *               {
+                     *                 "when": [
+                     *                   "-"
+                     *                 ],
+                     *                 "result": "60000"
+                     *               }
+                     *             ]
+                     *           }
+                     *         }
+                     *       ],
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/jurisdiction-packs/GN"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["JurisdictionPack"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

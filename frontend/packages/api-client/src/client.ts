@@ -9,6 +9,7 @@ import type {
   GlossaryTermPage,
   HalFormsTemplate,
   HistoryPage,
+  JurisdictionPack,
   PageRequest,
   ProductDefinition,
   SimulationRequest,
@@ -34,6 +35,8 @@ export interface ApiClient {
   listCatalogProducts(page?: PageRequest): Promise<CatalogProductPage>;
   getCatalogProductVersion(code: string, version: string): Promise<CatalogProductVersion>;
   listGlossaryTerms(page?: PageRequest): Promise<GlossaryTermPage>;
+  /** Pack juridictionnel en vigueur à la date (AAAA-MM-JJ ; aujourd'hui par défaut). */
+  getJurisdictionPack(jurisdiction: string, date?: string): Promise<JurisdictionPack>;
   /** Versions de l'atelier, filtrables par statut (paramètre répété). */
   listProductVersions(page?: PageRequest & { status?: string[]; product?: string }): Promise<StudioVersionPage>;
   getProductVersion(code: string, version: string): Promise<VersionWithEtag>;
@@ -136,6 +139,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       ),
     listGlossaryTerms: (page = {}) =>
       get<GlossaryTermPage>('/api/v1/glossary', { cursor: page.cursor, limit: page.limit }),
+    getJurisdictionPack: (jurisdiction, date) =>
+      get<JurisdictionPack>(`/api/v1/jurisdiction-packs/${encodeURIComponent(jurisdiction)}`, { date }),
     listProductVersions: (page = {}) =>
       get<StudioVersionPage>('/api/v1/product-studio/versions', {
         cursor: page.cursor,

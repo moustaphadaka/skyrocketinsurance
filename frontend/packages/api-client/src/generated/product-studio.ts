@@ -113,7 +113,7 @@ export interface paths {
         };
         /**
          * Lire les contrôles automatiques d'une version
-         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Chaque constat désigne le champ en cause par un pointeur JSON dans la définition. Une version ne se soumet que si tous les contrôles réussissent.
+         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus par le pack), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
          */
         get: operations["getProductVersionChecks"];
         put?: never;
@@ -173,7 +173,7 @@ export interface paths {
         };
         /**
          * Lire les résultats des jeux de tests d'une version
-         * @description Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque test, les primes attendues et obtenues par garantie et au total, et les écarts au-delà de la tolérance ; puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+         * @description Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque test, les primes attendues et obtenues par garantie, au total et TTC (quittance du pack juridictionnel en vigueur à la date de référence de la version, rappelé dans pack), et les écarts au-delà de la tolérance ; puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
          */
         get: operations["getProductVersionTestResults"];
         put?: never;
@@ -195,7 +195,7 @@ export interface paths {
         put?: never;
         /**
          * Simuler la prime d'une version
-         * @description Calcule la prime nette (hors frais et taxes) d'une formule, de ses options et des valeurs de chaque variable tarifaire, avec la trace de chaque étape (table et lignes retenues, facteurs appliqués, valeur obtenue). Rien n'est enregistré ni journalisé. 400 VALIDATION_FAILED si la demande est fausse (un pointeur /inputs/<variable> par erreur) ; 422 PRICING_FAILED si le modèle ne compile pas (constats du contrôle PRICING) ou si le calcul est impossible (pointeur de l'étape en cause). Ouvert aux quatre rôles de l'atelier, quel que soit le statut de la version.
+         * @description Calcule la prime nette d'une formule, de ses options et des valeurs de chaque variable tarifaire, avec la trace de chaque étape (table et lignes retenues, facteurs appliqués, valeur obtenue, source du plancher) ; puis, quand un pack juridictionnel de la devise du produit est en vigueur, la quittance : coût de police, taxes, arrondi et prime TTC. Le pack est celui en vigueur à la date demandée (date), sinon au début de commercialisation de la version, sinon à la date du jour. Rien n'est enregistré ni journalisé. 400 VALIDATION_FAILED si la demande est fausse (un pointeur /inputs/<variable> ou /date par erreur) ; 422 PRICING_FAILED si le modèle ne compile pas à cette date (constats du contrôle PRICING, par exemple un plancher du pack sans pack en vigueur) ou si le calcul est impossible (pointeur de l'étape en cause). Ouvert aux quatre rôles de l'atelier, quel que soit le statut de la version.
          */
         post: operations["simulateProductVersionPremium"];
         delete?: never;
@@ -529,7 +529,7 @@ export interface components {
             coverage: components["schemas"]["PricingCode"];
             steps: components["schemas"]["PricingStep"][];
         };
-        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime). */
+        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime : un montant fixe `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur pour la branche du produit). */
         PricingStep: {
             /** @enum {string} */
             type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
@@ -542,8 +542,13 @@ export interface components {
                 factor: components["schemas"]["SignedDecimal"];
             }[];
             minimum?: components["schemas"]["SignedDecimal"];
+            /**
+             * @description Origine du plancher (FLOOR) quand il n'a pas de minimum fixe.
+             * @enum {string}
+             */
+            source?: "JURISDICTION_PACK";
         };
-        /** @description Jeu de test : formule, options, valeur de chaque variable et primes attendues par garantie et au total, à la tolérance près (0 par défaut). */
+        /** @description Jeu de test : formule, options, valeur de chaque variable et primes attendues par garantie et au total, à la tolérance près (0 par défaut) ; facultativement, prime TTC attendue de la quittance. */
         PricingTest: {
             code: components["schemas"]["PricingCode"];
             label?: components["schemas"]["LocalizedText"];
@@ -557,6 +562,8 @@ export interface components {
                     [key: string]: components["schemas"]["SignedDecimal"];
                 };
                 total: components["schemas"]["SignedDecimal"];
+                /** @description Prime TTC attendue de la quittance (facultative), en chaîne décimale. */
+                invoiceTotal?: string;
             };
             tolerance?: components["schemas"]["SignedDecimal"];
         };
@@ -694,7 +701,7 @@ export interface components {
             passed: boolean;
             checks: {
                 /** @enum {string} */
-                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "PRICING" | "TESTS";
+                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "REGULATORY_FLOOR" | "TAXES_AND_FEES" | "PRICING" | "TESTS";
                 /** @enum {string} */
                 status: "PASSED" | "FAILED";
                 findings: {
@@ -715,10 +722,13 @@ export interface components {
                 [key: string]: string;
             };
             total: string;
+            /** @description Prime TTC de la quittance, quand elle est attendue (expected) ou calculée (actual). */
+            invoiceTotal?: string;
         };
         TestResults: {
             /** @enum {string} */
             status: "PASSED" | "FAILED" | "NOT_RUNNABLE";
+            pack?: components["schemas"]["PackReference"];
             /** @description Un résultat par jeu de test, dans l'ordre du modèle. */
             outcomes: {
                 code: string;
@@ -742,6 +752,11 @@ export interface components {
             inputs?: {
                 [key: string]: number | string | boolean;
             };
+            /**
+             * Format: date
+             * @description Date du pack juridictionnel à appliquer (AAAA-MM-JJ) ; par défaut, le début de commercialisation de la version, sinon la date du jour.
+             */
+            date?: string;
         };
         SimulationResult: {
             currency: components["schemas"]["Currency"];
@@ -762,8 +777,44 @@ export interface components {
                     rows: number[];
                     /** @description Facteurs appliqués. */
                     factors: string[];
+                    /**
+                     * @description Plancher lu dans le pack juridictionnel (table est alors la table de tarif minimum RC du pack).
+                     * @enum {string}
+                     */
+                    source?: "JURISDICTION_PACK";
                 }[];
             }[];
+            total: components["schemas"]["Money"];
+            pack?: components["schemas"]["PackReference"];
+            invoice?: components["schemas"]["Invoice"];
+        };
+        /** @description Pack juridictionnel appliqué (lisible en entier par getJurisdictionPack du contrat platform). */
+        PackReference: {
+            jurisdiction: string;
+            version: string;
+            /** Format: date */
+            effectiveFrom: string;
+        };
+        /** @description Quittance (§4.5 n°5) : prime nette, coût de police selon le barème de la branche (absent sans barème), taxes sur l'assiette de leurs catégories fiscales, arrondi du total (signé, hors assiette des taxes) et prime TTC. */
+        Invoice: {
+            netPremium: components["schemas"]["Money"];
+            policyFee?: components["schemas"]["Money"];
+            taxes: {
+                code: string;
+                /** @description Libellé du pack par langue (fr toujours présent). */
+                label: {
+                    [key: string]: string;
+                };
+                /** @description Taux en chaîne décimale, sans zéro inutile (0.1 pour 10 %). */
+                rate: string;
+                base: components["schemas"]["Money"];
+                amount: components["schemas"]["Money"];
+            }[];
+            /** @description Arrondi du total, signé. */
+            rounding: {
+                amount: components["schemas"]["SignedDecimal"];
+                currency: components["schemas"]["Currency"];
+            };
             total: components["schemas"]["Money"];
         };
         AllowedActions: {
@@ -1624,6 +1675,16 @@ export interface operations {
                      *           "findings": []
                      *         },
                      *         {
+                     *           "code": "REGULATORY_FLOOR",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "TAXES_AND_FEES",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
                      *           "code": "PRICING",
                      *           "status": "PASSED",
                      *           "findings": []
@@ -1822,6 +1883,11 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": "FAILED",
+                     *       "pack": {
+                     *         "jurisdiction": "GN",
+                     *         "version": "2026.1",
+                     *         "effectiveFrom": "2026-01-01"
+                     *       },
                      *       "outcomes": [
                      *         {
                      *           "code": "TIERS_CONAKRY",
@@ -1832,14 +1898,16 @@ export interface operations {
                      *               "RC": "125000",
                      *               "DEFENSE_RECOURS": "15000"
                      *             },
-                     *             "total": "140000"
+                     *             "total": "140000",
+                     *             "invoiceTotal": "163000"
                      *           },
                      *           "actual": {
                      *             "coverages": {
                      *               "RC": "120000",
                      *               "DEFENSE_RECOURS": "15000"
                      *             },
-                     *             "total": "135000"
+                     *             "total": "135000",
+                     *             "invoiceTotal": "157000"
                      *           },
                      *           "findings": [
                      *             {
@@ -1969,6 +2037,18 @@ export interface operations {
                      *               "value": "120000",
                      *               "rows": [],
                      *               "factors": []
+                     *             },
+                     *             {
+                     *               "index": 4,
+                     *               "type": "FLOOR",
+                     *               "table": "RC_MIN_AUTO",
+                     *               "into": "premium",
+                     *               "value": "120000",
+                     *               "rows": [
+                     *                 1
+                     *               ],
+                     *               "factors": [],
+                     *               "source": "JURISDICTION_PACK"
                      *             }
                      *           ]
                      *         },
@@ -1993,6 +2073,63 @@ export interface operations {
                      *       "total": {
                      *         "amount": "135000",
                      *         "currency": "GNF"
+                     *       },
+                     *       "pack": {
+                     *         "jurisdiction": "GN",
+                     *         "version": "2026.1",
+                     *         "effectiveFrom": "2026-01-01"
+                     *       },
+                     *       "invoice": {
+                     *         "netPremium": {
+                     *           "amount": "135000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "policyFee": {
+                     *           "amount": "5000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "taxes": [
+                     *           {
+                     *             "code": "TAXE_CONTRATS",
+                     *             "label": {
+                     *               "fr": "Taxe sur les contrats d'assurance (fictive)",
+                     *               "en": "Insurance contract tax (fictitious)"
+                     *             },
+                     *             "rate": "0.1",
+                     *             "base": {
+                     *               "amount": "140000",
+                     *               "currency": "GNF"
+                     *             },
+                     *             "amount": {
+                     *               "amount": "14000",
+                     *               "currency": "GNF"
+                     *             }
+                     *           },
+                     *           {
+                     *             "code": "CONTRIBUTION_FGA",
+                     *             "label": {
+                     *               "fr": "Contribution au fonds de garantie (fictive)",
+                     *               "en": "Guarantee fund levy (fictitious)"
+                     *             },
+                     *             "rate": "0.025",
+                     *             "base": {
+                     *               "amount": "120000",
+                     *               "currency": "GNF"
+                     *             },
+                     *             "amount": {
+                     *               "amount": "3000",
+                     *               "currency": "GNF"
+                     *             }
+                     *           }
+                     *         ],
+                     *         "rounding": {
+                     *           "amount": "0",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "total": {
+                     *           "amount": "157000",
+                     *           "currency": "GNF"
+                     *         }
                      *       }
                      *     }
                      */

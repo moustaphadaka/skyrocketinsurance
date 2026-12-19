@@ -1,0 +1,18 @@
+{
+  "jurisdiction": "GN",
+  "version": "2026.1",
+  "effectiveFrom": "2026-01-01",
+  "label": { "fr": "Pack Guinée v0", "en": "Guinea pack v0" },
+  "remark": {
+    "fr": "Identité du pack seulement. Taxes et contributions, barème du coût de police et tarif minimum RC restent à saisir après validation par la Direction Juridique et la Direction Technique (§11.3 : aucun taux n'est présumé).",
+    "en": "Pack identity only. Taxes and levies, the policy fee scale and the minimum motor liability tariff are still to be entered once validated by the Legal and Technical Departments (§11.3: no rate is presumed)."
+  },
+  "legalRegime": "GN_CODE_ASSURANCES_2016",
+  "currency": "GNF",
+  "invoiceRounding": { "increment": "100", "mode": "HALF_UP" },
+  "languages": ["fr", "en"],
+  "taxCategories": [],
+  "taxes": [],
+  "policyFees": [],
+  "motorLiabilityMinimums": []
+}

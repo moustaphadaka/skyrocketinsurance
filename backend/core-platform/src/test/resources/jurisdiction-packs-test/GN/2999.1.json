@@ -1,0 +1,173 @@
+{
+  "jurisdiction": "GN",
+  "version": "2999.1",
+  "effectiveFrom": "2999-01-01",
+  "label": {
+    "fr": "Pack Guinée — tests",
+    "en": "Guinea pack — tests"
+  },
+  "remark": {
+    "fr": "Valeurs fictives pour les tests automatisés.",
+    "en": "Fictitious values for automated tests."
+  },
+  "legalRegime": "GN_CODE_ASSURANCES_2016",
+  "currency": "GNF",
+  "invoiceRounding": {
+    "increment": "100",
+    "mode": "HALF_UP"
+  },
+  "languages": [
+    "fr",
+    "en"
+  ],
+  "taxCategories": [
+    {
+      "code": "AUTO_RC",
+      "label": {
+        "fr": "Responsabilité civile automobile",
+        "en": "Motor third-party liability"
+      }
+    },
+    {
+      "code": "AUTO_DOMMAGES",
+      "label": {
+        "fr": "Dommages automobile",
+        "en": "Motor own damage"
+      }
+    },
+    {
+      "code": "MRH",
+      "label": {
+        "fr": "Multirisque habitation",
+        "en": "Home insurance"
+      }
+    }
+  ],
+  "taxes": [
+    {
+      "code": "TAXE_CONTRATS",
+      "label": {
+        "fr": "Taxe sur les contrats d'assurance (fictive)",
+        "en": "Insurance contract tax (fictitious)"
+      },
+      "rate": "0.20",
+      "categories": [
+        "AUTO_RC",
+        "AUTO_DOMMAGES",
+        "MRH"
+      ],
+      "includeFees": true
+    },
+    {
+      "code": "CONTRIBUTION_FGA",
+      "label": {
+        "fr": "Contribution au fonds de garantie automobile (fictive)",
+        "en": "Motor guarantee fund levy (fictitious)"
+      },
+      "rate": "0.025",
+      "categories": [
+        "AUTO_RC"
+      ],
+      "includeFees": false
+    }
+  ],
+  "policyFees": [
+    {
+      "linesOfBusiness": [
+        "AUTOMOBILE",
+        "DEUX_TROIS_ROUES"
+      ],
+      "bands": [
+        {
+          "upTo": "100000",
+          "amount": "3000"
+        },
+        {
+          "upTo": "500000",
+          "amount": "5000"
+        },
+        {
+          "amount": "10000"
+        }
+      ]
+    },
+    {
+      "linesOfBusiness": [
+        "HABITATION"
+      ],
+      "bands": [
+        {
+          "amount": "2500"
+        }
+      ]
+    }
+  ],
+  "motorLiabilityMinimums": [
+    {
+      "linesOfBusiness": [
+        "AUTOMOBILE"
+      ],
+      "table": {
+        "code": "RC_MIN_AUTO",
+        "label": {
+          "fr": "Tarif minimum RC automobile (fictif)",
+          "en": "Minimum motor liability tariff (fictitious)"
+        },
+        "hitPolicy": "FIRST",
+        "inputs": [
+          "puissanceFiscale"
+        ],
+        "rows": [
+          {
+            "when": [
+              "< 7"
+            ],
+            "result": "40000"
+          },
+          {
+            "when": [
+              "< 12"
+            ],
+            "result": "60000"
+          },
+          {
+            "when": [
+              "-"
+            ],
+            "result": "90000"
+          }
+        ]
+      }
+    },
+    {
+      "linesOfBusiness": [
+        "DEUX_TROIS_ROUES"
+      ],
+      "table": {
+        "code": "RC_MIN_2R",
+        "label": {
+          "fr": "Tarif minimum RC deux et trois-roues (fictif)",
+          "en": "Minimum two- and three-wheeler liability tariff (fictitious)"
+        },
+        "hitPolicy": "FIRST",
+        "inputs": [
+          "cylindree"
+        ],
+        "rows": [
+          {
+            "when": [
+              "< 125"
+            ],
+            "result": "15000"
+          },
+          {
+            "when": [
+              "-"
+            ],
+            "result": "25000"
+          }
+        ]
+      }
+    }
+  ]
+}

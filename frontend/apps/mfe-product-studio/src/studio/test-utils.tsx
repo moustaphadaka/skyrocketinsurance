@@ -1,6 +1,8 @@
 import type {
   ChecksReport,
   HalFormsTemplate,
+  JurisdictionPack,
+  Problem,
   ProductDefinition,
   StudioVersion,
   StudioVersionSummary,
@@ -78,4 +80,81 @@ export function draftApi(current: () => StudioVersion, checks: () => ChecksRepor
       }),
     ],
   };
+}
+
+/** Pack juridictionnel de développement de la Guinée (valeurs fictives), tel que le sert l'API. */
+export const GUINEA_PACK: JurisdictionPack = {
+  jurisdiction: 'GN',
+  version: '2026.1',
+  effectiveFrom: '2026-01-01',
+  label: { fr: 'Pack Guinée — développement', en: 'Guinea pack — development' },
+  remark: { fr: 'Valeurs fictives pour le développement.', en: 'Fictitious values for development.' },
+  legalRegime: 'GN_CODE_ASSURANCES_2016',
+  currency: 'GNF',
+  invoiceRounding: { increment: '100', mode: 'HALF_UP' },
+  languages: ['fr', 'en'],
+  taxCategories: [
+    { code: 'AUTO_RC', label: { fr: 'Responsabilité civile automobile', en: 'Motor third-party liability' } },
+    { code: 'AUTO_DOMMAGES', label: { fr: 'Dommages automobile', en: 'Motor own damage' } },
+    { code: 'MRH', label: { fr: 'Multirisque habitation', en: 'Home insurance' } },
+  ],
+  taxes: [
+    {
+      code: 'TAXE_CONTRATS',
+      label: { fr: 'Taxe sur les contrats d’assurance (fictive)', en: 'Insurance contract tax (fictitious)' },
+      rate: '0.10',
+      categories: ['AUTO_RC', 'AUTO_DOMMAGES', 'MRH'],
+      includeFees: true,
+    },
+    {
+      code: 'CONTRIBUTION_FGA',
+      label: { fr: 'Contribution au fonds de garantie automobile (fictive)', en: 'Motor guarantee fund levy (fictitious)' },
+      rate: '0.025',
+      categories: ['AUTO_RC'],
+      includeFees: false,
+    },
+  ],
+  policyFees: [
+    {
+      linesOfBusiness: ['AUTOMOBILE', 'DEUX_TROIS_ROUES'],
+      bands: [{ upTo: '100000', amount: '3000' }, { upTo: '500000', amount: '5000' }, { amount: '10000' }],
+    },
+    { linesOfBusiness: ['HABITATION'], bands: [{ amount: '2500' }] },
+  ],
+  motorLiabilityMinimums: [
+    {
+      linesOfBusiness: ['AUTOMOBILE'],
+      table: {
+        code: 'RC_MIN_AUTO',
+        label: { fr: 'Tarif minimum RC automobile (fictif)', en: 'Minimum motor liability tariff (fictitious)' },
+        hitPolicy: 'FIRST',
+        inputs: ['puissanceFiscale'],
+        rows: [
+          { when: ['< 7'], result: '40000' },
+          { when: ['< 12'], result: '60000' },
+          { when: ['-'], result: '90000' },
+        ],
+      },
+    },
+  ],
+  _links: { self: { href: '/api/v1/jurisdiction-packs/GN' } },
+};
+
+const NO_PACK: Problem = {
+  type: 'https://api.skyrocket.example/problems/resource-not-found',
+  title: 'Ressource introuvable',
+  status: 404,
+  code: 'RESOURCE_NOT_FOUND',
+  retryable: false,
+  errors: [],
+};
+
+/** Pack de la Guinée servi par l'API, ou 404 quand aucun pack n'est en vigueur ; `urls` reçoit chaque URL lue. */
+export function packHandler(pack: JurisdictionPack | null = GUINEA_PACK, urls: string[] = []) {
+  return http.get(`${API}/api/v1/jurisdiction-packs/GN`, ({ request }) => {
+    urls.push(request.url);
+    return pack
+      ? HttpResponse.json(pack)
+      : HttpResponse.json(NO_PACK, { status: 404, headers: { 'Content-Type': 'application/problem+json' } });
+  });
 }

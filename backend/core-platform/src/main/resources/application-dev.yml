@@ -12,3 +12,9 @@ spring:
 logging:
   level:
     com.skyrocket: debug
+
+skyrocket:
+  # Packs fictifs de développement, à la place des packs de production (aucun taux réel, §11.3).
+  jurisdiction-packs:
+    locations:
+      - classpath*:jurisdiction-packs-dev/*/*.json

@@ -101,6 +101,14 @@
           <include>*.yaml</include>
         </includes>
       </resource>
+      <!-- Packs juridictionnels de production : configuration d'amorçage versionnée du dépôt (§11, §14). -->
+      <resource>
+        <directory>${project.basedir}/../../jurisdiction-packs</directory>
+        <targetPath>jurisdiction-packs</targetPath>
+        <includes>
+          <include>*/*.json</include>
+        </includes>
+      </resource>
     </resources>
     <plugins>
       <plugin>

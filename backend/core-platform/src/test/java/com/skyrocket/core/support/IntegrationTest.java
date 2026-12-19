@@ -37,5 +37,7 @@ public abstract class IntegrationTest {
         registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
         registry.add("spring.flyway.user", POSTGRES::getUsername);
         registry.add("spring.flyway.password", POSTGRES::getPassword);
+        // Packs de test aux valeurs fictives et datés hors du temps réel (2000 et 2999) : aucun test ne dépend du jour.
+        registry.add("skyrocket.jurisdiction-packs.locations", () -> "classpath*:jurisdiction-packs-test/*/*.json");
     }
 }

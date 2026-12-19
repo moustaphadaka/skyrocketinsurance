@@ -10,6 +10,8 @@ export type CatalogProductVersion = catalog['schemas']['CatalogProductVersion'];
 export type CatalogVersionStatus = catalog['schemas']['CatalogVersionStatus'];
 export type GlossaryTerm = platform['schemas']['GlossaryTerm'];
 export type GlossaryTermPage = platform['schemas']['GlossaryTermPage'];
+export type JurisdictionPack = platform['schemas']['JurisdictionPack'];
+export type PackTable = platform['schemas']['PackTable'];
 
 export type ProductVersionStatus = studio['schemas']['ProductVersionStatus'];
 export type Currency = studio['schemas']['Currency'];
@@ -44,6 +46,9 @@ export type SimulationRequest = studio['schemas']['SimulationRequest'];
 export type SimulationResult = studio['schemas']['SimulationResult'];
 export type CoveragePremium = SimulationResult['coverages'][number];
 export type TraceStep = CoveragePremium['trace'][number];
+export type PackReference = studio['schemas']['PackReference'];
+export type Invoice = studio['schemas']['Invoice'];
+export type TaxLine = Invoice['taxes'][number];
 export type HistoryEntry = HistoryPage['items'][number];
 
 /** Version de l'atelier et son ETag, à renvoyer en If-Match pour la modifier. */

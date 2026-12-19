@@ -4,6 +4,7 @@ import type { Locale } from '@skyrocket/i18n';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../api';
+import { PackLegend } from './InvoiceTable';
 import { decimalDifference } from './labels';
 import { QueryError } from './QueryError';
 
@@ -42,6 +43,9 @@ function OutcomeTable({ outcome, currency, locale }: { outcome: TestOutcome; cur
     ),
     [t('studio.tests.total'), outcome.expected.total, outcome.actual?.total],
   ];
+  if (outcome.expected.invoiceTotal !== undefined) {
+    rows.push([t('studio.tests.invoiceTotal'), outcome.expected.invoiceTotal, outcome.actual?.invoiceTotal]);
+  }
   return (
     <section className="studio-test">
       <h4>
@@ -127,6 +131,7 @@ export function TestResultsPanel({
           ? t('studio.tests.none')
           : t('studio.tests.summary', { count: passed, total: report.outcomes.length })}
       </p>
+      {report.pack ? <PackLegend pack={report.pack} locale={locale} /> : null}
       <Findings findings={report.findings} />
       {report.outcomes.map((outcome) => (
         <OutcomeTable key={outcome.code} outcome={outcome} currency={currency} locale={locale} />

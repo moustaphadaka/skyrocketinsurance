@@ -8,7 +8,7 @@ import { CheckboxField, SelectField, TextField } from './fields';
 import { coverageName, localized } from './labels';
 import type { PricingAction } from './pricing-state';
 
-const TEST_FIELDS = ['code', 'label', 'label/fr', 'label/en', 'plan', 'options', 'inputs', 'expected', 'expected/coverages', 'expected/total', 'tolerance'];
+const TEST_FIELDS = ['code', 'label', 'label/fr', 'label/en', 'plan', 'options', 'inputs', 'expected', 'expected/coverages', 'expected/total', 'expected/invoiceTotal', 'tolerance'];
 
 /** Garanties dont le jeu de test attend une prime : celles que la formule tarife, et celles déjà saisies. */
 export function expectedCoverages(test: PricingTest, definition: ProductDefinition): string[] {
@@ -184,6 +184,13 @@ export function TestEditor({ test, index, definition, variables, locale, errors,
             error={at('expected/total') ?? at('expected')}
             inputMode="decimal"
             onChange={(amount) => dispatch({ type: 'setExpected', index, coverage: 'total', amount })}
+          />
+          <TextField
+            label={t('studio.pricingEditor.expectedInvoiceTotal')}
+            value={test.expected.invoiceTotal ?? ''}
+            error={at('expected/invoiceTotal')}
+            inputMode="decimal"
+            onChange={(amount) => dispatch({ type: 'setExpected', index, coverage: 'invoiceTotal', amount })}
           />
         </div>
       </fieldset>

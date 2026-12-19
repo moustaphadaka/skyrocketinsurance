@@ -67,11 +67,11 @@ public final class DefinitionReader {
     private static final Set<String> TABLE_FIELDS = Set.of("code", "label", "hitPolicy", "inputs", "rows", "default");
     private static final Set<String> ROW_FIELDS = Set.of("when", "result");
     private static final Set<String> COVERAGE_PRICING_FIELDS = Set.of("coverage", "steps");
-    private static final Set<String> STEP_FIELDS = Set.of("type", "table", "into", "expression", "factors", "minimum");
+    private static final Set<String> STEP_FIELDS = Set.of("type", "table", "into", "expression", "factors", "minimum", "source");
     private static final Set<String> FACTOR_FIELDS = Set.of("code", "when", "factor");
     private static final Set<String> TEST_FIELDS =
             Set.of("code", "label", "plan", "options", "inputs", "expected", "tolerance");
-    private static final Set<String> EXPECTED_FIELDS = Set.of("coverages", "total");
+    private static final Set<String> EXPECTED_FIELDS = Set.of("coverages", "total", "invoiceTotal");
 
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
@@ -199,6 +199,7 @@ public final class DefinitionReader {
                     }
                 }
                 putIfPresent(item, "minimum", step.minimum());
+                putIfPresent(item, "source", step.source());
             }
         }
         ArrayNode tests = root.putArray("tests");
@@ -216,6 +217,7 @@ public final class DefinitionReader {
             ObjectNode expectedCoverages = expected.putObject("coverages");
             test.expectedCoverages().forEach((code, amount) -> expectedCoverages.put(code, amount.toPlainString()));
             expected.put("total", test.expectedTotal().toPlainString());
+            putIfPresent(expected, "invoiceTotal", test.expectedInvoiceTotal());
             if (test.tolerance().signum() != 0) {
                 node.put("tolerance", test.tolerance().toPlainString());
             }
@@ -351,7 +353,8 @@ public final class DefinitionReader {
                     identifier(node, "into", pointer, false),
                     string(node, "expression", pointer, MAX_EXPRESSION, false),
                     list(node, "factors", pointer, MAX_FACTORS, this::factor),
-                    signedDecimal(node, "minimum", pointer, false));
+                    signedDecimal(node, "minimum", pointer, false),
+                    oneOf(node, "source", pointer, List.of(PricingStep.JURISDICTION_PACK)));
         }
 
         Factor factor(JsonNode json, String pointer) {
@@ -377,11 +380,13 @@ public final class DefinitionReader {
             Map<String, JsonNode> inputs = inputs(node, pointer);
             Map<String, BigDecimal> expectedCoverages = Map.of();
             BigDecimal expectedTotal = null;
+            BigDecimal expectedInvoiceTotal = null;
             ObjectNode expected = requiredObject(node, "expected", pointer, EXPECTED_FIELDS);
             if (expected != null) {
                 String at = child(pointer, "expected");
                 expectedCoverages = amounts(expected, "coverages", at);
                 expectedTotal = signedDecimal(expected, "total", at, true);
+                expectedInvoiceTotal = decimal(expected, "invoiceTotal", at);
             }
             BigDecimal tolerance = signedDecimal(node, "tolerance", pointer, false);
             if (code == null || plan == null || expectedTotal == null) {
@@ -395,7 +400,8 @@ public final class DefinitionReader {
                     inputs,
                     expectedCoverages,
                     expectedTotal,
-                    tolerance == null ? BigDecimal.ZERO : tolerance);
+                    tolerance == null ? BigDecimal.ZERO : tolerance,
+                    expectedInvoiceTotal);
         }
 
         /** Entrées d'un test : objet dont chaque valeur est un nombre, un texte ou un booléen. */
@@ -683,6 +689,21 @@ public final class DefinitionReader {
                     "UNKNOWN_VALUE",
                     "Valeur inconnue ; valeurs admises : " + allowed + ".",
                     "Unknown value; allowed values: " + allowed + ".");
+            return null;
+        }
+
+        /** Texte facultatif pris dans {@code allowed} ; une autre valeur est signalée {@code UNKNOWN_VALUE}. */
+        String oneOf(ObjectNode node, String field, String pointer, List<String> allowed) {
+            String value = string(node, field, pointer, Integer.MAX_VALUE, false);
+            if (value == null || allowed.contains(value)) {
+                return value;
+            }
+            String values = String.join(", ", allowed);
+            violation(
+                    child(pointer, field),
+                    "UNKNOWN_VALUE",
+                    "Valeur inconnue ; valeurs admises : " + values + ".",
+                    "Unknown value; allowed values: " + values + ".");
             return null;
         }
 

@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, draft, draftApi, FAILED_CHECKS, renderStudio, VERSION_PATH } from './test-utils';
+import { API, draft, draftApi, FAILED_CHECKS, packHandler, renderStudio, VERSION_PATH } from './test-utils';
 
-const server = setupServer();
+/** L'onglet Tarification lit aussi le pack juridictionnel : celui de développement est servi par défaut. */
+const server = setupServer(packHandler());
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
@@ -257,6 +258,92 @@ describe('atelier : éditeur du modèle tarifaire', () => {
         expected: { coverages: { RC: '100000' }, total: '100000' },
       },
     ]);
+  });
+
+  it('un plancher prend le tarif minimum RC du pack et un jeu de test sa prime TTC attendue', async () => {
+    let sent: ProductDefinition | undefined;
+    server.use(
+      ...draftApi(() => draft(WITH_TABLE)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        sent = (await request.json()) as ProductDefinition;
+        return HttpResponse.json(draft(sent), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    const rc = within(form).getByRole('group', { name: 'Étapes : Responsabilité civile' });
+    await userEvent.selectOptions(within(rc).getByRole('combobox', { name: 'Nouvelle étape' }), 'FLOOR');
+    await userEvent.click(within(rc).getByRole('button', { name: 'Ajouter l’étape' }));
+    const floor = within(rc).getByRole('group', { name: 'Étape 1 — Minimum' });
+    const origin = within(floor).getByRole('combobox', { name: 'Origine du minimum' });
+    expect(origin).toHaveValue('FIXED');
+    expect(within(floor).getByRole('textbox', { name: 'Prime minimale' })).toBeInTheDocument();
+    await userEvent.selectOptions(origin, 'Tarif minimum RC du pack');
+    expect(within(floor).queryByRole('textbox', { name: 'Prime minimale' })).not.toBeInTheDocument();
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter un jeu de test' }));
+    const test = within(form).getByRole('group', { name: 'Jeu de test 1' });
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Code' }), 'T10CV');
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Puissance fiscale' }), '10');
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Prime attendue — Responsabilité civile' }), '150000');
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Prime totale attendue' }), '150000');
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Prime TTC attendue (facultative)' }), '174300');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await within(form).findByRole('status')).toHaveTextContent('Modèle tarifaire enregistré.');
+    expect(sent?.pricing?.coverages).toEqual([{ coverage: 'RC', steps: [{ type: 'FLOOR', source: 'JURISDICTION_PACK' }] }]);
+    expect(sent?.pricing?.tests?.[0]?.expected).toEqual({
+      coverages: { RC: '150000' },
+      total: '150000',
+      invoiceTotal: '174300',
+    });
+  });
+
+  it('les erreurs sur l’origine du plancher et la prime TTC attendue s’affichent sous leur champ', async () => {
+    const withPackFloor: ProductDefinition = {
+      ...WITH_TABLE,
+      pricing: {
+        ...WITH_TABLE.pricing!,
+        coverages: [{ coverage: 'RC', steps: [{ type: 'FLOOR', source: 'JURISDICTION_PACK' }] }],
+        tests: [
+          {
+            code: 'T10CV',
+            plan: 'TIERS',
+            inputs: { puissanceFiscale: 10 },
+            expected: { coverages: { RC: '150000' }, total: '150000', invoiceTotal: '-1' },
+          },
+        ],
+      },
+    };
+    server.use(
+      ...draftApi(() => draft(withPackFloor)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, () =>
+        HttpResponse.json(
+          problem(400, 'Requête invalide', [
+            { pointer: '/pricing/coverages/0/steps/0/source', code: 'UNKNOWN_VALUE', message: 'Origine inconnue.' },
+            { pointer: '/pricing/tests/0/expected/invoiceTotal', code: 'INVALID_FORMAT', message: 'Montant positif attendu.' },
+          ]),
+          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    const floor = within(form).getByRole('group', { name: 'Étape 1 — Minimum' });
+    expect(await within(floor).findByText('Origine inconnue.')).toBeInTheDocument();
+    expect(within(floor).getByRole('combobox', { name: 'Origine du minimum' })).toHaveAccessibleDescription(
+      'Origine inconnue.',
+    );
+    const ttc = within(form).getByRole('textbox', { name: 'Prime TTC attendue (facultative)' });
+    expect(ttc).toHaveValue('-1');
+    expect(ttc).toHaveAccessibleDescription('Montant positif attendu.');
+    const alert = screen.getByRole('alert');
+    expect(alert).not.toHaveTextContent('Origine inconnue.');
+    expect(alert).not.toHaveTextContent('Montant positif attendu.');
   });
 
   it('n’offre pas l’édition de la tarification sans le gabarit du serveur', async () => {

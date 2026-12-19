@@ -27,11 +27,13 @@ import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import com.skyrocket.core.product.studio.lifecycle.VersionStatus;
 import com.skyrocket.core.product.studio.pricing.CompiledPricing;
 import com.skyrocket.core.product.studio.pricing.PricingCache;
+import com.skyrocket.core.product.studio.pricing.PricingContext;
 import com.skyrocket.core.product.studio.pricing.PricingEngine;
 import com.skyrocket.core.product.studio.pricing.PricingFailure;
 import com.skyrocket.core.product.studio.pricing.PricingRequest;
 import com.skyrocket.core.product.studio.pricing.PricingResult;
 import com.skyrocket.core.product.studio.pricing.TestReport;
+import com.skyrocket.core.referential.JurisdictionPacks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -69,13 +71,20 @@ class ProductStudioService {
     private final AuditTrail audit;
     private final ObjectMapper json;
     private final PricingCache pricing;
+    private final JurisdictionPacks packs;
     private final Clock clock = Clock.systemUTC();
 
-    ProductStudioService(StudioRepository repository, AuditTrail audit, ObjectMapper json, PricingCache pricing) {
+    ProductStudioService(
+            StudioRepository repository,
+            AuditTrail audit,
+            ObjectMapper json,
+            PricingCache pricing,
+            JurisdictionPacks packs) {
         this.repository = repository;
         this.audit = audit;
         this.json = json;
         this.pricing = pricing;
+        this.packs = packs;
     }
 
     static boolean canCreate(Actor actor) {
@@ -118,7 +127,14 @@ class ProductStudioService {
         actor.requireAnyRole(READERS);
         VersionPricing priced = priced(find(TenantContext.require(), code, number));
         PricingRequest request = SimulationRequest.read(body);
-        CompiledPricing compiled = priced.evaluation().compiled();
+        PricingContext context = priced.context();
+        PricingCache.Evaluation evaluation = priced.evaluation();
+        if (request.date() != null && priced.definition() != null) {
+            // Simulation datée : le pack en vigueur à cette date, compilé et mis en cache comme les autres.
+            context = context(priced.row(), request.date());
+            evaluation = pricing.evaluate(priced.fingerprint(), context, priced.definition());
+        }
+        CompiledPricing compiled = evaluation.compiled();
         if (!compiled.executable()) {
             throw new BusinessException(
                     ErrorCode.PRICING_FAILED,
@@ -137,7 +153,7 @@ class ProductStudioService {
                             StudioLinks.version(code, number) + "/checks")));
         }
         try {
-            return PricingEngine.price(compiled, priced.definition(), priced.row().currency(), request);
+            return PricingEngine.price(compiled, priced.definition(), context, request);
         } catch (PricingFailure failure) {
             throw new BusinessException(
                     ErrorCode.PRICING_FAILED,
@@ -329,34 +345,51 @@ class ProductStudioService {
             checks = ProductChecks.run(
                     new ProductHeader(row.code(), row.lineOfBusiness(), row.jurisdiction(), row.currency()),
                     priced.definition(),
+                    priced.context().pack(),
+                    priced.context().date(),
                     priced.evaluation().compiled().findings(),
                     priced.evaluation().report().findings());
         }
         return new StudioSnapshot(row, priced.json(), checks, priced.fingerprint());
     }
 
+    /**
+     * Contexte de calcul de la version : date de référence (début de commercialisation, sinon aujourd'hui) et
+     * pack juridictionnel en vigueur à cette date.
+     */
+    private PricingContext context(VersionRow row) {
+        return context(row, row.commercialStart() != null ? row.commercialStart() : LocalDate.now(clock));
+    }
+
+    private PricingContext context(VersionRow row, LocalDate date) {
+        return new PricingContext(row.currency(), row.lineOfBusiness(), row.jurisdiction(), date,
+                packs.inForce(row.jurisdiction(), date).orElse(null));
+    }
+
     /** Définition lue et son évaluation tarifaire (cache) ; définition nulle, et constats de lecture, si illisible. */
     private VersionPricing priced(VersionRow row) {
         JsonNode definition = json.readTree(row.definition());
         String fingerprint = DefinitionFingerprint.of(row.code(), row.number(), definition);
+        PricingContext context = context(row);
         try {
             ProductDefinition read = DefinitionReader.read(definition);
             return new VersionPricing(
-                    row, definition, fingerprint, read, pricing.evaluate(fingerprint, row.currency(), read));
+                    row, definition, fingerprint, context, read, pricing.evaluate(fingerprint, context, read));
         } catch (BusinessException unreadable) {
             List<Finding> findings = unreadable.violations().stream()
                     .map(violation -> new Finding(violation.pointer(), violation.message()))
                     .toList();
-            return new VersionPricing(row, definition, fingerprint, null, new PricingCache.Evaluation(
+            return new VersionPricing(row, definition, fingerprint, context, null, new PricingCache.Evaluation(
                     new CompiledPricing(null, Map.of(), Map.of(), findings), TestReport.notRunnable()));
         }
     }
 
-    /** Version, définition lue (nulle si illisible) et évaluation de son modèle tarifaire. */
+    /** Version, contexte de calcul, définition lue (nulle si illisible) et évaluation de son modèle tarifaire. */
     record VersionPricing(
             VersionRow row,
             JsonNode json,
             String fingerprint,
+            PricingContext context,
             ProductDefinition definition,
             PricingCache.Evaluation evaluation) {}
 

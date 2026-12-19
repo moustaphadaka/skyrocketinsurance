@@ -212,3 +212,19 @@
 .studio-cell input[aria-invalid='true'] {
   border-color: var(--sr-color-danger);
 }
+
+.studio-pack {
+  margin-top: var(--sr-space-6);
+  padding-top: var(--sr-space-4);
+  border-top: 1px solid var(--sr-color-border);
+}
+.studio-pack-legend {
+  font-size: var(--sr-font-size-sm);
+  color: var(--sr-color-text-muted);
+}
+.studio-invoice {
+  margin-top: var(--sr-space-4);
+}
+.studio-invoice-total {
+  font-weight: 600;
+}

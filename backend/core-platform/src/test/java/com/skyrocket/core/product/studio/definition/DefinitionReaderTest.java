@@ -189,10 +189,13 @@ class DefinitionReaderTest {
         CoveragePricing rc = pricing.coverages().getFirst();
         assertThat(rc.coverage()).isEqualTo("RC");
         assertThat(rc.steps()).extracting(PricingStep::type)
-                .containsExactly(StepType.TABLE, StepType.FORMULA, StepType.COEFFICIENTS, StepType.FLOOR);
+                .containsExactly(
+                        StepType.TABLE, StepType.FORMULA, StepType.COEFFICIENTS, StepType.FLOOR, StepType.FLOOR);
+        assertThat(rc.steps().get(4).source()).isEqualTo(PricingStep.JURISDICTION_PACK);
         assertThat(rc.steps().get(2).factors())
                 .containsExactly(new Factor("ZONE_CONAKRY", "zone == 'CONAKRY'", new BigDecimal("1.2")));
         assertThat(rc.steps().get(3).minimum()).isEqualByComparingTo("50000");
+        assertThat(pricing.tests().getFirst().expectedInvoiceTotal()).isEqualByComparingTo("157000");
         PricingTest second = pricing.tests().get(1);
         assertThat(second.plan()).isEqualTo("TIERS_PLUS");
         assertThat(second.options()).containsExactly("VOL");
@@ -271,5 +274,46 @@ class DefinitionReaderTest {
 
         assertThat(pricing.tables().getFirst().rows().getFirst().when()).first().isEqualTo("[1..5[ oups");
         assertThat(pricing.coverages().getFirst().steps().get(1).expression()).isEqualTo("base *");
+    }
+
+    @Test
+    void un_plancher_issu_du_pack_n_a_pas_de_minimum() {
+        PricingStep floor = DefinitionReader.read(autoParticulierWithPricing()).pricing().coverages().getFirst()
+                .steps().get(4);
+
+        assertThat(floor.type()).isEqualTo(StepType.FLOOR);
+        assertThat(floor.source()).isEqualTo(PricingStep.JURISDICTION_PACK);
+        assertThat(floor.minimum()).isNull();
+    }
+
+    @Test
+    void une_source_de_plancher_inconnue_est_signalee() {
+        ObjectNode json = autoParticulierWithPricing();
+        pricingStep(json, 0, 0).put("source", "PACK");
+
+        assertThat(invalid(json).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/coverages/0/steps/0/source", "UNKNOWN_VALUE"));
+    }
+
+    @Test
+    void la_prime_ttc_attendue_est_facultative() {
+        PricingModel pricing = DefinitionReader.read(autoParticulierWithPricing()).pricing();
+
+        assertThat(pricing.tests().get(1).expectedInvoiceTotal()).isNull();
+    }
+
+    @Test
+    void une_prime_ttc_attendue_illisible_est_refusee() {
+        ObjectNode json = autoParticulierWithPricing();
+        pricingTestExpected(json, 0).put("invoiceTotal", "157 000");
+
+        assertThat(invalid(json).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/tests/0/expected/invoiceTotal", "INVALID_FORMAT"));
+    }
+
+    static ObjectNode pricingTestExpected(ObjectNode json, int index) {
+        return (ObjectNode) json.get("pricing").get("tests").get(index).get("expected");
     }
 }
