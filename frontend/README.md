@@ -6,7 +6,7 @@ pnpm piloté par Nx.
 | Dossier | Contenu |
 |---|---|
 | `apps/shell` | Hôte Module Federation (port 3000) : connexion OIDC, navigation selon le rôle, langue, thème, chargement des microfrontends |
-| `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; catalogue publié (`/produits/catalogue`) et atelier (`/produits/atelier`) : création de produit, éditeur de définition, contrôles, circuit de visas en HAL-FORMS, historique |
+| `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; catalogue publié (`/produits/catalogue`) et atelier (`/produits/atelier`) : création de produit, éditeurs de la définition et du modèle tarifaire (variables, tables de décision, étapes, jeux de tests), bilan des tests, simulateur avec trace, contrôles, circuit de visas en HAL-FORMS, historique |
 | `packages/api-client` | Types générés depuis `contracts/openapi`, client `fetch`, erreurs RFC 9457, exécution des gabarits HAL-FORMS (`If-Match`, `Idempotency-Key`) ; fixtures de test sous `@skyrocket/api-client/testing` |
 | `packages/auth` | Session OIDC (oidc-client-ts, code + PKCE), rôles métier |
 | `packages/design-system` | Variables CSS, thème par locataire, composants (`Button`, `MoneyText`, `StatusBadge`…) |
@@ -83,7 +83,9 @@ pnpm e2e:circuit
 
 Circuit produit de bout en bout sur la pile locale réelle (PostgreSQL et Keycloak de `infra/docker-compose`,
 backend en profil `dev` sur le port 8080, builds de production) : `dt` crée un produit `E2E-<horodatage>`, saisit
-une définition qui passe tous les contrôles et la soumet ; `dj` donne le visa juridique ; `porteur` le visa de
+une définition puis un modèle tarifaire (variable `puissanceFiscale`, table `RC_BASE`, étape de la garantie RC,
+deux jeux de tests) qui passent tous les contrôles, vérifie « 2 tests sur 2 réussis » et le simulateur
+(150 000 FG pour 10 CV), puis soumet ; `dj` donne le visa juridique ; `porteur` le visa de
 l'assureur porteur ; `adm` publie. Le catalogue doit afficher le produit et l'historique chaque étape. Le script
 sert lui-même le shell (port 3000) et l'usine à produits (port 3001), sauf si `E2E_SHELL_URL` désigne un shell
 déjà servi ; une ligne ✔ ou ✘ par étape, code de sortie non nul en cas d'échec.

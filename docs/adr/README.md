@@ -17,7 +17,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0001](0001-monolithe-modulaire.md) | Monolithe modulaire (Spring Modulith) et deux processus spécialisés | Acceptée |
 | [ADR-0002](0002-contract-first-openapi.md) | Contract-first OpenAPI 3.1, règles Spectral et extensions `x-agent-*` | Acceptée |
 | ADR-0003 | Produit configuré comme une donnée versionnée et immuable | Décidée au plan, à rédiger |
-| ADR-0004 | CEL pour les expressions et tables de décision inspirées de DMN | Décidée au plan, à rédiger |
+| [ADR-0004](0004-cel-et-tables-de-decision.md) | CEL pour les expressions et tables de décision inspirées de DMN | Acceptée |
 | ADR-0005 | Packs juridictionnels datés | Décidée au plan, à rédiger |
 | ADR-0006 | Contrats bi-temporels et transactions immuables | Décidée au plan, à rédiger |
 | [ADR-0007](0007-multi-locataire-rls.md) | Multi-locataire par colonne et sécurité au niveau des lignes de PostgreSQL | Acceptée |

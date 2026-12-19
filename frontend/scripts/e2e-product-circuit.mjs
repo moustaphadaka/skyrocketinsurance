@@ -1,5 +1,7 @@
 // Parcours complet du circuit produit (§4.5) sur la pile locale réelle, dans Chromium : le concepteur
-// (dt) crée un produit, saisit une définition qui passe tous les contrôles et la soumet ; la direction
+// (dt) crée un produit, saisit une définition puis un modèle tarifaire (variable, table de décision,
+// étape de calcul, deux jeux de tests) qui passent tous les contrôles, vérifie le bilan des tests et
+// le simulateur, et soumet la version ; la direction
 // juridique (dj) vise ; l'assureur porteur (porteur) vise ; l'administration (adm) publie. Le catalogue
 // doit alors afficher le produit, et l'historique de la version lister chaque étape.
 //
@@ -76,7 +78,7 @@ async function act(page, title, status, fill = async () => {}) {
   await page.getByText(status, { exact: true }).waitFor();
 }
 
-/** Définition qui passe tous les contrôles : RC automobile obligatoire, incluse dans la formule TIERS. */
+/** Définition : RC automobile obligatoire, incluse dans la formule TIERS (les contrôles du tarif restent à satisfaire). */
 async function enterDefinition(page) {
   await page.getByRole('button', { name: 'Modifier la définition' }).click();
   const form = page.getByRole('form', { name: 'Définition du produit' });
@@ -100,6 +102,57 @@ async function enterDefinition(page) {
   await form.getByRole('combobox', { name: 'Tiers · Responsabilité civile' }).selectOption('INCLUDED');
   await form.getByRole('button', { name: 'Enregistrer' }).click();
   await page.getByRole('status').filter({ hasText: 'Définition enregistrée.' }).waitFor();
+}
+
+/** Jeu de test de la formule TIERS : puissance fiscale et prime RC attendue (égale au total). */
+async function enterTest(form, n, testCode, label, power, premium) {
+  await form.getByRole('button', { name: 'Ajouter un jeu de test' }).click();
+  const test = form.getByRole('group', { name: `Jeu de test ${n}`, exact: true });
+  await test.getByRole('textbox', { name: 'Code', exact: true }).fill(testCode);
+  await test.getByRole('textbox', { name: 'Libellé (français)' }).fill(label);
+  await test.getByRole('textbox', { name: 'Puissance fiscale', exact: true }).fill(power);
+  await test.getByRole('textbox', { name: 'Prime attendue — Responsabilité civile' }).fill(premium);
+  await test.getByRole('textbox', { name: 'Prime totale attendue' }).fill(premium);
+}
+
+/**
+ * Modèle tarifaire qui passe les contrôles PRICING et TESTS : variable puissanceFiscale, table RC_BASE
+ * ([1..8[ → 100000, >= 8 → 150000), prime RC lue dans la table, un test par ligne de la table.
+ */
+async function enterPricing(page) {
+  await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
+  await page.getByRole('button', { name: 'Modifier la tarification' }).click();
+  const form = page.getByRole('form', { name: 'Modèle tarifaire' });
+  await form.getByRole('button', { name: 'Ajouter une variable' }).click();
+  const variable = form.getByRole('group', { name: 'Variable 1', exact: true });
+  await variable.getByRole('textbox', { name: 'Code', exact: true }).fill('puissanceFiscale');
+  await variable.getByRole('textbox', { name: 'Libellé (français)' }).fill('Puissance fiscale');
+  await variable.getByRole('textbox', { name: 'Libellé (anglais)' }).fill('Fiscal horsepower');
+  await variable.getByRole('combobox', { name: 'Type', exact: true }).selectOption('NUMBER');
+  await variable.getByRole('textbox', { name: 'Minimum', exact: true }).fill('1');
+  await variable.getByRole('textbox', { name: 'Maximum', exact: true }).fill('50');
+
+  await form.getByRole('button', { name: 'Ajouter une table' }).click();
+  const table = form.getByRole('group', { name: 'Table 1', exact: true });
+  await table.getByRole('textbox', { name: 'Code', exact: true }).fill('RC_BASE');
+  await table.getByRole('textbox', { name: 'Libellé (français)' }).fill('Prime RC de base');
+  await table.getByRole('checkbox', { name: 'puissanceFiscale', exact: true }).check();
+  await table.getByRole('button', { name: 'Ajouter une ligne' }).click();
+  await table.getByRole('button', { name: 'Ajouter une ligne' }).click();
+  await table.getByRole('textbox', { name: 'Ligne 1, puissanceFiscale' }).fill('[1..8[');
+  await table.getByRole('textbox', { name: 'Ligne 1, Résultat' }).fill('100000');
+  await table.getByRole('textbox', { name: 'Ligne 2, puissanceFiscale' }).fill('>= 8');
+  await table.getByRole('textbox', { name: 'Ligne 2, Résultat' }).fill('150000');
+
+  const rc = form.getByRole('group', { name: 'Étapes : Responsabilité civile', exact: true });
+  await rc.getByRole('combobox', { name: 'Nouvelle étape' }).selectOption('TABLE');
+  await rc.getByRole('button', { name: 'Ajouter l’étape' }).click();
+  await rc.getByRole('group', { name: 'Étape 1 — Table', exact: true }).getByRole('combobox', { name: 'Table', exact: true }).selectOption('RC_BASE');
+
+  await enterTest(form, 1, 'TIERS_7CV', 'Tiers, 7 CV', '7', '100000');
+  await enterTest(form, 2, 'TIERS_10CV', 'Tiers, 10 CV', '10', '150000');
+  await form.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('status').filter({ hasText: 'Modèle tarifaire enregistré.' }).waitFor();
   await form.getByText('Tous les contrôles sont satisfaits.').waitFor();
 }
 
@@ -122,6 +175,26 @@ try {
   });
 
   await step('dt saisit une définition complète et l’enregistre', () => enterDefinition(page));
+
+  await step('dt saisit le modèle tarifaire et deux jeux de tests ; tous les contrôles passent', () => enterPricing(page));
+
+  await step('l’onglet Tests montre « 2 tests sur 2 réussis »', async () => {
+    await page.getByRole('tab', { name: 'Tests', exact: true }).click();
+    await page.getByRole('tabpanel', { name: 'Tests', exact: true }).getByText('2 tests sur 2 réussis').waitFor();
+  });
+
+  await step('le simulateur calcule 150 000 FG pour une puissance de 10', async () => {
+    await page.getByRole('tab', { name: 'Simulateur', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Simulateur', exact: true });
+    await panel.getByRole('textbox', { name: 'Puissance fiscale', exact: true }).fill('10');
+    await panel.getByRole('button', { name: 'Calculer' }).click();
+    const total = panel.getByRole('table', { name: 'Primes calculées' }).getByRole('row').filter({ hasText: 'Total' });
+    await total.waitFor();
+    const text = (await total.innerText()).replace(/[\u00a0\u202f]/g, ' ');
+    if (!/150 000\s*FG/.test(text)) {
+      throw new Error(`total inattendu : ${text}`);
+    }
+  });
 
   await step('dt soumet la version au juridique', () => act(page, 'Soumettre au juridique', 'Soumise'));
 
@@ -174,6 +247,7 @@ try {
     const actions = await panel.locator('tbody tr td:nth-child(2)').allInnerTexts();
     const expected = [
       'Produit créé',
+      'Définition modifiée',
       'Définition modifiée',
       'Soumise aux visas',
       'Visa juridique donné',
