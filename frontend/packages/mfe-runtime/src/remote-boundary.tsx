@@ -16,6 +16,7 @@ function translator(locale: Locale): TFunction {
 interface ErrorBoundaryProps {
   name: string;
   fallback: (retry: () => void) => ReactNode;
+  onRetry: (() => void) | undefined;
   children: ReactNode;
 }
 
@@ -30,22 +31,38 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, { failed: boolean }> {
     console.error(`Microfrontend « ${this.props.name} » en échec`, error, info.componentStack);
   }
 
-  private readonly retry = () => this.setState({ failed: false });
+  private readonly retry = () => {
+    this.props.onRetry?.();
+    this.setState({ failed: false });
+  };
 
   override render() {
     return this.state.failed ? this.props.fallback(this.retry) : this.props.children;
   }
 }
 
+export interface RemoteBoundaryProps {
+  /** Nom du module, affiché à l'utilisateur en cas d'échec. */
+  name: string;
+  locale?: Locale;
+  /**
+   * Appelé quand l'utilisateur réessaie, avant le nouveau rendu : le shell y recrée le chargement du
+   * distant (un composant React.lazy garde son échec en mémoire).
+   */
+  onRetry?: () => void;
+  children: ReactNode;
+}
+
 /**
  * Isole un microfrontend : pendant son chargement, un indicateur ; s'il échoue (distant injoignable,
  * erreur de rendu), un message localisé et un bouton pour réessayer, sans interrompre le shell.
  */
-export function RemoteBoundary({ name, locale = 'fr', children }: { name: string; locale?: Locale; children: ReactNode }) {
+export function RemoteBoundary({ name, locale = 'fr', onRetry, children }: RemoteBoundaryProps) {
   const t = translator(locale);
   return (
     <ErrorBoundary
       name={name}
+      onRetry={onRetry}
       fallback={(retry) => (
         <div role="alert" className="sr-remote-error">
           <strong>{t('common.moduleUnavailable')}</strong>

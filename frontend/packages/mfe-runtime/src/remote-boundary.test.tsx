@@ -66,4 +66,16 @@ describe('RemoteBoundary', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(screen.getByText('Module chargé')).toBeInTheDocument();
   });
+
+  it('prévient le shell quand l’utilisateur réessaie', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onRetry = vi.fn();
+    render(
+      <RemoteBoundary name="Usine à produits" onRetry={onRetry}>
+        <Explosive fail />
+      </RemoteBoundary>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
 });

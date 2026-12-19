@@ -1,2 +1,2 @@
 export type { MicrofrontendProps } from './props';
-export { RemoteBoundary } from './remote-boundary';
+export { RemoteBoundary, type RemoteBoundaryProps } from './remote-boundary';

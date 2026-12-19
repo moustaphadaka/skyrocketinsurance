@@ -1,3 +1,3 @@
-import { testConfig } from '../../vitest.shared';
+import { testConfig } from '../../vitest.shared.ts';
 
-export default testConfig({ dom: false });
+export default testConfig({ dom: true });

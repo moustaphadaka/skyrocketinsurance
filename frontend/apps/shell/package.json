@@ -1,0 +1,30 @@
+{
+  "name": "@skyrocket/shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shell du back-office : connexion, navigation selon le rôle, langue, thème, hôte des microfrontends.",
+  "type": "module",
+  "scripts": {
+    "dev": "rsbuild dev",
+    "build": "rsbuild build",
+    "preview": "rsbuild preview",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@module-federation/runtime": "2.9.7",
+    "@skyrocket/auth": "workspace:*",
+    "@skyrocket/design-system": "workspace:*",
+    "@skyrocket/i18n": "workspace:*",
+    "@skyrocket/mfe-runtime": "workspace:*",
+    "i18next": "27.2.15",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@module-federation/rsbuild-plugin": "2.9.7",
+    "@rsbuild/core": "2.3.10",
+    "@rsbuild/plugin-react": "2.1.1",
+    "oidc-client-ts": "3.5.0"
+  }
+}

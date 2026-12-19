@@ -1,0 +1,82 @@
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.shell-skip {
+  position: absolute;
+  left: -999px;
+}
+.shell-skip:focus {
+  left: var(--sr-space-4);
+  top: var(--sr-space-2);
+  background: var(--sr-color-surface);
+  padding: var(--sr-space-2);
+}
+
+.shell-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sr-space-6);
+  padding: var(--sr-space-3) var(--sr-space-6);
+  background: var(--sr-color-surface);
+  border-bottom: 3px solid var(--sr-color-primary);
+}
+
+.shell-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sr-space-2);
+  font-weight: 700;
+  font-size: var(--sr-font-size-lg);
+  color: var(--sr-color-primary);
+}
+
+.shell-nav {
+  display: flex;
+  gap: var(--sr-space-4);
+  flex: 1;
+}
+.shell-nav a {
+  color: var(--sr-color-text);
+  text-decoration: none;
+  padding: var(--sr-space-1) 0;
+  border-bottom: 2px solid transparent;
+}
+.shell-nav a.active {
+  color: var(--sr-color-primary);
+  border-bottom-color: var(--sr-color-primary);
+  font-weight: 600;
+}
+
+.shell-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sr-space-3);
+}
+
+.shell-user {
+  color: var(--sr-color-text-muted);
+  font-size: var(--sr-font-size-sm);
+}
+
+.shell-main {
+  flex: 1;
+  padding: var(--sr-space-6);
+}
+
+.sr-remote-error {
+  border: 1px solid var(--sr-color-danger);
+  background: var(--sr-color-danger-surface);
+  color: var(--sr-color-danger);
+  border-radius: var(--sr-radius-md);
+  padding: var(--sr-space-4);
+}

@@ -1,0 +1,19 @@
+.studio-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--sr-color-surface);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-md);
+  margin-bottom: var(--sr-space-4);
+}
+.studio-table th,
+.studio-table td {
+  text-align: left;
+  padding: var(--sr-space-2) var(--sr-space-3);
+  border-bottom: 1px solid var(--sr-color-border);
+}
+.studio-table th {
+  font-size: var(--sr-font-size-sm);
+  color: var(--sr-color-text-muted);
+  font-weight: 600;
+}

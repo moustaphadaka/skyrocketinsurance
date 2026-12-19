@@ -5,7 +5,8 @@
   "description": "Langues de l'interface (fr, en), traductions communes et formats (montants).",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./react": "./src/react.tsx"
   },
   "scripts": {
     "test": "vitest run",
@@ -13,5 +14,13 @@
   },
   "dependencies": {
     "i18next": "27.2.15"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

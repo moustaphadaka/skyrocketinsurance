@@ -1,0 +1,7 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["@testing-library/jest-dom/vitest", "@rsbuild/core/types"]
+  },
+  "include": ["src", "vitest.config.ts", "rsbuild.config.ts"]
+}

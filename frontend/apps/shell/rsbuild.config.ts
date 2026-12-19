@@ -1,0 +1,23 @@
+import { pluginModuleFederation } from '@module-federation/rsbuild-plugin';
+import { defineConfig } from '@rsbuild/core';
+import { pluginReact } from '@rsbuild/plugin-react';
+import { shared, shareStrategy } from '../../module-federation.shared.ts';
+
+const port = Number(process.env.PORT ?? 3000);
+const productStudioUrl = process.env.PUBLIC_PRODUCT_STUDIO_URL ?? 'http://localhost:3001';
+
+/** Shell du back-office : hôte Module Federation 2 des microfrontends. */
+export default defineConfig({
+  plugins: [
+    pluginReact(),
+    pluginModuleFederation({
+      name: 'shell',
+      remotes: { mfe_product_studio: `mfe_product_studio@${productStudioUrl}/mf-manifest.json` },
+      shared,
+      shareStrategy,
+      dts: false,
+    }),
+  ],
+  server: { port, strictPort: true, historyApiFallback: true },
+  html: { title: 'SkyRocket — Back-office' },
+});
