@@ -102,6 +102,28 @@ class ProductPricingApiTest extends IntegrationTest {
     }
 
     @Test
+    void une_formule_qui_cite_une_garantie_absente_reste_lisible_et_sa_simulation_echoue_en_422() throws Exception {
+        ObjectNode definition = autoTestDefinition();
+        Fixtures.planCoverages(definition, 0).addObject().put("coverageCode", "BRIS_DE_GLACE").put("inclusion", "INCLUDED");
+        draftWith(definition);
+
+        mvc.perform(get(TEST_VERSION).with(as("dt"))).andExpect(status().isOk());
+        mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checks[0].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[6].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[6].status").value("FAILED"));
+        mvc.perform(get(TEST_VERSION + "/test-results").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.outcomes[0].findings[0].pointer").value("/plans/0/coverages/2/coverageCode"));
+        simulate(TEST_VERSION, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("PRICING_FAILED"))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/plans/0/coverages/2/coverageCode"));
+    }
+
+    @Test
     void un_test_faux_donne_failed_avec_l_ecart_dans_la_langue_demandee() throws Exception {
         ObjectNode definition = autoTestDefinition();
         ((ObjectNode) definition.get("pricing").get("tests").get(0).get("expected").get("coverages")).put("RC", "125000");

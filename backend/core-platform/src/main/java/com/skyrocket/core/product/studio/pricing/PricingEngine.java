@@ -56,6 +56,7 @@ public final class PricingEngine {
                     violations,
                     List.of());
         }
+        requireComponents(compiled, definition, plan, coverages);
         List<CoveragePremium> premiums = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(currency.decimals());
         for (String coverage : coverages) {
@@ -80,6 +81,27 @@ public final class PricingEngine {
             return null;
         }
         return plan.get();
+    }
+
+    /**
+     * Une formule peut citer une garantie absente de la définition (constat du contrôle STRUCTURE, enregistré
+     * avec le brouillon) : elle n'a pas de composant tarifaire, et le calcul échoue au pointeur de la citation.
+     */
+    private static void requireComponents(
+            CompiledPricing compiled, ProductDefinition definition, Plan plan, List<String> coverages) {
+        for (String coverage : coverages) {
+            if (!compiled.steps().containsKey(coverage)) {
+                int planIndex = definition.plans().indexOf(plan);
+                int position = plan.coverages().stream().map(PlanCoverage::coverageCode).toList().indexOf(coverage);
+                throw new PricingFailure(
+                        "/plans/" + planIndex + "/coverages/" + position + "/coverageCode",
+                        LocalizedMessage.of(
+                                "La formule " + plan.code() + " cite la garantie " + coverage
+                                        + ", absente de la définition : corrigez le contrôle STRUCTURE.",
+                                "Plan " + plan.code() + " refers to coverage " + coverage
+                                        + ", which is not in the definition: fix the STRUCTURE check."));
+            }
+        }
     }
 
     /** Garanties tarifées, dans l'ordre de la formule : incluses, puis options demandées. */

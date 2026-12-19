@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.skyrocket.core.product.studio.Fixtures;
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
 import com.skyrocket.core.product.studio.definition.StepType;
@@ -178,5 +179,19 @@ class PricingEngineTest {
                 PricingFailure.class, () -> price(json, new PricingRequest("TIERS", List.of(), conakry())));
 
         assertThat(failure.pointer()).isEqualTo("/pricing");
+    }
+
+    @Test
+    void une_formule_qui_cite_une_garantie_absente_de_la_definition_echoue_avec_son_pointeur() {
+        ObjectNode json = autoParticulierWithPricing();
+        int position = Fixtures.planCoverages(json, 0).size();
+        Fixtures.planCoverages(json, 0).addObject().put("coverageCode", "BRIS_DE_GLACE").put("inclusion", "INCLUDED");
+
+        PricingFailure failure = catchThrowableOfType(
+                PricingFailure.class, () -> price(json, new PricingRequest("TIERS", List.of(), conakry())));
+
+        assertThat(failure.pointer()).isEqualTo("/plans/0/coverages/" + position + "/coverageCode");
+        assertThat(failure.message().in("fr")).contains("BRIS_DE_GLACE");
+        assertThat(failure.message().in("en")).contains("BRIS_DE_GLACE");
     }
 }
