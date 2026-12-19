@@ -61,6 +61,7 @@ public class ProblemFactory {
             HttpServletRequest request) {
         return ResponseEntity.status(code.status())
                 .headers(headers)
+                .header(HttpHeaders.CONTENT_LANGUAGE, Languages.resolve(request))
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(body(code, detail, violations, remediation, request));
     }
@@ -72,6 +73,7 @@ public class ProblemFactory {
         response.setStatus(error.code().status());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
+        response.setHeader(HttpHeaders.CONTENT_LANGUAGE, Languages.resolve(request));
         json.writeValue(response.getOutputStream(), body);
     }
 }

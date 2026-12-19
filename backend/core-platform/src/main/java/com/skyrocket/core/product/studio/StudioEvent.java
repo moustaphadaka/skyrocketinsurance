@@ -1,5 +1,6 @@
 package com.skyrocket.core.product.studio;
 
+import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -10,7 +11,17 @@ import java.util.Locale;
 enum StudioEvent {
     PRODUCT_CREATED("product.created"),
     VERSION_CREATED("product.version.created"),
-    DEFINITION_UPDATED("product.version.definition_updated");
+    DEFINITION_UPDATED("product.version.definition_updated"),
+    VERSION_SUBMIT("product.version.submit"),
+    VERSION_REQUEST_LEGAL_CHANGES("product.version.request_legal_changes"),
+    VERSION_APPROVE_LEGAL("product.version.approve_legal"),
+    VERSION_REJECT("product.version.reject"),
+    VERSION_APPROVE_CARRIER("product.version.approve_carrier"),
+    VERSION_REQUEST_CARRIER_CHANGES("product.version.request_carrier_changes"),
+    VERSION_PUBLISH("product.version.publish"),
+    VERSION_SUSPEND("product.version.suspend"),
+    VERSION_REACTIVATE("product.version.reactivate"),
+    VERSION_RETIRE("product.version.retire");
 
     static final String OBJECT_TYPE = "PRODUCT_VERSION";
 
@@ -18,6 +29,11 @@ enum StudioEvent {
 
     StudioEvent(String auditAction) {
         this.auditAction = auditAction;
+    }
+
+    /** Fait journalisé par une transition : {@code VERSION_<ACTION>}. */
+    static StudioEvent of(StudioAction transition) {
+        return valueOf("VERSION_" + transition.name());
     }
 
     String auditAction() {

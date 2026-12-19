@@ -72,6 +72,33 @@ paths:
               example: { id: 0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11 }
         '422':
           $ref: '#/components/responses/Problem'
+  /api/v1/quotes/{id}/reactivate:
+    post:
+      operationId: reactivateQuote
+      summary: Réactiver un devis suspendu
+      description: >-
+        Remet en vigueur un devis suspendu, sans en changer le contenu ni la date de validité. Exige
+        l'ETag du devis lu dans If-Match.
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identifiant du devis.
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Clé d'idempotence de la requête.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Devis réactivé.
+          content:
+            application/json:
+              schema: { type: object }
+              example: { id: 0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11, status: ACTIVE }
 components:
   responses:
     Problem:

@@ -20,6 +20,7 @@
 - `POST /api/v1/product-studio/products`, `POST /api/v1/product-studio/products/{code}/versions` : créer un produit (version 1.0 en brouillon) ou une nouvelle version.
 - `GET|PUT /api/v1/product-studio/products/{code}/versions/{version}[/definition]` : lire une version, remplacer la définition d'un brouillon (`If-Match` obligatoire).
 - `GET …/versions/{version}/checks`, `…/allowed-actions`, `…/history` : contrôles automatiques, pourquoi une action est permise ou non, historique (journal d'audit).
+- `POST …/versions/{version}/submit`, `legal-review/{approve|request-changes|reject}`, `carrier-review/{approve|request-changes}`, `publish`, `suspend`, `reactivate`, `retire` : circuit de validation DT → DJ → assureur porteur → Administration (`If-Match` et `Idempotency-Key` obligatoires). Suivez les `_templates` de la version : une action absente n'est pas permise.
 
 ## Règles à connaître
 

@@ -14,6 +14,7 @@ import com.skyrocket.core.product.studio.StudioRepository.VersionRow;
 import com.skyrocket.core.product.studio.checks.CheckResult;
 import com.skyrocket.core.product.studio.lifecycle.ActionTemplates;
 import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
+import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import com.skyrocket.core.product.studio.lifecycle.VersionStatus;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
@@ -164,6 +165,105 @@ class ProductStudioController {
                 CursorPage.of(entries, page, entry -> Long.toString(entry.sequence()), request);
         return new CursorPage<>(
                 fetched.items().stream().map(HistoryEntry::of).toList(), fetched.nextCursor(), fetched._links());
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/submit", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> submitProductVersion(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.SUBMIT, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/legal-review/request-changes", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> requestLegalChanges(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.REQUEST_LEGAL_CHANGES, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/legal-review/approve", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> approveLegalReview(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.APPROVE_LEGAL, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/legal-review/reject", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> rejectProductVersion(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.REJECT, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/carrier-review/approve", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> approveCarrierReview(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.APPROVE_CARRIER, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/carrier-review/request-changes", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> requestCarrierChanges(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.REQUEST_CARRIER_CHANGES, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/publish", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> publishProductVersion(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.PUBLISH, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/suspend", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> suspendProductVersion(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.SUSPEND, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/reactivate", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> reactivateProductVersion(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.REACTIVATE, body, request);
+    }
+
+    @PostMapping(path = StudioLinks.VERSION + "/retire", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> retireProductVersion(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody(required = false) ActionInput body,
+            HttpServletRequest request) {
+        return transition(code, version, StudioAction.RETIRE, body, request);
+    }
+
+    private ResponseEntity<StudioVersion> transition(
+            String code, String version, StudioAction action, ActionInput body, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        String self = StudioLinks.version(code, version);
+        StudioSnapshot moved = studio.transition(
+                actor, code, version, action, body, current -> EntityTags.requireMatch(request, current, self));
+        return versionResponse(moved, actor, Languages.resolve(request));
     }
 
     private static Set<VersionStatus> statuses(List<String> values) {

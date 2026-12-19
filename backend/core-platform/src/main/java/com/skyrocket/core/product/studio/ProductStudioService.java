@@ -31,6 +31,8 @@ import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
 import com.skyrocket.kernel.error.Remediation;
 import com.skyrocket.kernel.money.CurrencyCode;
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +61,7 @@ class ProductStudioService {
     private final StudioRepository repository;
     private final AuditTrail audit;
     private final ObjectMapper json;
+    private final Clock clock = Clock.systemUTC();
 
     ProductStudioService(StudioRepository repository, AuditTrail audit, ObjectMapper json) {
         this.repository = repository;
@@ -186,6 +189,80 @@ class ProductStudioService {
         record(StudioEvent.DEFINITION_UPDATED, current.row().id(), current.row().label(), actor,
                 Map.of("fingerprint", DefinitionFingerprint.of(code, number, normalized)));
         return snapshot(find(tenant, code, number));
+    }
+
+    /**
+     * Fait passer une version à l'étape suivante du circuit. La politique décide d'abord ; puis
+     * {@code precondition} vérifie l'ETag, puis le corps est validé ; la mise à jour ne passe que si la
+     * version n'a pas changé depuis la lecture (sinon 412). Journalisé dans la même transaction.
+     */
+    @Transactional
+    StudioSnapshot transition(
+            Actor actor, String code, String number, StudioAction action, ActionInput input, LongConsumer precondition) {
+        actor.requireAnyRole(READERS);
+        UUID tenant = TenantContext.require();
+        StudioSnapshot current = snapshot(find(tenant, code, number));
+        Decision decision = LifecyclePolicy.decide(action, current.state(), actor);
+        if (!decision.allowed()) {
+            throw decision.reason() == ErrorCode.PRODUCT_CHECKS_FAILED
+                    ? checksFailed(decision, current)
+                    : new BusinessException(decision.reason(), decision.explanation());
+        }
+        precondition.accept(current.row().version());
+        ActionInput body = input == null ? ActionInput.EMPTY : input;
+        requireValid(body.violations(action, LocalDate.now(clock)));
+
+        VersionStatus target = LifecyclePolicy.target(action);
+        LocalDate commercialStart = action == StudioAction.PUBLISH ? body.commercialStartDate() : null;
+        StudioRepository.Transition change = new StudioRepository.Transition(
+                action, target, current.currentFingerprint(), actor.subject(), actor.username(), commercialStart);
+        if (!repository.transition(tenant, current.row().id(), current.row().version(), change)) {
+            precondition.accept(find(tenant, code, number).version());
+        }
+        if (action == StudioAction.PUBLISH) {
+            repository.renameProductAfter(tenant, current.row().id());
+        }
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("from", current.row().status().name());
+        details.put("to", target.name());
+        details.put("fingerprint", current.currentFingerprint());
+        putIfPresent(details, "comment", body.comment(), action);
+        putIfPresent(details, "reason", body.reason(), action);
+        if (commercialStart != null) {
+            details.put("commercialStart", commercialStart.toString());
+        }
+        record(StudioEvent.of(action), current.row().id(), current.row().label(), actor, details);
+        return snapshot(find(tenant, code, number));
+    }
+
+    /** Ne journalise que le texte attendu par l'action (commentaire ou motif). */
+    private static void putIfPresent(Map<String, Object> details, String field, String value, StudioAction action) {
+        boolean expected = switch (action) {
+            case REQUEST_LEGAL_CHANGES, REQUEST_CARRIER_CHANGES, APPROVE_LEGAL, APPROVE_CARRIER -> field.equals("comment");
+            case REJECT, SUSPEND, RETIRE -> field.equals("reason");
+            default -> false;
+        };
+        if (expected && value != null && !value.isBlank()) {
+            details.put(field, value);
+        }
+    }
+
+    /** Refus de soumission : un champ en cause par constat, et la piste vers les contrôles. */
+    private static BusinessException checksFailed(Decision decision, StudioSnapshot current) {
+        List<FieldViolation> violations = current.checks().stream()
+                .filter(check -> check.status() == CheckStatus.FAILED)
+                .flatMap(check -> check.findings().stream()
+                        .map(finding -> new FieldViolation(finding.pointer(), check.code(), finding.message())))
+                .toList();
+        return new BusinessException(
+                decision.reason(),
+                decision.explanation(),
+                violations,
+                List.of(new Remediation(
+                        "getProductVersionChecks",
+                        LocalizedMessage.of("Lire les contrôles en échec.", "Read the failing checks."),
+                        "GET",
+                        StudioLinks.version(current.row().code(), current.row().number()) + "/checks")));
     }
 
     private StudioSnapshot snapshot(VersionRow row) {

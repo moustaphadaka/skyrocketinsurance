@@ -1,6 +1,7 @@
 package com.skyrocket.core.product.studio;
 
 import com.skyrocket.core.product.LocalizedText;
+import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import com.skyrocket.core.product.studio.lifecycle.VersionStatus;
 import com.skyrocket.kernel.money.CurrencyCode;
 import java.sql.ResultSet;
@@ -8,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -182,6 +184,64 @@ class StudioRepository {
                 .update() == 1;
     }
 
+    /**
+     * Applique une transition si la version n'a pas changé depuis la lecture : nouveau statut et effets
+     * propres à l'action (empreinte figée, visa, effacement des visas, dates de publication). Renvoie faux
+     * si une autre écriture est passée entre-temps.
+     */
+    boolean transition(UUID tenant, UUID versionId, long expectedVersion, Transition transition) {
+        List<String> sets = new ArrayList<>(List.of("status = :target", "status_changed_at = now()", "version = version + 1"));
+        switch (transition.action()) {
+            case SUBMIT -> sets.addAll(List.of("fingerprint = :fingerprint", "submitted_by = :subject"));
+            case APPROVE_LEGAL -> sets.addAll(List.of(
+                    "legal_approved_by = :subject",
+                    "legal_approved_by_name = :name",
+                    "legal_approved_at = now()",
+                    "legal_fingerprint = :fingerprint"));
+            case APPROVE_CARRIER -> sets.addAll(List.of(
+                    "carrier_approved_by = :subject",
+                    "carrier_approved_by_name = :name",
+                    "carrier_approved_at = now()",
+                    "carrier_fingerprint = :fingerprint"));
+            case REQUEST_LEGAL_CHANGES, REQUEST_CARRIER_CHANGES -> sets.addAll(List.of(
+                    "legal_approved_by = null",
+                    "legal_approved_by_name = null",
+                    "legal_approved_at = null",
+                    "legal_fingerprint = null",
+                    "carrier_approved_by = null",
+                    "carrier_approved_by_name = null",
+                    "carrier_approved_at = null",
+                    "carrier_fingerprint = null"));
+            case PUBLISH -> sets.addAll(List.of("commercial_start = :commercialStart", "published_at = now()"));
+            default -> {}
+        }
+        return jdbc.sql("update product.product_version set " + String.join(", ", sets)
+                        + " where tenant_id = :tenant and id = :id and version = :expected")
+                .param("tenant", tenant)
+                .param("id", versionId)
+                .param("expected", expectedVersion)
+                .param("target", transition.target().name())
+                .param("fingerprint", transition.fingerprint())
+                .param("subject", transition.subject())
+                .param("name", transition.name())
+                .param("commercialStart", transition.commercialStart())
+                .update() == 1;
+    }
+
+    /** Le nom du produit, lu par le catalogue, devient celui de la version publiée. */
+    void renameProductAfter(UUID tenant, UUID versionId) {
+        jdbc.sql(
+                        """
+                        update product.product p set name = v.definition -> 'name'
+                        from product.product_version v
+                        where v.tenant_id = :tenant and v.id = :id and p.id = v.product_id
+                          and v.definition -> 'name' ->> 'fr' is not null
+                        """)
+                .param("tenant", tenant)
+                .param("id", versionId)
+                .update();
+    }
+
     private static VersionRow versionRow(ResultSet rs) throws SQLException {
         return new VersionRow(
                 rs.getObject("id", UUID.class),
@@ -240,6 +300,18 @@ class StudioRepository {
             return new Position(key.substring(0, space), number.major(), number.minor());
         }
     }
+
+    /**
+     * Transition à appliquer : action, statut d'arrivée, empreinte courante, auteur (sujet et nom), date de
+     * début de commercialisation pour une publication.
+     */
+    record Transition(
+            StudioAction action,
+            VersionStatus target,
+            String fingerprint,
+            String subject,
+            String name,
+            LocalDate commercialStart) {}
 
     record NewProduct(
             String code,

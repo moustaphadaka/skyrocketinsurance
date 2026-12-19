@@ -463,6 +463,559 @@ paths:
           $ref: '#/components/responses/StudioForbidden'
         '404':
           $ref: '#/components/responses/StudioNotFound'
+  /api/v1/product-studio/products/{code}/versions/{version}/submit:
+    post:
+      operationId: submitProductVersion
+      summary: Soumettre une version au juridique
+      description: >-
+        Soumet à la Direction Juridique une version en brouillon (DRAFT) ou à corriger
+        (CHANGES_REQUESTED) dont tous les contrôles automatiques réussissent ; sinon 422
+        PRODUCT_CHECKS_FAILED avec un champ en cause par constat et la piste getProductVersionChecks.
+        Fige l'empreinte de la définition (fingerprint), à laquelle les visas seront rattachés. Réservé
+        aux rôles PRODUCT_DESIGNER et TENANT_ADMIN. Statut d'arrivée : SUBMITTED.
+      tags: [product-studio]
+      x-agent-risk: critical
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Transition effectuée ; statut SUBMITTED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioChecksFailed'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/legal-review/request-changes:
+    post:
+      operationId: requestLegalChanges
+      summary: Demander des corrections juridiques
+      description: >-
+        La Direction Juridique (LEGAL_REVIEWER) renvoie une version soumise (SUBMITTED) à la conception,
+        avec un commentaire obligatoire qui dit quoi corriger. Les visas déjà donnés sont effacés.
+        Statut d'arrivée : CHANGES_REQUESTED ; la conception modifie la définition puis soumet de
+        nouveau.
+      tags: [product-studio]
+      x-agent-risk: high
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangesRequest'
+            example:
+              comment: 'Préciser la franchise du vol : minimum en GNF.'
+      responses:
+        '200':
+          description: Transition effectuée ; statut CHANGES_REQUESTED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/legal-review/approve:
+    post:
+      operationId: approveLegalReview
+      summary: Donner le visa juridique
+      description: >-
+        La Direction Juridique (LEGAL_REVIEWER) vise une version soumise (SUBMITTED) : le visa
+        enregistre son auteur, sa date et l'empreinte exacte de la définition visée. Refusé à l'auteur
+        et au soumissionnaire de la version (403 SEPARATION_OF_DUTIES). Statut d'arrivée :
+        LEGALLY_APPROVED.
+      tags: [product-studio]
+      x-agent-risk: critical
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequest'
+            example:
+              comment: Conforme au Code CIMA.
+      responses:
+        '200':
+          description: Transition effectuée ; statut LEGALLY_APPROVED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/legal-review/reject:
+    post:
+      operationId: rejectProductVersion
+      summary: Rejeter une version
+      description: >-
+        La Direction Juridique (LEGAL_REVIEWER) rejette définitivement une version soumise (SUBMITTED),
+        avec un motif obligatoire. Une version rejetée n'offre plus aucune action ; la conception
+        reprend dans une nouvelle version (createProductVersion). Statut d'arrivée : REJECTED.
+      tags: [product-studio]
+      x-agent-risk: high
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+            example:
+              reason: Produit remplacé par la gamme 2029.
+      responses:
+        '200':
+          description: Transition effectuée ; statut REJECTED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/carrier-review/approve:
+    post:
+      operationId: approveCarrierReview
+      summary: Donner le visa de l'assureur porteur
+      description: >-
+        L'assureur porteur (RISK_CARRIER) vise une version visée par le juridique (LEGALLY_APPROVED)
+        d'un produit porté par un tiers : le visa enregistre son auteur, sa date et l'empreinte visée.
+        Refusé à l'auteur, au soumissionnaire et à l'auteur du visa juridique ; sans assureur tiers, 409
+        INVALID_STATE_TRANSITION. Statut d'arrivée : CARRIER_APPROVED.
+      tags: [product-studio]
+      x-agent-risk: critical
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequest'
+            example:
+              comment: Conforme au Code CIMA.
+      responses:
+        '200':
+          description: Transition effectuée ; statut CARRIER_APPROVED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/carrier-review/request-changes:
+    post:
+      operationId: requestCarrierChanges
+      summary: Demander des corrections pour l'assureur porteur
+      description: >-
+        L'assureur porteur (RISK_CARRIER) renvoie à la conception une version visée par le juridique
+        (LEGALLY_APPROVED), avec un commentaire obligatoire. Les visas déjà donnés, juridique compris,
+        sont effacés : la version repassera par le juridique. Statut d'arrivée : CHANGES_REQUESTED.
+      tags: [product-studio]
+      x-agent-risk: high
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangesRequest'
+            example:
+              comment: 'Préciser la franchise du vol : minimum en GNF.'
+      responses:
+        '200':
+          description: Transition effectuée ; statut CHANGES_REQUESTED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/publish:
+    post:
+      operationId: publishProductVersion
+      summary: Publier une version au catalogue
+      description: >-
+        L'Administration (TENANT_ADMIN) publie une version visée par l'assureur porteur
+        (CARRIER_APPROVED), ou par le juridique (LEGALLY_APPROVED) si le produit n'a pas d'assureur
+        tiers, à une date de début de commercialisation qui n'est pas passée. L'empreinte courante doit
+        égaler celle des visas (sinon 409 APPROVAL_FINGERPRINT_MISMATCH) ; publication refusée aux
+        auteurs des visas. La version entre au catalogue et le nom du produit devient celui de la
+        version. Interdite aux agents IA au P0 : un humain habilité publie. Statut d'arrivée :
+        PUBLISHED.
+      tags: [product-studio]
+      x-agent-risk: critical
+      x-agent-requires-approval: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishRequest'
+            example:
+              commercialStart: '2027-09-01'
+      responses:
+        '200':
+          description: Transition effectuée ; statut PUBLISHED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/suspend:
+    post:
+      operationId: suspendProductVersion
+      summary: Suspendre une version publiée
+      description: >-
+        L'Administration (TENANT_ADMIN) suspend une version publiée (PUBLISHED), avec un motif
+        obligatoire : elle quitte le catalogue et n'accepte plus de nouveaux devis ; les contrats en
+        cours ne changent pas. Réversible avec reactivateProductVersion. Statut d'arrivée : SUSPENDED.
+      tags: [product-studio]
+      x-agent-risk: high
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+            example:
+              reason: Produit remplacé par la gamme 2029.
+      responses:
+        '200':
+          description: Transition effectuée ; statut SUSPENDED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/reactivate:
+    post:
+      operationId: reactivateProductVersion
+      summary: Réactiver une version suspendue
+      description: >-
+        L'Administration (TENANT_ADMIN) remet au catalogue une version suspendue (SUSPENDED), sans en
+        changer la définition ni la date de commercialisation. Statut d'arrivée : PUBLISHED.
+      tags: [product-studio]
+      x-agent-risk: high
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Transition effectuée ; statut PUBLISHED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/retire:
+    post:
+      operationId: retireProductVersion
+      summary: Retirer une version
+      description: >-
+        L'Administration (TENANT_ADMIN) retire définitivement une version publiée ou suspendue, avec un
+        motif obligatoire : elle quitte le catalogue et ne sert plus qu'aux contrats en cours. Statut
+        d'arrivée : RETIRED.
+      tags: [product-studio]
+      x-agent-risk: critical
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+            example:
+              reason: Produit remplacé par la gamme 2029.
+      responses:
+        '200':
+          description: Transition effectuée ; statut RETIRED et nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
 components:
   securitySchemes:
     bearerAuth:
@@ -735,6 +1288,33 @@ components:
             retryable: false
             errors: []
             remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioChecksFailed:
+      description: >-
+        Contrôles automatiques en échec (PRODUCT_CHECKS_FAILED) : un champ en cause par constat, et la piste
+        vers getProductVersionChecks ; ou clé d'idempotence déjà employée pour une requête différente
+        (IDEMPOTENCY_KEY_REUSED).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/product-checks-failed
+            title: Contrôles en échec
+            status: 422
+            detail: 'Des contrôles automatiques sont en échec : corrigez la définition avant de la soumettre.'
+            instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/submit
+            code: PRODUCT_CHECKS_FAILED
+            retryable: false
+            errors:
+              - pointer: /coverages
+                code: STRUCTURE
+                message: Le produit doit avoir au moins une garantie.
+            remediation:
+              - action: getProductVersionChecks
+                description: Lire les contrôles en échec.
+                method: GET
+                href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/checks
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     StudioPreconditionFailed:
       description: La version a changé depuis la lecture (If-Match périmé).
@@ -1145,6 +1725,39 @@ components:
         kind:
           type: string
           enum: [MAJOR, MINOR]
+    ChangesRequest:
+      type: object
+      description: Demande de corrections.
+      required: [comment]
+      properties:
+        comment:
+          type: string
+          maxLength: 2000
+          description: Ce qu'il faut corriger, lu par la conception.
+    ApprovalRequest:
+      type: object
+      description: Visa, avec un commentaire facultatif.
+      properties:
+        comment:
+          type: string
+          maxLength: 2000
+    ReasonRequest:
+      type: object
+      description: Rejet, suspension ou retrait.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          maxLength: 2000
+          description: Motif, inscrit au journal d'audit.
+    PublishRequest:
+      type: object
+      required: [commercialStart]
+      properties:
+        commercialStart:
+          type: string
+          format: date
+          description: Date de début de commercialisation (au plus tôt la date du jour, UTC).
     ChecksReport:
       type: object
       required: [passed, checks]
