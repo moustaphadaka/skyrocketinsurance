@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decimalDifference, formatRate } from './labels';
+import { decimalDifference, formatRate, formatSignedRate } from './labels';
 
 describe('decimalDifference', () => {
   it('soustrait deux montants entiers et garde le signe', () => {
@@ -31,5 +31,13 @@ describe('formatRate', () => {
   it('écrit un taux décimal en pourcentage anglais', () => {
     expect(formatRate('0.1', 'en')).toBe('10%');
     expect(formatRate('0.025', 'en')).toBe('2.5%');
+  });
+});
+
+describe('formatSignedRate', () => {
+  it('écrit un écart relatif en pourcentage signé', () => {
+    expect(formatSignedRate('0.0889', 'fr').replace(/[\u00a0\u202f]/g, ' ')).toBe('+8,89 %');
+    expect(formatSignedRate('-0.025', 'en')).toBe('-2.5%');
+    expect(formatSignedRate('0.0000', 'fr').replace(/[\u00a0\u202f]/g, ' ')).toBe('0 %');
   });
 });
