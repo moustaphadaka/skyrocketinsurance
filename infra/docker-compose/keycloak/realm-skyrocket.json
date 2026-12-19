@@ -163,6 +163,29 @@
       ]
     },
     {
+      "username": "porteur",
+      "enabled": true,
+      "firstName": "Paul",
+      "lastName": "Porteur",
+      "email": "porteur@skyrocket.example",
+      "emailVerified": true,
+      "attributes": {
+        "tenant_id": [
+          "0193f6d0-0000-7000-8000-000000000001"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "skyrocket",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "RISK_CARRIER"
+      ]
+    },
+    {
       "username": "adm",
       "enabled": true,
       "firstName": "Aminata",

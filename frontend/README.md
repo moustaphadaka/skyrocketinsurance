@@ -6,8 +6,8 @@ pnpm piloté par Nx.
 | Dossier | Contenu |
 |---|---|
 | `apps/shell` | Hôte Module Federation (port 3000) : connexion OIDC, navigation selon le rôle, langue, thème, chargement des microfrontends |
-| `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; pour l'instant le catalogue publié (`/produits/catalogue`) |
-| `packages/api-client` | Types générés depuis `contracts/openapi`, client `fetch`, erreurs RFC 9457 |
+| `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; catalogue publié (`/produits/catalogue`) et atelier (`/produits/atelier`) : création de produit, éditeur de définition, contrôles, circuit de visas en HAL-FORMS, historique |
+| `packages/api-client` | Types générés depuis `contracts/openapi`, client `fetch`, erreurs RFC 9457, exécution des gabarits HAL-FORMS (`If-Match`, `Idempotency-Key`) ; fixtures de test sous `@skyrocket/api-client/testing` |
 | `packages/auth` | Session OIDC (oidc-client-ts, code + PKCE), rôles métier |
 | `packages/design-system` | Variables CSS, thème par locataire, composants (`Button`, `MoneyText`, `StatusBadge`…) |
 | `packages/i18n` | Français et anglais, formats des montants et des dates, adaptateur React (`@skyrocket/i18n/react`) |
@@ -26,8 +26,8 @@ pnpm install
 
 ## Développer
 
-Backend et Keycloak locaux : voir [infra/docker-compose](../infra/docker-compose/README.md) (utilisateur `dt`,
-mot de passe `skyrocket`, pour l'usine à produits).
+Backend et Keycloak locaux : voir [infra/docker-compose](../infra/docker-compose/README.md) (utilisateurs `dt`,
+`dj`, `porteur` et `adm`, mot de passe `skyrocket`, pour l'usine à produits).
 
 ```bash
 pnpm --filter @skyrocket/mfe-product-studio dev
@@ -76,3 +76,14 @@ pnpm check:recovery
 
 Panne d'un microfrontend : « Module indisponible » sans perdre la navigation, puis « Réessayer » remonte le module
 une fois le distant revenu.
+
+```bash
+pnpm e2e:circuit
+```
+
+Circuit produit de bout en bout sur la pile locale réelle (PostgreSQL et Keycloak de `infra/docker-compose`,
+backend en profil `dev` sur le port 8080, builds de production) : `dt` crée un produit `E2E-<horodatage>`, saisit
+une définition qui passe tous les contrôles et la soumet ; `dj` donne le visa juridique ; `porteur` le visa de
+l'assureur porteur ; `adm` publie. Le catalogue doit afficher le produit et l'historique chaque étape. Le script
+sert lui-même le shell (port 3000) et l'usine à produits (port 3001), sauf si `E2E_SHELL_URL` désigne un shell
+déjà servi ; une ligne ✔ ou ✘ par étape, code de sortie non nul en cas d'échec.

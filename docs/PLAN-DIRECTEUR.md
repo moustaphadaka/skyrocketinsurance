@@ -6,10 +6,10 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 
 | Élément | Valeur |
 |---|---|
-| Version | 0.4 — build Maven (ADR-0023) et premières ADR |
+| Version | 0.5 — incrément 1A : circuit de validation des produits (ADR-0010, ADR-0024) |
 | Date | 19 décembre 2026 |
 | Statut | **Phase 0 engagée : squelette technique de la plateforme (§15.2)** |
-| Branche de travail | `claude/peaceful-hypatia-xu5w9m` |
+| Branche de travail | `claude/great-galileo-973gw4` |
 | Version en ligne | [moustaphadaka.github.io/skyrocketinsurance](https://moustaphadaka.github.io/skyrocketinsurance/) |
 
 **Légende**
@@ -2416,6 +2416,7 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | ADR-0021 | Internationalisation français-anglais des écrans, des notifications et des documents |
 | ADR-0022 | Logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA (comptabilité, ERP, CRM), Alfresco Community (GED) |
 | ADR-0023 | Maven pour le build du backend (remplace Gradle) |
+| ADR-0024 | Journal d'audit chaîné par locataire |
 
 Les ADR rédigées sont dans `docs/adr/` (index et modèle).
 
@@ -2522,7 +2523,8 @@ Les points réglementaires et de marché de ce plan ont été recherchés dans l
 | 0.2 | 18 décembre 2026 | Intégration des 22 décisions de la direction (§17.1) : distribution déléguée pour un assureur porteur et offre SaaS multi-assureurs, hébergement local avec réplication dans le cloud, IA hors du pays autorisée, produits entièrement nouveaux sans reprise de portefeuille, attestations, comptes marchands et mandats d'encaissement, espace client et souscription en ligne, français et anglais, moyens de paiement, délais de service, arrondi en GNF ; P0 livré en deux lots ; nouveaux risques ; points à préciser (§17.2) |
 | 0.3 | 18 décembre 2026 | Confirmations de la direction : corporel (gestion simple et calculateur au lot 1, règles du Code CIMA au P1), canal direct (espace client au lot 1, souscription en ligne au lot 2, WhatsApp conversationnel au P1), cinquième équipe « Canaux et intégrations » (tout le P0 au lot 1 sauf la souscription en ligne ; Sénégal et Côte d'Ivoire vers fin février 2028) ; logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA, Alfresco Community (§8.10, ADR-0022) ; nouveau risque ; points à préciser mis à jour (§17.2) |
 | 0.4 | 19 décembre 2026 | Début de la phase 0 : build du backend avec Maven au lieu de Gradle (§8.4, §14, ADR-0023) ; routage des microfrontends précisé (§8.5, ADR-0014) ; premières ADR rédigées dans `docs/adr/` (0001, 0002, 0007, 0008, 0009, 0014, 0021, 0023) |
+| 0.5 | 19 décembre 2026 | Phase 1, incrément A : définition d'une version de produit et circuit de validation DT → DJ → assureur porteur → Administration (§4.4, §4.5), actions HAL-FORMS, `Idempotency-Key` et `ETag`/`If-Match` (ADR-0010), journal d'audit chaîné par locataire (§8.6, nouvel ADR-0024), écrans de l'atelier du Product Studio ; parcours de bout en bout vérifié en intégration continue |
 
 ---
 
-*Fin du plan directeur — version 0.4. Phase 0 engagée ; elle tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*
+*Fin du plan directeur — version 0.5. Phase 0 engagée ; elle tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*
