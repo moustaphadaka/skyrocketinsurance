@@ -1827,11 +1827,17 @@ components:
                 format: date-time
               action:
                 type: string
-                description: PRODUCT_CREATED, VERSION_CREATED, DEFINITION_UPDATED, SUBMITTED…
+                description: >-
+                  PRODUCT_CREATED, VERSION_CREATED, DEFINITION_UPDATED ou VERSION_ suivi de l'action
+                  (VERSION_SUBMIT, VERSION_APPROVE_LEGAL…).
               actorName:
                 type: string
               details:
                 type: object
+                additionalProperties: true
+                description: >-
+                  Détails du fait : statuts de départ et d'arrivée (from, to), empreinte, commentaire ou
+                  motif, date de commercialisation.
         nextCursor:
           type: [string, 'null']
         _links:

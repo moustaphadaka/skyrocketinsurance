@@ -4,6 +4,7 @@ import type { Locale } from '@skyrocket/i18n';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useApi } from '../api';
+import { formatDate } from '../studio/labels';
 
 const PAGE_SIZE = 50;
 
@@ -12,11 +13,6 @@ const STATUS_TONE: Record<CatalogVersionStatus, StatusTone> = {
   SUSPENDED: 'warning',
   RETIRED: 'neutral',
 };
-
-/** Date du calendrier (AAAA-MM-JJ) écrite sans conversion de fuseau horaire. */
-function formatDate(isoDate: string, locale: Locale): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${isoDate}T00:00:00Z`));
-}
 
 /** Catalogue des produits publiés du locataire (§4.4) : point de départ de la souscription. */
 export function CatalogPage({ locale }: { locale: Locale }) {

@@ -1,5 +1,6 @@
 import type { components as catalog } from './generated/catalog';
 import type { components as platform } from './generated/platform';
+import type { components as studio } from './generated/product-studio';
 
 export type Problem = catalog['schemas']['Problem'];
 export type Link = catalog['schemas']['Link'];
@@ -9,6 +10,34 @@ export type CatalogProductVersion = catalog['schemas']['CatalogProductVersion'];
 export type CatalogVersionStatus = catalog['schemas']['CatalogVersionStatus'];
 export type GlossaryTerm = platform['schemas']['GlossaryTerm'];
 export type GlossaryTermPage = platform['schemas']['GlossaryTermPage'];
+
+export type ProductVersionStatus = studio['schemas']['ProductVersionStatus'];
+export type Currency = studio['schemas']['Currency'];
+export type LocalizedText = studio['schemas']['LocalizedText'];
+export type Money = studio['schemas']['Money'];
+export type Limit = studio['schemas']['Limit'];
+export type Deductible = studio['schemas']['Deductible'];
+export type Coverage = studio['schemas']['Coverage'];
+export type Plan = studio['schemas']['Plan'];
+export type ProductDefinition = studio['schemas']['ProductDefinition'];
+export type HalFormsTemplate = studio['schemas']['HalFormsTemplate'];
+export type HalFormsProperty = HalFormsTemplate['properties'][number];
+export type Templates = studio['schemas']['Templates'];
+export type StudioVersion = studio['schemas']['StudioVersion'];
+export type StudioVersionSummary = studio['schemas']['StudioVersionSummary'];
+export type StudioVersionPage = studio['schemas']['StudioVersionPage'];
+export type CreateProductRequest = studio['schemas']['CreateProductRequest'];
+export type CreateVersionRequest = studio['schemas']['CreateVersionRequest'];
+export type ChecksReport = studio['schemas']['ChecksReport'];
+export type CheckResult = ChecksReport['checks'][number];
+export type HistoryPage = studio['schemas']['HistoryPage'];
+export type HistoryEntry = HistoryPage['items'][number];
+
+/** Version de l'atelier et son ETag, à renvoyer en If-Match pour la modifier. */
+export interface VersionWithEtag {
+  version: StudioVersion;
+  etag: string;
+}
 
 /** Paramètres de pagination par curseur (§9.4). */
 export interface PageRequest {
