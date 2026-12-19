@@ -1,0 +1,116 @@
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { ApiProblemError, createApiClient, type CatalogProductPage, type Problem } from './index';
+
+const BASE = 'http://api.test';
+const server = setupServer();
+
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+const page: CatalogProductPage = {
+  items: [
+    {
+      code: 'AUTO-PART-GN',
+      name: 'Private Car Guinea',
+      lineOfBusiness: 'AUTOMOBILE',
+      jurisdiction: 'GN',
+      currentVersion: { number: '0.1', status: 'PUBLISHED', commercialStart: '2027-09-01' },
+      _links: { version: { href: '/api/v1/catalog/products/AUTO-PART-GN/versions/0.1' } },
+    },
+  ],
+  nextCursor: null,
+  _links: { self: { href: '/api/v1/catalog/products' } },
+};
+
+const tenantMissing: Problem = {
+  type: 'https://api.skyrocket.example/problems/tenant-context-missing',
+  title: 'Locataire inconnu',
+  status: 403,
+  code: 'TENANT_CONTEXT_MISSING',
+  retryable: false,
+};
+
+describe('createApiClient', () => {
+  it('envoie le jeton d’accès, la langue et les paramètres de pagination', async () => {
+    let request: Request | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/catalog/products`, (info) => {
+        request = info.request;
+        return HttpResponse.json(page);
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton-123', locale: 'en' });
+
+    const result = await client.listCatalogProducts({ limit: 10, cursor: 'QVVUTw' });
+
+    expect(result.items[0]?.code).toBe('AUTO-PART-GN');
+    expect(request?.headers.get('authorization')).toBe('Bearer jeton-123');
+    expect(request?.headers.get('accept-language')).toBe('en');
+    const url = new URL(request?.url ?? '');
+    expect(url.searchParams.get('limit')).toBe('10');
+    expect(url.searchParams.get('cursor')).toBe('QVVUTw');
+  });
+
+  it('n’envoie pas d’en-tête Authorization sans jeton', async () => {
+    let authorization: string | null = 'non lu';
+    server.use(
+      http.get(`${BASE}/api/v1/glossary`, ({ request }) => {
+        authorization = request.headers.get('authorization');
+        return HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/api/v1/glossary' } } });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => undefined, locale: 'fr' });
+
+    await client.listGlossaryTerms();
+
+    expect(authorization).toBeNull();
+  });
+
+  it('encode le code et la version dans le chemin', async () => {
+    let path = '';
+    server.use(
+      http.get(`${BASE}/api/v1/catalog/products/:code/versions/:version`, ({ request }) => {
+        path = new URL(request.url).pathname;
+        return HttpResponse.json({});
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 't', locale: 'fr' });
+
+    await client.getCatalogProductVersion('AUTO PART', '0.1');
+
+    expect(path).toBe('/api/v1/catalog/products/AUTO%20PART/versions/0.1');
+  });
+
+  it('transforme une réponse Problem Details en ApiProblemError', async () => {
+    server.use(
+      http.get(`${BASE}/api/v1/catalog/products`, () =>
+        HttpResponse.json(tenantMissing, { status: 403, headers: { 'Content-Type': 'application/problem+json' } }),
+      ),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 't', locale: 'fr' });
+
+    const error = await client.listCatalogProducts().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiProblemError);
+    expect((error as ApiProblemError).status).toBe(403);
+    expect((error as ApiProblemError).problem.code).toBe('TENANT_CONTEXT_MISSING');
+    expect((error as ApiProblemError).message).toBe('Locataire inconnu');
+  });
+
+  it('transforme une erreur sans Problem Details en problème générique', async () => {
+    server.use(
+      http.get(`${BASE}/api/v1/catalog/products`, () =>
+        new HttpResponse('<html>Bad Gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }),
+      ),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 't', locale: 'fr' });
+
+    const error = await client.listCatalogProducts().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiProblemError);
+    expect((error as ApiProblemError).problem).toMatchObject({ status: 502, code: 'UNEXPECTED_RESPONSE', retryable: true });
+  });
+});

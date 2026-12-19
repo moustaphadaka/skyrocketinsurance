@@ -1,0 +1,14 @@
+packages:
+  - packages/*
+  - apps/*
+
+# Scripts d'installation autorisés (pnpm 10 les bloque par défaut).
+onlyBuiltDependencies:
+  - msw
+  - nx
+
+# Nx 24 annonce un pair TypeScript 5 ou 6 pour ses greffons JavaScript, non utilisés ici ; la
+# vérification de types se fait avec TypeScript 7 (tsc natif).
+peerDependencyRules:
+  allowedVersions:
+    nx>typescript: '7'

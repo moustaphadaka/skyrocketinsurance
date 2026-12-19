@@ -1,0 +1,22 @@
+{
+  "name": "@skyrocket/design-system",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Jetons de design (variables CSS), thème par locataire et composants de base du back-office.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./src/tokens.css"
+  },
+  "sideEffects": ["*.css"],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@skyrocket/i18n": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

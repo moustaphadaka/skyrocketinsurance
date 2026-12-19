@@ -1,0 +1,19 @@
+{
+  "name": "@skyrocket/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Client typé des API SkyRocket, types générés depuis contracts/openapi (openapi-typescript).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "check-generated": "node scripts/generate.mjs --check",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@skyrocket/i18n": "workspace:*"
+  }
+}
