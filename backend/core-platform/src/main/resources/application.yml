@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: core-platform
+  threads:
+    virtual:
+      enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Clés lues à la première validation : le démarrage ne dépend pas de Keycloak.
+          issuer-uri: ${skyrocket.security.issuer-uri}
+          jwk-set-uri: ${skyrocket.security.issuer-uri}/protocol/openid-connect/certs
+
+skyrocket:
+  api:
+    base-url: http://localhost:8080
+    problem-base-uri: https://api.skyrocket.example/problems/
+    cors-allowed-origins:
+      - http://localhost:3000
+      - http://localhost:3001
+  security:
+    issuer-uri: http://localhost:8180/realms/skyrocket
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

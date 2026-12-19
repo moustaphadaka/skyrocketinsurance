@@ -1,0 +1,90 @@
+package com.skyrocket.core.common.security;
+
+import static org.springframework.security.config.Customizer.withDefaults;
+
+import com.skyrocket.core.common.ApiProperties;
+import com.skyrocket.core.common.tenancy.TenantResolutionFilter;
+import java.util.List;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+/**
+ * Sécurité de l'API (§8.8) : serveur de ressources OAuth 2 (jetons Keycloak), sans session ni cookie,
+ * réponses d'erreur RFC 9457, métadonnées de ressource protégée (RFC 9728). Les ressources de
+ * découverte et le glossaire sont publics.
+ */
+@Configuration
+public class SecurityConfig {
+
+    private static final String[] PUBLIC_GET = {
+        "/.well-known/**", "/llms.txt", "/openapi/**", "/api/v1/glossary", "/actuator/health/**", "/error"
+    };
+
+    @Bean
+    SecurityFilterChain apiSecurity(
+            HttpSecurity http,
+            ProblemAuthenticationEntryPoint authenticationEntryPoint,
+            ProblemAccessDeniedHandler accessDeniedHandler,
+            ApiProperties api,
+            SecurityProperties security)
+            throws Exception {
+        http.csrf(csrf -> csrf.disable())
+                .cors(withDefaults())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(requests -> requests.requestMatchers(HttpMethod.GET, PUBLIC_GET)
+                        .permitAll()
+                        .anyRequest()
+                        .authenticated())
+                .oauth2ResourceServer(oauth2 -> oauth2.jwt(withDefaults())
+                        .protectedResourceMetadata(metadata -> metadata.protectedResourceMetadataCustomizer(
+                                resource -> resource.resource(api.baseUrl())
+                                        .authorizationServers(servers -> {
+                                            servers.clear();
+                                            servers.add(security.issuerUri());
+                                        })
+                                        .bearerMethods(methods -> {
+                                            methods.clear();
+                                            methods.add("header");
+                                        })
+                                        .scopes(scopes -> {
+                                            scopes.clear();
+                                            scopes.add("openid");
+                                            scopes.add("profile");
+                                        })))
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
+                .addFilterAfter(new TenantResolutionFilter(), BearerTokenAuthenticationFilter.class);
+        return http.build();
+    }
+
+    @Bean
+    CorsConfigurationSource corsConfigurationSource(ApiProperties api) {
+        CorsConfiguration cors = new CorsConfiguration();
+        cors.setAllowedOrigins(api.corsAllowedOrigins());
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        cors.setAllowedHeaders(List.of(
+                "Authorization",
+                "Content-Type",
+                "Accept",
+                "Accept-Language",
+                "Idempotency-Key",
+                "If-Match",
+                "traceparent",
+                "X-Agent-Intent"));
+        cors.setExposedHeaders(List.of("Content-Language", "ETag", "Location", "Retry-After"));
+        cors.setMaxAge(3600L);
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", cors);
+        return source;
+    }
+}

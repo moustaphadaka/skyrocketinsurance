@@ -14,6 +14,9 @@ public enum ErrorCode {
     ACCESS_DENIED(403, false, "Accès refusé", "Access denied"),
     TENANT_CONTEXT_MISSING(403, false, "Locataire inconnu", "Unknown tenant"),
     RESOURCE_NOT_FOUND(404, false, "Ressource introuvable", "Resource not found"),
+    METHOD_NOT_ALLOWED(405, false, "Méthode non autorisée", "Method not allowed"),
+    NOT_ACCEPTABLE(406, false, "Format de réponse non disponible", "Response format not available"),
+    UNSUPPORTED_MEDIA_TYPE(415, false, "Format de requête non pris en charge", "Unsupported request format"),
     INTERNAL_ERROR(500, true, "Erreur interne", "Internal error");
 
     private final int status;
@@ -26,6 +29,22 @@ public enum ErrorCode {
         this.retryable = retryable;
         this.titleFr = titleFr;
         this.titleEn = titleEn;
+    }
+
+    /**
+     * Code générique d'un statut HTTP, pour les erreurs levées hors du code métier (routage, négociation
+     * de contenu, sécurité). Les autres statuts 4xx relèvent de la validation, les 5xx d'une erreur interne.
+     */
+    public static ErrorCode forStatus(int status) {
+        return switch (status) {
+            case 401 -> AUTHENTICATION_REQUIRED;
+            case 403 -> ACCESS_DENIED;
+            case 404 -> RESOURCE_NOT_FOUND;
+            case 405 -> METHOD_NOT_ALLOWED;
+            case 406 -> NOT_ACCEPTABLE;
+            case 415 -> UNSUPPORTED_MEDIA_TYPE;
+            default -> status >= 400 && status < 500 ? VALIDATION_FAILED : INTERNAL_ERROR;
+        };
     }
 
     /** Statut HTTP associé. */

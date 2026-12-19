@@ -21,6 +21,19 @@ class ErrorCodeTest {
     }
 
     @Test
+    void retrouve_le_code_d_un_statut_http() {
+        assertThat(ErrorCode.forStatus(400)).isEqualTo(ErrorCode.VALIDATION_FAILED);
+        assertThat(ErrorCode.forStatus(401)).isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
+        assertThat(ErrorCode.forStatus(403)).isEqualTo(ErrorCode.ACCESS_DENIED);
+        assertThat(ErrorCode.forStatus(404)).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
+        assertThat(ErrorCode.forStatus(405)).isEqualTo(ErrorCode.METHOD_NOT_ALLOWED);
+        assertThat(ErrorCode.forStatus(406)).isEqualTo(ErrorCode.NOT_ACCEPTABLE);
+        assertThat(ErrorCode.forStatus(415)).isEqualTo(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+        assertThat(ErrorCode.forStatus(422)).isEqualTo(ErrorCode.VALIDATION_FAILED);
+        assertThat(ErrorCode.forStatus(503)).isEqualTo(ErrorCode.INTERNAL_ERROR);
+    }
+
+    @Test
     void chaque_code_a_un_titre_en_francais_et_en_anglais() {
         for (ErrorCode code : ErrorCode.values()) {
             assertThat(code.title("fr")).as(code.name()).isNotBlank();
