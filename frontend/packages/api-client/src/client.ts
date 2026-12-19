@@ -1,5 +1,6 @@
 import type { Locale } from '@skyrocket/i18n';
 import { ApiProblemError, problemOf } from './problem';
+import { XLSX_MEDIA_TYPE } from './types';
 import type {
   CatalogProductPage,
   CatalogProductVersion,
@@ -12,6 +13,7 @@ import type {
   JurisdictionPack,
   PageRequest,
   ProductDefinition,
+  RegressionReport,
   SimulationRequest,
   SimulationResult,
   StudioVersion,
@@ -58,6 +60,12 @@ export interface ApiClient {
     etag: string,
   ): Promise<VersionWithEtag>;
   createProduct(request: CreateProductRequest, idempotencyKey: string): Promise<VersionWithEtag>;
+  /** Classeur Excel d'une table de décision, à tout statut. */
+  exportDecisionTable(code: string, version: string, table: string): Promise<Blob>;
+  /** Remplace une table de décision d'un brouillon par celle d'un classeur Excel (If-Match obligatoire). */
+  importDecisionTable(code: string, version: string, table: string, workbook: Blob, etag: string): Promise<VersionWithEtag>;
+  /** Non-régression de la version contre la version de référence {@code against} du même produit. */
+  compareProductVersions(code: string, version: string, against: string): Promise<RegressionReport>;
   createProductVersion(code: string, request: CreateVersionRequest, idempotencyKey: string): Promise<VersionWithEtag>;
   /**
    * Exécute un gabarit HAL-FORMS reçu du serveur : sa méthode, sa cible, If-Match, et Idempotency-Key
@@ -75,7 +83,10 @@ type Query = Record<string, string | number | readonly string[] | undefined>;
 interface SendOptions {
   method?: 'GET' | 'POST' | 'PUT';
   query?: Query;
+  /** Corps JSON, ou contenu brut (Blob) envoyé tel quel avec {@link SendOptions.contentType}. */
   body?: unknown;
+  contentType?: string;
+  accept?: string;
   headers?: Record<string, string>;
 }
 
@@ -99,10 +110,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return url;
   }
 
-  async function send(path: string, { method = 'GET', query = {}, body, headers: extra = {} }: SendOptions) {
-    const headers = new Headers({ Accept: 'application/json', 'Accept-Language': options.locale, ...extra });
+  async function send(
+    path: string,
+    { method = 'GET', query = {}, body, contentType, accept = 'application/json', headers: extra = {} }: SendOptions,
+  ) {
+    const headers = new Headers({ Accept: accept, 'Accept-Language': options.locale, ...extra });
+    const raw = body instanceof Blob;
     if (body !== undefined) {
-      headers.set('Content-Type', 'application/json');
+      headers.set('Content-Type', contentType ?? 'application/json');
     }
     const token = await options.getAccessToken();
     if (token) {
@@ -111,7 +126,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const response = await doFetch(urlOf(path, query), {
       method,
       headers,
-      body: body === undefined ? null : JSON.stringify(body),
+      body: body === undefined ? null : raw ? body : JSON.stringify(body),
     });
     if (!response.ok) {
       throw new ApiProblemError(response.status, await problemOf(response));
@@ -169,6 +184,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers: { 'If-Match': etag },
         }),
       ),
+    exportDecisionTable: async (code, version, table) =>
+      (await send(`${versionPath(code, version)}/pricing/tables/${encodeURIComponent(table)}`, { accept: XLSX_MEDIA_TYPE })).blob(),
+    importDecisionTable: async (code, version, table, workbook, etag) =>
+      versionOf(
+        await send(`${versionPath(code, version)}/pricing/tables/${encodeURIComponent(table)}`, {
+          method: 'PUT',
+          body: workbook,
+          contentType: XLSX_MEDIA_TYPE,
+          headers: { 'If-Match': etag },
+        }),
+      ),
+    compareProductVersions: (code, version, against) =>
+      get<RegressionReport>(`${versionPath(code, version)}/regression`, { against }),
     createProduct: async (request, idempotencyKey) =>
       versionOf(
         await send('/api/v1/product-studio/products', {

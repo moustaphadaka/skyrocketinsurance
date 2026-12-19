@@ -7,8 +7,10 @@ import {
   type CatalogProductPage,
   type JurisdictionPack,
   type Problem,
+  type RegressionReport,
   type SimulationResult,
   type TestResults,
+  XLSX_MEDIA_TYPE,
 } from './index';
 import { studioVersion } from './testing';
 
@@ -211,6 +213,99 @@ describe('createApiClient', () => {
     const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
 
     expect((await client.getProductVersionTestResults('AUTO-PART-GN', '0.1')).status).toBe('PASSED');
+  });
+
+  it('exporte une table de décision en classeur Excel', async () => {
+    let request: Request | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1/pricing/tables/RC_BASE`, (info) => {
+        request = info.request;
+        return new HttpResponse(new Uint8Array([80, 75, 3, 4]), { headers: { 'Content-Type': XLSX_MEDIA_TYPE } });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'en' });
+
+    const workbook = await client.exportDecisionTable('AUTO-PART-GN', '0.1', 'RC_BASE');
+
+    expect(request?.headers.get('accept')).toBe(XLSX_MEDIA_TYPE);
+    expect(request?.headers.get('accept-language')).toBe('en');
+    expect(workbook.size).toBe(4);
+    expect(Array.from(new Uint8Array(await workbook.arrayBuffer()))).toEqual([80, 75, 3, 4]);
+  });
+
+  it('importe un classeur Excel avec If-Match et renvoie la version et son ETag', async () => {
+    let request: Request | undefined;
+    let body: number[] = [];
+    server.use(
+      http.put(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0/pricing/tables/RC_BASE`, async (info) => {
+        request = info.request;
+        body = Array.from(new Uint8Array(await info.request.arrayBuffer()));
+        return HttpResponse.json(studioVersion(), { headers: { ETag: '"8"' } });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    const { version, etag } = await client.importDecisionTable(
+      'AUTO-TEST-GN',
+      '1.0',
+      'RC_BASE',
+      new Blob([new Uint8Array([80, 75, 5, 6])]),
+      '"7"',
+    );
+
+    expect(request?.method).toBe('PUT');
+    expect(request?.headers.get('content-type')).toBe(XLSX_MEDIA_TYPE);
+    expect(request?.headers.get('if-match')).toBe('"7"');
+    expect(request?.headers.get('accept')).toBe('application/json');
+    expect(body).toEqual([80, 75, 5, 6]);
+    expect(version.code).toBe('AUTO-TEST-GN');
+    expect(etag).toBe('"8"');
+  });
+
+  it('rend les erreurs de cellules d’un classeur refusé', async () => {
+    const refused: Problem = {
+      type: 'https://api.skyrocket.example/problems/validation-failed',
+      title: 'Requête invalide',
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      retryable: false,
+      errors: [{ pointer: '/workbook/0/B3', code: 'REQUIRED', message: 'Feuille « RC_BASE », cellule B3 : cellule vide.' }],
+    };
+    server.use(
+      http.put(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0/pricing/tables/RC_BASE`, () =>
+        HttpResponse.json(refused, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }),
+      ),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    const error = await client
+      .importDecisionTable('AUTO-TEST-GN', '1.0', 'RC_BASE', new Blob(['x']), '"1"')
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiProblemError);
+    expect((error as ApiProblemError).problem.errors?.[0]?.pointer).toBe('/workbook/0/B3');
+  });
+
+  it('compare deux versions d’un produit', async () => {
+    const report: RegressionReport = {
+      version: '0.2',
+      against: '0.1',
+      date: '2026-12-19',
+      summary: { cases: 0, unchanged: 0, increased: 0, decreased: 0, changed: 0, notComparable: 0 },
+      cases: [],
+      findings: [],
+    };
+    let url: URL | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.2/regression`, ({ request }) => {
+        url = new URL(request.url);
+        return HttpResponse.json(report);
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    expect((await client.compareProductVersions('AUTO-PART-GN', '0.2', '0.1')).against).toBe('0.1');
+    expect(url?.searchParams.get('against')).toBe('0.1');
   });
 
   it('lit le pack juridictionnel en vigueur à une date', async () => {

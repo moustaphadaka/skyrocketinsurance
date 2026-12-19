@@ -104,6 +104,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/product-studio/products/{code}/versions/{version}/pricing/tables/{table}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exporter une table de décision en Excel
+         * @description Rend le classeur Excel (.xlsx) d'une table de décision du modèle tarifaire (§4.3), à retravailler dans un tableur puis à réimporter avec importDecisionTable. Feuille 1 : en ligne 1 les codes des entrées puis « Résultat » (« Result » en anglais), une ligne par règle ensuite (conditions en texte, résultat numérique). Feuille 2 : B1 le code de la table, B2 la politique de résultat, B3 le résultat par défaut. En-têtes dans la langue demandée. Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+         */
+        get: operations["exportDecisionTable"];
+        /**
+         * Importer une table de décision depuis Excel
+         * @description Remplace une table de décision d'une version en brouillon (DRAFT) ou à corriger (CHANGES_REQUESTED) par celle d'un classeur Excel au format d'exportDecisionTable (1 Mio au plus) : entrées et lignes, et, si le classeur a sa feuille des propriétés, politique de résultat et résultat par défaut (vide : pas de défaut) ; code et libellé de la table restent. Le classeur d'une autre table est refusé. Une cellule illisible donne 400 avec un pointeur /workbook/{feuille}/{cellule} par erreur (par exemple /workbook/0/B3) ; une table bien formée est enregistrée même si des contrôles échouent. If-Match est obligatoire (428 sans, 412 si la version a changé). Réservé aux rôles PRODUCT_DESIGNER et TENANT_ADMIN. Journalisé (DEFINITION_UPDATED, avec la table et la source XLSX).
+         */
+        put: operations["importDecisionTable"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/product-studio/products/{code}/versions/{version}/checks": {
         parameters: {
             query?: never;
@@ -198,6 +222,26 @@ export interface paths {
          * @description Calcule la prime nette d'une formule, de ses options et des valeurs de chaque variable tarifaire, avec la trace de chaque étape (table et lignes retenues, facteurs appliqués, valeur obtenue, source du plancher) ; puis, quand un pack juridictionnel de la devise du produit est en vigueur, la quittance : coût de police, taxes, arrondi et prime TTC. Le pack est celui en vigueur à la date demandée (date), sinon au début de commercialisation de la version, sinon à la date du jour. Rien n'est enregistré ni journalisé. 400 VALIDATION_FAILED si la demande est fausse (un pointeur /inputs/<variable> ou /date par erreur) ; 422 PRICING_FAILED si le modèle ne compile pas à cette date (constats du contrôle PRICING, par exemple un plancher du pack sans pack en vigueur) ou si le calcul est impossible (pointeur de l'étape en cause). Ouvert aux quatre rôles de l'atelier, quel que soit le statut de la version.
          */
         post: operations["simulateProductVersionPremium"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/product-studio/products/{code}/versions/{version}/regression": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Comparer deux versions d'un produit (non-régression)
+         * @description Non-régression entre la version {version} et la version de référence against du même produit (§4.3) : chaque jeu de test de l'une ou de l'autre est tarifé sur les deux modèles, à la date de référence de la version comparée (début de commercialisation, sinon aujourd'hui) et avec le pack juridictionnel en vigueur à cette date. Rend, par cas, les primes de chaque côté, l'écart de prime nette, l'écart relatif (à 4 décimales, rapporté à la prime de référence) et l'écart TTC, puis la répartition des écarts. Un cas qu'un des modèles ne sait pas tarifer est NOT_COMPARABLE, avec son motif. Lecture seule, ouverte aux quatre rôles de l'atelier, quel que soit le statut.
+         */
+        get: operations["compareProductVersions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -743,6 +787,56 @@ export interface components {
             /** @description Lignes de table et facteurs qu'aucun test n'atteint. */
             uncovered: components["schemas"]["PricingFinding"][];
         };
+        /** @description Non-régression entre deux versions d'un produit. */
+        RegressionReport: {
+            /** @description Version comparée. */
+            version: string;
+            /** @description Version de référence. */
+            against: string;
+            /**
+             * Format: date
+             * @description Date de référence commune des deux tarifications.
+             */
+            date: string;
+            pack?: components["schemas"]["PackReference"];
+            summary: components["schemas"]["RegressionSummary"];
+            /** @description Les jeux de tests de la version comparée, dans leur ordre, puis ceux que seule la version de référence porte. */
+            cases: components["schemas"]["RegressionCase"][];
+            /** @description Constats généraux (modèle tarifaire non exécutable d'un côté). */
+            findings: components["schemas"]["PricingFinding"][];
+        };
+        /** @description Répartition des écarts ; plus forte hausse et plus forte baisse relatives, si elles existent. */
+        RegressionSummary: {
+            cases: number;
+            unchanged: number;
+            increased: number;
+            decreased: number;
+            /** @description Prime nette égale, mais détail par garantie ou prime TTC différents. */
+            changed: number;
+            notComparable: number;
+            largestIncrease?: components["schemas"]["SignedDecimal"];
+            largestDecrease?: components["schemas"]["SignedDecimal"];
+        };
+        RegressionCase: {
+            code: string;
+            label?: string;
+            /**
+             * @description Version qui porte le jeu de test (les deux, la version comparée, la version de référence).
+             * @enum {string}
+             */
+            source: "BOTH" | "VERSION" | "AGAINST";
+            /** @enum {string} */
+            status: "UNCHANGED" | "INCREASED" | "DECREASED" | "CHANGED" | "NOT_COMPARABLE";
+            version?: components["schemas"]["PremiumAmounts"];
+            against?: components["schemas"]["PremiumAmounts"];
+            /** @description Écarts (version comparée moins version de référence), quand le cas est tarifé des deux côtés. */
+            gap?: {
+                total: components["schemas"]["SignedDecimal"];
+                rate?: components["schemas"]["SignedDecimal"];
+                invoiceTotal?: components["schemas"]["SignedDecimal"];
+            };
+            findings: components["schemas"]["PricingFinding"][];
+        };
         SimulationRequest: {
             /** @description Code de la formule. */
             plan: string;
@@ -1132,6 +1226,29 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Type de contenu non pris en charge par l'opération (voir son corps de requête). */
+        StudioUnsupportedMediaType: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/unsupported-media-type",
+                 *       "title": "Format de requête non pris en charge",
+                 *       "status": 415,
+                 *       "detail": "Le format application/json n'est pas pris en charge ici.",
+                 *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tables/RC_BASE",
+                 *       "code": "UNSUPPORTED_MEDIA_TYPE",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description En-tête If-Match absent. */
         StudioPreconditionRequired: {
             headers: {
@@ -1188,6 +1305,11 @@ export interface components {
          * @example 1.0
          */
         VersionNumber: string;
+        /**
+         * @description Code de la table de décision dans le modèle tarifaire.
+         * @example RC_BASE
+         */
+        TableCode: string;
         /**
          * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
          * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
@@ -1604,6 +1726,147 @@ export interface operations {
             404: components["responses"]["StudioNotFound"];
             409: components["responses"]["StudioConflict"];
             412: components["responses"]["StudioPreconditionFailed"];
+            428: components["responses"]["StudioPreconditionRequired"];
+        };
+    };
+    exportDecisionTable: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+                /**
+                 * @description Code de la table de décision dans le modèle tarifaire.
+                 * @example RC_BASE
+                 */
+                table: components["parameters"]["TableCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Classeur de la table (pièce jointe nommée {code}-{version}-{table}.xlsx). */
+            200: {
+                headers: {
+                    /**
+                     * @description Pièce jointe et nom du fichier proposé.
+                     * @example attachment; filename="AUTO-PART-GN-1.0-RC_BASE.xlsx"
+                     */
+                    "Content-Disposition"?: string;
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example (classeur Excel de la table RC_BASE) */
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
+        };
+    };
+    importDecisionTable: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue (en-tête ETag de getProductVersion), par exemple "3".
+                 * @example "3"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+                /**
+                 * @description Code de la table de décision dans le modèle tarifaire.
+                 * @example RC_BASE
+                 */
+                table: components["parameters"]["TableCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            /** @description Table remplacée ; nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioVersion"];
+                };
+            };
+            /** @description Classeur illisible, trop volumineux ou d'une autre table ; un pointeur par cellule en cause. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/validation-failed",
+                     *       "title": "Requête invalide",
+                     *       "status": 400,
+                     *       "detail": "Classeur illisible (1 erreur(s)) : voir errors.",
+                     *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tables/RC_BASE",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "retryable": false,
+                     *       "errors": [
+                     *         {
+                     *           "pointer": "/workbook/0/B3",
+                     *           "code": "REQUIRED",
+                     *           "message": "Feuille « RC_BASE », cellule B3 : cellule vide : écrivez « - » pour accepter toute valeur."
+                     *         }
+                     *       ],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
+            409: components["responses"]["StudioConflict"];
+            412: components["responses"]["StudioPreconditionFailed"];
+            415: components["responses"]["StudioUnsupportedMediaType"];
             428: components["responses"]["StudioPreconditionRequired"];
         };
     };
@@ -2141,6 +2404,129 @@ export interface operations {
             403: components["responses"]["StudioForbidden"];
             404: components["responses"]["StudioNotFound"];
             422: components["responses"]["StudioPricingFailed"];
+        };
+    };
+    compareProductVersions: {
+        parameters: {
+            query: {
+                /**
+                 * @description Numéro de la version de référence du même produit, par exemple la version publiée.
+                 * @example 1.0
+                 */
+                against: string;
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Écarts par cas et répartition. */
+            200: {
+                headers: {
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": "1.1",
+                     *       "against": "1.0",
+                     *       "date": "2026-12-19",
+                     *       "pack": {
+                     *         "jurisdiction": "GN",
+                     *         "version": "2026.1",
+                     *         "effectiveFrom": "2026-01-01"
+                     *       },
+                     *       "summary": {
+                     *         "cases": 2,
+                     *         "unchanged": 1,
+                     *         "increased": 1,
+                     *         "decreased": 0,
+                     *         "changed": 0,
+                     *         "notComparable": 0,
+                     *         "largestIncrease": "0.0889"
+                     *       },
+                     *       "cases": [
+                     *         {
+                     *           "code": "TIERS_CONAKRY",
+                     *           "label": "Tiers, essence, Conakry",
+                     *           "source": "BOTH",
+                     *           "status": "INCREASED",
+                     *           "version": {
+                     *             "coverages": {
+                     *               "RC": "132000",
+                     *               "DEFENSE_RECOURS": "15000"
+                     *             },
+                     *             "total": "147000",
+                     *             "invoiceTotal": "170900"
+                     *           },
+                     *           "against": {
+                     *             "coverages": {
+                     *               "RC": "120000",
+                     *               "DEFENSE_RECOURS": "15000"
+                     *             },
+                     *             "total": "135000",
+                     *             "invoiceTotal": "157000"
+                     *           },
+                     *           "gap": {
+                     *             "total": "12000",
+                     *             "rate": "0.0889",
+                     *             "invoiceTotal": "13900"
+                     *           },
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "TOUS_RISQUES",
+                     *           "label": "Tous risques",
+                     *           "source": "BOTH",
+                     *           "status": "UNCHANGED",
+                     *           "version": {
+                     *             "coverages": {
+                     *               "RC": "180000"
+                     *             },
+                     *             "total": "180000"
+                     *           },
+                     *           "against": {
+                     *             "coverages": {
+                     *               "RC": "180000"
+                     *             },
+                     *             "total": "180000"
+                     *           },
+                     *           "gap": {
+                     *             "total": "0",
+                     *             "rate": "0.0000"
+                     *           },
+                     *           "findings": []
+                     *         }
+                     *       ],
+                     *       "findings": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RegressionReport"];
+                };
+            };
+            400: components["responses"]["StudioBadRequest"];
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
         };
     };
     submitProductVersion: {

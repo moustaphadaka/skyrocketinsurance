@@ -50,6 +50,13 @@ export type PackReference = studio['schemas']['PackReference'];
 export type Invoice = studio['schemas']['Invoice'];
 export type TaxLine = Invoice['taxes'][number];
 export type HistoryEntry = HistoryPage['items'][number];
+export type RegressionReport = studio['schemas']['RegressionReport'];
+export type RegressionCase = studio['schemas']['RegressionCase'];
+export type RegressionSummary = studio['schemas']['RegressionSummary'];
+export type PremiumAmounts = studio['schemas']['PremiumAmounts'];
+
+/** Type de média des classeurs Excel échangés avec l'atelier (tables de décision). */
+export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /** Version de l'atelier et son ETag, à renvoyer en If-Match pour la modifier. */
 export interface VersionWithEtag {
