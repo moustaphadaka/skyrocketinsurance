@@ -19,6 +19,7 @@ import { PricingEditor } from './PricingEditor';
 import { PricingView } from './PricingView';
 import { QueryError } from './QueryError';
 import { SimulatorPanel } from './SimulatorPanel';
+import { TableExcelActions } from './TableExcelActions';
 import { TestResultsPanel } from './TestResultsPanel';
 
 const TABS = ['definition', 'pricing', 'tests', 'simulator', 'checks', 'history'] as const;
@@ -192,7 +193,21 @@ export function VersionPage({ locale }: { locale: Locale }) {
                 </Button>
               </div>
             ) : null}
-            <PricingView definition={version.definition} locale={locale} />
+            <PricingView
+              definition={version.definition}
+              locale={locale}
+              tableActions={(table) => (
+                <TableExcelActions
+                  code={code}
+                  number={number}
+                  table={table.code}
+                  etag={etag}
+                  canImport={Boolean(editTemplate)}
+                  onImported={changed}
+                  onStale={() => setStale(true)}
+                />
+              )}
+            />
             <JurisdictionPackPanel
               jurisdiction={version.jurisdiction}
               date={version.commercialStart ?? undefined}

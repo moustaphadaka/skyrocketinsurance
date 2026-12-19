@@ -228,3 +228,15 @@
 .studio-invoice-total {
   font-weight: 600;
 }
+
+/* Export et import Excel d'une table de décision (onglet Tarification). */
+.studio-excel {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.studio-excel-import {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}

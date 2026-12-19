@@ -2,7 +2,7 @@ import type { LocalizedText, PricingStep, PricingVariable, ProductDefinition } f
 import type { Locale } from '@skyrocket/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from '@skyrocket/i18n/react';
-import { useId } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import { coverageName, localized } from './labels';
 
 function Domain({ variable }: { variable: PricingVariable }) {
@@ -112,8 +112,19 @@ export function DecisionGrid({ table, locale, note }: { table: DecisionTable; lo
   );
 }
 
-/** Modèle tarifaire en lecture : variables, grille de chaque table de décision, étapes par garantie. */
-export function PricingView({ definition, locale }: { definition: ProductDefinition; locale: Locale }) {
+/**
+ * Modèle tarifaire en lecture : variables, grille de chaque table de décision (suivie de {@code tableActions},
+ * l'export et l'import Excel par exemple), étapes par garantie.
+ */
+export function PricingView({
+  definition,
+  locale,
+  tableActions,
+}: {
+  definition: ProductDefinition;
+  locale: Locale;
+  tableActions?: (table: DecisionTable) => ReactNode;
+}) {
   const { t } = useTranslation();
   const variablesId = useId();
   const pricing = definition.pricing;
@@ -149,7 +160,10 @@ export function PricingView({ definition, locale }: { definition: ProductDefinit
       </table>
       <h3>{t('studio.pricing.tables')}</h3>
       {(pricing.tables ?? []).map((table) => (
-        <DecisionGrid key={table.code} table={table} locale={locale} />
+        <Fragment key={table.code}>
+          <DecisionGrid table={table} locale={locale} />
+          {tableActions?.(table)}
+        </Fragment>
       ))}
       <h3>{t('studio.pricing.components')}</h3>
       {(pricing.coverages ?? []).map((component) => (

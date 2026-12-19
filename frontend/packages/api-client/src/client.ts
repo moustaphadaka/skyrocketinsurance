@@ -126,7 +126,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const response = await doFetch(urlOf(path, query), {
       method,
       headers,
-      body: body === undefined ? null : raw ? body : JSON.stringify(body),
+      // Contenu brut lu en ArrayBuffer : accepté par tout fetch, quel que soit le domaine d'origine du Blob.
+      body: body === undefined ? null : raw ? await body.arrayBuffer() : JSON.stringify(body),
     });
     if (!response.ok) {
       throw new ApiProblemError(response.status, await problemOf(response));

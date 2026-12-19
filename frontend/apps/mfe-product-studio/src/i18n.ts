@@ -205,6 +205,16 @@ const studioResources = {
         unavailable:
           'Le pack {{jurisdiction}} {{version}} ne permet pas d’établir la quittance de ce produit : voyez le contrôle « Taxes et frais ».',
       },
+      excel: {
+        group: 'Excel — table {{table}}',
+        export: 'Exporter vers Excel',
+        import: 'Importer depuis Excel',
+        file: 'Classeur Excel de la table {{table}}',
+        imported_one: 'Table {{table}} importée : {{count}} ligne.',
+        imported_other: 'Table {{table}} importée : {{count}} lignes.',
+        refused: 'Le classeur n’a pas été importé.',
+        exportFailed: 'L’export Excel a échoué : réessayez.',
+      },
       pack: {
         legend: 'Pack {{jurisdiction}} {{version}}, en vigueur depuis le {{date}}',
         title: 'Pack juridictionnel',
@@ -577,6 +587,16 @@ const studioResources = {
         none: 'No jurisdiction pack in force on this date: the premium including taxes is not calculated.',
         unavailable:
           'Pack {{jurisdiction}} {{version}} cannot produce an invoice for this product: see the “Taxes and fees” check.',
+      },
+      excel: {
+        group: 'Excel — table {{table}}',
+        export: 'Export to Excel',
+        import: 'Import from Excel',
+        file: 'Excel workbook of table {{table}}',
+        imported_one: 'Table {{table}} imported: {{count}} row.',
+        imported_other: 'Table {{table}} imported: {{count}} rows.',
+        refused: 'The workbook was not imported.',
+        exportFailed: 'The Excel export failed: try again.',
       },
       pack: {
         legend: 'Pack {{jurisdiction}} {{version}}, in force since {{date}}',
