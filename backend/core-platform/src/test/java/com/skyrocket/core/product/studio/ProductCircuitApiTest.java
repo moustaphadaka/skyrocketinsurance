@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.skyrocket.core.support.IntegrationTest;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -335,28 +336,48 @@ class ProductCircuitApiTest extends IntegrationTest {
     }
 
     @Test
-    void deux_visas_simultanes_sur_la_meme_version_donnent_un_succes_et_un_412() throws Exception {
+    void deux_visas_simultanes_sur_la_meme_version_donnent_un_seul_succes() throws Exception {
         String etag = step("submit", draftReadyToSubmit(true, user("dt")), "{}", user("dt"));
         CountDownLatch start = new CountDownLatch(1);
-        Callable<Integer> approve = () -> {
+        Callable<String> approve = () -> {
             start.await();
             MvcResult result = mvc.perform(
                             action("legal-review/approve", etag, "{}", UUID.randomUUID().toString()).with(user("dj")))
                     .andReturn();
-            return result.getResponse().getStatus();
+            int status = result.getResponse().getStatus();
+            return status == 200
+                    ? "200"
+                    : status + " " + JsonPath.read(result.getResponse().getContentAsString(), "$.code");
         };
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
-            List<Future<Integer>> results = new ArrayList<>(List.of(pool.submit(approve), pool.submit(approve)));
+            List<Future<String>> results = new ArrayList<>(List.of(pool.submit(approve), pool.submit(approve)));
             start.countDown();
-            List<Integer> statuses = new ArrayList<>();
-            for (Future<Integer> result : results) {
-                statuses.add(result.get());
+            List<String> outcomes = new ArrayList<>();
+            for (Future<String> result : results) {
+                outcomes.add(result.get());
             }
-            assertThat(statuses).containsExactlyInAnyOrder(200, 412);
+            // Le perdant a lu avant le commit du gagnant (412) ou après (409, la version est déjà visée).
+            assertThat(outcomes).containsOnlyOnce("200");
+            assertThat(outcomes).filteredOn(outcome -> !outcome.equals("200"))
+                    .singleElement()
+                    .isIn("412 PRECONDITION_FAILED", "409 INVALID_STATE_TRANSITION");
         } finally {
             pool.shutdownNow();
         }
+        mvc.perform(get(TEST_VERSION + "/history").with(user("dj")))
+                .andExpect(jsonPath("$.items[?(@.action == 'VERSION_APPROVE_LEGAL')]", hasSize(1)));
+    }
+
+    @Test
+    void un_second_visa_lu_apres_le_premier_est_refuse_sans_seconde_entree() throws Exception {
+        String etag = step("submit", draftReadyToSubmit(true, user("dt")), "{}", user("dt"));
+        perform("legal-review/approve", etag, "{}", user("dj")).andExpect(status().isOk());
+
+        // La version est déjà visée : la politique refuse avant de comparer l'ETag (RFC 9110 §13.2.1).
+        perform("legal-review/approve", etag, "{}", user("dj"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE_TRANSITION"));
         mvc.perform(get(TEST_VERSION + "/history").with(user("dj")))
                 .andExpect(jsonPath("$.items[?(@.action == 'VERSION_APPROVE_LEGAL')]", hasSize(1)));
     }
