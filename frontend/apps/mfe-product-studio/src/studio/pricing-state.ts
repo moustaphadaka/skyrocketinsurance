@@ -1,4 +1,7 @@
-import type { DecisionTable, PricingModel, PricingTest, PricingVariable } from '@skyrocket/api-client';
+import type { CoveragePricing, DecisionTable, PricingModel, PricingStep, PricingTest, PricingVariable } from '@skyrocket/api-client';
+
+export type StepType = PricingStep['type'];
+export type Factor = NonNullable<PricingStep['factors']>[number];
 
 export type PricingAction =
   | { type: 'reset'; pricing: PricingModel }
@@ -12,7 +15,19 @@ export type PricingAction =
   | { type: 'updateCell'; tableIndex: number; rowIndex: number; column: number; text: string }
   | { type: 'updateRowResult'; tableIndex: number; rowIndex: number; result: string }
   | { type: 'removeRow'; tableIndex: number; rowIndex: number }
-  | { type: 'setTableInputs'; tableIndex: number; inputs: string[] };
+  | { type: 'setTableInputs'; tableIndex: number; inputs: string[] }
+  | { type: 'addStep'; coverage: string; step: StepType }
+  | { type: 'updateStep'; coverage: string; index: number; changes: Partial<PricingStep> }
+  | { type: 'moveStep'; coverage: string; index: number; delta: -1 | 1 }
+  | { type: 'removeStep'; coverage: string; index: number }
+  | { type: 'addFactor'; coverage: string; index: number }
+  | { type: 'updateFactor'; coverage: string; index: number; factorIndex: number; changes: Partial<Factor> }
+  | { type: 'removeFactor'; coverage: string; index: number; factorIndex: number }
+  | { type: 'addTest'; test: PricingTest }
+  | { type: 'updateTest'; index: number; changes: Partial<PricingTest> }
+  | { type: 'setTestInput'; index: number; variable: PricingVariable; value: string | boolean }
+  | { type: 'setExpected'; index: number; coverage: string | 'total'; amount: string }
+  | { type: 'removeTest'; index: number };
 
 /** Condition qui accepte toute valeur, celle d'une cellule ajoutée. */
 export const ANY = '-';
@@ -27,6 +42,45 @@ export function emptyVariable(): PricingVariable {
 
 export function emptyTable(): DecisionTable {
   return { code: '', hitPolicy: 'UNIQUE', inputs: [], rows: [] };
+}
+
+/** Étape neuve d'un type : la prime pour destination, les autres champs à saisir. */
+export function emptyStep(type: StepType): PricingStep {
+  switch (type) {
+    case 'TABLE':
+      return { type, table: '', into: 'premium' };
+    case 'FORMULA':
+      return { type, expression: '', into: 'premium' };
+    case 'COEFFICIENTS':
+      return { type, factors: [] };
+    case 'FLOOR':
+      return { type, minimum: '' };
+  }
+}
+
+export function emptyTest(plan: string): PricingTest {
+  return { code: '', plan, options: [], inputs: {}, expected: { coverages: {}, total: '' } };
+}
+
+const DECIMAL = /^-?\d+(\.\d+)?$/;
+
+/**
+ * Valeur d'un jeu de test typée selon sa variable : nombre JSON pour NUMBER (virgule décimale
+ * admise), texte pour TEXT, booléen pour BOOLEAN ; undefined pour un champ vide. Une saisie qui
+ * n'est pas un nombre reste du texte, que le serveur refuse au bon pointeur.
+ */
+export function testInputValue(variable: PricingVariable, value: string | boolean): number | string | boolean | undefined {
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  if (value.trim() === '') {
+    return undefined;
+  }
+  if (variable.type === 'NUMBER') {
+    const decimal = value.trim().replace(',', '.');
+    return DECIMAL.test(decimal) ? Number(decimal) : value;
+  }
+  return value;
 }
 
 function replaceAt<T>(items: readonly T[], index: number, item: T): T[] {
@@ -95,6 +149,51 @@ function withRow(
     const row = rows[rowIndex];
     return row ? { ...table, rows: replaceAt(rows, rowIndex, update(row)) } : table;
   });
+}
+
+/** Applique `update` aux étapes d'une garantie ; crée son composant au besoin, le retire s'il n'a plus d'étape. */
+function withSteps(state: PricingModel, coverage: string, update: (steps: PricingStep[]) => PricingStep[]): PricingModel {
+  const components = state.coverages ?? [];
+  const index = components.findIndex((component) => component.coverage === coverage);
+  const steps = update(index >= 0 ? components[index]!.steps : []);
+  if (index >= 0 && steps === components[index]!.steps) {
+    return state;
+  }
+  const component: CoveragePricing = { coverage, steps };
+  if (index < 0) {
+    return steps.length > 0 ? { ...state, coverages: [...components, component] } : state;
+  }
+  return {
+    ...state,
+    coverages: steps.length > 0 ? replaceAt(components, index, component) : removeAt(components, index),
+  };
+}
+
+function withStep(state: PricingModel, coverage: string, index: number, update: (step: PricingStep) => PricingStep): PricingModel {
+  return withSteps(state, coverage, (steps) => {
+    const step = steps[index];
+    return step ? replaceAt(steps, index, update(step)) : steps;
+  });
+}
+
+function withTest(state: PricingModel, index: number, update: (test: PricingTest) => PricingTest): PricingModel {
+  const tests = state.tests ?? [];
+  const test = tests[index];
+  return test ? { ...state, tests: replaceAt(tests, index, update(test)) } : state;
+}
+
+function mergeTest(test: PricingTest, changes: Partial<PricingTest>): PricingTest {
+  const merged: PricingTest = { ...test, ...changes };
+  if (changes.plan !== undefined && changes.plan !== test.plan && changes.options === undefined) {
+    merged.options = [];
+  }
+  if (merged.tolerance === undefined || merged.tolerance === '') {
+    delete merged.tolerance;
+  }
+  if (merged.label === undefined || (merged.label.fr === '' && !merged.label.en)) {
+    delete merged.label;
+  }
+  return merged;
 }
 
 /**
@@ -186,5 +285,63 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
           })),
         };
       });
+    case 'addStep':
+      return withSteps(state, action.coverage, (steps) => [...steps, emptyStep(action.step)]);
+    case 'updateStep':
+      return withStep(state, action.coverage, action.index, (step) => ({ ...step, ...action.changes }));
+    case 'moveStep':
+      return withSteps(state, action.coverage, (steps) => {
+        const target = action.index + action.delta;
+        const moved = steps[action.index];
+        const other = steps[target];
+        if (!moved || !other) {
+          return steps;
+        }
+        return replaceAt(replaceAt(steps, action.index, other), target, moved);
+      });
+    case 'removeStep':
+      return withSteps(state, action.coverage, (steps) => removeAt(steps, action.index));
+    case 'addFactor':
+      return withStep(state, action.coverage, action.index, (step) => ({
+        ...step,
+        factors: [...(step.factors ?? []), { code: '', when: '', factor: '' }],
+      }));
+    case 'updateFactor':
+      return withStep(state, action.coverage, action.index, (step) => {
+        const factors = step.factors ?? [];
+        const factor = factors[action.factorIndex];
+        return factor ? { ...step, factors: replaceAt(factors, action.factorIndex, { ...factor, ...action.changes }) } : step;
+      });
+    case 'removeFactor':
+      return withStep(state, action.coverage, action.index, (step) => ({
+        ...step,
+        factors: removeAt(step.factors ?? [], action.factorIndex),
+      }));
+    case 'addTest':
+      return { ...state, tests: [...(state.tests ?? []), action.test] };
+    case 'updateTest':
+      return withTest(state, action.index, (test) => mergeTest(test, action.changes));
+    case 'setTestInput':
+      return withTest(state, action.index, (test) => {
+        const { [action.variable.code]: _previous, ...others } = test.inputs ?? {};
+        const value = testInputValue(action.variable, action.value);
+        return { ...test, inputs: value === undefined ? others : { ...others, [action.variable.code]: value } };
+      });
+    case 'setExpected':
+      return withTest(state, action.index, (test) => {
+        if (action.coverage === 'total') {
+          return { ...test, expected: { ...test.expected, total: action.amount } };
+        }
+        const { [action.coverage]: _previous, ...others } = test.expected.coverages ?? {};
+        return {
+          ...test,
+          expected: {
+            ...test.expected,
+            coverages: action.amount === '' ? others : { ...others, [action.coverage]: action.amount },
+          },
+        };
+      });
+    case 'removeTest':
+      return { ...state, tests: removeAt(state.tests ?? [], action.index) };
   }
 }

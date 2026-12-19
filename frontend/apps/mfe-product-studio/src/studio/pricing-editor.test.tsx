@@ -1,10 +1,10 @@
-import type { ProductDefinition, Problem } from '@skyrocket/api-client';
+import type { ChecksReport, ProductDefinition, Problem } from '@skyrocket/api-client';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, draft, draftApi, renderStudio, VERSION_PATH } from './test-utils';
+import { API, draft, draftApi, FAILED_CHECKS, renderStudio, VERSION_PATH } from './test-utils';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -191,6 +191,72 @@ describe('atelier : éditeur du modèle tarifaire', () => {
 
     expect(await within(variable).findByRole('textbox', { name: 'Maximum' })).toHaveValue('');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('enregistre les étapes TABLE puis COEFFICIENTS de RC et un jeu de test, puis montre le constat PRICING', async () => {
+    let checks: ChecksReport = FAILED_CHECKS;
+    let sent: ProductDefinition | undefined;
+    server.use(
+      ...draftApi(() => draft(WITH_TABLE), () => checks).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        sent = (await request.json()) as ProductDefinition;
+        checks = {
+          passed: false,
+          checks: [
+            {
+              code: 'PRICING',
+              status: 'FAILED',
+              findings: [{ pointer: '/pricing/coverages/0/steps/1/factors/0/when', message: 'Condition CEL invalide.' }],
+            },
+          ],
+        };
+        return HttpResponse.json(draft(sent), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    const rc = within(form).getByRole('group', { name: 'Étapes : Responsabilité civile' });
+    await userEvent.selectOptions(within(rc).getByRole('combobox', { name: 'Nouvelle étape' }), 'TABLE');
+    await userEvent.click(within(rc).getByRole('button', { name: 'Ajouter l’étape' }));
+    const first = within(rc).getByRole('group', { name: 'Étape 1 — Table' });
+    await userEvent.selectOptions(within(first).getByRole('combobox', { name: 'Table' }), 'RC_BASE');
+    await userEvent.selectOptions(within(rc).getByRole('combobox', { name: 'Nouvelle étape' }), 'COEFFICIENTS');
+    await userEvent.click(within(rc).getByRole('button', { name: 'Ajouter l’étape' }));
+    const second = within(rc).getByRole('group', { name: 'Étape 2 — Coefficients' });
+    await userEvent.click(within(second).getByRole('button', { name: 'Ajouter un coefficient' }));
+    await userEvent.type(within(second).getByRole('textbox', { name: 'Code du coefficient 1' }), 'PUISSANT');
+    await userEvent.type(within(second).getByRole('textbox', { name: 'Condition du coefficient 1' }), 'puissanceFiscale >= 10');
+    await userEvent.type(within(second).getByRole('textbox', { name: 'Valeur du coefficient 1' }), '1.1');
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter un jeu de test' }));
+    const test = within(form).getByRole('group', { name: 'Jeu de test 1' });
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Code' }), 'T7CV');
+    expect(within(test).getByRole('combobox', { name: 'Formule' })).toHaveValue('TIERS');
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Puissance fiscale' }), '7');
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Prime attendue — Responsabilité civile' }), '100000');
+    await userEvent.type(within(test).getByRole('textbox', { name: 'Prime totale attendue' }), '100000');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await within(form).findByText('Condition CEL invalide.')).toBeInTheDocument();
+    expect(sent?.pricing?.coverages).toEqual([
+      {
+        coverage: 'RC',
+        steps: [
+          { type: 'TABLE', table: 'RC_BASE', into: 'premium' },
+          { type: 'COEFFICIENTS', factors: [{ code: 'PUISSANT', when: 'puissanceFiscale >= 10', factor: '1.1' }] },
+        ],
+      },
+    ]);
+    expect(sent?.pricing?.tests).toEqual([
+      {
+        code: 'T7CV',
+        plan: 'TIERS',
+        options: [],
+        inputs: { puissanceFiscale: 7 },
+        expected: { coverages: { RC: '100000' }, total: '100000' },
+      },
+    ]);
   });
 
   it('n’offre pas l’édition de la tarification sans le gabarit du serveur', async () => {

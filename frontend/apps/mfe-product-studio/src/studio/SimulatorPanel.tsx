@@ -16,10 +16,9 @@ import { useState, type FormEvent } from 'react';
 import { useApi } from '../api';
 import { CheckboxField, fieldErrors, SelectField, TextField } from './fields';
 import { coverageName, localized } from './labels';
+import { testInputValue } from './pricing-state';
 
 type Entry = string | boolean;
-
-const DECIMAL = /^-?\d+(\.\d+)?$/;
 
 /** Valeur saisie par défaut : première valeur de la liste, case décochée, champ vide. */
 function initial(variable: PricingVariable): Entry {
@@ -27,24 +26,6 @@ function initial(variable: PricingVariable): Entry {
     return false;
   }
   return variable.values?.[0] ?? '';
-}
-
-/**
- * Entrée envoyée au moteur : un nombre JSON quand la saisie en est un (virgule décimale admise),
- * le texte tel quel sinon, que le serveur refuse au bon pointeur ; un champ vide n'est pas envoyé.
- */
-function inputValue(variable: PricingVariable, entry: Entry): number | string | boolean | undefined {
-  if (typeof entry === 'boolean') {
-    return entry;
-  }
-  if (variable.type !== 'NUMBER') {
-    return entry;
-  }
-  const trimmed = entry.trim().replace(',', '.');
-  if (trimmed === '') {
-    return undefined;
-  }
-  return DECIMAL.test(trimmed) ? Number(trimmed) : entry;
 }
 
 function traceText(step: TraceStep, t: TFunction): string {
@@ -143,7 +124,7 @@ export function SimulatorPanel({
     event.preventDefault();
     const inputs: Record<string, number | string | boolean> = {};
     for (const variable of variables) {
-      const value = inputValue(variable, entries[variable.code] ?? initial(variable));
+      const value = testInputValue(variable, entries[variable.code] ?? initial(variable));
       if (value !== undefined) {
         inputs[variable.code] = value;
       }

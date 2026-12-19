@@ -1,6 +1,6 @@
 import type { PricingModel } from '@skyrocket/api-client';
 import { describe, expect, it } from 'vitest';
-import { emptyTable, emptyVariable, pricingReducer } from './pricing-state';
+import { emptyTable, emptyTest, emptyVariable, pricingReducer } from './pricing-state';
 
 const MODEL: PricingModel = {
   variables: [
@@ -125,4 +125,82 @@ describe('pricingReducer', () => {
     expect(next.tables?.map((table) => table.code)).toEqual(['']);
     expect(next.variables?.map((variable) => variable.code)).toEqual(['puissanceFiscale']);
   });
+
+  it('ajoute des étapes à une garantie sans composant, puis les déplace', () => {
+    let next = pricingReducer(MODEL, { type: 'addStep', coverage: 'VOL', step: 'FORMULA' });
+    next = pricingReducer(next, { type: 'addStep', coverage: 'VOL', step: 'FLOOR' });
+
+    expect(next.coverages?.[1]).toEqual({
+      coverage: 'VOL',
+      steps: [
+        { type: 'FORMULA', expression: '', into: 'premium' },
+        { type: 'FLOOR', minimum: '' },
+      ],
+    });
+
+    next = pricingReducer(next, { type: 'moveStep', coverage: 'VOL', index: 1, delta: -1 });
+    expect(next.coverages?.[1]?.steps.map((step) => step.type)).toEqual(['FLOOR', 'FORMULA']);
+    expect(pricingReducer(next, { type: 'moveStep', coverage: 'VOL', index: 0, delta: -1 })).toBe(next);
+  });
+
+  it('modifie une étape et ses coefficients ; retirer la dernière étape retire le composant', () => {
+    let next = pricingReducer(MODEL, { type: 'addStep', coverage: 'RC', step: 'COEFFICIENTS' });
+    next = pricingReducer(next, { type: 'addFactor', coverage: 'RC', index: 1 });
+    next = pricingReducer(next, {
+      type: 'updateFactor',
+      coverage: 'RC',
+      index: 1,
+      factorIndex: 0,
+      changes: { code: 'PUISSANT', when: 'puissanceFiscale >= 10', factor: '1.1' },
+    });
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 0, changes: { into: 'base' } });
+
+    expect(next.coverages?.[0]?.steps).toEqual([
+      { type: 'TABLE', table: 'RC_BASE', into: 'base' },
+      { type: 'COEFFICIENTS', factors: [{ code: 'PUISSANT', when: 'puissanceFiscale >= 10', factor: '1.1' }] },
+    ]);
+
+    next = pricingReducer(next, { type: 'removeFactor', coverage: 'RC', index: 1, factorIndex: 0 });
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'COEFFICIENTS', factors: [] });
+    next = pricingReducer(next, { type: 'removeStep', coverage: 'RC', index: 1 });
+    next = pricingReducer(next, { type: 'removeStep', coverage: 'RC', index: 0 });
+    expect(next.coverages).toEqual([]);
+  });
+
+  it('une valeur de test est typée selon la variable', () => {
+    const [puissance, energie] = MODEL.variables ?? [];
+    const antivol = { code: 'antivol', label: { fr: 'Antivol' }, type: 'BOOLEAN' as const };
+    let next = pricingReducer(MODEL, { type: 'setTestInput', index: 0, variable: puissance!, value: '7,5' });
+    next = pricingReducer(next, { type: 'setTestInput', index: 0, variable: energie!, value: 'DIESEL' });
+    next = pricingReducer(next, { type: 'setTestInput', index: 0, variable: antivol, value: true });
+    expect(next.tests?.[0]?.inputs).toEqual({ puissanceFiscale: 7.5, energie: 'DIESEL', antivol: true });
+
+    next = pricingReducer(next, { type: 'setTestInput', index: 0, variable: puissance!, value: '7 CV' });
+    expect(next.tests?.[0]?.inputs?.puissanceFiscale).toBe('7 CV');
+    next = pricingReducer(next, { type: 'setTestInput', index: 0, variable: puissance!, value: '' });
+    expect(next.tests?.[0]?.inputs).not.toHaveProperty('puissanceFiscale');
+  });
+
+  it('fixe les primes attendues ; une prime de garantie vide est retirée', () => {
+    let next = pricingReducer(MODEL, { type: 'setExpected', index: 0, coverage: 'VOL', amount: '25000' });
+    next = pricingReducer(next, { type: 'setExpected', index: 0, coverage: 'total', amount: '125000' });
+    expect(next.tests?.[0]?.expected).toEqual({ coverages: { RC: '100000', VOL: '25000' }, total: '125000' });
+
+    next = pricingReducer(next, { type: 'setExpected', index: 0, coverage: 'VOL', amount: '' });
+    expect(next.tests?.[0]?.expected.coverages).toEqual({ RC: '100000' });
+  });
+
+  it('ajoute un test, change sa formule (ses options repartent de zéro) puis le retire', () => {
+    let next = pricingReducer(MODEL, { type: 'addTest', test: emptyTest('TIERS') });
+    expect(next.tests?.[1]).toEqual({ code: '', plan: 'TIERS', options: [], inputs: {}, expected: { coverages: {}, total: '' } });
+
+    next = pricingReducer(next, { type: 'updateTest', index: 1, changes: { options: ['VOL'], tolerance: '1' } });
+    next = pricingReducer(next, { type: 'updateTest', index: 1, changes: { plan: 'TOUS_RISQUES', tolerance: '' } });
+    expect(next.tests?.[1]).toMatchObject({ plan: 'TOUS_RISQUES', options: [] });
+    expect(next.tests?.[1]).not.toHaveProperty('tolerance');
+
+    next = pricingReducer(next, { type: 'removeTest', index: 0 });
+    expect(next.tests?.map((test) => test.plan)).toEqual(['TOUS_RISQUES']);
+  });
 });
+
