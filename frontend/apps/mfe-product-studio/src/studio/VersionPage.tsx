@@ -14,6 +14,7 @@ import { DefinitionView } from './DefinitionView';
 import { HistoryPanel } from './HistoryPanel';
 import { formatDate, formatInstant, localized, STATUS_TONE } from './labels';
 import { NewVersionDialog } from './NewVersionDialog';
+import { PricingEditor } from './PricingEditor';
 import { PricingView } from './PricingView';
 import { QueryError } from './QueryError';
 import { SimulatorPanel } from './SimulatorPanel';
@@ -65,6 +66,7 @@ export function VersionPage({ locale }: { locale: Locale }) {
   const [openTemplate, setOpenTemplate] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [editingPricing, setEditingPricing] = useState(false);
   const [newVersion, setNewVersion] = useState(false);
   const ids = useId();
 
@@ -170,7 +172,28 @@ export function VersionPage({ locale }: { locale: Locale }) {
             <DefinitionView definition={version.definition} locale={locale} />
           </>
         ) : null}
-        {tab === 'pricing' ? <PricingView definition={version.definition} locale={locale} /> : null}
+        {tab === 'pricing' && editingPricing && editTemplate ? (
+          <PricingEditor
+            version={version}
+            etag={etag}
+            locale={locale}
+            onSaved={changed}
+            onReload={async () => (await query.refetch()).data}
+            onClose={() => setEditingPricing(false)}
+          />
+        ) : null}
+        {tab === 'pricing' && !(editingPricing && editTemplate) ? (
+          <>
+            {editTemplate ? (
+              <div className="studio-actions">
+                <Button variant="secondary" onClick={() => setEditingPricing(true)}>
+                  {t('studio.pricingEditor.open')}
+                </Button>
+              </div>
+            ) : null}
+            <PricingView definition={version.definition} locale={locale} />
+          </>
+        ) : null}
         {tab === 'tests' ? (
           <TestResultsPanel code={code} number={number} currency={version.currency} locale={locale} />
         ) : null}

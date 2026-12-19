@@ -1,0 +1,205 @@
+import type { ProductDefinition, Problem } from '@skyrocket/api-client';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { API, draft, draftApi, renderStudio, VERSION_PATH } from './test-utils';
+
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+const PAGE = '/produits/atelier/AUTO-TEST-GN/1.0';
+
+const WITH_RC: ProductDefinition = {
+  name: { fr: 'Auto Test Guinée', en: 'Test Car Guinea' },
+  coverages: [{ code: 'RC', name: { fr: 'Responsabilité civile' }, nature: 'LIABILITY', mandatoryByLaw: true }],
+  plans: [{ code: 'TIERS', name: { fr: 'Tiers' }, coverages: [{ coverageCode: 'RC', inclusion: 'INCLUDED' }] }],
+};
+
+const WITH_TABLE: ProductDefinition = {
+  ...WITH_RC,
+  pricing: {
+    variables: [{ code: 'puissanceFiscale', label: { fr: 'Puissance fiscale' }, type: 'NUMBER' }],
+    tables: [
+      {
+        code: 'RC_BASE',
+        hitPolicy: 'UNIQUE',
+        inputs: ['puissanceFiscale'],
+        rows: [
+          { when: ['< 8'], result: '100000' },
+          { when: ['>= 8'], result: '150 000' },
+        ],
+      },
+    ],
+    coverages: [],
+    tests: [],
+  },
+};
+
+function problem(status: number, title: string, errors: Problem['errors'] = []): Problem {
+  return {
+    type: 'https://api.skyrocket.example/problems/test',
+    title,
+    status,
+    code: status === 412 ? 'PRECONDITION_FAILED' : 'VALIDATION_FAILED',
+    retryable: false,
+    errors,
+  };
+}
+
+async function openPricingEditor() {
+  await userEvent.click(await screen.findByRole('tab', { name: 'Tarification' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Modifier la tarification' }));
+  return screen.findByRole('form', { name: 'Modèle tarifaire' });
+}
+
+describe('atelier : éditeur du modèle tarifaire', () => {
+  it('enregistre une variable et une table de deux lignes avec l’ETag, sans toucher au reste de la définition', async () => {
+    let sent: { ifMatch: string | null; body: ProductDefinition } | undefined;
+    server.use(
+      ...draftApi(() => draft(WITH_RC)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        const body = (await request.json()) as ProductDefinition;
+        sent = { ifMatch: request.headers.get('if-match'), body };
+        return HttpResponse.json(draft(body), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter une variable' }));
+    const variable = within(form).getByRole('group', { name: 'Variable 1' });
+    await userEvent.type(within(variable).getByRole('textbox', { name: 'Code' }), 'puissanceFiscale');
+    await userEvent.type(within(variable).getByRole('textbox', { name: 'Libellé (français)' }), 'Puissance fiscale');
+    await userEvent.selectOptions(within(variable).getByRole('combobox', { name: 'Type' }), 'NUMBER');
+    await userEvent.type(within(variable).getByRole('textbox', { name: 'Minimum' }), '1');
+    await userEvent.type(within(variable).getByRole('textbox', { name: 'Maximum' }), '50');
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter une table' }));
+    const table = within(form).getByRole('group', { name: 'Table 1' });
+    await userEvent.type(within(table).getByRole('textbox', { name: 'Code' }), 'RC_BASE');
+    await userEvent.click(within(table).getByRole('checkbox', { name: 'puissanceFiscale' }));
+    await userEvent.click(within(table).getByRole('button', { name: 'Ajouter une ligne' }));
+    await userEvent.click(within(table).getByRole('button', { name: 'Ajouter une ligne' }));
+    await userEvent.clear(within(table).getByRole('textbox', { name: 'Ligne 1, puissanceFiscale' }));
+    await userEvent.type(within(table).getByRole('textbox', { name: 'Ligne 1, puissanceFiscale' }), '< 8');
+    await userEvent.type(within(table).getByRole('textbox', { name: 'Ligne 1, Résultat' }), '100000');
+    await userEvent.clear(within(table).getByRole('textbox', { name: 'Ligne 2, puissanceFiscale' }));
+    await userEvent.type(within(table).getByRole('textbox', { name: 'Ligne 2, puissanceFiscale' }), '>= 8');
+    await userEvent.type(within(table).getByRole('textbox', { name: 'Ligne 2, Résultat' }), '150000');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await within(form).findByRole('status')).toHaveTextContent('Modèle tarifaire enregistré.');
+    expect(sent?.ifMatch).toBe('"3"');
+    const { pricing, ...rest } = sent?.body ?? WITH_RC;
+    expect(rest).toEqual(WITH_RC);
+    expect(pricing).toEqual({
+      variables: [
+        { code: 'puissanceFiscale', label: { fr: 'Puissance fiscale' }, type: 'NUMBER', minimum: '1', maximum: '50' },
+      ],
+      tables: [
+        {
+          code: 'RC_BASE',
+          hitPolicy: 'UNIQUE',
+          inputs: ['puissanceFiscale'],
+          rows: [
+            { when: ['< 8'], result: '100000' },
+            { when: ['>= 8'], result: '150000' },
+          ],
+        },
+      ],
+      coverages: [],
+      tests: [],
+    });
+  });
+
+  it('saisit la liste des valeurs d’une variable texte séparées par des virgules', async () => {
+    let sent: ProductDefinition | undefined;
+    server.use(
+      ...draftApi(() => draft(WITH_RC)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        sent = (await request.json()) as ProductDefinition;
+        return HttpResponse.json(draft(sent), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter une variable' }));
+    const variable = within(form).getByRole('group', { name: 'Variable 1' });
+    await userEvent.type(within(variable).getByRole('textbox', { name: 'Code' }), 'energie');
+    await userEvent.selectOptions(within(variable).getByRole('combobox', { name: 'Type' }), 'TEXT');
+    const values = within(variable).getByRole('textbox', { name: 'Valeurs (séparées par des virgules)' });
+    await userEvent.type(values, 'ESSENCE, DIESEL,GPL');
+    expect(values).toHaveValue('ESSENCE, DIESEL,GPL');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    await within(form).findByRole('status');
+    expect(sent?.pricing?.variables?.[0]?.values).toEqual(['ESSENCE', 'DIESEL', 'GPL']);
+  });
+
+  it('affiche une erreur 400 sous la cellule désignée par son pointeur', async () => {
+    server.use(
+      ...draftApi(() => draft(WITH_TABLE)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, () =>
+        HttpResponse.json(
+          problem(400, 'Requête invalide', [
+            { pointer: '/pricing/tables/0/rows/1/result', code: 'INVALID_DECIMAL', message: 'Nombre décimal attendu.' },
+          ]),
+          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    const table = within(form).getByRole('group', { name: 'Table 1' });
+    const result = within(table).getByRole('textbox', { name: 'Ligne 2, Résultat' });
+    expect(await within(table).findByText('Nombre décimal attendu.')).toBeInTheDocument();
+    expect(result).toHaveAccessibleDescription('Nombre décimal attendu.');
+    expect(result).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('propose de recharger une version modifiée ailleurs sans effacer la saisie avant confirmation', async () => {
+    server.use(
+      ...draftApi(() => draft(WITH_TABLE)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, () =>
+        HttpResponse.json(problem(412, 'Version modifiée entre-temps'), {
+          status: 412,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+      ),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    const variable = within(form).getByRole('group', { name: 'Variable 1' });
+    await userEvent.type(within(variable).getByRole('textbox', { name: 'Maximum' }), '50');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/modifiée par quelqu’un d’autre/);
+    expect(within(alert).getByRole('button', { name: 'Recharger' })).toBeInTheDocument();
+    expect(within(variable).getByRole('textbox', { name: 'Maximum' })).toHaveValue('50');
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Recharger' }));
+
+    expect(await within(variable).findByRole('textbox', { name: 'Maximum' })).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('n’offre pas l’édition de la tarification sans le gabarit du serveur', async () => {
+    server.use(...draftApi(() => ({ ...draft(WITH_TABLE), _templates: {} })).handlers);
+    renderStudio('fr', PAGE);
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Tarification' }));
+
+    expect(await screen.findByRole('table', { name: /RC_BASE/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Modifier la tarification' })).not.toBeInTheDocument();
+  });
+});

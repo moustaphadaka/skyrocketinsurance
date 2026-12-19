@@ -1,5 +1,5 @@
 import type { Problem } from '@skyrocket/api-client';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 /** Messages d'erreur d'un problème, rangés par pointeur JSON (RFC 6901). */
 export function fieldErrors(problem: Problem | undefined): Map<string, string> {
@@ -111,5 +111,62 @@ export function CheckboxField({
       <label htmlFor={field.id}>{label}</label>
       {field.message}
     </div>
+  );
+}
+
+/** Cellule d'une grille : champ nommé par aria-label, son message d'erreur juste dessous. */
+export function CellField({
+  label,
+  error,
+  value,
+  onChange,
+  inputMode,
+}: FieldProps & { value: string; onChange: (value: string) => void; inputMode?: 'decimal' }) {
+  const field = useFieldIds(error);
+  return (
+    <div className="studio-cell">
+      <input
+        type="text"
+        aria-label={label}
+        value={value}
+        inputMode={inputMode}
+        onChange={(event) => onChange(event.target.value)}
+        {...field.aria}
+      />
+      {field.message}
+    </div>
+  );
+}
+
+function splitList(text: string): string[] {
+  return text
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item !== '');
+}
+
+/**
+ * Liste saisie en texte, éléments séparés par des virgules. La frappe est gardée telle quelle tant
+ * qu'elle donne la liste reçue ; une liste changée ailleurs (rechargement) remplace la frappe.
+ */
+export function CommaListField({
+  label,
+  error,
+  values,
+  onChange,
+}: FieldProps & { values: readonly string[]; onChange: (values: string[]) => void }) {
+  const [text, setText] = useState(values.join(', '));
+  const typed = splitList(text);
+  const current = typed.length === values.length && typed.every((item, index) => item === values[index]);
+  return (
+    <TextField
+      label={label}
+      error={error}
+      value={current ? text : values.join(', ')}
+      onChange={(next) => {
+        setText(next);
+        onChange(splitList(next));
+      }}
+    />
   );
 }

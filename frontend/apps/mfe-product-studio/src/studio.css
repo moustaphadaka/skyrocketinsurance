@@ -201,3 +201,14 @@
   padding-left: var(--sr-space-4);
   font-size: var(--sr-font-size-sm);
 }
+.studio-cell input {
+  width: 100%;
+  min-width: 6rem;
+  padding: var(--sr-space-1) var(--sr-space-2);
+  font: inherit;
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-sm);
+}
+.studio-cell input[aria-invalid='true'] {
+  border-color: var(--sr-color-danger);
+}
