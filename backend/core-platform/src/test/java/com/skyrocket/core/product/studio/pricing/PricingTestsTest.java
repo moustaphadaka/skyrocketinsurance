@@ -15,7 +15,7 @@ class PricingTestsTest {
 
     static TestReport run(ObjectNode json) {
         ProductDefinition definition = DefinitionReader.read(json);
-        return PricingTests.run(PricingCompiler.compile(definition), definition, CurrencyCode.GNF);
+        return PricingTests.run(PricingCompiler.compile(definition, new PricingContext(CurrencyCode.GNF, "AUTOMOBILE", "GN", null, null)), definition, CurrencyCode.GNF);
     }
 
     static ArrayNode tests(ObjectNode json) {

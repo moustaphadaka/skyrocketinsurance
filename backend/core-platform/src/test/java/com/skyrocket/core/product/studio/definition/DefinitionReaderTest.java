@@ -272,4 +272,54 @@ class DefinitionReaderTest {
         assertThat(pricing.tables().getFirst().rows().getFirst().when()).first().isEqualTo("[1..5[ oups");
         assertThat(pricing.coverages().getFirst().steps().get(1).expression()).isEqualTo("base *");
     }
+
+    @Test
+    void un_plancher_issu_du_pack_se_lit_et_s_ecrit_a_l_identique() {
+        ObjectNode json = autoParticulierWithPricing();
+        pricingStep(json, 0, 3).remove("minimum");
+        pricingStep(json, 0, 3).put("source", "JURISDICTION_PACK");
+
+        PricingStep floor = DefinitionReader.read(json).pricing().coverages().getFirst().steps().get(3);
+
+        assertThat(floor.type()).isEqualTo(StepType.FLOOR);
+        assertThat(floor.source()).isEqualTo(PricingStep.JURISDICTION_PACK);
+        assertThat(floor.minimum()).isNull();
+        assertThat(DefinitionReader.write(DefinitionReader.read(json))).isEqualTo(json);
+    }
+
+    @Test
+    void une_source_de_plancher_inconnue_est_signalee() {
+        ObjectNode json = autoParticulierWithPricing();
+        pricingStep(json, 0, 0).put("source", "PACK");
+
+        assertThat(invalid(json).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/coverages/0/steps/0/source", "UNKNOWN_VALUE"));
+    }
+
+    @Test
+    void la_prime_ttc_attendue_se_lit_et_s_ecrit_a_l_identique() {
+        ObjectNode json = autoParticulierWithPricing();
+        pricingTestExpected(json, 0).put("invoiceTotal", "157000");
+
+        PricingModel pricing = DefinitionReader.read(json).pricing();
+
+        assertThat(pricing.tests().getFirst().expectedInvoiceTotal()).isEqualByComparingTo("157000");
+        assertThat(pricing.tests().get(1).expectedInvoiceTotal()).isNull();
+        assertThat(DefinitionReader.write(DefinitionReader.read(json))).isEqualTo(json);
+    }
+
+    @Test
+    void une_prime_ttc_attendue_illisible_est_refusee() {
+        ObjectNode json = autoParticulierWithPricing();
+        pricingTestExpected(json, 0).put("invoiceTotal", "157 000");
+
+        assertThat(invalid(json).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/tests/0/expected/invoiceTotal", "INVALID_FORMAT"));
+    }
+
+    static ObjectNode pricingTestExpected(ObjectNode json, int index) {
+        return (ObjectNode) json.get("pricing").get("tests").get(index).get("expected");
+    }
 }

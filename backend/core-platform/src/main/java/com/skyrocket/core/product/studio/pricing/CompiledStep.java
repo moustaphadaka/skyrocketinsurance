@@ -22,6 +22,9 @@ public sealed interface CompiledStep {
 
     record Floor(int index, String pointer, double minimum) implements CompiledStep {}
 
+    /** Plancher lu dans la table de tarif minimum RC du pack juridictionnel, compilée pour le produit. */
+    record PackFloor(int index, String pointer, CompiledTable table) implements CompiledStep {}
+
     /** Facteur compilé ; {@code pointer} désigne le facteur dans la définition. */
     record CompiledFactor(String code, String pointer, CelRuntime.Program condition, double factor) {}
 }

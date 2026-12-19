@@ -1,16 +1,19 @@
 package com.skyrocket.core.product.studio.pricing;
 
+import com.skyrocket.core.product.LocalizedText;
 import com.skyrocket.core.product.studio.checks.Finding;
 import com.skyrocket.core.product.studio.definition.Coverage;
 import com.skyrocket.core.product.studio.definition.CoveragePricing;
 import com.skyrocket.core.product.studio.definition.DecisionTable;
 import com.skyrocket.core.product.studio.definition.Factor;
+import com.skyrocket.core.product.studio.definition.HitPolicy;
 import com.skyrocket.core.product.studio.definition.PricingModel;
 import com.skyrocket.core.product.studio.definition.PricingStep;
 import com.skyrocket.core.product.studio.definition.PricingVariable;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
 import com.skyrocket.core.product.studio.definition.TableRow;
 import com.skyrocket.core.product.studio.definition.VariableType;
+import com.skyrocket.core.referential.JurisdictionPack;
 import com.skyrocket.kernel.error.LocalizedMessage;
 import dev.cel.bundle.Cel;
 import dev.cel.bundle.CelFactory;
@@ -29,7 +32,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 /**
  * Compile le modèle tarifaire d'une définition (§4.3) : analyse les cellules des tables, vérifie les
@@ -51,7 +56,7 @@ public final class PricingCompiler {
 
     private PricingCompiler() {}
 
-    public static CompiledPricing compile(ProductDefinition definition) {
+    public static CompiledPricing compile(ProductDefinition definition, PricingContext context) {
         PricingModel model = definition.pricing();
         if (model == null) {
             return new CompiledPricing(null, Map.of(), Map.of(), List.of(finding(
@@ -59,7 +64,7 @@ public final class PricingCompiler {
                     "Le modèle tarifaire n'est pas saisi : chaque garantie doit avoir un composant tarifaire.",
                     "The pricing model is missing: every coverage needs a pricing component.")));
         }
-        return new Compilation(definition, model).run();
+        return new Compilation(definition, model, context).run();
     }
 
     static Finding finding(String pointer, String fr, String en) {
@@ -93,15 +98,17 @@ public final class PricingCompiler {
 
         final ProductDefinition definition;
         final PricingModel model;
+        final PricingContext context;
         final List<Finding> findings = new ArrayList<>();
         final Map<String, PricingVariable> variables = new LinkedHashMap<>();
         final Map<String, CompiledTable> tables = new LinkedHashMap<>();
         final Set<String> tableCodes = new HashSet<>();
         final Map<String, List<CompiledStep>> steps = new LinkedHashMap<>();
 
-        Compilation(ProductDefinition definition, PricingModel model) {
+        Compilation(ProductDefinition definition, PricingModel model, PricingContext context) {
             this.definition = definition;
             this.model = model;
+            this.context = context;
         }
 
         CompiledPricing run() {
@@ -159,75 +166,108 @@ public final class PricingCompiler {
                             "Duplicate table code: " + table.code() + ".");
                     continue;
                 }
-                int before = findings.size();
-                List<VariableType> types = new ArrayList<>();
-                Set<String> seen = new HashSet<>();
-                if (table.inputs().isEmpty()) {
-                    add(at + "/inputs", "La table doit avoir au moins une entrée.",
-                            "The table needs at least one input.");
-                }
-                for (int k = 0; k < table.inputs().size(); k++) {
-                    String input = table.inputs().get(k);
-                    PricingVariable variable = variables.get(input);
-                    if (variable == null || !seen.add(input)) {
-                        add(at + "/inputs/" + k,
-                                variable == null
-                                        ? "Variable tarifaire inconnue : " + input + "."
-                                        : "Entrée en double : " + input + ".",
-                                variable == null ? "Unknown pricing variable: " + input + "." : "Duplicate input: " + input + ".");
-                        types.add(null);
-                    } else {
-                        types.add(variable.type());
-                    }
-                }
-                if (table.rows().isEmpty() && table.defaultResult() == null) {
-                    add(at + "/rows", "La table n'a aucune ligne ni valeur par défaut.",
-                            "The table has no rows and no default value.");
-                }
-                List<List<CellCondition>> rows = new ArrayList<>();
-                double[] results = new double[table.rows().size()];
-                for (int r = 0; r < table.rows().size(); r++) {
-                    TableRow row = table.rows().get(r);
-                    String rowAt = at + "/rows/" + r;
-                    results[r] = row.result().doubleValue();
-                    if (row.when().size() != table.inputs().size()) {
-                        add(rowAt + "/when",
-                                table.inputs().size() + " cellule(s) attendue(s), une par entrée : "
-                                        + String.join(", ", table.inputs()) + ".",
-                                table.inputs().size() + " cell(s) expected, one per input: "
-                                        + String.join(", ", table.inputs()) + ".");
-                        continue;
-                    }
-                    List<CellCondition> cells = new ArrayList<>();
-                    for (int c = 0; c < row.when().size(); c++) {
-                        VariableType type = types.get(c);
-                        if (type == null) {
-                            continue;
-                        }
-                        cells.add(cell(row.when().get(c), variables.get(table.inputs().get(c)), rowAt + "/when/" + c));
-                    }
-                    rows.add(cells);
-                }
-                if (findings.size() == before) {
-                    tables.put(table.code(), new CompiledTable(
-                            table.code(),
-                            at,
-                            table.hitPolicy(),
-                            table.inputs(),
-                            rows,
-                            results,
-                            table.defaultResult() == null ? null : table.defaultResult().doubleValue()));
+                CompiledTable compiled = table(table, at, false);
+                if (compiled != null) {
+                    tables.put(table.code(), compiled);
                 }
             }
         }
 
-        CellCondition cell(String text, PricingVariable variable, String pointer) {
+        /**
+         * Compile une table contre les variables du produit. Une table du pack ({@code pack}) est signalée au
+         * pointeur {@code at} de son étape, ligne nommée dans le message ; une table du produit, à sa cellule.
+         */
+        CompiledTable table(DecisionTable table, String at, boolean pack) {
+            int before = findings.size();
+            List<VariableType> types = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            if (table.inputs().isEmpty()) {
+                report(table, at, pack, "/inputs", -1, "La table doit avoir au moins une entrée.",
+                        "The table needs at least one input.");
+            }
+            for (int k = 0; k < table.inputs().size(); k++) {
+                String input = table.inputs().get(k);
+                PricingVariable variable = variables.get(input);
+                if (variable == null && pack) {
+                    add(at,
+                            "La table " + table.code() + " du pack lit la variable " + input
+                                    + " : déclarez-la dans le modèle tarifaire.",
+                            "Pack table " + table.code() + " reads the " + input
+                                    + " variable: declare it in the pricing model.");
+                    types.add(null);
+                } else if (variable == null || !seen.add(input)) {
+                    report(table, at, pack, "/inputs/" + k, -1,
+                            variable == null
+                                    ? "Variable tarifaire inconnue : " + input + "."
+                                    : "Entrée en double : " + input + ".",
+                            variable == null ? "Unknown pricing variable: " + input + "." : "Duplicate input: " + input + ".");
+                    types.add(null);
+                } else {
+                    types.add(variable.type());
+                }
+            }
+            if (table.rows().isEmpty() && table.defaultResult() == null) {
+                report(table, at, pack, "/rows", -1, "La table n'a aucune ligne ni valeur par défaut.",
+                        "The table has no rows and no default value.");
+            }
+            List<List<CellCondition>> rows = new ArrayList<>();
+            double[] results = new double[table.rows().size()];
+            for (int r = 0; r < table.rows().size(); r++) {
+                TableRow row = table.rows().get(r);
+                String rowAt = "/rows/" + r;
+                results[r] = row.result().doubleValue();
+                if (row.when().size() != table.inputs().size()) {
+                    report(table, at, pack, rowAt + "/when", r,
+                            table.inputs().size() + " cellule(s) attendue(s), une par entrée : "
+                                    + String.join(", ", table.inputs()) + ".",
+                            table.inputs().size() + " cell(s) expected, one per input: "
+                                    + String.join(", ", table.inputs()) + ".");
+                    continue;
+                }
+                List<CellCondition> cells = new ArrayList<>();
+                for (int c = 0; c < row.when().size(); c++) {
+                    if (types.get(c) == null) {
+                        continue;
+                    }
+                    String cellAt = rowAt + "/when/" + c;
+                    int line = r;
+                    cells.add(cell(row.when().get(c), variables.get(table.inputs().get(c)),
+                            (fr, en) -> report(table, at, pack, cellAt, line, fr, en)));
+                }
+                rows.add(cells);
+            }
+            if (findings.size() != before) {
+                return null;
+            }
+            return new CompiledTable(
+                    table.code(),
+                    at,
+                    table.hitPolicy(),
+                    table.inputs(),
+                    rows,
+                    results,
+                    table.defaultResult() == null ? null : table.defaultResult().doubleValue());
+        }
+
+        /** Constat sur une table : à {@code at + suffix} pour le produit, à l'étape et ligne nommée pour le pack. */
+        void report(DecisionTable table, String at, boolean pack, String suffix, int row, String fr, String en) {
+            if (!pack) {
+                add(at + suffix, fr, en);
+                return;
+            }
+            String line = row < 0 ? "" : ", ligne " + (row + 1);
+            String lineEn = row < 0 ? "" : ", row " + (row + 1);
+            add(at, "Table " + table.code() + " du pack" + line + " : " + fr,
+                    "Pack table " + table.code() + lineEn + ": " + en);
+        }
+
+        CellCondition cell(String text, PricingVariable variable, BiConsumer<String, String> report) {
             try {
                 CellCondition condition = CellCondition.parse(text, variable.type());
                 if (!variable.values().isEmpty()) {
                     for (Object literal : condition.literals()) {
                         if (!variable.values().contains(literal)) {
-                            add(pointer,
+                            report.accept(
                                     "Valeur « " + literal + " » hors de la liste de " + variable.code() + " : "
                                             + String.join(", ", variable.values()) + ".",
                                     "Value \"" + literal + "\" is not in the list of " + variable.code() + ": "
@@ -237,7 +277,7 @@ public final class PricingCompiler {
                 }
                 return condition;
             } catch (CellCondition.SyntaxError e) {
-                findings.add(new Finding(pointer, e.message()));
+                report.accept(e.message().fr(), e.message().en());
                 return null;
             }
         }
@@ -353,11 +393,52 @@ public final class PricingCompiler {
         }
 
         CompiledStep floor(PricingStep step, int index, String at, Set<String> assigned) {
-            if (step.minimum() == null) {
-                required(at + "/minimum", "FLOOR");
+            boolean fromPack = step.source() != null;
+            if (fromPack == (step.minimum() != null)) {
+                add(at, "Un plancher a soit un minimum, soit la source " + PricingStep.JURISDICTION_PACK + ".",
+                        "A floor has either a minimum or the " + PricingStep.JURISDICTION_PACK + " source.");
                 return null;
             }
-            return premiumReady(at, assigned) ? new CompiledStep.Floor(index, at, step.minimum().doubleValue()) : null;
+            boolean ready = premiumReady(at, assigned);
+            if (!fromPack) {
+                return ready ? new CompiledStep.Floor(index, at, step.minimum().doubleValue()) : null;
+            }
+            CompiledTable table = packTable(at);
+            return ready && table != null ? new CompiledStep.PackFloor(index, at, table) : null;
+        }
+
+        /** Table de tarif minimum RC du pack en vigueur pour la branche du produit, compilée pour ce produit. */
+        CompiledTable packTable(String at) {
+            JurisdictionPack pack = context.pack();
+            if (pack == null) {
+                add(at + "/source",
+                        "Aucun pack juridictionnel " + context.jurisdiction() + " en vigueur au " + context.date()
+                                + " : le tarif minimum RC ne peut pas être appliqué.",
+                        "No " + context.jurisdiction() + " jurisdiction pack in force on " + context.date()
+                                + ": the compulsory liability minimum cannot be applied.");
+                return null;
+            }
+            Optional<JurisdictionPack.MotorLiabilityMinimum> minimum =
+                    pack.motorLiabilityMinimum(context.lineOfBusiness());
+            if (minimum.isEmpty()) {
+                add(at,
+                        "Le pack " + pack.id() + " ne fixe pas de tarif minimum RC pour la branche "
+                                + context.lineOfBusiness() + ".",
+                        "The " + pack.id() + " pack sets no compulsory liability minimum for the "
+                                + context.lineOfBusiness() + " line.");
+                return null;
+            }
+            return table(decisionTable(minimum.get().table()), at, true);
+        }
+
+        static DecisionTable decisionTable(JurisdictionPack.RateTable table) {
+            return new DecisionTable(
+                    table.code(),
+                    new LocalizedText(table.label().get("fr"), table.label().get("en")),
+                    HitPolicy.valueOf(table.hitPolicy()),
+                    table.inputs(),
+                    table.rows().stream().map(row -> new TableRow(row.when(), row.result())).toList(),
+                    table.defaultResult());
         }
 
         boolean premiumReady(String at, Set<String> assigned) {

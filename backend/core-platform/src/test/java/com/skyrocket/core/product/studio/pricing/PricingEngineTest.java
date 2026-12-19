@@ -40,7 +40,7 @@ class PricingEngineTest {
 
     static PricingResult price(ObjectNode json, CurrencyCode currency, PricingRequest request) {
         ProductDefinition definition = DefinitionReader.read(json);
-        return PricingEngine.price(PricingCompiler.compile(definition), definition, currency, request);
+        return PricingEngine.price(PricingCompiler.compile(definition, new PricingContext(currency, "AUTOMOBILE", "GN", null, null)), definition, currency, request);
     }
 
     static PricingResult price(ObjectNode json, PricingRequest request) {

@@ -10,7 +10,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Jeu de test (§4.3) : formule, options demandées, entrées et primes attendues par garantie et au total,
- * à {@code tolerance} près (JSON {@code expected: {coverages, total}} ; tolérance absente = 0).
+ * à {@code tolerance} près (JSON {@code expected: {coverages, total, invoiceTotal}} ; tolérance absente = 0).
+ * {@code expectedInvoiceTotal}, facultative, est la prime TTC attendue de la quittance.
  */
 public record PricingTest(
         String code,
@@ -20,7 +21,8 @@ public record PricingTest(
         Map<String, JsonNode> inputs,
         Map<String, BigDecimal> expectedCoverages,
         BigDecimal expectedTotal,
-        BigDecimal tolerance) {
+        BigDecimal tolerance,
+        BigDecimal expectedInvoiceTotal) {
 
     public PricingTest {
         options = List.copyOf(options);

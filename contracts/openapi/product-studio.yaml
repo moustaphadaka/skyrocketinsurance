@@ -1790,7 +1790,9 @@ components:
       type: object
       description: >-
         Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui
-        multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime).
+        multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime : un montant fixe
+        `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur
+        pour la branche du produit).
       required: [type]
       additionalProperties: false
       properties:
@@ -1821,11 +1823,15 @@ components:
                 $ref: '#/components/schemas/SignedDecimal'
         minimum:
           $ref: '#/components/schemas/SignedDecimal'
+        source:
+          type: string
+          enum: [JURISDICTION_PACK]
+          description: Origine du plancher (FLOOR) quand il n'a pas de minimum fixe.
     PricingTest:
       type: object
       description: >-
         Jeu de test : formule, options, valeur de chaque variable et primes attendues par garantie et au total,
-        à la tolérance près (0 par défaut).
+        à la tolérance près (0 par défaut) ; facultativement, prime TTC attendue de la quittance.
       required: [code, plan, expected]
       additionalProperties: false
       properties:
@@ -1856,6 +1862,10 @@ components:
                 $ref: '#/components/schemas/SignedDecimal'
             total:
               $ref: '#/components/schemas/SignedDecimal'
+            invoiceTotal:
+              type: string
+              description: Prime TTC attendue de la quittance (facultative), en chaîne décimale.
+              pattern: '^[0-9]{1,18}(\.[0-9]{1,6})?$'
         tolerance:
           $ref: '#/components/schemas/SignedDecimal'
     HalFormsTemplate:

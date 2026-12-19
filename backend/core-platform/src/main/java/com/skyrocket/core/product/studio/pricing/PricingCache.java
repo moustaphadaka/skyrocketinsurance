@@ -47,7 +47,8 @@ public class PricingCache {
             }
         }
         // Calcul hors verrou : deux lectures simultanées d'une même définition calculent deux fois, sans gêne.
-        CompiledPricing compiled = PricingCompiler.compile(definition);
+        // Contexte sans pack provisoire : la branche, la juridiction et le pack sont raccordés avec la quittance.
+        CompiledPricing compiled = PricingCompiler.compile(definition, new PricingContext(currency, null, null, null, null));
         Evaluation evaluation = new Evaluation(compiled, PricingTests.run(compiled, definition, currency));
         synchronized (entries) {
             Evaluation raced = entries.putIfAbsent(key, evaluation);

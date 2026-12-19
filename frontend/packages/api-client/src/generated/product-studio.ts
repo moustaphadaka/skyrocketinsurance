@@ -529,7 +529,7 @@ export interface components {
             coverage: components["schemas"]["PricingCode"];
             steps: components["schemas"]["PricingStep"][];
         };
-        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime). */
+        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime : un montant fixe `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur pour la branche du produit). */
         PricingStep: {
             /** @enum {string} */
             type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
@@ -542,8 +542,13 @@ export interface components {
                 factor: components["schemas"]["SignedDecimal"];
             }[];
             minimum?: components["schemas"]["SignedDecimal"];
+            /**
+             * @description Origine du plancher (FLOOR) quand il n'a pas de minimum fixe.
+             * @enum {string}
+             */
+            source?: "JURISDICTION_PACK";
         };
-        /** @description Jeu de test : formule, options, valeur de chaque variable et primes attendues par garantie et au total, à la tolérance près (0 par défaut). */
+        /** @description Jeu de test : formule, options, valeur de chaque variable et primes attendues par garantie et au total, à la tolérance près (0 par défaut) ; facultativement, prime TTC attendue de la quittance. */
         PricingTest: {
             code: components["schemas"]["PricingCode"];
             label?: components["schemas"]["LocalizedText"];
@@ -557,6 +562,8 @@ export interface components {
                     [key: string]: components["schemas"]["SignedDecimal"];
                 };
                 total: components["schemas"]["SignedDecimal"];
+                /** @description Prime TTC attendue de la quittance (facultative), en chaîne décimale. */
+                invoiceTotal?: string;
             };
             tolerance?: components["schemas"]["SignedDecimal"];
         };

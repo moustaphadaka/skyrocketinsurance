@@ -227,6 +227,9 @@ public final class PricingEngine {
                     trace.add(new TraceStep(step.index(), StepType.COEFFICIENTS, null, PricingCompiler.PREMIUM,
                             shown(premium), List.of(), applied));
                 }
+                case CompiledStep.PackFloor packFloor ->
+                    // Raccordé au moteur avec la quittance ; le compilateur n'en produit qu'avec un pack.
+                    throw new IllegalStateException("Plancher du pack non pris en charge : " + step.pointer());
                 case CompiledStep.Floor floor -> {
                     double premium = Math.max((double) values.get(PricingCompiler.PREMIUM), floor.minimum());
                     values.put(PricingCompiler.PREMIUM, premium);

@@ -11,6 +11,7 @@ import com.skyrocket.core.product.studio.definition.DefinitionReader;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
 import com.skyrocket.core.product.studio.pricing.CompiledPricing;
 import com.skyrocket.core.product.studio.pricing.PricingCompiler;
+import com.skyrocket.core.product.studio.pricing.PricingContext;
 import com.skyrocket.core.product.studio.pricing.PricingTests;
 import com.skyrocket.kernel.money.CurrencyCode;
 import java.util.List;
@@ -25,7 +26,7 @@ class ProductChecksTest {
 
     static List<CheckResult> run(ProductHeader header, ObjectNode json) {
         ProductDefinition definition = DefinitionReader.read(json);
-        CompiledPricing compiled = PricingCompiler.compile(definition);
+        CompiledPricing compiled = PricingCompiler.compile(definition, new PricingContext(CurrencyCode.GNF, "AUTOMOBILE", "GN", null, null));
         return ProductChecks.run(
                 header,
                 definition,
