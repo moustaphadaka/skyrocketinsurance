@@ -303,6 +303,20 @@ class PricingEngineTest {
     }
 
     @Test
+    void une_garantie_sans_categorie_fiscale_n_est_pas_taxee() {
+        ObjectNode json = rcOnly("150000.0");
+        Fixtures.coverage(json, 0).remove("taxCategory");
+
+        Invoice invoice = price(json, guinea(TestPacks.guinea()), tiers(7)).invoice();
+
+        // Seul le coût de police (5 000) entre dans l'assiette de la taxe qui l'inclut.
+        assertThat(invoice.taxes())
+                .extracting(TaxLine::code, line -> line.base().toPlainString(), line -> line.amount().toPlainString())
+                .containsExactly(tuple("TAXE_CONTRATS", "5000", "500"));
+        assertThat(invoice.total().toPlainString()).isEqualTo("155500");
+    }
+
+    @Test
     void le_tarif_minimum_rc_du_pack_releve_une_prime_trop_basse() {
         ObjectNode json = rcOnly("30000.0");
         ((ArrayNode) json.get("pricing").get("coverages").get(0).get("steps")).addObject()

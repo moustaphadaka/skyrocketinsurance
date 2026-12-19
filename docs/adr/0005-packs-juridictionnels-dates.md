@@ -55,9 +55,10 @@ fictives sans jamais les laisser atteindre la production.
   d'usage) restent à collecter et à faire valider par la Direction Juridique avant le premier contrat. Tant
   que le pack de production est vide, `REGULATORY_FLOOR` et `TAXES_AND_FEES` échouent hors du profil `dev` :
   aucun produit ne peut être soumis en production avec des valeurs présumées.
-- Changer un taux est une revue de code et un déploiement, tracés par Git ; les versions de produit
-  existantes sont recalculées avec le nouveau pack à partir de sa date d'effet, sans nouvelle version de
-  produit.
+- Changer un taux est une revue de code et un déploiement, tracés par Git. Une opération datée à partir de
+  la date d'effet du nouveau pack (simulation datée aujourd'hui, devis demain) l'applique aux versions de
+  produit existantes, sans nouvelle version de produit ; les contrôles et les jeux de tests d'une version
+  restent évalués à sa date de référence (début de commercialisation).
 - La clé du cache de tarification inclut la version du pack (et la date quand aucun pack n'est en vigueur) :
   un nouveau pack ne réutilise jamais un résultat calculé avec l'ancien.
 - La liste des branches à RC obligatoire reste dans le code (`ProductChecks.MOTOR_LINES`) ; elle passera

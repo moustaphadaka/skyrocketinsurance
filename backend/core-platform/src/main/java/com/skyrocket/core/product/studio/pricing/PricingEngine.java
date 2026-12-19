@@ -92,7 +92,9 @@ public final class PricingEngine {
         for (JurisdictionPack.Tax tax : pack.taxes()) {
             BigDecimal base = tax.includeFees() ? taxedFee : BigDecimal.ZERO;
             for (CoveragePremium premium : premiums) {
-                if (tax.categories().contains(categories.get(premium.coverage()))) {
+                // Une garantie sans catégorie fiscale n'entre dans aucune assiette (TAXES_AND_FEES le signale).
+                String category = categories.get(premium.coverage());
+                if (category != null && tax.categories().contains(category)) {
                     base = base.add(premium.premium());
                 }
             }
