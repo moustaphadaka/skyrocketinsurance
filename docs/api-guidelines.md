@@ -41,7 +41,7 @@ Ces règles déclinent le §9 du [plan directeur](PLAN-DIRECTEUR.md). Elles s'ap
 
 - **[Spectral]** Toute réponse 4xx ou 5xx est servie en `application/problem+json`.
 - Champs : `type` (`https://api.skyrocket.example/problems/{code-en-minuscules-à-tirets}`), `title`, `status`, `detail`, `instance`, `code` (stable), `retryable`, `errors[{ pointer, code, message }]`, `remediation[{ action, description, method?, href? }]`, `traceId`.
-- Codes stables en service : `VALIDATION_FAILED`, `AUTHENTICATION_REQUIRED`, `ACCESS_DENIED`, `TENANT_CONTEXT_MISSING`, `RESOURCE_NOT_FOUND`, `INTERNAL_ERROR`. Les codes du §9.5 (`QUOTE_EXPIRED`, `DELEGATION_LIMIT_EXCEEDED`, `APPROVAL_REQUIRED`…) s'ajoutent avec les modules qui les produisent. Un code publié ne change jamais de sens.
+- Codes stables en service : `VALIDATION_FAILED`, `AUTHENTICATION_REQUIRED`, `ACCESS_DENIED`, `TENANT_CONTEXT_MISSING`, `RESOURCE_NOT_FOUND`, `INTERNAL_ERROR` ; fiabilité : `PRECONDITION_REQUIRED` (428), `PRECONDITION_FAILED` (412), `IDEMPOTENCY_KEY_REUSED` (422), `IDEMPOTENCY_KEY_IN_USE` (409, à retenter) ; atelier de l'usine à produits : `RESOURCE_ALREADY_EXISTS`, `OPEN_VERSION_EXISTS`, `INVALID_STATE_TRANSITION` (409), `PRODUCT_CHECKS_FAILED` (422), `SEPARATION_OF_DUTIES` (403), `APPROVAL_FINGERPRINT_MISMATCH` (409). Les codes du §9.5 (`QUOTE_EXPIRED`, `DELEGATION_LIMIT_EXCEEDED`, `APPROVAL_REQUIRED`…) s'ajoutent avec les modules qui les produisent. Un code publié ne change jamais de sens.
 
 ## 6. Fiabilité des appels
 
@@ -58,8 +58,9 @@ Ces règles déclinent le §9 du [plan directeur](PLAN-DIRECTEUR.md). Elles s'ap
 | `/.well-known/api-catalog` | Catalogue des APIs (RFC 9727) |
 | `/.well-known/oauth-protected-resource` | Où obtenir un jeton (RFC 9728) |
 | `/llms.txt` | Présentation en Markdown pour les modèles |
-| `/openapi/{module}.json`, `/openapi/all.json` | Contrats OpenAPI 3.1 (modules `platform`, `catalog`, `audit`) |
+| `/openapi/{module}.json`, `/openapi/all.json` | Contrats OpenAPI 3.1 (modules `platform`, `catalog`, `audit`, `product-studio`) |
 | `/api/v1/audit/verification` | Intégrité du journal d'audit chaîné du locataire (rôle `TENANT_ADMIN`) |
+| `/api/v1/product-studio/…` | Atelier de l'usine à produits : versions, définitions, contrôles, actions possibles (`_templates` HAL-FORMS et `allowed-actions`), historique |
 | `/api/v1/glossary` | Glossaire français-anglais |
 
 ## 8. Vérifier un contrat

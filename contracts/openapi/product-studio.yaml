@@ -1,0 +1,1287 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Atelier de l'usine à produits
+  version: 1.0.0
+  summary: Conception des versions de produit, contrôles automatiques, circuit de validation et historique.
+  description: >-
+    L'atelier (Product Studio, §4 du plan directeur) sert à la Direction Technique (rôle PRODUCT_DESIGNER) pour
+    créer un produit et définir ses versions — formules, garanties, plafonds, franchises, libellés bilingues —,
+    à la Direction Juridique (LEGAL_REVIEWER) et à l'assureur porteur (RISK_CARRIER) pour les viser, et à
+    l'Administration (TENANT_ADMIN) pour les publier. Chaque version expose ses actions possibles en HAL-FORMS
+    (_templates) : une action absente n'est pas permise à l'appelant, et getProductVersionAllowedActions dit
+    pourquoi. Les modifications exigent If-Match (ETag de la version lue) ; les POST exigent Idempotency-Key.
+    Chaque écriture est inscrite au journal d'audit chaîné du locataire.
+  contact:
+    name: Équipe Produit — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: product-studio
+    description: Atelier de l'usine à produits.
+paths:
+  /api/v1/product-studio/versions:
+    get:
+      operationId: listProductVersions
+      summary: Lister les versions de produit de l'atelier
+      description: >-
+        Liste les versions de produit du locataire de l'appelant, tous statuts confondus, triées par code de
+        produit puis numéro. Chaque élément porte les actions que l'appelant peut entreprendre maintenant
+        (_templates) ; la page porte createProduct si l'appelant peut créer un produit. Réservé aux rôles
+        PRODUCT_DESIGNER, LEGAL_REVIEWER, RISK_CARRIER et TENANT_ADMIN.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      x-agent-hints:
+        - Filtrer par status=SUBMITTED pour trouver les versions qui attendent un visa juridique.
+        - Suivre _links.self d'un élément pour lire la version complète et ses actions.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/StudioLimit'
+        - name: status
+          in: query
+          description: Statuts à retenir (paramètre répétable) ; tous les statuts si absent.
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/ProductVersionStatus'
+          style: form
+          explode: true
+          example: [DRAFT, CHANGES_REQUESTED]
+        - name: product
+          in: query
+          description: Code d'un produit, pour ne lister que ses versions.
+          schema:
+            type: string
+          example: AUTO-PART-GN
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de versions.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersionPage'
+              example:
+                items:
+                  - code: AUTO-PART-GN
+                    number: '1.0'
+                    name: Auto Particulier Guinée
+                    lineOfBusiness: AUTOMOBILE
+                    jurisdiction: GN
+                    status: DRAFT
+                    statusChangedAt: '2027-11-03T10:15:00Z'
+                    _links:
+                      self: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0 }
+                    _templates:
+                      updateDefinition:
+                        method: PUT
+                        target: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/definition
+                        title: Modifier la définition
+                        properties:
+                          - { name: definition, required: true, type: object }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/product-studio/versions }
+                _templates:
+                  createProduct:
+                    method: POST
+                    target: /api/v1/product-studio/products
+                    title: Créer un produit
+                    properties:
+                      - { name: code, required: true, type: text, maxLength: 40 }
+                      - { name: lineOfBusiness, required: true, type: text, maxLength: 40 }
+                      - { name: jurisdiction, required: true, type: text, maxLength: 2 }
+                      - { name: currency, required: true, type: text, maxLength: 3 }
+                      - { name: name, required: true, type: object }
+                      - { name: thirdPartyCarrier, required: false, type: checkbox }
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+  /api/v1/product-studio/products:
+    post:
+      operationId: createProduct
+      summary: Créer un produit
+      description: >-
+        Crée un produit dans le locataire de l'appelant et ouvre sa première version, 1.0, en brouillon
+        (DRAFT), avec une définition qui ne contient que le nom. Le code est unique dans le locataire. Réservé
+        aux rôles PRODUCT_DESIGNER et TENANT_ADMIN. Journalisé (PRODUCT_CREATED). Renvoie la version créée,
+        son adresse (Location) et son ETag.
+      tags: [product-studio]
+      x-agent-risk: low
+      x-required-scopes: []
+      x-agent-hints:
+        - Compléter ensuite la définition avec updateProductDefinition (If-Match = ETag reçu).
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductRequest'
+            example:
+              code: AUTO-FLOTTE-GN
+              lineOfBusiness: AUTOMOBILE
+              jurisdiction: GN
+              currency: GNF
+              name: { fr: Auto Flotte Guinée, en: Fleet Car Guinea }
+              thirdPartyCarrier: true
+      responses:
+        '201':
+          description: Produit créé ; sa version 1.0 est en brouillon.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+  /api/v1/product-studio/products/{code}/versions:
+    post:
+      operationId: createProductVersion
+      summary: Créer une nouvelle version d'un produit
+      description: >-
+        Ouvre une nouvelle version en brouillon (DRAFT) à partir de la définition d'une version existante
+        (basedOn). Le numéro suit le plus grand numéro existant : MAJOR donne 2.0 après 1.3, MINOR donne 1.4.
+        Un produit n'a qu'une version ouverte à la fois (DRAFT, SUBMITTED, CHANGES_REQUESTED, LEGALLY_APPROVED,
+        CARRIER_APPROVED) : sinon 409 OPEN_VERSION_EXISTS avec une piste vers elle. Réservé aux rôles
+        PRODUCT_DESIGNER et TENANT_ADMIN. Journalisé (VERSION_CREATED).
+      tags: [product-studio]
+      x-agent-risk: low
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVersionRequest'
+            example:
+              basedOn: '0.1'
+              kind: MAJOR
+      responses:
+        '201':
+          description: Version créée en brouillon, avec la définition copiée.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '422':
+          $ref: '#/components/responses/StudioIdempotencyKeyReused'
+  /api/v1/product-studio/products/{code}/versions/{version}:
+    get:
+      operationId: getProductVersion
+      summary: Lire une version de produit
+      description: >-
+        Renvoie une version de produit de l'atelier, quel que soit son statut : définition, résultat des
+        contrôles automatiques, empreinte, visas, liens (contrôles, actions possibles, historique) et actions
+        permises à l'appelant (_templates). L'en-tête ETag est à renvoyer dans If-Match pour la modifier.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Version de produit.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+  /api/v1/product-studio/products/{code}/versions/{version}/definition:
+    put:
+      operationId: updateProductDefinition
+      summary: Remplacer la définition d'un brouillon
+      description: >-
+        Remplace toute la définition d'une version en brouillon (DRAFT) ou à corriger (CHANGES_REQUESTED) :
+        nom, description, garanties, formules. Une définition mal formée est refusée (400, un pointeur JSON par
+        erreur) ; une définition bien formée est enregistrée même si des contrôles échouent, qui empêchent alors
+        la soumission. If-Match est obligatoire (428 sans, 412 si la version a changé). Réservé aux rôles
+        PRODUCT_DESIGNER et TENANT_ADMIN. Journalisé (DEFINITION_UPDATED).
+      tags: [product-studio]
+      x-agent-risk: low
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductDefinition'
+            example:
+              name: { fr: Auto Particulier Guinée, en: Private Car Guinea }
+              coverages:
+                - code: RC
+                  name: { fr: Responsabilité civile, en: Third-party liability }
+                  nature: LIABILITY
+                  mandatoryByLaw: true
+                  taxCategory: AUTO_RC
+                  regulatoryCode: GN_AUTO_RC
+                  limits:
+                    - { basis: PER_CLAIM, type: UNLIMITED }
+                  deductibles: []
+              plans:
+                - code: TIERS
+                  name: { fr: Tiers, en: Third party }
+                  coverages:
+                    - { coverageCode: RC, inclusion: INCLUDED }
+      responses:
+        '200':
+          description: Définition enregistrée ; nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/checks:
+    get:
+      operationId: getProductVersionChecks
+      summary: Lire les contrôles automatiques d'une version
+      description: >-
+        Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un
+        ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS. Chaque constat
+        désigne le champ en cause par un pointeur JSON dans la définition. Une version ne se soumet que si
+        tous les contrôles réussissent.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Résultats des contrôles.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChecksReport'
+              example:
+                passed: false
+                checks:
+                  - { code: STRUCTURE, status: PASSED, findings: [] }
+                  - { code: COVERAGE_ATTRIBUTES, status: PASSED, findings: [] }
+                  - { code: MOTOR_LIABILITY, status: PASSED, findings: [] }
+                  - code: AMOUNTS
+                    status: FAILED
+                    findings:
+                      - pointer: /coverages/2/deductibles/0/amount/amount
+                        message: 'Le montant 12.5 a trop de décimales : GNF en admet 0.'
+                  - { code: TRANSLATIONS, status: PASSED, findings: [] }
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+  /api/v1/product-studio/products/{code}/versions/{version}/allowed-actions:
+    get:
+      operationId: getProductVersionAllowedActions
+      summary: Expliquer les actions possibles sur une version
+      description: >-
+        Renvoie toutes les actions de l'atelier sur la version, dans l'ordre du cycle de vie, avec pour chacune
+        si l'appelant peut l'entreprendre maintenant et, sinon, un code stable (INVALID_STATE_TRANSITION,
+        ACCESS_DENIED, SEPARATION_OF_DUTIES, PRODUCT_CHECKS_FAILED, APPROVAL_FINGERPRINT_MISMATCH) et une
+        explication dans la langue demandée (§9.4). Les actions permises sont aussi dans _templates.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Actions et décisions.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AllowedActions'
+              example:
+                actions:
+                  - { action: UPDATE_DEFINITION, allowed: true, reason: null, explanation: null }
+                  - action: SUBMIT
+                    allowed: false
+                    reason: PRODUCT_CHECKS_FAILED
+                    explanation: >-
+                      Des contrôles automatiques sont en échec : corrigez la définition avant de la soumettre.
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+  /api/v1/product-studio/products/{code}/versions/{version}/history:
+    get:
+      operationId: listProductVersionHistory
+      summary: Lister l'historique d'une version
+      description: >-
+        Renvoie les entrées du journal d'audit chaîné qui concernent la version, dans l'ordre chronologique :
+        création, modifications de la définition, soumission, visas, publication… avec l'auteur et les données
+        de chaque action. Paginé par curseur. Lecture seule.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/StudioLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page d'historique.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryPage'
+              example:
+                items:
+                  - sequence: 41
+                    occurredAt: '2027-11-03T10:15:00.123456Z'
+                    action: VERSION_CREATED
+                    actorName: dt
+                    details: { basedOn: '0.1', kind: MAJOR }
+                  - sequence: 42
+                    occurredAt: '2027-11-03T10:42:10.004211Z'
+                    action: DEFINITION_UPDATED
+                    actorName: dt
+                    details: { fingerprint: 9f2c0e8d6b4a1f3e5d7c9b0a2e4f6d8c1b3a5e7f9d0c2b4a6e8f0d1c3b5a7e9f }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/history }
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: QVVUTy1QQVJULUdO
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    StudioLimit:
+      name: limit
+      in: query
+      description: Nombre maximal d'éléments renvoyés (1 à 200, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+      example: 50
+    ProductCode:
+      name: code
+      in: path
+      required: true
+      description: Code stable du produit.
+      schema:
+        type: string
+      example: AUTO-PART-GN
+    VersionNumber:
+      name: version
+      in: path
+      required: true
+      description: Numéro de version au format MAJEUR.MINEUR.
+      schema:
+        type: string
+        pattern: '^[0-9]+\.[0-9]+$'
+      example: '1.0'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la version lue (en-tête ETag de getProductVersion), par exemple "3".
+      schema:
+        type: string
+      example: '"3"'
+  headers:
+    ContentLanguage:
+      description: Langue des libellés renvoyés (fr ou en).
+      schema:
+        type: string
+        enum: [fr, en]
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+    Location:
+      description: Adresse de la version créée.
+      schema:
+        type: string
+      example: /api/v1/product-studio/products/AUTO-FLOTTE-GN/versions/1.0
+  examples:
+    NewDraft:
+      summary: Version en brouillon
+      value:
+        code: AUTO-PART-GN
+        number: '1.0'
+        status: DRAFT
+        lineOfBusiness: AUTOMOBILE
+        jurisdiction: GN
+        currency: GNF
+        thirdPartyCarrier: true
+        definition:
+          name: { fr: Auto Particulier Guinée, en: Private Car Guinea }
+          coverages:
+            - code: RC
+              name: { fr: Responsabilité civile, en: Third-party liability }
+              nature: LIABILITY
+              mandatoryByLaw: true
+              taxCategory: AUTO_RC
+              regulatoryCode: GN_AUTO_RC
+              limits:
+                - { basis: PER_CLAIM, type: UNLIMITED }
+              deductibles: []
+            - code: BRIS_GLACES
+              name: { fr: Bris de glaces, en: Glass breakage }
+              nature: GLASS_BREAKAGE
+              mandatoryByLaw: false
+              taxCategory: AUTO_DOMMAGES
+              regulatoryCode: GN_AUTO_BG
+              limits:
+                - basis: PER_CLAIM
+                  type: FIXED
+                  amount: { amount: '2000000', currency: GNF }
+              deductibles:
+                - type: FIXED
+                  amount: { amount: '50000', currency: GNF }
+          plans:
+            - code: TIERS
+              name: { fr: Tiers, en: Third party }
+              coverages:
+                - { coverageCode: RC, inclusion: INCLUDED }
+                - { coverageCode: BRIS_GLACES, inclusion: OPTIONAL }
+        fingerprint: 9f2c0e8d6b4a1f3e5d7c9b0a2e4f6d8c1b3a5e7f9d0c2b4a6e8f0d1c3b5a7e9f
+        checksPassed: true
+        createdBy: { name: dt }
+        approvals: { legal: null, carrier: null }
+        commercialStart: null
+        publishedAt: null
+        statusChangedAt: '2027-11-03T10:15:00Z'
+        _links:
+          self: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0 }
+          checks: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/checks }
+          allowedActions: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/allowed-actions }
+          history: { href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/history }
+          product-versions: { href: '/api/v1/product-studio/versions?product=AUTO-PART-GN' }
+        _templates:
+          updateDefinition:
+            method: PUT
+            target: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/definition
+            title: Modifier la définition
+            properties:
+              - { name: definition, required: true, type: object }
+          submit:
+            method: POST
+            target: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/submit
+            title: Soumettre au juridique
+            properties: []
+  responses:
+    StudioBadRequest:
+      description: Requête invalide (champ mal formé, valeur inconnue, curseur illisible…).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'La définition du produit est mal formée (1 erreur(s)) : voir errors.'
+            instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/definition
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /coverages/0/nature
+                code: UNKNOWN_VALUE
+                message: 'Valeur inconnue : TELEPORTATION.'
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/product-studio/versions
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioForbidden:
+      description: >-
+        Accès refusé : locataire absent du jeton, rôle hors de l'atelier, action réservée à un autre rôle
+        (ACCESS_DENIED) ou séparation des tâches (SEPARATION_OF_DUTIES).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : PRODUCT_DESIGNER, LEGAL_REVIEWER, RISK_CARRIER, TENANT_ADMIN).'
+            instance: /api/v1/product-studio/versions
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioNotFound:
+      description: Produit ou version introuvable dans le locataire de l'appelant.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucune version 9.9 du produit AUTO-PART-GN dans votre atelier.
+            instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/9.9
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioConflict:
+      description: >-
+        Conflit : code produit déjà pris (RESOURCE_ALREADY_EXISTS), version ouverte existante
+        (OPEN_VERSION_EXISTS), action impossible au statut courant (INVALID_STATE_TRANSITION) ou même clé
+        d'idempotence encore en cours de traitement (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/open-version-exists
+            title: Version ouverte existante
+            status: 409
+            detail: "Le produit AUTO-PART-GN a déjà une version ouverte (1.0) : terminez-la avant d'en créer une autre."
+            instance: /api/v1/product-studio/products/AUTO-PART-GN/versions
+            code: OPEN_VERSION_EXISTS
+            retryable: false
+            errors: []
+            remediation:
+              - action: openExistingVersion
+                description: Reprendre la version ouverte.
+                method: GET
+                href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioIdempotencyKeyReused:
+      description: Clé d'idempotence déjà employée pour une requête différente.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/idempotency-key-reused
+            title: Clé d'idempotence réutilisée
+            status: 422
+            detail: Cette clé d'idempotence a déjà servi pour une requête différente.
+            instance: /api/v1/product-studio/products
+            code: IDEMPOTENCY_KEY_REUSED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioPreconditionFailed:
+      description: La version a changé depuis la lecture (If-Match périmé).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Version périmée
+            status: 412
+            detail: 'La ressource a été modifiée depuis votre lecture (version actuelle : 4).'
+            instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/definition
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation:
+              - action: reloadResource
+                description: >-
+                  Relire la ressource pour obtenir sa version actuelle (en-tête ETag), puis refaire la
+                  modification.
+                method: GET
+                href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: If-Match requis
+            status: 428
+            detail: "L'en-tête If-Match est requis : renvoyez l'ETag de la version que vous modifiez."
+            instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/definition
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors:
+              - pointer: /headers/If-Match
+                code: REQUIRED
+                message: En-tête obligatoire.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    LineOfBusiness:
+      type: string
+      description: >-
+        Branche du produit : AUTOMOBILE, DEUX_TROIS_ROUES ou HABITATION au P0 ; d'autres branches
+        s'ajouteront (IARD Entreprises) sans rupture.
+      examples: [AUTOMOBILE]
+    ProductVersionStatus:
+      type: string
+      description: >-
+        Statut d'une version (§4.4) : DRAFT (brouillon), SUBMITTED (soumise au juridique), CHANGES_REQUESTED
+        (corrections demandées), LEGALLY_APPROVED (visa juridique), REJECTED, CARRIER_APPROVED (visa de
+        l'assureur porteur), PUBLISHED, SUSPENDED, RETIRED. TECH_REVIEW, SCHEDULED et ARCHIVED sont réservés.
+      enum: [DRAFT, TECH_REVIEW, SUBMITTED, CHANGES_REQUESTED, LEGALLY_APPROVED, REJECTED, CARRIER_APPROVED,
+             SCHEDULED, PUBLISHED, SUSPENDED, RETIRED, ARCHIVED]
+    Currency:
+      type: string
+      description: Devise ISO 4217 du produit ; GNF et XOF n'ont pas de décimale.
+      enum: [GNF, XOF, USD, EUR]
+    LocalizedText:
+      type: object
+      description: Libellé en français (obligatoire) et en anglais.
+      required: [fr]
+      properties:
+        fr:
+          type: string
+          maxLength: 2000
+        en:
+          type: string
+          maxLength: 2000
+    Money:
+      type: object
+      description: Montant en chaîne décimale, dans la devise du produit.
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          pattern: '^[0-9]{1,18}(\.[0-9]{1,6})?$'
+        currency:
+          $ref: '#/components/schemas/Currency'
+    Percentage:
+      type: string
+      description: Pourcentage en chaîne décimale, dans ]0, 100].
+      pattern: '^[0-9]{1,18}(\.[0-9]{1,6})?$'
+    Limit:
+      type: object
+      description: Plafond de garantie ; amount pour FIXED, percentage pour PERCENT_OF_SUM_INSURED.
+      required: [basis, type]
+      additionalProperties: false
+      properties:
+        basis:
+          type: string
+          enum: [PER_CLAIM, PER_YEAR, PER_EVENT]
+        type:
+          type: string
+          enum: [FIXED, PERCENT_OF_SUM_INSURED, UNLIMITED]
+        amount:
+          $ref: '#/components/schemas/Money'
+        percentage:
+          $ref: '#/components/schemas/Percentage'
+    Deductible:
+      type: object
+      description: Franchise ; amount pour FIXED, percentage (et minimum, maximum facultatifs) pour PERCENT_OF_CLAIM.
+      required: [type]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [FIXED, PERCENT_OF_CLAIM]
+        amount:
+          $ref: '#/components/schemas/Money'
+        percentage:
+          $ref: '#/components/schemas/Percentage'
+        minimum:
+          $ref: '#/components/schemas/Money'
+        maximum:
+          $ref: '#/components/schemas/Money'
+    Coverage:
+      type: object
+      description: Garantie du produit.
+      required: [code, name, nature]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,39}$'
+        name:
+          $ref: '#/components/schemas/LocalizedText'
+        nature:
+          type: string
+          enum: [LIABILITY, OWN_DAMAGE, THEFT, FIRE, GLASS_BREAKAGE, NATURAL_EVENTS, ELECTRICAL_DAMAGE,
+                 WATER_DAMAGE, ASSISTANCE, LEGAL_DEFENCE, DRIVER_PERSONAL_ACCIDENT, PASSENGERS]
+        mandatoryByLaw:
+          type: boolean
+          description: Vrai pour une garantie obligatoire par la loi (responsabilité civile automobile).
+        taxCategory:
+          type: string
+          maxLength: 40
+        regulatoryCode:
+          type: string
+          maxLength: 40
+        limits:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/Limit'
+        deductibles:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/Deductible'
+    Plan:
+      type: object
+      description: Formule qui assemble des garanties, incluses d'office ou en option.
+      required: [code, name, coverages]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,39}$'
+        name:
+          $ref: '#/components/schemas/LocalizedText'
+        coverages:
+          type: array
+          items:
+            type: object
+            required: [coverageCode, inclusion]
+            additionalProperties: false
+            properties:
+              coverageCode:
+                type: string
+              inclusion:
+                type: string
+                enum: [INCLUDED, OPTIONAL]
+    ProductDefinition:
+      type: object
+      description: >-
+        Définition d'une version (§4.2) : nom, description, garanties (100 au plus) et formules (20 au plus).
+        Tout champ inconnu est refusé.
+      required: [name, coverages, plans]
+      additionalProperties: false
+      properties:
+        name:
+          $ref: '#/components/schemas/LocalizedText'
+        description:
+          $ref: '#/components/schemas/LocalizedText'
+        coverages:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Coverage'
+        plans:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/Plan'
+    HalFormsTemplate:
+      type: object
+      description: >-
+        Action HAL-FORMS que l'appelant peut entreprendre maintenant : méthode, cible et champs du corps.
+      required: [method, target, title, properties]
+      properties:
+        method:
+          type: string
+          enum: [POST, PUT]
+        target:
+          type: string
+        title:
+          type: string
+        properties:
+          type: array
+          items:
+            type: object
+            required: [name, required, type]
+            properties:
+              name:
+                type: string
+              required:
+                type: boolean
+              type:
+                type: string
+                description: text, textarea, date, object ou checkbox.
+              maxLength:
+                type: integer
+    Templates:
+      type: object
+      description: Actions permises, par nom (updateDefinition, submit, approveLegal…) ; absente = non permise.
+      additionalProperties:
+        $ref: '#/components/schemas/HalFormsTemplate'
+    Approval:
+      type: [object, 'null']
+      description: Visa donné, ou null.
+      required: [by, at]
+      properties:
+        by:
+          type: string
+          description: Nom de l'auteur du visa.
+        at:
+          type: string
+          format: date-time
+    StudioVersion:
+      type: object
+      description: Version de produit vue de l'atelier.
+      required: [code, number, status, lineOfBusiness, jurisdiction, currency, thirdPartyCarrier, definition,
+                 fingerprint, checksPassed, createdBy, approvals, _links, _templates]
+      properties:
+        code:
+          type: string
+        number:
+          type: string
+          description: Numéro MAJEUR.MINEUR.
+        status:
+          $ref: '#/components/schemas/ProductVersionStatus'
+        lineOfBusiness:
+          $ref: '#/components/schemas/LineOfBusiness'
+        jurisdiction:
+          type: string
+          description: Pays du produit (ISO 3166-1 alpha-2).
+        currency:
+          $ref: '#/components/schemas/Currency'
+        thirdPartyCarrier:
+          type: boolean
+          description: Vrai si le risque est porté par un assureur tiers, dont le visa est requis.
+        definition:
+          $ref: '#/components/schemas/ProductDefinition'
+        fingerprint:
+          type: string
+          description: >-
+            SHA-256 hexadécimal du JSON canonique de {code, number, definition} : figée à la soumission, sinon
+            celle de la définition courante. Les visas sont rattachés à cette empreinte.
+        checksPassed:
+          type: boolean
+        createdBy:
+          type: object
+          required: [name]
+          properties:
+            name:
+              type: [string, 'null']
+        approvals:
+          type: object
+          required: [legal, carrier]
+          properties:
+            legal:
+              $ref: '#/components/schemas/Approval'
+            carrier:
+              $ref: '#/components/schemas/Approval'
+        commercialStart:
+          type: [string, 'null']
+          format: date
+        publishedAt:
+          type: [string, 'null']
+          format: date-time
+        statusChangedAt:
+          type: string
+          format: date-time
+        _links:
+          type: object
+          required: [self, checks, allowedActions, history, product-versions]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            checks:
+              $ref: '#/components/schemas/Link'
+            allowedActions:
+              $ref: '#/components/schemas/Link'
+            history:
+              $ref: '#/components/schemas/Link'
+            product-versions:
+              $ref: '#/components/schemas/Link'
+        _templates:
+          $ref: '#/components/schemas/Templates'
+    StudioVersionSummary:
+      type: object
+      required: [code, number, name, lineOfBusiness, jurisdiction, status, statusChangedAt, _links, _templates]
+      properties:
+        code:
+          type: string
+        number:
+          type: string
+        name:
+          type: string
+          description: Nom de la version dans la langue de la réponse.
+        lineOfBusiness:
+          $ref: '#/components/schemas/LineOfBusiness'
+        jurisdiction:
+          type: string
+        status:
+          $ref: '#/components/schemas/ProductVersionStatus'
+        statusChangedAt:
+          type: string
+          format: date-time
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+        _templates:
+          $ref: '#/components/schemas/Templates'
+    StudioVersionPage:
+      type: object
+      required: [items, nextCursor, _links, _templates]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StudioVersionSummary'
+        nextCursor:
+          type: [string, 'null']
+          description: Curseur de la page suivante, ou null s'il n'y en a pas.
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+        _templates:
+          $ref: '#/components/schemas/Templates'
+    CreateProductRequest:
+      type: object
+      required: [code, lineOfBusiness, jurisdiction, currency, name]
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Z0-9][A-Z0-9-]{1,39}$'
+          description: Code stable, unique dans le locataire.
+        lineOfBusiness:
+          $ref: '#/components/schemas/LineOfBusiness'
+        jurisdiction:
+          type: string
+          pattern: '^[A-Z]{2}$'
+        currency:
+          $ref: '#/components/schemas/Currency'
+        name:
+          type: object
+          required: [fr]
+          properties:
+            fr:
+              type: string
+              maxLength: 200
+            en:
+              type: string
+              maxLength: 200
+        thirdPartyCarrier:
+          type: boolean
+          default: true
+    CreateVersionRequest:
+      type: object
+      required: [basedOn, kind]
+      properties:
+        basedOn:
+          type: string
+          description: Numéro de la version dont la définition est copiée.
+        kind:
+          type: string
+          enum: [MAJOR, MINOR]
+    ChecksReport:
+      type: object
+      required: [passed, checks]
+      properties:
+        passed:
+          type: boolean
+        checks:
+          type: array
+          items:
+            type: object
+            required: [code, status, findings]
+            properties:
+              code:
+                type: string
+                enum: [STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS]
+              status:
+                type: string
+                enum: [PASSED, FAILED]
+              findings:
+                type: array
+                items:
+                  type: object
+                  required: [pointer, message]
+                  properties:
+                    pointer:
+                      type: string
+                      description: Pointeur JSON (RFC 6901) dans la définition.
+                    message:
+                      type: string
+    AllowedActions:
+      type: object
+      required: [actions]
+      properties:
+        actions:
+          type: array
+          items:
+            type: object
+            required: [action, allowed, reason, explanation]
+            properties:
+              action:
+                type: string
+                enum: [UPDATE_DEFINITION, SUBMIT, REQUEST_LEGAL_CHANGES, APPROVE_LEGAL, REJECT, APPROVE_CARRIER,
+                       REQUEST_CARRIER_CHANGES, PUBLISH, SUSPEND, REACTIVATE, RETIRE]
+              allowed:
+                type: boolean
+              reason:
+                type: [string, 'null']
+                description: Code d'erreur stable du refus, ou null si l'action est permise.
+              explanation:
+                type: [string, 'null']
+                description: Raison du refus dans la langue de la réponse.
+    HistoryPage:
+      type: object
+      required: [items, nextCursor, _links]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [sequence, occurredAt, action, actorName, details]
+            properties:
+              sequence:
+                type: integer
+                format: int64
+              occurredAt:
+                type: string
+                format: date-time
+              action:
+                type: string
+                description: PRODUCT_CREATED, VERSION_CREATED, DEFINITION_UPDATED, SUBMITTED…
+              actorName:
+                type: string
+              details:
+                type: object
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
