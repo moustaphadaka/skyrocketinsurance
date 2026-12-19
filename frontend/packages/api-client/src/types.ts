@@ -10,6 +10,8 @@ export type CatalogProductVersion = catalog['schemas']['CatalogProductVersion'];
 export type CatalogVersionStatus = catalog['schemas']['CatalogVersionStatus'];
 export type GlossaryTerm = platform['schemas']['GlossaryTerm'];
 export type GlossaryTermPage = platform['schemas']['GlossaryTermPage'];
+export type JurisdictionPack = platform['schemas']['JurisdictionPack'];
+export type PackTable = platform['schemas']['PackTable'];
 
 export type ProductVersionStatus = studio['schemas']['ProductVersionStatus'];
 export type Currency = studio['schemas']['Currency'];

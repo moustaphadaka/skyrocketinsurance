@@ -1,12 +1,13 @@
 openapi: 3.1.0
 info:
-  title: SkyRocket — Plateforme (découverte et glossaire)
+  title: SkyRocket — Plateforme (découverte, glossaire et packs juridictionnels)
   version: 1.0.0
   summary: Points d'entrée qui permettent à un humain ou à un agent IA de découvrir la plateforme.
   description: >-
     Découverte de la plateforme sans documentation externe (§9.2 du plan directeur) : catalogue des APIs
     (RFC 9727), métadonnées de ressource protégée (RFC 9728), présentation pour les modèles (llms.txt),
-    contrats OpenAPI par module et glossaire métier français-anglais. Ces ressources sont publiques.
+    contrats OpenAPI par module, glossaire métier français-anglais et packs juridictionnels en vigueur (§11).
+    Ces ressources sont publiques.
   contact:
     name: Équipe Plateforme et IA — SkyRocket Insurance
     url: https://api.skyrocket.example/llms.txt
@@ -20,6 +21,10 @@ tags:
     description: Découverte de la plateforme par les humains et les agents IA.
   - name: glossary
     description: Glossaire métier français-anglais (annexe A du plan directeur).
+  - name: jurisdiction-packs
+    description: >-
+      Packs juridictionnels datés (§11 du plan directeur) : devise et arrondi des quittances, catégories
+      fiscales, taxes et contributions, barèmes du coût de police, tarifs minimums de la responsabilité civile.
 paths:
   /.well-known/api-catalog:
     get:
@@ -173,6 +178,84 @@ paths:
                   self: { href: /api/v1/glossary }
         '400':
           $ref: '#/components/responses/BadRequest'
+  /api/v1/jurisdiction-packs/{jurisdiction}:
+    get:
+      operationId: getJurisdictionPack
+      summary: Pack juridictionnel en vigueur
+      description: >-
+        Renvoie le pack juridictionnel d'un pays en vigueur à une date (par défaut aujourd'hui, en UTC) : celui
+        dont la date d'effet est la plus récente sans dépasser cette date. Le pack fixe la devise et l'arrondi des
+        quittances, les catégories fiscales, les taxes et contributions avec leurs taux, les barèmes du coût de
+        police par branche et les tables du tarif minimum de la responsabilité civile, dont les entrées sont des
+        variables tarifaires des produits. Montants et taux sont des chaînes décimales. Les valeurs non encore
+        validées sont absentes (aucun taux n'est présumé).
+      tags: [jurisdiction-packs]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - name: jurisdiction
+          in: path
+          required: true
+          description: Code pays ISO 3166-1 alpha-2 (GN, SN, CI).
+          schema:
+            type: string
+            pattern: '^[A-Z]{2}$'
+          example: GN
+        - name: date
+          in: query
+          description: Date à laquelle le pack doit être en vigueur (AAAA-MM-JJ) ; aujourd'hui par défaut.
+          schema:
+            type: string
+            format: date
+          example: '2027-09-01'
+      responses:
+        '200':
+          description: Pack en vigueur à la date demandée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JurisdictionPack'
+              example:
+                jurisdiction: GN
+                version: '2026.1'
+                effectiveFrom: '2026-01-01'
+                label: { fr: Pack Guinée — développement, en: Guinea pack — development }
+                remark: { fr: Valeurs fictives pour le développement., en: Fictitious values for development. }
+                legalRegime: GN_CODE_ASSURANCES_2016
+                currency: GNF
+                invoiceRounding: { increment: '100', mode: HALF_UP }
+                languages: [fr, en]
+                taxCategories:
+                  - code: AUTO_RC
+                    label: { fr: Responsabilité civile automobile, en: Motor third-party liability }
+                taxes:
+                  - code: CONTRIBUTION_FGA
+                    label: { fr: Contribution au fonds de garantie automobile, en: Motor guarantee fund levy }
+                    rate: '0.025'
+                    categories: [AUTO_RC]
+                    includeFees: false
+                policyFees:
+                  - linesOfBusiness: [AUTOMOBILE, DEUX_TROIS_ROUES]
+                    bands:
+                      - { upTo: '100000', amount: '3000' }
+                      - { amount: '5000' }
+                motorLiabilityMinimums:
+                  - linesOfBusiness: [AUTOMOBILE]
+                    table:
+                      code: RC_MIN_AUTO
+                      label: { fr: Tarif minimum RC automobile, en: Minimum motor liability tariff }
+                      hitPolicy: FIRST
+                      inputs: [puissanceFiscale]
+                      rows:
+                        - { when: ['< 7'], result: '40000' }
+                        - { when: ['-'], result: '60000' }
+                _links:
+                  self: { href: /api/v1/jurisdiction-packs/GN }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   parameters:
     Cursor:
@@ -323,6 +406,162 @@ components:
               $ref: '#/components/schemas/Link'
             next:
               $ref: '#/components/schemas/Link'
+    Decimal:
+      type: string
+      description: Nombre décimal positif ou nul, en chaîne (montant dans la devise du pack, taux, incrément).
+      pattern: '^[0-9]{1,18}(\.[0-9]{1,6})?$'
+      example: '5000'
+    PackLabel:
+      type: object
+      description: Libellé en français (obligatoire) et en anglais.
+      required: [fr]
+      properties:
+        fr:
+          type: string
+        en:
+          type: string
+    JurisdictionPack:
+      type: object
+      description: Pack juridictionnel daté (§11) ; un pack publié ne change plus.
+      required: [jurisdiction, version, effectiveFrom, label, legalRegime, currency, languages, taxCategories, taxes,
+                 policyFees, motorLiabilityMinimums, _links]
+      properties:
+        jurisdiction:
+          type: string
+          pattern: '^[A-Z]{2}$'
+        version:
+          type: string
+          pattern: '^[0-9]{4}\.[0-9]{1,3}$'
+        effectiveFrom:
+          type: string
+          format: date
+        label:
+          $ref: '#/components/schemas/PackLabel'
+        remark:
+          $ref: '#/components/schemas/PackLabel'
+        legalRegime:
+          type: string
+        currency:
+          type: string
+          enum: [GNF, XOF, USD, EUR]
+        invoiceRounding:
+          type: object
+          description: Arrondi du total de chaque quittance ; absent si la juridiction n'en impose pas.
+          required: [increment, mode]
+          properties:
+            increment:
+              $ref: '#/components/schemas/Decimal'
+            mode:
+              type: string
+              enum: [HALF_UP, UP, DOWN]
+        languages:
+          type: array
+          items:
+            type: string
+            enum: [fr, en]
+        taxCategories:
+          type: array
+          items:
+            type: object
+            required: [code, label]
+            properties:
+              code:
+                type: string
+              label:
+                $ref: '#/components/schemas/PackLabel'
+        taxes:
+          type: array
+          items:
+            type: object
+            description: >-
+              Taxe ou contribution : taux appliqué aux primes nettes des garanties des catégories listées, et au
+              coût de police si includeFees.
+            required: [code, label, rate, categories, includeFees]
+            properties:
+              code:
+                type: string
+              label:
+                $ref: '#/components/schemas/PackLabel'
+              rate:
+                $ref: '#/components/schemas/Decimal'
+              categories:
+                type: array
+                items:
+                  type: string
+              includeFees:
+                type: boolean
+        policyFees:
+          type: array
+          items:
+            type: object
+            description: Barème du coût de police des branches listées, par tranche de prime nette.
+            required: [linesOfBusiness, bands]
+            properties:
+              linesOfBusiness:
+                type: array
+                items:
+                  type: string
+              bands:
+                type: array
+                items:
+                  type: object
+                  description: Tranche jusqu'à upTo inclus ; la dernière n'a pas de borne.
+                  required: [amount]
+                  properties:
+                    upTo:
+                      $ref: '#/components/schemas/Decimal'
+                    amount:
+                      $ref: '#/components/schemas/Decimal'
+        motorLiabilityMinimums:
+          type: array
+          items:
+            type: object
+            required: [linesOfBusiness, table]
+            properties:
+              linesOfBusiness:
+                type: array
+                items:
+                  type: string
+              table:
+                $ref: '#/components/schemas/PackTable'
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    PackTable:
+      type: object
+      description: >-
+        Table de décision du pack (format des tables de produit) : une colonne par variable tarifaire des produits,
+        cellules en syntaxe de tests unaires réduite, montant en résultat.
+      required: [code, label, hitPolicy, inputs, rows]
+      properties:
+        code:
+          type: string
+        label:
+          $ref: '#/components/schemas/PackLabel'
+        hitPolicy:
+          type: string
+          enum: [UNIQUE, FIRST]
+        inputs:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            type: object
+            required: [when, result]
+            properties:
+              when:
+                type: array
+                items:
+                  type: string
+              result:
+                $ref: '#/components/schemas/Decimal'
+        default:
+          $ref: '#/components/schemas/Decimal'
     Problem:
       type: object
       description: >-

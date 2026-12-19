@@ -5,6 +5,7 @@ import {
   ApiProblemError,
   createApiClient,
   type CatalogProductPage,
+  type JurisdictionPack,
   type Problem,
   type SimulationResult,
   type TestResults,
@@ -210,5 +211,35 @@ describe('createApiClient', () => {
     const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
 
     expect((await client.getProductVersionTestResults('AUTO-PART-GN', '0.1')).status).toBe('PASSED');
+  });
+
+  it('lit le pack juridictionnel en vigueur à une date', async () => {
+    const pack: JurisdictionPack = {
+      jurisdiction: 'GN',
+      version: '2999.1',
+      effectiveFrom: '2999-01-01',
+      label: { fr: 'Pack Guinée' },
+      legalRegime: 'GN_CODE_ASSURANCES_2016',
+      currency: 'GNF',
+      languages: ['fr', 'en'],
+      taxCategories: [],
+      taxes: [],
+      policyFees: [],
+      motorLiabilityMinimums: [],
+      _links: { self: { href: '/api/v1/jurisdiction-packs/GN?date=2999-06-01' } },
+    };
+    let url = '';
+    server.use(
+      http.get(`${BASE}/api/v1/jurisdiction-packs/GN`, ({ request }) => {
+        url = request.url;
+        return HttpResponse.json(pack);
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    expect((await client.getJurisdictionPack('GN', '2999-06-01')).version).toBe('2999.1');
+    expect(url).toBe(`${BASE}/api/v1/jurisdiction-packs/GN?date=2999-06-01`);
+    await client.getJurisdictionPack('GN');
+    expect(url).toBe(`${BASE}/api/v1/jurisdiction-packs/GN`);
   });
 });

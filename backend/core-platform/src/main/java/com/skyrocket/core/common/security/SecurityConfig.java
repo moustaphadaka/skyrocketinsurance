@@ -28,7 +28,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private static final String[] PUBLIC_GET = {
-        "/.well-known/**", "/llms.txt", "/openapi/**", "/api/v1/glossary", "/actuator/health/**", "/error"
+        "/.well-known/**", "/llms.txt", "/openapi/**", "/api/v1/glossary", "/api/v1/jurisdiction-packs/*",
+        "/actuator/health/**", "/error"
     };
 
     @Bean
