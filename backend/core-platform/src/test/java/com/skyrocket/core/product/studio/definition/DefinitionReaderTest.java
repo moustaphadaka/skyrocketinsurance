@@ -189,10 +189,13 @@ class DefinitionReaderTest {
         CoveragePricing rc = pricing.coverages().getFirst();
         assertThat(rc.coverage()).isEqualTo("RC");
         assertThat(rc.steps()).extracting(PricingStep::type)
-                .containsExactly(StepType.TABLE, StepType.FORMULA, StepType.COEFFICIENTS, StepType.FLOOR);
+                .containsExactly(
+                        StepType.TABLE, StepType.FORMULA, StepType.COEFFICIENTS, StepType.FLOOR, StepType.FLOOR);
+        assertThat(rc.steps().get(4).source()).isEqualTo(PricingStep.JURISDICTION_PACK);
         assertThat(rc.steps().get(2).factors())
                 .containsExactly(new Factor("ZONE_CONAKRY", "zone == 'CONAKRY'", new BigDecimal("1.2")));
         assertThat(rc.steps().get(3).minimum()).isEqualByComparingTo("50000");
+        assertThat(pricing.tests().getFirst().expectedInvoiceTotal()).isEqualByComparingTo("157000");
         PricingTest second = pricing.tests().get(1);
         assertThat(second.plan()).isEqualTo("TIERS_PLUS");
         assertThat(second.options()).containsExactly("VOL");
@@ -274,17 +277,13 @@ class DefinitionReaderTest {
     }
 
     @Test
-    void un_plancher_issu_du_pack_se_lit_et_s_ecrit_a_l_identique() {
-        ObjectNode json = autoParticulierWithPricing();
-        pricingStep(json, 0, 3).remove("minimum");
-        pricingStep(json, 0, 3).put("source", "JURISDICTION_PACK");
-
-        PricingStep floor = DefinitionReader.read(json).pricing().coverages().getFirst().steps().get(3);
+    void un_plancher_issu_du_pack_n_a_pas_de_minimum() {
+        PricingStep floor = DefinitionReader.read(autoParticulierWithPricing()).pricing().coverages().getFirst()
+                .steps().get(4);
 
         assertThat(floor.type()).isEqualTo(StepType.FLOOR);
         assertThat(floor.source()).isEqualTo(PricingStep.JURISDICTION_PACK);
         assertThat(floor.minimum()).isNull();
-        assertThat(DefinitionReader.write(DefinitionReader.read(json))).isEqualTo(json);
     }
 
     @Test
@@ -298,15 +297,10 @@ class DefinitionReaderTest {
     }
 
     @Test
-    void la_prime_ttc_attendue_se_lit_et_s_ecrit_a_l_identique() {
-        ObjectNode json = autoParticulierWithPricing();
-        pricingTestExpected(json, 0).put("invoiceTotal", "157000");
+    void la_prime_ttc_attendue_est_facultative() {
+        PricingModel pricing = DefinitionReader.read(autoParticulierWithPricing()).pricing();
 
-        PricingModel pricing = DefinitionReader.read(json).pricing();
-
-        assertThat(pricing.tests().getFirst().expectedInvoiceTotal()).isEqualByComparingTo("157000");
         assertThat(pricing.tests().get(1).expectedInvoiceTotal()).isNull();
-        assertThat(DefinitionReader.write(DefinitionReader.read(json))).isEqualTo(json);
     }
 
     @Test

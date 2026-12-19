@@ -17,7 +17,7 @@ import tools.jackson.databind.node.ObjectNode;
 class PricingTestsTest {
 
     static TestReport run(ObjectNode json) {
-        return run(json, null);
+        return run(json, TestPacks.guinea());
     }
 
     static TestReport run(ObjectNode json, JurisdictionPack pack) {
@@ -142,7 +142,7 @@ class PricingTestsTest {
     @Test
     void une_prime_ttc_attendue_sans_pack_en_vigueur_est_signalee() {
         ObjectNode json = autoParticulierWithPricing();
-        expected(json, 0).put("invoiceTotal", "157000");
+        ((ArrayNode) json.get("pricing").get("coverages").get(0).get("steps")).remove(4);
 
         TestOutcome outcome = run(json, null).outcomes().getFirst();
 
@@ -161,12 +161,7 @@ class PricingTestsTest {
 
     @Test
     void les_lignes_de_la_table_du_pack_ne_comptent_pas_dans_la_couverture() {
-        ObjectNode json = autoParticulierWithPricing();
-        ObjectNode floor = (ObjectNode) json.get("pricing").get("coverages").get(0).get("steps").get(3);
-        floor.remove("minimum");
-        floor.put("source", "JURISDICTION_PACK");
-
-        TestReport report = run(json, TestPacks.guinea());
+        TestReport report = run(autoParticulierWithPricing(), TestPacks.guinea());
 
         assertThat(report.outcomes()).allSatisfy(outcome -> assertThat(outcome.passed()).isTrue());
         assertThat(report.uncovered()).isEmpty();

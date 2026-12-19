@@ -43,7 +43,7 @@ class PricingEngineTest {
     }
 
     static PricingResult price(ObjectNode json, CurrencyCode currency, PricingRequest request) {
-        return price(json, new PricingContext(currency, "AUTOMOBILE", "GN", LocalDate.parse("2026-12-19"), null), request);
+        return price(json, guinea(currency, TestPacks.guinea()), request);
     }
 
     static PricingResult price(ObjectNode json, PricingContext context, PricingRequest request) {
@@ -89,7 +89,8 @@ class PricingEngineTest {
         assertThat(result.total().toPlainString()).isEqualTo("135000");
         List<TraceStep> trace = result.coverages().getFirst().trace();
         assertThat(trace).extracting(TraceStep::type)
-                .containsExactly(StepType.TABLE, StepType.FORMULA, StepType.COEFFICIENTS, StepType.FLOOR);
+                .containsExactly(StepType.TABLE, StepType.FORMULA, StepType.COEFFICIENTS, StepType.FLOOR, StepType.FLOOR);
+        assertThat(trace.get(4).source()).isEqualTo("JURISDICTION_PACK");
         assertThat(trace.getFirst().table()).isEqualTo("RC_BASE");
         assertThat(trace.getFirst().into()).isEqualTo("base");
         assertThat(trace.getFirst().rows()).containsExactly(0);
@@ -277,7 +278,9 @@ class PricingEngineTest {
 
         assertThat(usd.invoice()).isNull();
 
-        PricingResult none = price(autoParticulierWithPricing(), guinea(null), tiers(7));
+        ObjectNode withoutPackFloor = autoParticulierWithPricing();
+        ((ArrayNode) withoutPackFloor.get("pricing").get("coverages").get(0).get("steps")).remove(4);
+        PricingResult none = price(withoutPackFloor, guinea(null), tiers(7));
 
         assertThat(none.pack()).isNull();
         assertThat(none.invoice()).isNull();

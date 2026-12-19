@@ -22,7 +22,7 @@ import tools.jackson.databind.node.ObjectNode;
 class PricingCompilerTest {
 
     static CompiledPricing compile(ObjectNode json) {
-        return compile(json, "AUTOMOBILE", null);
+        return compile(json, "AUTOMOBILE", TestPacks.guinea());
     }
 
     static CompiledPricing compile(ObjectNode json, String lineOfBusiness, JurisdictionPack pack) {
@@ -33,12 +33,8 @@ class PricingCompilerTest {
         return new PricingContext(CurrencyCode.GNF, lineOfBusiness, "GN", LocalDate.parse("2026-12-19"), pack);
     }
 
-    /** Remplace le plancher fixe de la RC (étape 3) par le tarif minimum RC du pack. */
-    static ObjectNode withPackFloor(ObjectNode json) {
-        pricingStep(json, 0, 3).remove("minimum");
-        pricingStep(json, 0, 3).put("source", "JURISDICTION_PACK");
-        return json;
-    }
+    /** Pointeur du plancher du pack, dernière étape de la RC dans la fixture. */
+    static final String PACK_FLOOR = "/pricing/coverages/0/steps/4";
 
     static List<String> messages(CompiledPricing compiled, String pointer, String language) {
         return compiled.findings().stream()
@@ -68,7 +64,7 @@ class PricingCompilerTest {
         assertThat(compiled.executable()).isTrue();
         assertThat(compiled.tables()).containsOnlyKeys("RC_BASE", "TAUX_VOL");
         assertThat(compiled.steps()).containsOnlyKeys("RC", "DEFENSE_RECOURS", "BRIS_GLACES", "VOL", "DOMMAGES");
-        assertThat(compiled.steps().get("RC")).hasSize(4);
+        assertThat(compiled.steps().get("RC")).hasSize(5);
     }
 
     @Test
@@ -205,10 +201,10 @@ class PricingCompilerTest {
 
     @Test
     void le_plancher_du_pack_compile_la_table_rc_minimum_de_la_branche() {
-        CompiledPricing compiled = compile(withPackFloor(autoParticulierWithPricing()), "AUTOMOBILE", TestPacks.guinea());
+        CompiledPricing compiled = compile(autoParticulierWithPricing(), "AUTOMOBILE", TestPacks.guinea());
 
         assertThat(compiled.findings()).isEmpty();
-        CompiledStep floor = compiled.steps().get("RC").get(3);
+        CompiledStep floor = compiled.steps().get("RC").get(4);
         assertThat(floor).isInstanceOf(CompiledStep.PackFloor.class);
         CompiledTable table = ((CompiledStep.PackFloor) floor).table();
         assertThat(table.code()).isEqualTo("RC_MIN_AUTO");
@@ -219,13 +215,13 @@ class PricingCompilerTest {
     @Test
     void un_plancher_a_soit_un_minimum_soit_la_source_du_pack() {
         ObjectNode both = autoParticulierWithPricing();
-        pricingStep(both, 0, 3).put("source", "JURISDICTION_PACK");
+        pricingStep(both, 0, 4).put("minimum", "1000");
         ObjectNode neither = autoParticulierWithPricing();
-        pricingStep(neither, 0, 3).remove("minimum");
+        pricingStep(neither, 0, 4).remove("source");
 
         for (ObjectNode json : List.of(both, neither)) {
             Finding finding = only(compile(json, "AUTOMOBILE", TestPacks.guinea()));
-            assertThat(finding.pointer()).isEqualTo("/pricing/coverages/0/steps/3");
+            assertThat(finding.pointer()).isEqualTo(PACK_FLOOR);
             assertThat(finding.message().in("fr")).isEqualTo("Un plancher a soit un minimum, soit la source JURISDICTION_PACK.");
             assertThat(finding.message().in("en")).isEqualTo("A floor has either a minimum or the JURISDICTION_PACK source.");
         }
@@ -233,9 +229,9 @@ class PricingCompilerTest {
 
     @Test
     void sans_pack_en_vigueur_le_plancher_du_pack_est_signale_a_sa_source() {
-        Finding finding = only(compile(withPackFloor(autoParticulierWithPricing()), "AUTOMOBILE", null));
+        Finding finding = only(compile(autoParticulierWithPricing(), "AUTOMOBILE", null));
 
-        assertThat(finding.pointer()).isEqualTo("/pricing/coverages/0/steps/3/source");
+        assertThat(finding.pointer()).isEqualTo(PACK_FLOOR + "/source");
         assertThat(finding.message().in("fr")).isEqualTo(
                 "Aucun pack juridictionnel GN en vigueur au 2026-12-19 : le tarif minimum RC ne peut pas être appliqué.");
         assertThat(finding.message().in("en")).isEqualTo(
@@ -244,9 +240,9 @@ class PricingCompilerTest {
 
     @Test
     void un_pack_sans_tarif_minimum_pour_la_branche_est_signale() {
-        Finding finding = only(compile(withPackFloor(autoParticulierWithPricing()), "HABITATION", TestPacks.guinea()));
+        Finding finding = only(compile(autoParticulierWithPricing(), "HABITATION", TestPacks.guinea()));
 
-        assertThat(finding.pointer()).isEqualTo("/pricing/coverages/0/steps/3");
+        assertThat(finding.pointer()).isEqualTo(PACK_FLOOR);
         assertThat(finding.message().in("fr")).isEqualTo(
                 "Le pack GN 2000.1 ne fixe pas de tarif minimum RC pour la branche HABITATION.");
         assertThat(finding.message().in("en")).isEqualTo(
@@ -255,9 +251,9 @@ class PricingCompilerTest {
 
     @Test
     void une_entree_de_la_table_du_pack_absente_du_produit_est_signalee() {
-        Finding finding = only(compile(withPackFloor(autoParticulierWithPricing()), "DEUX_TROIS_ROUES", TestPacks.guinea()));
+        Finding finding = only(compile(autoParticulierWithPricing(), "DEUX_TROIS_ROUES", TestPacks.guinea()));
 
-        assertThat(finding.pointer()).isEqualTo("/pricing/coverages/0/steps/3");
+        assertThat(finding.pointer()).isEqualTo(PACK_FLOOR);
         assertThat(finding.message().in("fr")).isEqualTo(
                 "La table RC_MIN_2R du pack lit la variable cylindree : déclarez-la dans le modèle tarifaire.");
         assertThat(finding.message().in("en")).isEqualTo(
@@ -266,7 +262,7 @@ class PricingCompilerTest {
 
     @Test
     void une_cellule_du_pack_incompatible_avec_la_variable_du_produit_est_signalee() {
-        ObjectNode json = withPackFloor(autoParticulierWithPricing());
+        ObjectNode json = autoParticulierWithPricing();
         ObjectNode power = (ObjectNode) json.get("pricing").get("variables").get(0);
         power.put("type", "TEXT");
         power.remove("minimum");
@@ -274,12 +270,12 @@ class PricingCompilerTest {
 
         CompiledPricing compiled = compile(json, "AUTOMOBILE", TestPacks.guinea());
 
-        assertThat(messages(compiled, "/pricing/coverages/0/steps/3", "fr")).containsExactly(
+        assertThat(messages(compiled, PACK_FLOOR, "fr")).containsExactly(
                 "Table RC_MIN_AUTO du pack, ligne 1 : Comparaison ou intervalle réservé aux variables numériques ;"
                         + " écrivez une valeur ou une liste.",
                 "Table RC_MIN_AUTO du pack, ligne 2 : Comparaison ou intervalle réservé aux variables numériques ;"
                         + " écrivez une valeur ou une liste.");
-        assertThat(messages(compiled, "/pricing/coverages/0/steps/3", "en")).first().isEqualTo(
+        assertThat(messages(compiled, PACK_FLOOR, "en")).first().isEqualTo(
                 "Pack table RC_MIN_AUTO, row 1: Comparisons and intervals are for numeric variables only; write a"
                         + " value or a list.");
     }

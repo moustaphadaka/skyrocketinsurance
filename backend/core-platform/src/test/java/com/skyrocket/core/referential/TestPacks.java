@@ -24,6 +24,15 @@ public final class TestPacks {
         return read("GN/2999.1.json");
     }
 
+    /** Pack de production GN 2026.1 (identité seule : taxes, coût de police et tarif minimum RC à saisir). */
+    public static JurisdictionPack production() {
+        try (InputStream in = TestPacks.class.getResourceAsStream("/jurisdiction-packs/GN/2026.1.json")) {
+            return JurisdictionPackReader.read("GN/2026.1.json", JSON.readTree(in));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     /** JSON du pack de test {@code path} (par exemple {@code GN/2000.1.json}), à modifier avant {@link #read}. */
     public static ObjectNode json(String path) {
         try (InputStream in = TestPacks.class.getResourceAsStream("/jurisdiction-packs-test/" + path)) {

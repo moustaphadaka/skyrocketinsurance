@@ -28,6 +28,7 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -241,8 +242,8 @@ class ProductStudioApiTest extends IntegrationTest {
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
                 .andExpect(jsonPath("$.passed").value(true))
                 .andExpect(jsonPath("$.checks[*].code").value(contains(
-                        "STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS", "PRICING",
-                        "TESTS")))
+                        "STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS",
+                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "PRICING", "TESTS")))
                 .andExpect(jsonPath("$.checks[*].status", everyItem(is("PASSED"))));
     }
 
@@ -309,13 +310,13 @@ class ProductStudioApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.definition.pricing.coverages[0].steps[1].expression").value("base *"));
 
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
-                .andExpect(jsonPath("$.checks[5].code").value("PRICING"))
-                .andExpect(jsonPath("$.checks[5].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[5].findings[0].pointer").value("/pricing/coverages/0/steps/1/expression"))
-                .andExpect(jsonPath("$.checks[5].findings[0].message").value(containsString("Expression invalide")))
-                .andExpect(jsonPath("$.checks[6].code").value("TESTS"))
-                .andExpect(jsonPath("$.checks[6].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[6].findings[0].pointer").value("/pricing"));
+                .andExpect(jsonPath("$.checks[7].code").value("PRICING"))
+                .andExpect(jsonPath("$.checks[7].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[7].findings[0].pointer").value("/pricing/coverages/0/steps/1/expression"))
+                .andExpect(jsonPath("$.checks[7].findings[0].message").value(containsString("Expression invalide")))
+                .andExpect(jsonPath("$.checks[8].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[8].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[8].findings[0].pointer").value("/pricing"));
     }
 
     @Test
@@ -343,8 +344,30 @@ class ProductStudioApiTest extends IntegrationTest {
         mvc.perform(postJson(TEST_VERSION + "/submit", "{}").header("If-Match", "\"1\"").with(as("dt")))
                 .andExpect(status().is(422))
                 .andExpect(jsonPath("$.code").value("PRODUCT_CHECKS_FAILED"))
-                .andExpect(jsonPath("$.errors[*].code").value(contains("PRICING", "TESTS")))
-                .andExpect(jsonPath("$.errors[0].pointer").value("/pricing"));
+                .andExpect(jsonPath("$.errors[*].code").value(contains("REGULATORY_FLOOR", "PRICING", "TESTS")))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/pricing/coverages"));
+    }
+
+    @Test
+    void une_rc_sans_tarif_minimum_du_pack_ne_se_soumet_pas() throws Exception {
+        createTestProduct();
+        ObjectNode definition = autoTestDefinition();
+        ((ArrayNode) definition.get("pricing").get("coverages").get(0).get("steps")).remove(4);
+        putDefinition(TEST_VERSION, definition, "\"0\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checksPassed").value(false));
+
+        mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
+                .andExpect(jsonPath("$.checks[5].code").value("REGULATORY_FLOOR"))
+                .andExpect(jsonPath("$.checks[5].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[5].findings[0].pointer").value("/pricing/coverages/0/steps"))
+                .andExpect(jsonPath("$.checks[6].code").value("TAXES_AND_FEES"))
+                .andExpect(jsonPath("$.checks[6].status").value("PASSED"));
+
+        mvc.perform(postJson(TEST_VERSION + "/submit", "{}").header("If-Match", "\"1\"").with(as("dt")))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("PRODUCT_CHECKS_FAILED"))
+                .andExpect(jsonPath("$.errors[*].code").value(contains("REGULATORY_FLOOR")));
     }
 
     @Test

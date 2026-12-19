@@ -13,7 +13,10 @@ import com.skyrocket.core.product.studio.pricing.CompiledPricing;
 import com.skyrocket.core.product.studio.pricing.PricingCompiler;
 import com.skyrocket.core.product.studio.pricing.PricingContext;
 import com.skyrocket.core.product.studio.pricing.PricingTests;
+import com.skyrocket.core.referential.JurisdictionPack;
+import com.skyrocket.core.referential.TestPacks;
 import com.skyrocket.kernel.money.CurrencyCode;
+import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ArrayNode;
@@ -24,14 +27,35 @@ class ProductChecksTest {
     static final ProductHeader AUTO = new ProductHeader("AUTO-PART-GN", "AUTOMOBILE", "GN", CurrencyCode.GNF);
     static final ProductHeader HOME = new ProductHeader("MRH-GN", "HABITATION", "GN", CurrencyCode.GNF);
 
+    static final LocalDate DATE = LocalDate.parse("2026-12-19");
+
     static List<CheckResult> run(ProductHeader header, ObjectNode json) {
+        return run(header, json, TestPacks.guinea());
+    }
+
+    static List<CheckResult> run(ProductHeader header, ObjectNode json, JurisdictionPack pack) {
         ProductDefinition definition = DefinitionReader.read(json);
-        CompiledPricing compiled = PricingCompiler.compile(definition, new PricingContext(CurrencyCode.GNF, "AUTOMOBILE", "GN", null, null));
+        PricingContext context = new PricingContext(
+                header.currency(), header.lineOfBusiness(), header.jurisdiction(), DATE, pack);
+        CompiledPricing compiled = PricingCompiler.compile(definition, context);
         return ProductChecks.run(
                 header,
                 definition,
+                pack,
+                DATE,
                 compiled.findings(),
-                PricingTests.run(compiled, definition, new PricingContext(header.currency(), "AUTOMOBILE", "GN", null, null)).findings());
+                PricingTests.run(compiled, definition, context).findings());
+    }
+
+    /** Pack de test modifié avant lecture. */
+    static JurisdictionPack pack(java.util.function.Consumer<ObjectNode> change) {
+        ObjectNode json = TestPacks.json("GN/2000.1.json");
+        change.accept(json);
+        return TestPacks.read(json);
+    }
+
+    static List<String> messages(CheckResult result, String language) {
+        return result.findings().stream().map(finding -> finding.message().in(language)).toList();
     }
 
     static CheckResult result(List<CheckResult> results, String code) {
@@ -49,13 +73,13 @@ class ProductChecksTest {
     }
 
     @Test
-    void la_definition_complete_avec_modele_et_tests_justes_satisfait_les_sept_controles_dans_l_ordre() {
+    void la_definition_complete_avec_modele_et_tests_justes_satisfait_les_neuf_controles_dans_l_ordre() {
         List<CheckResult> results = run(AUTO, autoParticulierWithPricing());
 
         assertThat(results)
                 .extracting(CheckResult::code)
                 .containsExactly("STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS",
-                        "PRICING", "TESTS");
+                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "PRICING", "TESTS");
         assertThat(results).allSatisfy(r -> {
             assertThat(r.status()).as(r.code()).isEqualTo(CheckStatus.PASSED);
             assertThat(r.findings()).as(r.code()).isEmpty();
@@ -243,5 +267,142 @@ class ProductChecksTest {
 
         assertThat(liability.status()).isEqualTo(CheckStatus.PASSED);
         assertThat(liability.findings()).isEmpty();
+    }
+
+    @Test
+    void sans_pack_en_vigueur_le_tarif_minimum_et_les_taxes_ne_se_verifient_pas() {
+        List<CheckResult> results = run(AUTO, autoParticulierWithPricing(), null);
+
+        CheckResult floor = result(results, "REGULATORY_FLOOR");
+        assertThat(floor.status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(floor.findings()).extracting(Finding::pointer).containsExactly("/pricing");
+        assertThat(messages(floor, "fr")).containsExactly(
+                "Aucun pack juridictionnel GN en vigueur au 2026-12-19 : le tarif minimum RC ne peut pas être vérifié.");
+        assertThat(messages(floor, "en")).containsExactly(
+                "No GN jurisdiction pack in force on 2026-12-19: the compulsory liability minimum cannot be checked.");
+        CheckResult taxes = result(results, "TAXES_AND_FEES");
+        assertThat(taxes.findings()).extracting(Finding::pointer).containsExactly("");
+        assertThat(messages(taxes, "fr")).containsExactly(
+                "Aucun pack juridictionnel GN en vigueur au 2026-12-19 : les taxes et frais ne peuvent pas être résolus.");
+        assertThat(messages(taxes, "en")).containsExactly(
+                "No GN jurisdiction pack in force on 2026-12-19: taxes and fees cannot be resolved.");
+    }
+
+    @Test
+    void un_pack_sans_tarif_minimum_pour_la_branche_fait_echouer_le_controle() {
+        JurisdictionPack pack = pack(json -> json.putArray("motorLiabilityMinimums"));
+        ObjectNode definition = autoParticulierWithPricing();
+        ((ArrayNode) definition.get("pricing").get("coverages").get(0).get("steps")).remove(4);
+
+        CheckResult floor = result(run(AUTO, definition, pack), "REGULATORY_FLOOR");
+
+        assertThat(floor.findings()).extracting(Finding::pointer).contains("/pricing");
+        assertThat(messages(floor, "fr")).contains(
+                "Le pack GN 2000.1 ne fixe pas encore de tarif minimum RC pour la branche AUTOMOBILE (à saisir par la"
+                        + " Direction Technique).");
+        assertThat(messages(floor, "en")).contains(
+                "The GN 2000.1 pack does not yet set a compulsory liability minimum for the AUTOMOBILE line (to be"
+                        + " entered by the Technical Department).");
+    }
+
+    @Test
+    void la_rc_doit_se_terminer_par_le_tarif_minimum_du_pack() {
+        ObjectNode missing = autoParticulierWithPricing();
+        ((ArrayNode) missing.get("pricing").get("coverages").get(0).get("steps")).remove(4);
+        ObjectNode early = autoParticulierWithPricing();
+        ArrayNode steps = (ArrayNode) early.get("pricing").get("coverages").get(0).get("steps");
+        steps.insert(3, steps.remove(4));
+
+        for (ObjectNode json : List.of(missing, early)) {
+            CheckResult floor = result(run(AUTO, json), "REGULATORY_FLOOR");
+            assertThat(floor.status()).isEqualTo(CheckStatus.FAILED);
+            assertThat(floor.findings()).extracting(Finding::pointer).containsExactly("/pricing/coverages/0/steps");
+            assertThat(messages(floor, "fr")).containsExactly(
+                    "La garantie RC doit se terminer par le tarif minimum RC du pack (étape FLOOR, source"
+                            + " JURISDICTION_PACK), appliqué après les autres étapes.");
+            assertThat(messages(floor, "en")).containsExactly(
+                    "Coverage RC must end with the pack's compulsory liability minimum (FLOOR step, JURISDICTION_PACK"
+                            + " source), applied after the other steps.");
+        }
+    }
+
+    @Test
+    void une_rc_sans_composant_tarifaire_est_signalee() {
+        ObjectNode json = autoParticulierWithPricing();
+        ((ArrayNode) json.get("pricing").get("coverages")).remove(0);
+
+        CheckResult floor = result(run(AUTO, json), "REGULATORY_FLOOR");
+
+        assertThat(floor.findings()).extracting(Finding::pointer).containsExactly("/pricing/coverages");
+        assertThat(messages(floor, "fr")).containsExactly(
+                "La garantie RC n'a pas de composant tarifaire : il doit se terminer par le tarif minimum RC du pack"
+                        + " (étape FLOOR, source JURISDICTION_PACK).");
+        assertThat(messages(floor, "en")).containsExactly(
+                "Coverage RC has no pricing component: it must end with the pack's compulsory liability minimum"
+                        + " (FLOOR step, JURISDICTION_PACK source).");
+    }
+
+    @Test
+    void le_tarif_minimum_rc_ne_concerne_pas_l_habitation() {
+        ObjectNode json = autoParticulierWithPricing();
+        ((ArrayNode) json.get("pricing").get("coverages").get(0).get("steps")).remove(4);
+
+        CheckResult floor = result(run(HOME, json), "REGULATORY_FLOOR");
+
+        assertThat(floor.status()).isEqualTo(CheckStatus.PASSED);
+        assertThat(floor.findings()).isEmpty();
+    }
+
+    @Test
+    void une_categorie_fiscale_inconnue_du_pack_est_signalee() {
+        ObjectNode json = autoParticulierWithPricing();
+        coverage(json, 0).put("taxCategory", "TSCA_RC");
+
+        CheckResult taxes = result(run(AUTO, json), "TAXES_AND_FEES");
+
+        assertThat(taxes.status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(taxes.findings()).extracting(Finding::pointer).containsExactly("/coverages/0/taxCategory");
+        assertThat(messages(taxes, "fr")).containsExactly(
+                "Catégorie fiscale TSCA_RC inconnue du pack GN 2000.1 ; catégories du pack : AUTO_DOMMAGES, AUTO_RC,"
+                        + " MRH.");
+        assertThat(messages(taxes, "en")).containsExactly(
+                "Tax category TSCA_RC is unknown to the GN 2000.1 pack; pack categories: AUTO_DOMMAGES, AUTO_RC, MRH.");
+    }
+
+    @Test
+    void un_pack_dans_une_autre_devise_ou_sans_cout_de_police_fait_echouer_les_taxes_et_frais() {
+        ProductHeader dollars = new ProductHeader("AUTO-PART-GN", "AUTOMOBILE", "GN", CurrencyCode.USD);
+
+        CheckResult currency = result(run(dollars, autoParticulierWithPricing()), "TAXES_AND_FEES");
+
+        assertThat(currency.findings()).extracting(Finding::pointer).containsExactly("");
+        assertThat(messages(currency, "fr")).containsExactly(
+                "Le pack GN 2000.1 est en GNF et le produit en USD : la quittance ne peut pas être établie.");
+        assertThat(messages(currency, "en")).containsExactly(
+                "The GN 2000.1 pack is in GNF and the product in USD: the invoice cannot be drawn up.");
+
+        JurisdictionPack noFees = pack(json -> json.putArray("policyFees"));
+        CheckResult fees = result(run(AUTO, autoParticulierWithPricing(), noFees), "TAXES_AND_FEES");
+
+        assertThat(fees.findings()).extracting(Finding::pointer).containsExactly("");
+        assertThat(messages(fees, "fr")).containsExactly(
+                "Le pack GN 2000.1 ne fixe pas encore de coût de police pour la branche AUTOMOBILE (à saisir par la"
+                        + " Direction Technique).");
+        assertThat(messages(fees, "en")).containsExactly(
+                "The GN 2000.1 pack does not yet set a policy fee for the AUTOMOBILE line (to be entered by the"
+                        + " Technical Department).");
+    }
+
+    @Test
+    void le_pack_de_production_a_saisir_fait_echouer_un_produit_auto() {
+        ObjectNode json = autoParticulierWithPricing();
+        ((ArrayNode) json.get("pricing").get("coverages").get(0).get("steps")).remove(4);
+        ((ObjectNode) json.get("pricing").get("tests").get(0).get("expected")).remove("invoiceTotal");
+
+        List<CheckResult> results = run(AUTO, json, TestPacks.production());
+
+        assertThat(result(results, "REGULATORY_FLOOR").status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(result(results, "TAXES_AND_FEES").status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(result(results, "PRICING").status()).isEqualTo(CheckStatus.PASSED);
     }
 }

@@ -111,8 +111,8 @@ class ProductPricingApiTest extends IntegrationTest {
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.checks[0].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[6].code").value("TESTS"))
-                .andExpect(jsonPath("$.checks[6].status").value("FAILED"));
+                .andExpect(jsonPath("$.checks[8].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[8].status").value("FAILED"));
         mvc.perform(get(TEST_VERSION + "/test-results").with(as("dt")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FAILED"))
@@ -150,7 +150,7 @@ class ProductPricingApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.coverages[*].coverage").value(contains("RC", "DEFENSE_RECOURS")))
                 .andExpect(jsonPath("$.coverages[0].premium.amount").value("120000"))
                 .andExpect(jsonPath("$.coverages[0].premium.currency").value("GNF"))
-                .andExpect(jsonPath("$.coverages[0].trace", hasSize(4)))
+                .andExpect(jsonPath("$.coverages[0].trace", hasSize(5)))
                 .andExpect(jsonPath("$.coverages[0].trace[0].type").value("TABLE"))
                 .andExpect(jsonPath("$.coverages[0].trace[0].table").value("RC_BASE"))
                 .andExpect(jsonPath("$.coverages[0].trace[0].into").value("base"))

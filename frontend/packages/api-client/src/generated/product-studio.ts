@@ -113,7 +113,7 @@ export interface paths {
         };
         /**
          * Lire les contrôles automatiques d'une version
-         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Chaque constat désigne le champ en cause par un pointeur JSON dans la définition. Une version ne se soumet que si tous les contrôles réussissent.
+         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus par le pack), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
          */
         get: operations["getProductVersionChecks"];
         put?: never;
@@ -701,7 +701,7 @@ export interface components {
             passed: boolean;
             checks: {
                 /** @enum {string} */
-                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "PRICING" | "TESTS";
+                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "REGULATORY_FLOOR" | "TAXES_AND_FEES" | "PRICING" | "TESTS";
                 /** @enum {string} */
                 status: "PASSED" | "FAILED";
                 findings: {
@@ -1627,6 +1627,16 @@ export interface operations {
                      *         },
                      *         {
                      *           "code": "TRANSLATIONS",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "REGULATORY_FLOOR",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "TAXES_AND_FEES",
                      *           "status": "PASSED",
                      *           "findings": []
                      *         },

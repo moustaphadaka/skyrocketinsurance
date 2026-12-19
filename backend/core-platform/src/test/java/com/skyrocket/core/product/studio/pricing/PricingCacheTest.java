@@ -23,8 +23,8 @@ class PricingCacheTest {
     void une_meme_empreinte_dans_une_meme_devise_n_est_evaluee_qu_une_fois() {
         PricingCache cache = new PricingCache();
 
-        PricingCache.Evaluation first = cache.evaluate("f1", context(CurrencyCode.GNF, null), AUTO);
-        PricingCache.Evaluation second = cache.evaluate("f1", context(CurrencyCode.GNF, null), AUTO);
+        PricingCache.Evaluation first = cache.evaluate("f1", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO);
+        PricingCache.Evaluation second = cache.evaluate("f1", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO);
 
         assertThat(second).isSameAs(first);
         assertThat(first.compiled().executable()).isTrue();
@@ -35,8 +35,8 @@ class PricingCacheTest {
     void la_devise_fait_partie_de_la_cle() {
         PricingCache cache = new PricingCache();
 
-        PricingCache.Evaluation gnf = cache.evaluate("f1", context(CurrencyCode.GNF, null), AUTO);
-        PricingCache.Evaluation usd = cache.evaluate("f1", context(CurrencyCode.USD, null), AUTO);
+        PricingCache.Evaluation gnf = cache.evaluate("f1", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO);
+        PricingCache.Evaluation usd = cache.evaluate("f1", context(CurrencyCode.USD, TestPacks.guinea()), AUTO);
 
         assertThat(usd).isNotSameAs(gnf);
     }
@@ -44,14 +44,14 @@ class PricingCacheTest {
     @Test
     void au_dela_de_la_capacite_l_entree_la_moins_recemment_lue_est_ecartee() {
         PricingCache cache = new PricingCache(2);
-        PricingCache.Evaluation a = cache.evaluate("a", context(CurrencyCode.GNF, null), AUTO);
-        PricingCache.Evaluation b = cache.evaluate("b", context(CurrencyCode.GNF, null), AUTO);
-        cache.evaluate("a", context(CurrencyCode.GNF, null), AUTO);
+        PricingCache.Evaluation a = cache.evaluate("a", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO);
+        PricingCache.Evaluation b = cache.evaluate("b", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO);
+        cache.evaluate("a", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO);
 
-        cache.evaluate("c", context(CurrencyCode.GNF, null), AUTO);
+        cache.evaluate("c", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO);
 
-        assertThat(cache.evaluate("a", context(CurrencyCode.GNF, null), AUTO)).isSameAs(a);
-        assertThat(cache.evaluate("b", context(CurrencyCode.GNF, null), AUTO)).isNotSameAs(b);
+        assertThat(cache.evaluate("a", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO)).isSameAs(a);
+        assertThat(cache.evaluate("b", context(CurrencyCode.GNF, TestPacks.guinea()), AUTO)).isNotSameAs(b);
         assertThat(PricingCache.CAPACITY).isEqualTo(256);
     }
 
