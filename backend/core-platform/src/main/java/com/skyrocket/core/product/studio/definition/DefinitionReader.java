@@ -10,7 +10,9 @@ import com.skyrocket.kernel.money.Money;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.regex.Pattern;
@@ -36,11 +38,22 @@ public final class DefinitionReader {
     static final int MAX_LABEL = 200;
     static final int MAX_DESCRIPTION = 2000;
     static final int MAX_REFERENCE = 40;
+    static final int MAX_VARIABLES = 50;
+    static final int MAX_VALUES = 50;
+    static final int MAX_TABLES = 30;
+    static final int MAX_TABLE_INPUTS = 8;
+    static final int MAX_ROWS = 1000;
+    static final int MAX_STEPS = 20;
+    static final int MAX_FACTORS = 50;
+    static final int MAX_TESTS = 200;
+    static final int MAX_EXPRESSION = 1000;
 
     private static final Pattern CODE = Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
     private static final Pattern DECIMAL = Pattern.compile("^[0-9]{1,18}(\\.[0-9]{1,6})?$");
+    private static final Pattern SIGNED_DECIMAL = Pattern.compile("^-?[0-9]{1,18}(\\.[0-9]{1,6})?$");
+    private static final Pattern IDENTIFIER = Pattern.compile("^[a-z][A-Za-z0-9]{0,39}$");
 
-    private static final Set<String> ROOT_FIELDS = Set.of("name", "description", "coverages", "plans");
+    private static final Set<String> ROOT_FIELDS = Set.of("name", "description", "coverages", "plans", "pricing");
     private static final Set<String> COVERAGE_FIELDS = Set.of(
             "code", "name", "nature", "mandatoryByLaw", "taxCategory", "regulatoryCode", "limits", "deductibles");
     private static final Set<String> PLAN_FIELDS = Set.of("code", "name", "coverages");
@@ -49,6 +62,16 @@ public final class DefinitionReader {
     private static final Set<String> DEDUCTIBLE_FIELDS = Set.of("type", "amount", "percentage", "minimum", "maximum");
     private static final Set<String> TEXT_FIELDS = Set.of("fr", "en");
     private static final Set<String> MONEY_FIELDS = Set.of("amount", "currency");
+    private static final Set<String> PRICING_FIELDS = Set.of("variables", "tables", "coverages", "tests");
+    private static final Set<String> VARIABLE_FIELDS = Set.of("code", "label", "type", "values", "minimum", "maximum");
+    private static final Set<String> TABLE_FIELDS = Set.of("code", "label", "hitPolicy", "inputs", "rows", "default");
+    private static final Set<String> ROW_FIELDS = Set.of("when", "result");
+    private static final Set<String> COVERAGE_PRICING_FIELDS = Set.of("coverage", "steps");
+    private static final Set<String> STEP_FIELDS = Set.of("type", "table", "into", "expression", "factors", "minimum");
+    private static final Set<String> FACTOR_FIELDS = Set.of("code", "when", "factor");
+    private static final Set<String> TEST_FIELDS =
+            Set.of("code", "label", "plan", "options", "inputs", "expected", "tolerance");
+    private static final Set<String> EXPECTED_FIELDS = Set.of("coverages", "total");
 
     private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
@@ -117,7 +140,94 @@ public final class DefinitionReader {
                 items.addObject().put("coverageCode", item.coverageCode()).put("inclusion", item.inclusion().name());
             }
         }
+        if (definition.pricing() != null) {
+            root.set("pricing", pricing(definition.pricing()));
+        }
         return root;
+    }
+
+    /** Forme JSON du modèle tarifaire ; les listes facultatives vides et la tolérance nulle ne sont pas écrites. */
+    private static ObjectNode pricing(PricingModel model) {
+        ObjectNode root = NODES.objectNode();
+        ArrayNode variables = root.putArray("variables");
+        for (PricingVariable variable : model.variables()) {
+            ObjectNode node = variables.addObject();
+            node.put("code", variable.code());
+            node.set("label", text(variable.label()));
+            node.put("type", variable.type().name());
+            putIfNotEmpty(node, "values", variable.values());
+            putIfPresent(node, "minimum", variable.minimum());
+            putIfPresent(node, "maximum", variable.maximum());
+        }
+        ArrayNode tables = root.putArray("tables");
+        for (DecisionTable table : model.tables()) {
+            ObjectNode node = tables.addObject();
+            node.put("code", table.code());
+            if (table.label() != null) {
+                node.set("label", text(table.label()));
+            }
+            node.put("hitPolicy", table.hitPolicy().name());
+            ArrayNode inputs = node.putArray("inputs");
+            table.inputs().forEach(inputs::add);
+            ArrayNode rows = node.putArray("rows");
+            for (TableRow row : table.rows()) {
+                ObjectNode item = rows.addObject();
+                ArrayNode when = item.putArray("when");
+                row.when().forEach(when::add);
+                item.put("result", row.result().toPlainString());
+            }
+            putIfPresent(node, "default", table.defaultResult());
+        }
+        ArrayNode coverages = root.putArray("coverages");
+        for (CoveragePricing coverage : model.coverages()) {
+            ObjectNode node = coverages.addObject();
+            node.put("coverage", coverage.coverage());
+            ArrayNode steps = node.putArray("steps");
+            for (PricingStep step : coverage.steps()) {
+                ObjectNode item = steps.addObject();
+                item.put("type", step.type().name());
+                putIfPresent(item, "table", step.table());
+                putIfPresent(item, "into", step.into());
+                putIfPresent(item, "expression", step.expression());
+                if (!step.factors().isEmpty()) {
+                    ArrayNode factors = item.putArray("factors");
+                    for (Factor factor : step.factors()) {
+                        factors.addObject()
+                                .put("code", factor.code())
+                                .put("when", factor.when())
+                                .put("factor", factor.factor().toPlainString());
+                    }
+                }
+                putIfPresent(item, "minimum", step.minimum());
+            }
+        }
+        ArrayNode tests = root.putArray("tests");
+        for (PricingTest test : model.tests()) {
+            ObjectNode node = tests.addObject();
+            node.put("code", test.code());
+            if (test.label() != null) {
+                node.set("label", text(test.label()));
+            }
+            node.put("plan", test.plan());
+            putIfNotEmpty(node, "options", test.options());
+            ObjectNode inputs = node.putObject("inputs");
+            test.inputs().forEach((name, value) -> inputs.set(name, value.deepCopy()));
+            ObjectNode expected = node.putObject("expected");
+            ObjectNode expectedCoverages = expected.putObject("coverages");
+            test.expectedCoverages().forEach((code, amount) -> expectedCoverages.put(code, amount.toPlainString()));
+            expected.put("total", test.expectedTotal().toPlainString());
+            if (test.tolerance().signum() != 0) {
+                node.put("tolerance", test.tolerance().toPlainString());
+            }
+        }
+        return root;
+    }
+
+    private static void putIfNotEmpty(ObjectNode node, String field, List<String> values) {
+        if (!values.isEmpty()) {
+            ArrayNode array = node.putArray(field);
+            values.forEach(array::add);
+        }
     }
 
     private static ObjectNode text(LocalizedText text) {
@@ -165,7 +275,239 @@ public final class DefinitionReader {
             LocalizedText description = text(root, "description", "", MAX_DESCRIPTION, false);
             List<Coverage> coverages = list(root, "coverages", "", MAX_COVERAGES, this::coverage);
             List<Plan> plans = list(root, "plans", "", MAX_PLANS, this::plan);
-            return new ProductDefinition(name, description, coverages, plans);
+            JsonNode pricing = root.get("pricing");
+            PricingModel model = pricing == null || pricing.isNull() ? null : pricing(pricing, "/pricing");
+            return new ProductDefinition(name, description, coverages, plans, model);
+        }
+
+        PricingModel pricing(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, PRICING_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            return new PricingModel(
+                    list(node, "variables", pointer, MAX_VARIABLES, this::variable),
+                    list(node, "tables", pointer, MAX_TABLES, this::table),
+                    list(node, "coverages", pointer, MAX_COVERAGES, this::coveragePricing),
+                    list(node, "tests", pointer, MAX_TESTS, this::test));
+        }
+
+        PricingVariable variable(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, VARIABLE_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            return new PricingVariable(
+                    identifier(node, "code", pointer, true),
+                    text(node, "label", pointer, MAX_LABEL, true),
+                    enumeration(node, "type", pointer, VariableType.class),
+                    strings(node, "values", pointer, MAX_VALUES, MAX_LABEL),
+                    signedDecimal(node, "minimum", pointer, false),
+                    signedDecimal(node, "maximum", pointer, false));
+        }
+
+        DecisionTable table(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, TABLE_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            return new DecisionTable(
+                    code(node, "code", pointer),
+                    text(node, "label", pointer, MAX_LABEL, false),
+                    enumeration(node, "hitPolicy", pointer, HitPolicy.class),
+                    strings(node, "inputs", pointer, MAX_TABLE_INPUTS, MAX_REFERENCE),
+                    list(node, "rows", pointer, MAX_ROWS, this::row),
+                    signedDecimal(node, "default", pointer, false));
+        }
+
+        TableRow row(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, ROW_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            return new TableRow(
+                    strings(node, "when", pointer, MAX_TABLE_INPUTS, MAX_EXPRESSION),
+                    signedDecimal(node, "result", pointer, true));
+        }
+
+        CoveragePricing coveragePricing(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, COVERAGE_PRICING_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            return new CoveragePricing(
+                    code(node, "coverage", pointer), list(node, "steps", pointer, MAX_STEPS, this::step));
+        }
+
+        PricingStep step(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, STEP_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            JsonNode table = node.get("table");
+            return new PricingStep(
+                    enumeration(node, "type", pointer, StepType.class),
+                    table == null || table.isNull() ? null : code(node, "table", pointer),
+                    identifier(node, "into", pointer, false),
+                    string(node, "expression", pointer, MAX_EXPRESSION, false),
+                    list(node, "factors", pointer, MAX_FACTORS, this::factor),
+                    signedDecimal(node, "minimum", pointer, false));
+        }
+
+        Factor factor(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, FACTOR_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            return new Factor(
+                    code(node, "code", pointer),
+                    string(node, "when", pointer, MAX_EXPRESSION, true),
+                    signedDecimal(node, "factor", pointer, true));
+        }
+
+        PricingTest test(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, TEST_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String code = code(node, "code", pointer);
+            LocalizedText label = text(node, "label", pointer, MAX_LABEL, false);
+            String plan = code(node, "plan", pointer);
+            List<String> options = strings(node, "options", pointer, MAX_COVERAGES, MAX_REFERENCE);
+            Map<String, JsonNode> inputs = inputs(node, pointer);
+            Map<String, BigDecimal> expectedCoverages = Map.of();
+            BigDecimal expectedTotal = null;
+            ObjectNode expected = requiredObject(node, "expected", pointer, EXPECTED_FIELDS);
+            if (expected != null) {
+                String at = child(pointer, "expected");
+                expectedCoverages = amounts(expected, "coverages", at);
+                expectedTotal = signedDecimal(expected, "total", at, true);
+            }
+            BigDecimal tolerance = signedDecimal(node, "tolerance", pointer, false);
+            if (code == null || plan == null || expectedTotal == null) {
+                return null;
+            }
+            return new PricingTest(
+                    code,
+                    label,
+                    plan,
+                    options,
+                    inputs,
+                    expectedCoverages,
+                    expectedTotal,
+                    tolerance == null ? BigDecimal.ZERO : tolerance);
+        }
+
+        /** Entrées d'un test : objet dont chaque valeur est un nombre, un texte ou un booléen. */
+        Map<String, JsonNode> inputs(ObjectNode node, String pointer) {
+            JsonNode value = node.get("inputs");
+            String at = child(pointer, "inputs");
+            if (value == null || value.isNull()) {
+                return Map.of();
+            }
+            if (!(value instanceof ObjectNode object)) {
+                violation(at, "INVALID_TYPE", "Objet JSON attendu.", "JSON object expected.");
+                return Map.of();
+            }
+            if (object.size() > MAX_VARIABLES) {
+                violation(at, "TOO_MANY", MAX_VARIABLES + " éléments au plus.", MAX_VARIABLES + " items at most.");
+                return Map.of();
+            }
+            Map<String, JsonNode> inputs = new LinkedHashMap<>();
+            for (var property : object.properties()) {
+                JsonNode input = property.getValue();
+                if (input.isNumber() || input.isBoolean() || (input.isString() && input.asString().length() <= MAX_LABEL)) {
+                    inputs.put(property.getKey(), input);
+                } else {
+                    violation(
+                            child(at, property.getKey()),
+                            "INVALID_TYPE",
+                            "Nombre, texte (" + MAX_LABEL + " caractères au plus) ou booléen attendu.",
+                            "Number, string (" + MAX_LABEL + " characters at most) or boolean expected.");
+                }
+            }
+            return inputs;
+        }
+
+        /** Primes attendues par garantie : objet dont chaque valeur est un nombre décimal en texte. */
+        Map<String, BigDecimal> amounts(ObjectNode node, String field, String pointer) {
+            JsonNode value = node.get(field);
+            String at = child(pointer, field);
+            if (value == null || value.isNull()) {
+                return Map.of();
+            }
+            if (!(value instanceof ObjectNode object)) {
+                violation(at, "INVALID_TYPE", "Objet JSON attendu.", "JSON object expected.");
+                return Map.of();
+            }
+            if (object.size() > MAX_COVERAGES) {
+                violation(at, "TOO_MANY", MAX_COVERAGES + " éléments au plus.", MAX_COVERAGES + " items at most.");
+                return Map.of();
+            }
+            Map<String, BigDecimal> amounts = new LinkedHashMap<>();
+            for (var property : object.properties()) {
+                BigDecimal amount = signedDecimal(object, property.getKey(), at, true);
+                if (amount != null) {
+                    amounts.put(property.getKey(), amount);
+                }
+            }
+            return amounts;
+        }
+
+        ObjectNode requiredObject(ObjectNode node, String field, String pointer, Set<String> allowed) {
+            JsonNode value = node.get(field);
+            if (value == null || value.isNull()) {
+                violation(child(pointer, field), "REQUIRED", "Champ obligatoire.", "Required field.");
+                return null;
+            }
+            return object(value, child(pointer, field), allowed);
+        }
+
+        /** Liste de textes ; absente = vide. */
+        List<String> strings(ObjectNode node, String field, String pointer, int max, int maxLength) {
+            return list(node, field, pointer, max, (json, at) -> {
+                if (!json.isString()) {
+                    violation(at, "INVALID_TYPE", "Texte attendu.", "String expected.");
+                    return null;
+                }
+                if (json.asString().length() > maxLength) {
+                    violation(at, "TOO_LONG", maxLength + " caractères au plus.", maxLength + " characters at most.");
+                    return null;
+                }
+                return json.asString();
+            });
+        }
+
+        String identifier(ObjectNode node, String field, String pointer, boolean required) {
+            String identifier = string(node, field, pointer, Integer.MAX_VALUE, required);
+            if (identifier != null && !IDENTIFIER.matcher(identifier).matches()) {
+                violation(
+                        child(pointer, field),
+                        "INVALID_FORMAT",
+                        "Identifiant attendu : une minuscule puis des lettres et des chiffres (par exemple"
+                                + " puissanceFiscale), 40 caractères au plus.",
+                        "Identifier expected: a lowercase letter then letters and digits (for example"
+                                + " puissanceFiscale), 40 characters at most.");
+                return null;
+            }
+            return identifier;
+        }
+
+        BigDecimal signedDecimal(ObjectNode node, String field, String pointer, boolean required) {
+            String value = string(node, field, pointer, Integer.MAX_VALUE, required);
+            if (value == null) {
+                return null;
+            }
+            if (!SIGNED_DECIMAL.matcher(value).matches()) {
+                violation(
+                        child(pointer, field),
+                        "INVALID_FORMAT",
+                        "Nombre décimal attendu en texte, avec un point, par exemple \"10\", \"-2\" ou \"0.015\".",
+                        "Decimal number expected as a string, with a dot, for example \"10\", \"-2\" or"
+                                + " \"0.015\".");
+                return null;
+            }
+            return new BigDecimal(value);
         }
 
         Coverage coverage(JsonNode json, String pointer) {

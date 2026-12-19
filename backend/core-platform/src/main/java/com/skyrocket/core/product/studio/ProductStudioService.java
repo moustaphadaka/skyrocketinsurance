@@ -125,7 +125,7 @@ class ProductStudioService {
                             "Product code " + request.code() + " is already taken in your tenant."));
         }
         String definition = json.writeValueAsString(
-                DefinitionReader.write(new ProductDefinition(name, null, List.of(), List.of())));
+                DefinitionReader.write(new ProductDefinition(name, null, List.of(), List.of(), null)));
         String number = "1.0";
         UUID versionId = repository.insertDraft(tenant, productId, number, definition, actor.subject(), actor.username());
         Map<String, Object> details = new LinkedHashMap<>();
