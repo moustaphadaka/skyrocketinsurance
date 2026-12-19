@@ -1,0 +1,41 @@
+package com.skyrocket.core.support;
+
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/**
+ * Base des tests d'intégration : application complète sur un PostgreSQL 18 jetable, partagé par tous
+ * les tests. Flyway migre avec le rôle propriétaire ; l'application se connecte avec le rôle applicatif,
+ * soumis à l'isolation des locataires (RLS), comme en production.
+ *
+ * <p>L'image se change par la variable d'environnement {@code SKYROCKET_POSTGRES_IMAGE} (miroir).
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+public abstract class IntegrationTest {
+
+    public static final String APP_USER = "skyrocket_app";
+    public static final String APP_PASSWORD = "skyrocket_app_test";
+
+    public static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(DockerImageName.parse(
+                    System.getenv().getOrDefault("SKYROCKET_POSTGRES_IMAGE", "postgres:18-alpine"))
+            .asCompatibleSubstituteFor("postgres"));
+
+    static {
+        POSTGRES.start();
+    }
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> APP_USER);
+        registry.add("spring.datasource.password", () -> APP_PASSWORD);
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+    }
+}

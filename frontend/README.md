@@ -1,0 +1,78 @@
+# Frontend du back-office
+
+Shell et microfrontends React 19 du back-office (§8.5 du plan directeur, ADR-0014), dans un espace de travail
+pnpm piloté par Nx.
+
+| Dossier | Contenu |
+|---|---|
+| `apps/shell` | Hôte Module Federation (port 3000) : connexion OIDC, navigation selon le rôle, langue, thème, chargement des microfrontends |
+| `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; pour l'instant le catalogue publié (`/produits/catalogue`) |
+| `packages/api-client` | Types générés depuis `contracts/openapi`, client `fetch`, erreurs RFC 9457 |
+| `packages/auth` | Session OIDC (oidc-client-ts, code + PKCE), rôles métier |
+| `packages/design-system` | Variables CSS, thème par locataire, composants (`Button`, `MoneyText`, `StatusBadge`…) |
+| `packages/i18n` | Français et anglais, formats des montants et des dates, adaptateur React (`@skyrocket/i18n/react`) |
+| `packages/mfe-runtime` | Contrat des props d'un microfrontend et limite d'erreur `RemoteBoundary` |
+
+Les paquets internes sont consommés en source (pas de build séparé). Un microfrontend n'importe jamais un autre
+microfrontend : il reçoit du shell `apiBaseUrl`, `locale`, `getAccessToken` et `basePath`.
+
+## Prérequis
+
+Node.js 22.12 ou plus récent et pnpm 10 (`corepack enable` suffit : la version est fixée par `packageManager`).
+
+```bash
+pnpm install
+```
+
+## Développer
+
+Backend et Keycloak locaux : voir [infra/docker-compose](../infra/docker-compose/README.md) (utilisateur `dt`,
+mot de passe `skyrocket`, pour l'usine à produits).
+
+```bash
+pnpm --filter @skyrocket/mfe-product-studio dev
+```
+
+```bash
+pnpm --filter @skyrocket/shell dev
+```
+
+Puis ouvrir http://localhost:3000. Le microfrontend peut aussi s'ouvrir seul sur http://localhost:3001 (sans
+session : les appels à l'API répondent 401).
+
+Variables de build (préfixe `PUBLIC_`) : `PUBLIC_API_BASE_URL` (défaut `http://localhost:8080`),
+`PUBLIC_OIDC_AUTHORITY` (défaut `http://localhost:8180/realms/skyrocket`), `PUBLIC_OIDC_CLIENT_ID`,
+`PUBLIC_APP_URL`, `PUBLIC_PRODUCT_STUDIO_URL` (adresse du distant, défaut `http://localhost:3001`) et, pour le
+distant, `PUBLIC_SHELL_URL` (seule origine autorisée par son serveur de développement).
+
+## Vérifier
+
+```bash
+pnpm verify
+```
+
+Tests (Vitest, Testing Library, MSW), vérification des types (TypeScript strict) et builds de production.
+
+```bash
+pnpm --filter @skyrocket/api-client generate
+```
+
+Régénère les types après une modification des contrats ; `check-generated` (lancé en intégration continue)
+échoue s'ils ne sont plus à jour.
+
+Contrôles dans Chromium sur les builds de production (après `pnpm build`, Chromium installé par
+`pnpm exec playwright install chromium`) :
+
+```bash
+pnpm budget
+```
+
+Budgets de poids : JavaScript chargé à l'ouverture du shell ≤ 150 Ko gzip, à l'ouverture d'un microfrontend
+≤ 250 Ko.
+
+```bash
+pnpm check:recovery
+```
+
+Panne d'un microfrontend : « Module indisponible » sans perdre la navigation, puis « Réessayer » remonte le module
+une fois le distant revenu.

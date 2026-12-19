@@ -11,7 +11,46 @@ Frontend React en microfrontends, backend Java/Spring Boot, base PostgreSQL, API
 
 Les logiciels de gestion internes sont open source, hébergés et administrés en interne : Odoo Community pour la comptabilité SYSCOHADA, l'ERP et le CRM, Alfresco Community pour la gestion documentaire (§8.10 du plan).
 
-**Statut : phase de planification.** Le plan directeur est en version 0.3 : les décisions de la direction du 18 décembre 2026 et leurs confirmations y sont intégrées (§17). Aucun développement ne démarre avant le GO.
+**Statut : phase 0 engagée.** Le plan directeur est en version 0.4 : décisions de la direction du 18 décembre 2026 (§17), build Maven (ADR-0023). Un premier squelette de bout en bout fonctionne : shell du back-office → microfrontend de l'usine à produits → API du catalogue → PostgreSQL, avec Keycloak pour l'identité.
+
+## Organisation du dépôt
+
+| Dossier | Contenu |
+|---|---|
+| [`docs/`](docs) | [Plan directeur](docs/PLAN-DIRECTEUR.md), [décisions d'architecture](docs/adr/README.md), [règles des APIs agent-ready](docs/api-guidelines.md) |
+| [`contracts/openapi/`](contracts/openapi) | Contrats OpenAPI 3.1, source de vérité des APIs (ADR-0002) |
+| [`backend/`](backend) | Java 25, Spring Boot 4, Maven : `shared-kernel` et `core-platform` (monolithe modulaire, ADR-0001) |
+| [`frontend/`](frontend/README.md) | React 19, Rsbuild, Module Federation 2, pnpm et Nx : shell et microfrontends (ADR-0014) |
+| [`infra/docker-compose/`](infra/docker-compose/README.md) | Environnement local : PostgreSQL 18 et Keycloak |
+| [`tools/`](tools) | Règles Spectral des contrats, générateur du site du plan |
+
+## Développer
+
+Prérequis : Java 25, Docker, Node.js 22.12 ou plus récent avec pnpm 10 (`corepack enable`).
+
+Contrats (règles « agent-ready ») :
+
+```bash
+cd tools/spectral && npm ci && npm test
+```
+
+Backend (tests unitaires, tests d'intégration sur PostgreSQL 18 avec Testcontainers, modularité, conformité au contrat) :
+
+```bash
+cd backend && ./mvnw -B verify
+```
+
+Environnement local (PostgreSQL, Keycloak, backend en profil `dev`, test de fumée) : voir [infra/docker-compose](infra/docker-compose/README.md).
+
+Frontend (tests, types, builds, budgets de poids) : voir [frontend](frontend/README.md).
+
+```bash
+cd frontend && pnpm install && pnpm verify
+```
+
+## Intégration continue
+
+Le workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) rejoue ces contrôles à chaque pull request et sur `main` : contrats (Spectral), backend (`./mvnw -B verify`, Java 25 Temurin), frontend (tests, types, builds, types d'API à jour, budgets de poids et reprise après la panne d'un microfrontend dans Chromium).
 
 ## Lire le plan directeur
 

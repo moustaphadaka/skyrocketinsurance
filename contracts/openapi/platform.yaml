@@ -1,0 +1,381 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Plateforme (découverte et glossaire)
+  version: 1.0.0
+  summary: Points d'entrée qui permettent à un humain ou à un agent IA de découvrir la plateforme.
+  description: >-
+    Découverte de la plateforme sans documentation externe (§9.2 du plan directeur) : catalogue des APIs
+    (RFC 9727), métadonnées de ressource protégée (RFC 9728), présentation pour les modèles (llms.txt),
+    contrats OpenAPI par module et glossaire métier français-anglais. Ces ressources sont publiques.
+  contact:
+    name: Équipe Plateforme et IA — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+tags:
+  - name: discovery
+    description: Découverte de la plateforme par les humains et les agents IA.
+  - name: glossary
+    description: Glossaire métier français-anglais (annexe A du plan directeur).
+paths:
+  /.well-known/api-catalog:
+    get:
+      operationId: getApiCatalog
+      summary: Catalogue des APIs (RFC 9727)
+      description: >-
+        Renvoie le catalogue des APIs de la plateforme au format linkset (RFC 9727) : la racine de l'API,
+        le contrat OpenAPI agrégé (service-desc) et la présentation pour les modèles (service-doc). Premier
+        appel recommandé pour un agent IA qui découvre la plateforme.
+      tags: [discovery]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      responses:
+        '200':
+          description: Catalogue des APIs.
+          content:
+            application/linkset+json:
+              schema:
+                $ref: '#/components/schemas/Linkset'
+              example:
+                linkset:
+                  - anchor: https://api.skyrocket.example/api/v1
+                    service-desc:
+                      - href: https://api.skyrocket.example/openapi/all.json
+                        type: application/vnd.oai.openapi+json
+                    service-doc:
+                      - href: https://api.skyrocket.example/llms.txt
+                        type: text/markdown
+  /.well-known/oauth-protected-resource:
+    get:
+      operationId: getProtectedResourceMetadata
+      summary: Métadonnées de ressource protégée (RFC 9728)
+      description: >-
+        Indique où et comment obtenir un jeton d'accès pour appeler les APIs protégées : identifiant de la
+        ressource, serveurs d'autorisation (Keycloak), portées prises en charge et mode de présentation du
+        jeton (en-tête Authorization).
+      tags: [discovery]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      responses:
+        '200':
+          description: Métadonnées de ressource protégée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedResourceMetadata'
+              example:
+                resource: https://api.skyrocket.example
+                authorization_servers: [https://auth.skyrocket.example/realms/skyrocket]
+                bearer_methods_supported: [header]
+                scopes_supported: [openid, profile]
+  /llms.txt:
+    get:
+      operationId: getLlmsTxt
+      summary: Présentation de la plateforme pour les modèles
+      description: >-
+        Présentation en Markdown destinée aux modèles de langage : domaines métier, parcours principaux,
+        règles clés (prise d'effet après paiement, délégations, approbations) et liens vers les contrats.
+        À lire avant de construire un parcours.
+      tags: [discovery]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      responses:
+        '200':
+          description: Présentation en Markdown.
+          content:
+            text/markdown:
+              schema:
+                type: string
+              example: |
+                # SkyRocket Insurance
+                > Plateforme IARD : usine à produits, souscription, contrats et sinistres.
+  /openapi/{module}.json:
+    get:
+      operationId: getOpenApiDocument
+      summary: Contrat OpenAPI d'un module
+      description: >-
+        Renvoie le contrat OpenAPI 3.1 d'un module au format JSON, ou le contrat agrégé de tous les modules
+        avec la valeur « all ». Les contrats sont la source de vérité des APIs : l'implémentation est
+        vérifiée contre eux en intégration continue.
+      tags: [discovery]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - name: module
+          in: path
+          required: true
+          description: >-
+            Module dont on veut le contrat : « all » pour le contrat agrégé, « platform » pour la découverte
+            et le glossaire, « catalog » pour le catalogue des produits publiés.
+          schema:
+            type: string
+            enum: [all, platform, catalog]
+          example: all
+      responses:
+        '200':
+          description: Contrat OpenAPI au format JSON.
+          content:
+            application/vnd.oai.openapi+json:
+              schema:
+                type: object
+              example:
+                openapi: 3.1.0
+                info: { title: SkyRocket — Catalogue, version: 1.0.0 }
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/glossary:
+    get:
+      operationId: listGlossaryTerms
+      summary: Glossaire métier français-anglais
+      description: >-
+        Liste les termes métier de l'assurance IARD avec leur nom dans l'API (anglais) et leurs libellés en
+        français et en anglais : garantie (coverage), franchise (deductible), avenant (endorsement),
+        quittance (invoice)… Les termes sont triés dans l'ordre du glossaire et paginés par curseur.
+      tags: [glossary]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          description: Nombre maximal de termes renvoyés (1 à 200, 200 par défaut).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 200
+          example: 20
+      responses:
+        '200':
+          description: Page de termes du glossaire.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GlossaryTermPage'
+              example:
+                items:
+                  - apiTerm: quote
+                    labels: { fr: Devis, en: Quote }
+                    remark: null
+                  - apiTerm: deductible
+                    labels: { fr: Franchise, en: Deductible }
+                    remark: null
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/glossary }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+components:
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: QVVUTy1QQVJULUdO
+  responses:
+    BadRequest:
+      description: Requête invalide (paramètre hors bornes, curseur illisible…).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: Le paramètre limit doit être compris entre 1 et 200.
+            instance: /api/v1/catalog/products
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /limit
+                code: OUT_OF_RANGE
+                message: Valeur attendue entre 1 et 200.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    NotFound:
+      description: Ressource introuvable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: La ressource demandée n'existe pas ou n'est pas visible par l'appelant.
+            instance: /api/v1/catalog/products/AUTO-PART-GN/versions/9.9
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    Linkset:
+      type: object
+      description: Catalogue d'APIs au format linkset (RFC 9264, RFC 9727).
+      required: [linkset]
+      properties:
+        linkset:
+          type: array
+          items:
+            type: object
+            required: [anchor]
+            properties:
+              anchor:
+                type: string
+                format: uri
+              service-desc:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TypedLink'
+              service-doc:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TypedLink'
+    TypedLink:
+      type: object
+      required: [href, type]
+      properties:
+        href:
+          type: string
+          format: uri
+        type:
+          type: string
+          description: Type de média de la cible.
+    ProtectedResourceMetadata:
+      type: object
+      description: Métadonnées de ressource protégée OAuth 2.0 (RFC 9728).
+      required: [resource, authorization_servers]
+      properties:
+        resource:
+          type: string
+          format: uri
+        authorization_servers:
+          type: array
+          items:
+            type: string
+            format: uri
+        bearer_methods_supported:
+          type: array
+          items:
+            type: string
+        scopes_supported:
+          type: array
+          items:
+            type: string
+    GlossaryTerm:
+      type: object
+      description: Terme métier et ses libellés.
+      required: [apiTerm, labels]
+      properties:
+        apiTerm:
+          type: string
+          description: Nom du concept dans l'API (anglais, camelCase), par exemple quote ou policyTerm.
+        labels:
+          $ref: '#/components/schemas/LocalizedLabels'
+        remark:
+          type: [string, 'null']
+          description: Remarque en français (distinction à faire, synonymes), ou null.
+    LocalizedLabels:
+      type: object
+      description: Libellés en français (langue de référence) et en anglais.
+      required: [fr, en]
+      properties:
+        fr:
+          type: string
+        en:
+          type: string
+    GlossaryTermPage:
+      type: object
+      required: [items, nextCursor, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GlossaryTerm'
+        nextCursor:
+          type: [string, 'null']
+          description: Curseur de la page suivante, ou null s'il n'y en a pas.
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string

@@ -1,0 +1,131 @@
+# Règles « agent-ready » des contrats OpenAPI de SkyRocket (§9.3 et §9.12 du plan directeur,
+# docs/api-guidelines.md). Bloquantes en intégration continue.
+extends:
+  - [spectral:oas, recommended]
+
+aliases:
+  Operations:
+    - "$.paths[*][get,put,post,delete,patch]"
+
+rules:
+  skyrocket-operation-id-verb-noun:
+    description: L'operationId est en camelCase et commence par un verbe d'action connu, suivi d'un nom.
+    message: "operationId « {{value}} » : camelCase verbe + nom attendu (ex. listQuotes, priceQuote)."
+    severity: error
+    given: "#Operations"
+    then:
+      field: operationId
+      function: pattern
+      functionOptions:
+        match: "^(get|list|search|find|create|update|replace|delete|add|remove|submit|approve|reject|request|issue|bind|price|check|simulate|compare|explain|publish|suspend|retire|transfer|import|export|run|close|cancel|renew|declare|confirm|complete|send|verify|upload|download|diff)[A-Z][A-Za-z0-9]*$"
+
+  skyrocket-operation-description-min-length:
+    description: Chaque opération est décrite en au moins 80 caractères (objectif, usage, préconditions, effets).
+    message: "La description de l'opération doit compter au moins 80 caractères."
+    severity: error
+    given: "#Operations"
+    then:
+      - field: description
+        function: truthy
+      - field: description
+        function: length
+        functionOptions:
+          min: 80
+
+  skyrocket-agent-risk-required:
+    description: Chaque opération déclare son niveau de risque pour les agents IA (x-agent-risk).
+    message: "x-agent-risk manquant : read, low, high ou critical."
+    severity: error
+    given: "#Operations"
+    then:
+      field: x-agent-risk
+      function: truthy
+
+  skyrocket-agent-risk-values:
+    description: x-agent-risk prend l'une des valeurs read, low, high ou critical.
+    message: "x-agent-risk « {{value}} » inconnu : read, low, high ou critical."
+    severity: error
+    given: "#Operations.x-agent-risk"
+    then:
+      function: enumeration
+      functionOptions:
+        values: [read, low, high, critical]
+
+  skyrocket-error-responses-problem-json:
+    description: Toute réponse d'erreur (4xx, 5xx) est servie en application/problem+json (RFC 9457).
+    message: "La réponse d'erreur {{property}} doit proposer application/problem+json."
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch].responses[?(@property.match(/^[45]/))]"
+    then:
+      field: content
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [application/problem+json]
+
+  skyrocket-response-examples:
+    description: Chaque réponse de succès porte un exemple réaliste (example ou examples).
+    message: "Exemple manquant pour cette réponse de succès."
+    severity: error
+    given: "$.paths[*][get,put,post,delete,patch].responses[?(@property.match(/^2/))].content[*]"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          anyOf:
+            - required: [example]
+            - required: [examples]
+
+  skyrocket-post-idempotency-key:
+    description: >-
+      Un POST non idempotent (x-idempotent absent ou faux) déclare l'en-tête Idempotency-Key (§9.6).
+    message: "POST sans en-tête Idempotency-Key : le déclarer, ou marquer l'opération x-idempotent: true."
+    severity: error
+    given: "$.paths[*].post"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          if:
+            not:
+              required: [x-idempotent]
+              properties:
+                x-idempotent: { const: true }
+          then:
+            required: [parameters]
+            properties:
+              parameters:
+                type: array
+                contains:
+                  type: object
+                  required: [name, in]
+                  properties:
+                    name: { const: Idempotency-Key }
+                    in: { const: header }
+
+  skyrocket-list-cursor-pagination:
+    description: Une opération de liste (operationId list…) est paginée par curseur (paramètres cursor et limit).
+    message: "Liste sans pagination par curseur : déclarer les paramètres de requête cursor et limit."
+    severity: error
+    given: "$.paths[*][?(@property === 'get' && @.operationId && @.operationId.match(/^list/))]"
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [parameters]
+          properties:
+            parameters:
+              type: array
+              allOf:
+                - contains:
+                    type: object
+                    required: [name, in]
+                    properties: { name: { const: cursor }, in: { const: query } }
+                - contains:
+                    type: object
+                    required: [name, in]
+                    properties: { name: { const: limit }, in: { const: query } }

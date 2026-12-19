@@ -1,0 +1,21 @@
+{
+  "name": "@skyrocket/mfe-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Contrat entre le shell et les microfrontends : propriétés transmises et limite d'erreur.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@skyrocket/i18n": "workspace:*",
+    "i18next": "27.2.15"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

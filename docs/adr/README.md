@@ -1,0 +1,42 @@
+# Décisions d'architecture (ADR)
+
+Chaque décision structurante est consignée dans un ADR : contexte, décision, conséquences, options écartées.
+Les décisions initiales sont listées à l'annexe F du [plan directeur](../PLAN-DIRECTEUR.md) ; un ADR rédigé fait
+foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il précise.
+
+## Écrire un ADR
+
+1. Copier [0000-modele.md](0000-modele.md) en `NNNN-titre-court.md` (numéro suivant, jamais réutilisé).
+2. Le proposer en revue de code avec la modification qu'il justifie ; statut « acceptée » à la fusion.
+3. Une décision n'est jamais réécrite : un nouvel ADR la remplace, et l'ancien passe au statut « remplacée par ».
+
+## Index
+
+| N° | Décision | Statut |
+|---|---|---|
+| [ADR-0001](0001-monolithe-modulaire.md) | Monolithe modulaire (Spring Modulith) et deux processus spécialisés | Acceptée |
+| [ADR-0002](0002-contract-first-openapi.md) | Contract-first OpenAPI 3.1, règles Spectral et extensions `x-agent-*` | Acceptée |
+| ADR-0003 | Produit configuré comme une donnée versionnée et immuable | Décidée au plan, à rédiger |
+| ADR-0004 | CEL pour les expressions et tables de décision inspirées de DMN | Décidée au plan, à rédiger |
+| ADR-0005 | Packs juridictionnels datés | Décidée au plan, à rédiger |
+| ADR-0006 | Contrats bi-temporels et transactions immuables | Décidée au plan, à rédiger |
+| [ADR-0007](0007-multi-locataire-rls.md) | Multi-locataire par colonne et sécurité au niveau des lignes de PostgreSQL | Acceptée |
+| [ADR-0008](0008-keycloak.md) | Keycloak pour l'identité, OAuth 2.1, échange de jetons et CIBA | Acceptée |
+| [ADR-0009](0009-hal-forms-et-rfc-9457.md) | HAL-FORMS pour les actions possibles et RFC 9457 pour les erreurs | Acceptée |
+| ADR-0010 | Idempotence, ETag et opérations longues | Décidée au plan, à rédiger |
+| ADR-0011 | Serveur MCP dans une passerelle dédiée, sans droits propres | Décidée au plan, à rédiger |
+| ADR-0012 | Chaîne d'IA documentaire : « le modèle lit, les règles décident » | Décidée au plan, à rédiger |
+| ADR-0013 | Abstraction du fournisseur de modèles et politique de données | Décidée au plan, à rédiger |
+| [ADR-0014](0014-microfrontends.md) | Microfrontends avec Module Federation 2 et design system partagé | Acceptée |
+| ADR-0015 | Messagerie RabbitMQ, CloudEvents et boîte d'envoi transactionnelle | Décidée au plan, à rédiger |
+| ADR-0016 | Moteur de tâches interne plutôt qu'un moteur BPMN au P0 | Décidée au plan, à rédiger |
+| ADR-0017 | Génération des documents en PDF/A et dossier de preuve | Décidée au plan, à rédiger |
+| ADR-0018 | Hébergement local et réplication continue dans un cloud international | Décidée au plan, à rédiger |
+| ADR-0019 | Distribution déléguée : convention, visa de l'assureur porteur, bordereaux et reversements | Décidée au plan, à rédiger |
+| ADR-0020 | Thèmes et double marque par locataire | Décidée au plan, à rédiger |
+| [ADR-0021](0021-internationalisation.md) | Internationalisation français-anglais des écrans, des notifications et des documents | Acceptée |
+| ADR-0022 | Logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA, Alfresco Community | Décidée au plan, à rédiger |
+| [ADR-0023](0023-maven.md) | Maven pour le build du backend (remplace Gradle au §8.4) | Acceptée |
+
+Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
+qui en dépend.

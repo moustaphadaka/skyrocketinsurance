@@ -1,0 +1,111 @@
+/*
+ * Jetons de design SkyRocket (variables CSS) et styles des composants de base.
+ * Le thème du locataire (ThemeProvider) surcharge --sr-color-primary ; tout le reste en découle.
+ */
+:root {
+  --sr-color-primary: #0b4fd6;
+  --sr-color-primary-contrast: #ffffff;
+  --sr-color-text: #1b1f24;
+  --sr-color-text-muted: #59636e;
+  --sr-color-surface: #ffffff;
+  --sr-color-background: #f5f7fa;
+  --sr-color-border: #d0d7de;
+  --sr-color-success: #116329;
+  --sr-color-success-surface: #dafbe1;
+  --sr-color-warning: #7d4e00;
+  --sr-color-warning-surface: #fff8c5;
+  --sr-color-danger: #a40e26;
+  --sr-color-danger-surface: #ffebe9;
+  --sr-color-info: #0a3069;
+  --sr-color-info-surface: #ddf4ff;
+
+  --sr-font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sr-font-size-sm: 0.875rem;
+  --sr-font-size-md: 1rem;
+  --sr-font-size-lg: 1.25rem;
+  --sr-font-size-xl: 1.75rem;
+
+  --sr-space-1: 0.25rem;
+  --sr-space-2: 0.5rem;
+  --sr-space-3: 0.75rem;
+  --sr-space-4: 1rem;
+  --sr-space-6: 1.5rem;
+  --sr-space-8: 2rem;
+
+  --sr-radius-sm: 4px;
+  --sr-radius-md: 8px;
+  --sr-focus-ring: 0 0 0 3px color-mix(in srgb, var(--sr-color-primary) 35%, transparent);
+}
+
+.sr-theme {
+  font-family: var(--sr-font-family);
+  color: var(--sr-color-text);
+  background: var(--sr-color-background);
+  min-height: 100%;
+}
+
+.sr-button {
+  font: inherit;
+  font-size: var(--sr-font-size-sm);
+  font-weight: 600;
+  padding: var(--sr-space-2) var(--sr-space-4);
+  border-radius: var(--sr-radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.sr-button[data-variant='primary'] {
+  background: var(--sr-color-primary);
+  color: var(--sr-color-primary-contrast);
+}
+.sr-button[data-variant='secondary'] {
+  background: var(--sr-color-surface);
+  color: var(--sr-color-primary);
+  border-color: var(--sr-color-border);
+}
+.sr-button[data-variant='ghost'] {
+  background: transparent;
+  color: var(--sr-color-primary);
+}
+.sr-button:focus-visible {
+  outline: none;
+  box-shadow: var(--sr-focus-ring);
+}
+.sr-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sr-money {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sr-badge {
+  display: inline-block;
+  padding: 0 var(--sr-space-2);
+  border-radius: 999px;
+  font-size: var(--sr-font-size-sm);
+  font-weight: 600;
+  line-height: 1.6;
+}
+.sr-badge[data-tone='neutral'] { background: var(--sr-color-background); color: var(--sr-color-text-muted); }
+.sr-badge[data-tone='success'] { background: var(--sr-color-success-surface); color: var(--sr-color-success); }
+.sr-badge[data-tone='warning'] { background: var(--sr-color-warning-surface); color: var(--sr-color-warning); }
+.sr-badge[data-tone='danger'] { background: var(--sr-color-danger-surface); color: var(--sr-color-danger); }
+.sr-badge[data-tone='info'] { background: var(--sr-color-info-surface); color: var(--sr-color-info); }
+
+.sr-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--sr-space-4);
+  margin-bottom: var(--sr-space-6);
+}
+.sr-page-header h1 {
+  font-size: var(--sr-font-size-xl);
+  margin: 0;
+}
+.sr-page-header p {
+  margin: var(--sr-space-1) 0 0;
+  color: var(--sr-color-text-muted);
+}

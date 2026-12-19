@@ -1,0 +1,26 @@
+{
+  "name": "@skyrocket/i18n",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Langues de l'interface (fr, en), traductions communes et formats (montants).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./react": "./src/react.tsx"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "i18next": "27.2.15"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  }
+}

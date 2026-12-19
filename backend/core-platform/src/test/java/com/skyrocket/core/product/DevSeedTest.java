@@ -1,0 +1,71 @@
+package com.skyrocket.core.product;
+
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.skyrocket.core.support.IntegrationTest;
+import com.skyrocket.core.support.OwnerDatabase;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+/**
+ * Le profil {@code dev} amorce le locataire SKYROCKET et ses trois produits publiés. Exécuté sur une
+ * base dédiée : l'historique Flyway de la base partagée par les autres tests reste sans données de dev.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("dev")
+class DevSeedTest {
+
+    static final String DATABASE = "skyrocket_dev_seed";
+    static final String DEV_TENANT = "0193f6d0-0000-7000-8000-000000000001";
+
+    @Autowired
+    MockMvc mvc;
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        createDatabaseOnce();
+        var postgres = IntegrationTest.POSTGRES;
+        String url = "jdbc:postgresql://%s:%d/%s".formatted(postgres.getHost(), postgres.getMappedPort(5432), DATABASE);
+        registry.add("spring.datasource.url", () -> url);
+        registry.add("spring.datasource.username", () -> IntegrationTest.APP_USER);
+        registry.add("spring.datasource.password", () -> IntegrationTest.APP_PASSWORD);
+        registry.add("spring.flyway.url", () -> url);
+        registry.add("spring.flyway.user", postgres::getUsername);
+        registry.add("spring.flyway.password", postgres::getPassword);
+    }
+
+    private static void createDatabaseOnce() {
+        try (Connection owner = OwnerDatabase.connect();
+                ResultSet rs = owner.createStatement()
+                        .executeQuery("select 1 from pg_database where datname = '" + DATABASE + "'")) {
+            if (!rs.next()) {
+                owner.createStatement().execute("create database " + DATABASE);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void le_profil_dev_amorce_trois_produits_publies_pour_skyrocket() throws Exception {
+        mvc.perform(get("/api/v1/catalog/products").with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].code").value(contains("AUTO-PART-GN", "DEUX-TROIS-ROUES-GN", "MRH-GN")))
+                .andExpect(jsonPath("$.items[*].currentVersion.number").value(contains("0.1", "0.1", "0.1")))
+                .andExpect(jsonPath("$.items[0].name").value("Auto Particulier Guinée"));
+    }
+}

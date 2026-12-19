@@ -1,0 +1,13 @@
+# Profil de développement local (docker compose de infra/local) : ajoute les données de démonstration.
+spring:
+  flyway:
+    locations:
+      - classpath:db/migration/common
+      - classpath:db/migration/org
+      - classpath:db/migration/referential
+      - classpath:db/migration/product
+      - classpath:db/dev-seed
+
+logging:
+  level:
+    com.skyrocket: debug

@@ -1,0 +1,73 @@
+# Environnement de développement local
+
+PostgreSQL 18 (base applicative `skyrocket` et base `keycloak`) et Keycloak 26 avec le realm `skyrocket`
+importé au démarrage. Le backend tourne sur le poste, en profil `dev`.
+
+## Démarrer
+
+```bash
+docker compose -f infra/docker-compose/compose.yaml up -d
+```
+
+```bash
+cd backend && ./mvnw -pl core-platform -am install -DskipTests && ./mvnw -pl core-platform spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+```bash
+bash infra/docker-compose/smoke-test.sh
+```
+
+Le test de fumée (prérequis : `curl` et `jq`) vérifie la découverte OIDC, obtient un jeton pour `agent`,
+lit le catalogue du locataire de développement (3 produits) et contrôle le refus sans jeton (401).
+
+Images de remplacement (miroir, registre interne) : variables `POSTGRES_IMAGE` et `KEYCLOAK_IMAGE`.
+
+## Services
+
+| Service | Adresse | Identifiants |
+|---|---|---|
+| API (backend, profil `dev`) | http://localhost:8080 | jeton Keycloak |
+| Keycloak (console) | http://localhost:8180/admin | `admin` / `admin` |
+| PostgreSQL | localhost:5432, base `skyrocket` | propriétaire `skyrocket` / `skyrocket` (migrations) ; application `skyrocket_app` / `skyrocket_app` |
+
+L'application se connecte avec `skyrocket_app`, rôle créé par la première migration : il ne possède
+aucune table et reste soumis à l'isolation des locataires (RLS). Le profil `dev` ajoute les données de
+démonstration : locataire `SKYROCKET` (`0193f6d0-0000-7000-8000-000000000001`) et les produits
+`AUTO-PART-GN`, `DEUX-TROIS-ROUES-GN` et `MRH-GN` en version `0.1` publiée.
+
+## Realm `skyrocket`
+
+| Client | Usage |
+|---|---|
+| `skyrocket-backoffice` | Shell du back-office : client public, code d'autorisation avec PKCE (S256), `http://localhost:3000/*` |
+| `skyrocket-dev-cli` | Scripts et tests de développement : mot de passe (direct grant). **Jamais en dehors du poste local.** |
+
+Utilisateurs (mot de passe `skyrocket`), tous rattachés au locataire de développement par l'attribut
+`tenant_id`, copié dans les jetons par un mappeur :
+
+| Utilisateur | Profil | Rôle |
+|---|---|---|
+| `dt` | Direction Technique | `PRODUCT_DESIGNER` |
+| `dj` | Direction Juridique | `LEGAL_REVIEWER` |
+| `adm` | Administration globale | `TENANT_ADMIN` |
+| `agent` | Agent souscripteur | `UNDERWRITER` |
+| `courtier` | Courtier | `BROKER` |
+| `sinistres` | Gestionnaire sinistres | `CLAIMS_HANDLER` |
+
+Les rôles `RISK_CARRIER` (assureur porteur) et `PLATFORM_ADMIN` existent sans utilisateur. Seul un
+administrateur peut modifier l'attribut `tenant_id` (profil utilisateur déclaratif).
+
+Obtenir un jeton à la main :
+
+```bash
+curl -s http://localhost:8180/realms/skyrocket/protocol/openid-connect/token -d grant_type=password -d client_id=skyrocket-dev-cli -d username=agent -d password=skyrocket | jq -r .access_token
+```
+
+## Repartir de zéro
+
+```bash
+docker compose -f infra/docker-compose/compose.yaml down -v
+```
+
+Le realm n'est importé que s'il n'existe pas encore : après une modification de
+`keycloak/realm-skyrocket.json`, repartir de zéro (la base Keycloak est dans le volume PostgreSQL).

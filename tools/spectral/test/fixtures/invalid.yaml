@@ -1,0 +1,64 @@
+openapi: 3.1.0
+info:
+  title: Fixture non conforme
+  version: 1.0.0
+  description: Chaque opération enfreint au moins une règle agent-ready de SkyRocket.
+  contact:
+    name: Équipe Plateforme
+servers:
+  - url: https://api.skyrocket.example
+tags:
+  - name: quotes
+    description: Devis
+paths:
+  /api/v1/quotes:
+    get:
+      # operationId sans verbe reconnu, description trop courte, pas de x-agent-risk,
+      # liste sans pagination par curseur, réponse sans exemple, erreur en JSON simple.
+      operationId: quotes_list
+      summary: Devis
+      description: Liste des devis.
+      tags: [quotes]
+      responses:
+        '200':
+          description: Page de devis.
+          content:
+            application/json:
+              schema: { type: object }
+        '400':
+          description: Erreur.
+          content:
+            application/json:
+              schema: { type: object }
+    post:
+      # Niveau de risque inconnu et pas d'en-tête Idempotency-Key.
+      operationId: createQuote
+      summary: Créer un devis
+      description: >-
+        Crée un devis en brouillon pour un client et un produit publiés. Ne crée aucune obligation
+        pour le client ; appeler ensuite la tarification.
+      tags: [quotes]
+      x-agent-risk: medium
+      responses:
+        '201':
+          description: Devis créé.
+          content:
+            application/json:
+              schema: { type: object }
+              example: { id: 0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11 }
+  /api/v1/policies:
+    get:
+      operationId: listPolicies
+      summary: Lister les contrats
+      description: >-
+        Liste les contrats visibles par l'appelant, triés par numéro. Cette opération ne déclare pas
+        les paramètres de pagination par curseur.
+      tags: [quotes]
+      x-agent-risk: read
+      responses:
+        '200':
+          description: Page de contrats.
+          content:
+            application/json:
+              schema: { type: object }
+              example: { items: [] }

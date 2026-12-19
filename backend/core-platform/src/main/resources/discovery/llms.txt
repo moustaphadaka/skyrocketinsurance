@@ -1,0 +1,35 @@
+# SkyRocket Insurance
+
+> Plateforme IARD de bout en bout pour l'Afrique de l'Ouest (Guinée d'abord, puis Sénégal et Côte d'Ivoire) : usine à produits, souscription, contrats et sinistres. Les mêmes APIs servent les écrans, les partenaires et les agents IA.
+> English summary: end-to-end P&C insurance platform. Field names are in English; labels are served in French (default) or English via Accept-Language.
+
+## Découverte
+
+- [Catalogue des APIs (RFC 9727)]({{baseUrl}}/.well-known/api-catalog)
+- [Contrat OpenAPI agrégé]({{baseUrl}}/openapi/all.json) ; contrats par module : `{{baseUrl}}/openapi/{module}.json` (platform, catalog)
+- [Où obtenir un jeton (RFC 9728)]({{baseUrl}}/.well-known/oauth-protected-resource)
+- [Glossaire français-anglais]({{baseUrl}}/api/v1/glossary)
+
+## APIs disponibles
+
+- `GET /api/v1/catalog/products` : produits publiés du locataire de l'appelant (jeton requis), paginés par curseur.
+- `GET /api/v1/catalog/products/{code}/versions/{version}` : une version publiée d'un produit.
+- `GET /api/v1/glossary` : termes métier et leurs libellés (public).
+
+## Règles à connaître
+
+- Authentification : jeton d'accès OAuth 2 (Keycloak) dans l'en-tête `Authorization: Bearer …`. Le jeton porte le locataire (`tenant_id`) : un appelant ne voit jamais les données d'un autre locataire.
+- Chaque opération déclare son niveau de risque pour les agents IA (`x-agent-risk` : read, low, high, critical). Les actions `high` et `critical` exigent l'approbation d'un humain habilité ; la publication d'un produit est interdite aux agents IA.
+- Montants : chaîne décimale et devise ISO 4217, par exemple `{ "amount": "1685000", "currency": "GNF" }`. Le franc guinéen n'a pas de décimale.
+- Listes : pagination par curseur (`cursor`, `limit`) ; la réponse donne `items` et `nextCursor`.
+- Erreurs : format RFC 9457 (`application/problem+json`) avec un `code` stable (`VALIDATION_FAILED`, `AUTHENTICATION_REQUIRED`, `TENANT_CONTEXT_MISSING`, `RESOURCE_NOT_FOUND`…), les champs en cause (`errors`) et des pistes de résolution (`remediation`).
+- Règle métier clé : un contrat ne prend effet qu'après le paiement de la prime ; aucune attestation n'est délivrée avant.
+
+## Vocabulaire
+
+- « Agent » désigne l'agent souscripteur (un humain du réseau de distribution) ; « agent IA » désigne un programme autonome comme vous.
+- Une version de produit publiée est immuable : chaque devis et chaque contrat référence la version exacte utilisée.
+
+## À venir
+
+Devis, pièces justificatives, paiements, contrats et sinistres, workflows Arazzo et serveur MCP.
