@@ -1,0 +1,13 @@
+{
+  "name": "@skyrocket/spectral-rules",
+  "private": true,
+  "description": "Règles Spectral « agent-ready » des contrats OpenAPI de SkyRocket (§9.12 du plan directeur)",
+  "type": "module",
+  "scripts": {
+    "lint": "spectral lint ../../contracts/openapi/*.yaml --ruleset .spectral.yaml --fail-severity=warn",
+    "test": "node test/run-tests.mjs"
+  },
+  "devDependencies": {
+    "@stoplight/spectral-cli": "6.17.1"
+  }
+}

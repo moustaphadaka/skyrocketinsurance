@@ -1,0 +1,406 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Catalogue des produits publiés
+  version: 1.0.0
+  summary: Produits d'assurance publiés par l'usine à produits et disponibles à la souscription.
+  description: >-
+    Le catalogue expose les versions de produits publiées par l'Administration globale après les visas de
+    la Direction Juridique et, le cas échéant, de l'assureur porteur (§4.4 du plan directeur). La
+    souscription ne connaît que ces versions. Le catalogue est propre au locataire de l'appelant.
+  contact:
+    name: Équipe Produit — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: catalog
+    description: Catalogue des produits publiés.
+paths:
+  /api/v1/catalog/products:
+    get:
+      operationId: listCatalogProducts
+      summary: Lister les produits publiés
+      description: >-
+        Liste les produits du locataire de l'appelant qui ont une version publiée, triés par code, avec
+        leur version publiée la plus récente. Le nom est rendu dans la langue demandée par Accept-Language
+        (français par défaut). Point de départ d'un devis : choisir un produit, puis lire sa version.
+      tags: [catalog]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      x-agent-hints:
+        - Appeler getCatalogProductVersion avec le lien _links.version pour lire une version précise.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          description: Nombre maximal de produits renvoyés (1 à 200, 50 par défaut).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+          example: 50
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de produits publiés.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogProductPage'
+              example:
+                items:
+                  - code: AUTO-PART-GN
+                    name: Auto Particulier Guinée
+                    lineOfBusiness: AUTOMOBILE
+                    jurisdiction: GN
+                    currentVersion:
+                      number: '0.1'
+                      status: PUBLISHED
+                      commercialStart: '2027-09-01'
+                    _links:
+                      version: { href: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1 }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/catalog/products }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/catalog/products/{code}/versions/{version}:
+    get:
+      operationId: getCatalogProductVersion
+      summary: Lire une version publiée d'un produit
+      description: >-
+        Renvoie une version de produit qui a été publiée (publiée, suspendue ou retirée) : produit, branche,
+        juridiction, statut et date de début de commercialisation. Une version qui n'a jamais été publiée,
+        ou qui appartient à un autre locataire, est introuvable.
+      tags: [catalog]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Code stable du produit.
+          schema:
+            type: string
+          example: AUTO-PART-GN
+        - name: version
+          in: path
+          required: true
+          description: Numéro de version au format MAJEUR.MINEUR.
+          schema:
+            type: string
+            pattern: '^[0-9]+\.[0-9]+$'
+          example: '0.1'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Version de produit.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogProductVersion'
+              example:
+                productCode: AUTO-PART-GN
+                productName: Auto Particulier Guinée
+                lineOfBusiness: AUTOMOBILE
+                jurisdiction: GN
+                number: '0.1'
+                status: PUBLISHED
+                commercialStart: '2027-09-01'
+                publishedAt: '2027-08-20T09:30:00Z'
+                _links:
+                  self: { href: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1 }
+                  catalog: { href: /api/v1/catalog/products }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: QVVUTy1QQVJULUdO
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+  headers:
+    ContentLanguage:
+      description: Langue des libellés renvoyés (fr ou en).
+      schema:
+        type: string
+        enum: [fr, en]
+  responses:
+    BadRequest:
+      description: Requête invalide (paramètre hors bornes, curseur illisible…).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: Le paramètre limit doit être compris entre 1 et 200.
+            instance: /api/v1/catalog/products
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /limit
+                code: OUT_OF_RANGE
+                message: Valeur attendue entre 1 et 200.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    Unauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/catalog/products
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    Forbidden:
+      description: Accès refusé (locataire absent du jeton, droits insuffisants).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/tenant-context-missing
+            title: Locataire inconnu
+            status: 403
+            detail: Le jeton d'accès ne porte pas de locataire valide (revendication tenant_id).
+            instance: /api/v1/catalog/products
+            code: TENANT_CONTEXT_MISSING
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    NotFound:
+      description: Ressource introuvable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: La ressource demandée n'existe pas ou n'est pas visible par l'appelant.
+            instance: /api/v1/catalog/products/AUTO-PART-GN/versions/9.9
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    LineOfBusiness:
+      type: string
+      description: >-
+        Branche du produit : AUTOMOBILE, DEUX_TROIS_ROUES ou HABITATION au P0 ; d'autres branches
+        s'ajouteront (IARD Entreprises) sans rupture.
+      examples: [AUTOMOBILE]
+    CatalogVersionStatus:
+      type: string
+      description: >-
+        Statut d'une version publiée : PUBLISHED (vendable), SUSPENDED (plus de nouveaux devis), RETIRED
+        (contrats en cours seulement).
+      enum: [PUBLISHED, SUSPENDED, RETIRED]
+    CatalogProduct:
+      type: object
+      description: Produit publié et sa version publiée la plus récente.
+      required: [code, name, lineOfBusiness, jurisdiction, currentVersion, _links]
+      properties:
+        code:
+          type: string
+          description: Code stable du produit.
+        name:
+          type: string
+          description: Nom commercial dans la langue de la réponse.
+        lineOfBusiness:
+          $ref: '#/components/schemas/LineOfBusiness'
+        jurisdiction:
+          type: string
+          description: Pays du produit (ISO 3166-1 alpha-2).
+        currentVersion:
+          type: object
+          required: [number, status, commercialStart]
+          properties:
+            number:
+              type: string
+            status:
+              $ref: '#/components/schemas/CatalogVersionStatus'
+            commercialStart:
+              type: string
+              format: date
+        _links:
+          type: object
+          required: [version]
+          properties:
+            version:
+              $ref: '#/components/schemas/Link'
+    CatalogProductPage:
+      type: object
+      required: [items, nextCursor, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogProduct'
+        nextCursor:
+          type: [string, 'null']
+          description: Curseur de la page suivante, ou null s'il n'y en a pas.
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    CatalogProductVersion:
+      type: object
+      description: Version publiée d'un produit.
+      required: [productCode, productName, lineOfBusiness, jurisdiction, number, status, commercialStart, _links]
+      properties:
+        productCode:
+          type: string
+        productName:
+          type: string
+          description: Nom commercial dans la langue de la réponse.
+        lineOfBusiness:
+          $ref: '#/components/schemas/LineOfBusiness'
+        jurisdiction:
+          type: string
+          description: Pays du produit (ISO 3166-1 alpha-2).
+        number:
+          type: string
+          description: Numéro de version MAJEUR.MINEUR.
+        status:
+          $ref: '#/components/schemas/CatalogVersionStatus'
+        commercialStart:
+          type: string
+          format: date
+        publishedAt:
+          type: [string, 'null']
+          format: date-time
+        _links:
+          type: object
+          required: [self, catalog]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            catalog:
+              $ref: '#/components/schemas/Link'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
