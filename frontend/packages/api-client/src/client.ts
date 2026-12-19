@@ -24,7 +24,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
 
   async function get<T>(path: string, query: Record<string, string | number | undefined> = {}): Promise<T> {
-    const url = new URL(path, options.baseUrl);
+    // Concaténation et non new URL(path, base) : un chemin absolu effacerait le préfixe de la racine.
+    const url = new URL(options.baseUrl.replace(/\/+$/, '') + path);
     for (const [name, value] of Object.entries(query)) {
       if (value !== undefined) {
         url.searchParams.set(name, String(value));

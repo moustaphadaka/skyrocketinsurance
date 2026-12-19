@@ -84,6 +84,23 @@ describe('createApiClient', () => {
     expect(path).toBe('/api/v1/catalog/products/AUTO%20PART/versions/0.1');
   });
 
+  it('garde le chemin de la racine de l’API (passerelle sous un préfixe)', async () => {
+    let path = '';
+    server.use(
+      http.get(`${BASE}/passerelle/api/v1/catalog/products`, ({ request }) => {
+        path = new URL(request.url).pathname;
+        return HttpResponse.json(page);
+      }),
+    );
+    for (const baseUrl of [`${BASE}/passerelle`, `${BASE}/passerelle/`]) {
+      const client = createApiClient({ baseUrl, getAccessToken: async () => 't', locale: 'fr' });
+
+      await client.listCatalogProducts();
+
+      expect(path).toBe('/passerelle/api/v1/catalog/products');
+    }
+  });
+
   it('transforme une réponse Problem Details en ApiProblemError', async () => {
     server.use(
       http.get(`${BASE}/api/v1/catalog/products`, () =>
