@@ -6,9 +6,9 @@ Marchés : **Guinée (P0)**, Sénégal, Côte d'Ivoire · Périmètre initial : 
 
 | Élément | Valeur |
 |---|---|
-| Version | 0.3 — confirmations de la direction du 18 décembre 2026 intégrées |
-| Date | 18 décembre 2026 |
-| Statut | **Plan uniquement : aucun développement avant votre GO** |
+| Version | 0.4 — build Maven (ADR-0023) et premières ADR |
+| Date | 19 décembre 2026 |
+| Statut | **Phase 0 engagée : squelette technique de la plateforme (§15.2)** |
 | Branche de travail | `claude/peaceful-hypatia-xu5w9m` |
 | Version en ligne | [moustaphadaka.github.io/skyrocketinsurance](https://moustaphadaka.github.io/skyrocketinsurance/) |
 
@@ -1254,7 +1254,7 @@ Versions : dernière version stable au démarrage du développement.
 | Résilience | Resilience4j (disjoncteurs, reprises, délais) |
 | Observabilité | Micrometer et OpenTelemetry |
 | Tests | JUnit 5, AssertJ, Testcontainers (PostgreSQL, RabbitMQ), tests de modules, ArchUnit |
-| Build | Gradle (Kotlin DSL) multi-projets, catalogue de versions, images OCI, SBOM CycloneDX |
+| Build | Maven (wrapper) multi-modules, POM parent pour les versions et les conventions, images OCI, SBOM CycloneDX (ADR-0023) |
 
 Pas de moteur BPMN au P0 ✅ : les circuits humains (renvois, revue juridique, revue de pièces, validations de paiement) passent par le module `task`, simple et transparent. Un moteur de workflow (par exemple Flowable) sera réévalué si les métiers doivent un jour paramétrer eux-mêmes leurs circuits.
 
@@ -1279,7 +1279,7 @@ Pas de moteur BPMN au P0 ✅ : les circuits humains (renvois, revue juridique, r
 | Monorepo | pnpm workspaces et Nx (graphe de dépendances, builds ciblés, cache) |
 | Build et fédération | Rsbuild (Rspack) et Module Federation 2 (manifeste, chargement à l'exécution, types partagés) |
 | Interface | React 19 et TypeScript strict |
-| Routage | React Router dans le shell ; chaque microfrontend expose ses routes |
+| Routage | React Router dans chaque microfrontend, sous son chemin ; le shell route entre microfrontends par l'historique du navigateur, sans React Router, pour tenir son budget de poids (ADR-0014) |
 | Données serveur | TanStack Query ; client et hooks générés depuis l'OpenAPI (Orval) |
 | Formulaires | React Hook Form et moteur de formulaires dynamiques maison piloté par JSON Schema (validation Ajv) |
 | Design system | Radix UI et Tailwind CSS (approche « shadcn/ui ») ; TanStack Table pour les grilles |
@@ -1911,9 +1911,8 @@ skyrocketinsurance/
 │   ├── arazzo/                    ← workflows
 │   └── schemas/                   ← JSON Schemas (objets de risque, pièces)
 ├── backend/
-│   ├── settings.gradle.kts
-│   ├── gradle/libs.versions.toml
-│   ├── build-logic/               ← conventions de build
+│   ├── pom.xml                    ← POM parent : modules, versions, conventions de build (ADR-0023)
+│   ├── mvnw                       ← wrapper Maven
 │   ├── shared-kernel/             ← Money, identifiants, erreurs, événements
 │   ├── core-platform/             ← application Spring Boot (monolithe modulaire)
 │   │   └── src/main/java/…/{org,referential,product,rating,party,quote,policy,
@@ -2416,6 +2415,9 @@ Pour `bind_policy` (P1), les mêmes champs portent `"com.skyrocket/risk": "criti
 | ADR-0020 | Thèmes et double marque par locataire |
 | ADR-0021 | Internationalisation français-anglais des écrans, des notifications et des documents |
 | ADR-0022 | Logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA (comptabilité, ERP, CRM), Alfresco Community (GED) |
+| ADR-0023 | Maven pour le build du backend (remplace Gradle) |
+
+Les ADR rédigées sont dans `docs/adr/` (index et modèle).
 
 ### G. Indicateurs de pilotage
 
@@ -2519,7 +2521,8 @@ Les points réglementaires et de marché de ce plan ont été recherchés dans l
 | 0.1 | 18 décembre 2026 | Première version du plan, soumise à validation |
 | 0.2 | 18 décembre 2026 | Intégration des 22 décisions de la direction (§17.1) : distribution déléguée pour un assureur porteur et offre SaaS multi-assureurs, hébergement local avec réplication dans le cloud, IA hors du pays autorisée, produits entièrement nouveaux sans reprise de portefeuille, attestations, comptes marchands et mandats d'encaissement, espace client et souscription en ligne, français et anglais, moyens de paiement, délais de service, arrondi en GNF ; P0 livré en deux lots ; nouveaux risques ; points à préciser (§17.2) |
 | 0.3 | 18 décembre 2026 | Confirmations de la direction : corporel (gestion simple et calculateur au lot 1, règles du Code CIMA au P1), canal direct (espace client au lot 1, souscription en ligne au lot 2, WhatsApp conversationnel au P1), cinquième équipe « Canaux et intégrations » (tout le P0 au lot 1 sauf la souscription en ligne ; Sénégal et Côte d'Ivoire vers fin février 2028) ; logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA, Alfresco Community (§8.10, ADR-0022) ; nouveau risque ; points à préciser mis à jour (§17.2) |
+| 0.4 | 19 décembre 2026 | Début de la phase 0 : build du backend avec Maven au lieu de Gradle (§8.4, §14, ADR-0023) ; routage des microfrontends précisé (§8.5, ADR-0014) ; premières ADR rédigées dans `docs/adr/` (0001, 0002, 0007, 0008, 0009, 0014, 0021, 0023) |
 
 ---
 
-*Fin du plan directeur — version 0.3. Prochaine étape : GO pour la phase 0, qui tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*
+*Fin du plan directeur — version 0.4. Phase 0 engagée ; elle tranche les points du §17.2, dont le choix définitif des logiciels de gestion après preuve de concept.*

@@ -1,0 +1,104 @@
+# Intégration continue : contrats d'API, backend (Maven) et frontend (pnpm, Nx).
+# Les trois jobs sont indépendants ; chacun rejoue les commandes à lancer en local (README).
+
+name: Intégration continue
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Contrats OpenAPI (Spectral)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/spectral/package-lock.json
+
+      - name: Installer Spectral
+        working-directory: tools/spectral
+        run: npm ci
+
+      - name: Tester les règles et contrôler les contrats
+        working-directory: tools/spectral
+        run: npm test
+
+  backend:
+    name: Backend (Java 25, Maven)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+
+      # Tests unitaires, tests d'intégration sur PostgreSQL 18 (Testcontainers, Docker du runner),
+      # vérification des modules (Spring Modulith) et conformité au contrat OpenAPI.
+      - name: Compiler et tester
+        working-directory: backend
+        run: ./mvnw -B verify
+
+  frontend:
+    name: Frontend (pnpm, Nx)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Installer les dépendances
+        run: pnpm install --frozen-lockfile
+
+      - name: Tests, vérification des types et builds
+        run: pnpm nx run-many -t test typecheck build
+        env:
+          NX_DAEMON: "false"
+
+      - name: Types du client d'API à jour avec les contrats
+        run: pnpm --filter @skyrocket/api-client check-generated
+
+      - name: Installer Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Mesurés dans Chromium sur les builds de production (§8.5 du plan directeur).
+      - name: Budgets de poids (shell ≤ 150 Ko, microfrontend ≤ 250 Ko)
+        run: pnpm budget
+
+      - name: Reprise après la panne d'un microfrontend
+        run: pnpm check:recovery
