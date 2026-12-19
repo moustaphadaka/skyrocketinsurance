@@ -25,6 +25,7 @@ import com.skyrocket.core.product.studio.lifecycle.Decision;
 import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
 import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import com.skyrocket.core.product.studio.lifecycle.VersionStatus;
+import com.skyrocket.core.product.studio.pricing.PricingCache;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -61,12 +62,14 @@ class ProductStudioService {
     private final StudioRepository repository;
     private final AuditTrail audit;
     private final ObjectMapper json;
+    private final PricingCache pricing;
     private final Clock clock = Clock.systemUTC();
 
-    ProductStudioService(StudioRepository repository, AuditTrail audit, ObjectMapper json) {
+    ProductStudioService(StudioRepository repository, AuditTrail audit, ObjectMapper json, PricingCache pricing) {
         this.repository = repository;
         this.audit = audit;
         this.json = json;
+        this.pricing = pricing;
     }
 
     static boolean canCreate(Actor actor) {
@@ -270,9 +273,13 @@ class ProductStudioService {
         String fingerprint = DefinitionFingerprint.of(row.code(), row.number(), definition);
         List<CheckResult> checks;
         try {
+            ProductDefinition read = DefinitionReader.read(definition);
+            PricingCache.Evaluation evaluation = pricing.evaluate(fingerprint, row.currency(), read);
             checks = ProductChecks.run(
                     new ProductHeader(row.code(), row.lineOfBusiness(), row.jurisdiction(), row.currency()),
-                    DefinitionReader.read(definition));
+                    read,
+                    evaluation.compiled().findings(),
+                    evaluation.report().findings());
         } catch (BusinessException unreadable) {
             // Version antérieure à l'atelier, sans définition : la structure est en échec.
             checks = List.of(new CheckResult(

@@ -23,7 +23,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Le profil {@code dev} amorce le locataire SKYROCKET et ses trois produits publiés. Exécuté sur une
+ * Le profil {@code dev} amorce le locataire SKYROCKET et ses trois produits publiés, modèle tarifaire et jeux
+ * de tests compris : les sept contrôles passent. Exécuté sur une
  * base dédiée : l'historique Flyway de la base partagée par les autres tests reste sans données de dev.
  */
 @SpringBootTest
@@ -84,6 +85,7 @@ class DevSeedTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.checksPassed").value(true))
                     .andExpect(jsonPath("$.definition.name.en").isString())
+                    .andExpect(jsonPath("$.definition.pricing.tests[0].code").isString())
                     .andExpect(jsonPath("$.definition.plans[*].code").value(contains(product.getValue().toArray(String[]::new))))
                     .andExpect(jsonPath("$.approvals.legal").doesNotExist());
         }

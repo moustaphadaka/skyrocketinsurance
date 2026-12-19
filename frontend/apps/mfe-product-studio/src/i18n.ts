@@ -123,6 +123,8 @@ const studioResources = {
           MOTOR_LIABILITY: 'RC automobile obligatoire',
           AMOUNTS: 'Montants',
           TRANSLATIONS: 'Traductions',
+          PRICING: 'Modèle tarifaire',
+          TESTS: 'Jeux de tests',
         },
       },
       history: {
@@ -334,6 +336,8 @@ const studioResources = {
           MOTOR_LIABILITY: 'Compulsory motor liability',
           AMOUNTS: 'Amounts',
           TRANSLATIONS: 'Translations',
+          PRICING: 'Pricing model',
+          TESTS: 'Test cases',
         },
       },
       history: {

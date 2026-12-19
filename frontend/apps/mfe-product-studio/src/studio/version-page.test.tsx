@@ -237,6 +237,31 @@ describe('atelier : page d’une version', () => {
     expect(within(panel).getByRole('listitem', { name: 'Structure' })).toHaveTextContent('Satisfait');
   });
 
+  it('nomme les contrôles du modèle tarifaire et des jeux de tests', async () => {
+    const report: ChecksReport = {
+      passed: false,
+      checks: [
+        { code: 'PRICING', status: 'PASSED', findings: [] },
+        {
+          code: 'TESTS',
+          status: 'FAILED',
+          findings: [{ pointer: '/pricing/tests/0', message: 'Test TIERS : RC attendue 125000, obtenue 120000.' }],
+        },
+      ],
+    };
+    server.use(
+      versionApi(() => submitted()).handler,
+      http.get(`${API}${VERSION_PATH}/checks`, () => HttpResponse.json(report)),
+    );
+    renderStudio('fr', PAGE);
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Contrôles' }));
+
+    const panel = await screen.findByRole('tabpanel', { name: 'Contrôles' });
+    expect(await within(panel).findByRole('listitem', { name: 'Modèle tarifaire' })).toHaveTextContent('Satisfait');
+    expect(within(panel).getByRole('listitem', { name: 'Jeux de tests' })).toHaveTextContent('En échec');
+  });
+
   it('affiche l’historique dans l’ordre du journal', async () => {
     const history: HistoryPage = {
       items: [

@@ -335,7 +335,8 @@ paths:
       summary: Lire les contrôles automatiques d'une version
       description: >-
         Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un
-        ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS. Chaque constat
+        ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, PRICING (modèle
+        tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Chaque constat
         désigne le champ en cause par un pointeur JSON dans la définition. Une version ne se soumet que si
         tous les contrôles réussissent.
       tags: [product-studio]
@@ -368,6 +369,8 @@ paths:
                       - pointer: /coverages/2/deductibles/0/amount/amount
                         message: 'Le montant 12.5 a trop de décimales : GNF en admet 0.'
                   - { code: TRANSLATIONS, status: PASSED, findings: [] }
+                  - { code: PRICING, status: PASSED, findings: [] }
+                  - { code: TESTS, status: PASSED, findings: [] }
         '401':
           $ref: '#/components/responses/StudioUnauthorized'
         '403':
@@ -1504,8 +1507,8 @@ components:
     ProductDefinition:
       type: object
       description: >-
-        Définition d'une version (§4.2) : nom, description, garanties (100 au plus) et formules (20 au plus).
-        Tout champ inconnu est refusé.
+        Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus) et
+        modèle tarifaire (§4.3, facultatif à l'enregistrement). Tout champ inconnu est refusé.
       required: [name, coverages, plans]
       additionalProperties: false
       properties:
@@ -1523,6 +1526,196 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/Plan'
+        pricing:
+          $ref: '#/components/schemas/PricingModel'
+    SignedDecimal:
+      type: string
+      description: Nombre décimal signé en chaîne, six décimales au plus.
+      pattern: '^-?[0-9]{1,18}(\.[0-9]{1,6})?$'
+    PricingIdentifier:
+      type: string
+      description: Nom utilisable dans une expression CEL (minuscule initiale, lettres et chiffres).
+      pattern: '^[a-z][A-Za-z0-9]{0,39}$'
+    PricingCode:
+      type: string
+      pattern: '^[A-Z][A-Z0-9_]{0,39}$'
+    PricingModel:
+      type: object
+      description: >-
+        Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque
+        garantie (étapes TABLE, FORMULA, COEFFICIENTS, FLOOR) et jeux de tests. Facultatif à l'enregistrement ;
+        les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission.
+      additionalProperties: false
+      properties:
+        variables:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PricingVariable'
+        tables:
+          type: array
+          maxItems: 30
+          items:
+            $ref: '#/components/schemas/DecisionTable'
+        coverages:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/CoveragePricing'
+        tests:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/PricingTest'
+    PricingVariable:
+      type: object
+      description: >-
+        Variable de tarification, saisie à chaque simulation : nombre (bornes facultatives), texte (liste de
+        valeurs facultative, sans virgule) ou booléen.
+      required: [code, label, type]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingIdentifier'
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+        type:
+          type: string
+          enum: [NUMBER, TEXT, BOOLEAN]
+        values:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            maxLength: 200
+        minimum:
+          $ref: '#/components/schemas/SignedDecimal'
+        maximum:
+          $ref: '#/components/schemas/SignedDecimal'
+    DecisionTable:
+      type: object
+      description: >-
+        Table de décision : une colonne par variable d'entrée, une condition par cellule (« - », valeur, liste
+        « a, b », comparaison « >= 8 », intervalle « [1..8[ »). UNIQUE exige une seule ligne applicable, FIRST
+        prend la première, SUM additionne les lignes applicables ; à défaut de ligne, la valeur par défaut.
+      required: [code, hitPolicy]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingCode'
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+        hitPolicy:
+          type: string
+          enum: [UNIQUE, FIRST, SUM]
+        inputs:
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/PricingIdentifier'
+        rows:
+          type: array
+          maxItems: 1000
+          items:
+            type: object
+            required: [when, result]
+            additionalProperties: false
+            properties:
+              when:
+                type: array
+                maxItems: 8
+                items:
+                  type: string
+                  maxLength: 1000
+              result:
+                $ref: '#/components/schemas/SignedDecimal'
+        default:
+          $ref: '#/components/schemas/SignedDecimal'
+    CoveragePricing:
+      type: object
+      description: Composant tarifaire d'une garantie, étapes exécutées dans l'ordre jusqu'à la prime (premium).
+      required: [coverage, steps]
+      additionalProperties: false
+      properties:
+        coverage:
+          $ref: '#/components/schemas/PricingCode'
+        steps:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/PricingStep'
+    PricingStep:
+      type: object
+      description: >-
+        Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui
+        multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime).
+      required: [type]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [TABLE, FORMULA, COEFFICIENTS, FLOOR]
+        table:
+          $ref: '#/components/schemas/PricingCode'
+        into:
+          $ref: '#/components/schemas/PricingIdentifier'
+        expression:
+          type: string
+          maxLength: 1000
+        factors:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [code, when, factor]
+            additionalProperties: false
+            properties:
+              code:
+                $ref: '#/components/schemas/PricingCode'
+              when:
+                type: string
+                maxLength: 1000
+              factor:
+                $ref: '#/components/schemas/SignedDecimal'
+        minimum:
+          $ref: '#/components/schemas/SignedDecimal'
+    PricingTest:
+      type: object
+      description: >-
+        Jeu de test : formule, options, valeur de chaque variable et primes attendues par garantie et au total,
+        à la tolérance près (0 par défaut).
+      required: [code, plan, expected]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingCode'
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+        plan:
+          $ref: '#/components/schemas/PricingCode'
+        options:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PricingCode'
+        inputs:
+          type: object
+          maxProperties: 50
+          additionalProperties:
+            type: [number, string, boolean]
+        expected:
+          type: object
+          required: [total]
+          additionalProperties: false
+          properties:
+            coverages:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/SignedDecimal'
+            total:
+              $ref: '#/components/schemas/SignedDecimal'
+        tolerance:
+          $ref: '#/components/schemas/SignedDecimal'
     HalFormsTemplate:
       type: object
       description: >-
@@ -1772,7 +1965,7 @@ components:
             properties:
               code:
                 type: string
-                enum: [STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS]
+                enum: [STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, PRICING, TESTS]
               status:
                 type: string
                 enum: [PASSED, FAILED]

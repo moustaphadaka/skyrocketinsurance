@@ -69,7 +69,7 @@ class ProductStudioApiTest extends IntegrationTest {
     }
 
     static void seedPublishedAuto(UUID tenant) {
-        String definition = Fixtures.JSON.writeValueAsString(Fixtures.autoParticulier()).replace("'", "''");
+        String definition = Fixtures.JSON.writeValueAsString(Fixtures.autoParticulierWithPricing()).replace("'", "''");
         OwnerDatabase.execute(
                 """
                 insert into product.product (tenant_id, code, line_of_business, jurisdiction, name)
@@ -124,8 +124,9 @@ class ProductStudioApiTest extends IntegrationTest {
         return mvc.perform(request);
     }
 
+    /** Définition complète, modèle tarifaire et jeux de tests justes compris : tous les contrôles passent. */
     static ObjectNode autoTestDefinition() {
-        ObjectNode definition = Fixtures.autoParticulier();
+        ObjectNode definition = Fixtures.autoParticulierWithPricing();
         ((ObjectNode) definition.get("name")).put("fr", "Auto Test Guinée").put("en", "Test Car Guinea");
         return definition;
     }
@@ -240,7 +241,8 @@ class ProductStudioApiTest extends IntegrationTest {
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
                 .andExpect(jsonPath("$.passed").value(true))
                 .andExpect(jsonPath("$.checks[*].code").value(contains(
-                        "STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS")))
+                        "STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS", "PRICING",
+                        "TESTS")))
                 .andExpect(jsonPath("$.checks[*].status", everyItem(is("PASSED"))));
     }
 
@@ -293,6 +295,56 @@ class ProductStudioApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.checks[3].code").value("AMOUNTS"))
                 .andExpect(jsonPath("$.checks[3].status").value("FAILED"))
                 .andExpect(jsonPath("$.checks[3].findings[0].pointer").value("/coverages/2/deductibles/0/amount/amount"));
+    }
+
+    @Test
+    void une_expression_qui_ne_compile_pas_est_enregistree_et_signalee_par_le_controle_pricing() throws Exception {
+        createTestProduct();
+        ObjectNode definition = autoTestDefinition();
+        Fixtures.pricingStep(definition, 0, 1).put("expression", "base *");
+
+        putDefinition(TEST_VERSION, definition, "\"0\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checksPassed").value(false))
+                .andExpect(jsonPath("$.definition.pricing.coverages[0].steps[1].expression").value("base *"));
+
+        mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
+                .andExpect(jsonPath("$.checks[5].code").value("PRICING"))
+                .andExpect(jsonPath("$.checks[5].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[5].findings[0].pointer").value("/pricing/coverages/0/steps/1/expression"))
+                .andExpect(jsonPath("$.checks[5].findings[0].message").value(containsString("Expression invalide")))
+                .andExpect(jsonPath("$.checks[6].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[6].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[6].findings[0].pointer").value("/pricing"));
+    }
+
+    @Test
+    void une_regle_de_table_inconnue_est_refusee_avec_un_pointeur() throws Exception {
+        createTestProduct();
+        ObjectNode definition = autoTestDefinition();
+        Fixtures.pricingTable(definition, 0).put("hitPolicy", "PRIORITY");
+
+        putDefinition(TEST_VERSION, definition, "\"0\"")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/pricing/tables/0/hitPolicy"))
+                .andExpect(jsonPath("$.errors[0].code").value("UNKNOWN_VALUE"));
+    }
+
+    @Test
+    void un_brouillon_sans_modele_tarifaire_ne_se_soumet_pas() throws Exception {
+        createTestProduct();
+        ObjectNode definition = autoTestDefinition();
+        definition.remove("pricing");
+        putDefinition(TEST_VERSION, definition, "\"0\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checksPassed").value(false));
+
+        mvc.perform(postJson(TEST_VERSION + "/submit", "{}").header("If-Match", "\"1\"").with(as("dt")))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("PRODUCT_CHECKS_FAILED"))
+                .andExpect(jsonPath("$.errors[*].code").value(contains("PRICING", "TESTS")))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/pricing"));
     }
 
     @Test
@@ -415,7 +467,7 @@ class ProductStudioApiTest extends IntegrationTest {
     void l_historique_retrace_la_creation_puis_la_modification() throws Exception {
         mvc.perform(postJson(PRODUCTS + "/AUTO-PART-GN/versions", "{\"basedOn\": \"0.1\", \"kind\": \"MAJOR\"}")
                 .with(as("dt")));
-        ObjectNode definition = Fixtures.autoParticulier();
+        ObjectNode definition = Fixtures.autoParticulierWithPricing();
         ((ObjectNode) definition.get("name")).put("en", "Private Car Guinea (2028)");
         putDefinition(NEW_AUTO_VERSION, definition, "\"0\"").andExpect(status().isOk());
 

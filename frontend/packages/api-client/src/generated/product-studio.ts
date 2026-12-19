@@ -113,7 +113,7 @@ export interface paths {
         };
         /**
          * Lire les contrôles automatiques d'une version
-         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition. Une version ne se soumet que si tous les contrôles réussissent.
+         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Chaque constat désigne le champ en cause par un pointeur JSON dans la définition. Une version ne se soumet que si tous les contrôles réussissent.
          */
         get: operations["getProductVersionChecks"];
         put?: never;
@@ -441,12 +441,84 @@ export interface components {
                 inclusion: "INCLUDED" | "OPTIONAL";
             }[];
         };
-        /** @description Définition d'une version (§4.2) : nom, description, garanties (100 au plus) et formules (20 au plus). Tout champ inconnu est refusé. */
+        /** @description Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus) et modèle tarifaire (§4.3, facultatif à l'enregistrement). Tout champ inconnu est refusé. */
         ProductDefinition: {
             name: components["schemas"]["LocalizedText"];
             description?: components["schemas"]["LocalizedText"];
             coverages: components["schemas"]["Coverage"][];
             plans: components["schemas"]["Plan"][];
+            pricing?: components["schemas"]["PricingModel"];
+        };
+        /** @description Nombre décimal signé en chaîne, six décimales au plus. */
+        SignedDecimal: string;
+        /** @description Nom utilisable dans une expression CEL (minuscule initiale, lettres et chiffres). */
+        PricingIdentifier: string;
+        PricingCode: string;
+        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, FLOOR) et jeux de tests. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
+        PricingModel: {
+            variables?: components["schemas"]["PricingVariable"][];
+            tables?: components["schemas"]["DecisionTable"][];
+            coverages?: components["schemas"]["CoveragePricing"][];
+            tests?: components["schemas"]["PricingTest"][];
+        };
+        /** @description Variable de tarification, saisie à chaque simulation : nombre (bornes facultatives), texte (liste de valeurs facultative, sans virgule) ou booléen. */
+        PricingVariable: {
+            code: components["schemas"]["PricingIdentifier"];
+            label: components["schemas"]["LocalizedText"];
+            /** @enum {string} */
+            type: "NUMBER" | "TEXT" | "BOOLEAN";
+            values?: string[];
+            minimum?: components["schemas"]["SignedDecimal"];
+            maximum?: components["schemas"]["SignedDecimal"];
+        };
+        /** @description Table de décision : une colonne par variable d'entrée, une condition par cellule (« - », valeur, liste « a, b », comparaison « >= 8 », intervalle « [1..8[ »). UNIQUE exige une seule ligne applicable, FIRST prend la première, SUM additionne les lignes applicables ; à défaut de ligne, la valeur par défaut. */
+        DecisionTable: {
+            code: components["schemas"]["PricingCode"];
+            label?: components["schemas"]["LocalizedText"];
+            /** @enum {string} */
+            hitPolicy: "UNIQUE" | "FIRST" | "SUM";
+            inputs?: components["schemas"]["PricingIdentifier"][];
+            rows?: {
+                when: string[];
+                result: components["schemas"]["SignedDecimal"];
+            }[];
+            default?: components["schemas"]["SignedDecimal"];
+        };
+        /** @description Composant tarifaire d'une garantie, étapes exécutées dans l'ordre jusqu'à la prime (premium). */
+        CoveragePricing: {
+            coverage: components["schemas"]["PricingCode"];
+            steps: components["schemas"]["PricingStep"][];
+        };
+        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime). */
+        PricingStep: {
+            /** @enum {string} */
+            type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
+            table?: components["schemas"]["PricingCode"];
+            into?: components["schemas"]["PricingIdentifier"];
+            expression?: string;
+            factors?: {
+                code: components["schemas"]["PricingCode"];
+                when: string;
+                factor: components["schemas"]["SignedDecimal"];
+            }[];
+            minimum?: components["schemas"]["SignedDecimal"];
+        };
+        /** @description Jeu de test : formule, options, valeur de chaque variable et primes attendues par garantie et au total, à la tolérance près (0 par défaut). */
+        PricingTest: {
+            code: components["schemas"]["PricingCode"];
+            label?: components["schemas"]["LocalizedText"];
+            plan: components["schemas"]["PricingCode"];
+            options?: components["schemas"]["PricingCode"][];
+            inputs?: {
+                [key: string]: number | string | boolean;
+            };
+            expected: {
+                coverages?: {
+                    [key: string]: components["schemas"]["SignedDecimal"];
+                };
+                total: components["schemas"]["SignedDecimal"];
+            };
+            tolerance?: components["schemas"]["SignedDecimal"];
         };
         /** @description Action HAL-FORMS que l'appelant peut entreprendre maintenant : méthode, cible et champs du corps. */
         HalFormsTemplate: {
@@ -580,7 +652,7 @@ export interface components {
             passed: boolean;
             checks: {
                 /** @enum {string} */
-                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS";
+                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "PRICING" | "TESTS";
                 /** @enum {string} */
                 status: "PASSED" | "FAILED";
                 findings: {
@@ -1415,6 +1487,16 @@ export interface operations {
                      *         },
                      *         {
                      *           "code": "TRANSLATIONS",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "PRICING",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "TESTS",
                      *           "status": "PASSED",
                      *           "findings": []
                      *         }
