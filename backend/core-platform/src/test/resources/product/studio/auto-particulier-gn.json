@@ -1,0 +1,94 @@
+{
+  "name": { "fr": "Auto Particulier Guinée", "en": "Private Car Guinea" },
+  "description": {
+    "fr": "Assurance automobile des particuliers en Guinée : responsabilité civile obligatoire et garanties de dommages au choix.",
+    "en": "Private motor insurance in Guinea: compulsory third-party liability and optional damage coverages."
+  },
+  "coverages": [
+    {
+      "code": "RC",
+      "name": { "fr": "Responsabilité civile", "en": "Third-party liability" },
+      "nature": "LIABILITY",
+      "mandatoryByLaw": true,
+      "taxCategory": "AUTO_RC",
+      "regulatoryCode": "GN_AUTO_RC",
+      "limits": [ { "basis": "PER_CLAIM", "type": "UNLIMITED" } ],
+      "deductibles": []
+    },
+    {
+      "code": "DEFENSE_RECOURS",
+      "name": { "fr": "Défense et recours", "en": "Legal defence and recovery" },
+      "nature": "LEGAL_DEFENCE",
+      "mandatoryByLaw": false,
+      "taxCategory": "AUTO_DOMMAGES",
+      "regulatoryCode": "GN_AUTO_DR",
+      "limits": [ { "basis": "PER_CLAIM", "type": "FIXED", "amount": { "amount": "1000000", "currency": "GNF" } } ],
+      "deductibles": []
+    },
+    {
+      "code": "BRIS_GLACES",
+      "name": { "fr": "Bris de glaces", "en": "Glass breakage" },
+      "nature": "GLASS_BREAKAGE",
+      "mandatoryByLaw": false,
+      "taxCategory": "AUTO_DOMMAGES",
+      "regulatoryCode": "GN_AUTO_BG",
+      "limits": [ { "basis": "PER_CLAIM", "type": "FIXED", "amount": { "amount": "2000000", "currency": "GNF" } } ],
+      "deductibles": [ { "type": "FIXED", "amount": { "amount": "50000", "currency": "GNF" } } ]
+    },
+    {
+      "code": "VOL",
+      "name": { "fr": "Vol", "en": "Theft" },
+      "nature": "THEFT",
+      "mandatoryByLaw": false,
+      "taxCategory": "AUTO_DOMMAGES",
+      "regulatoryCode": "GN_AUTO_VOL",
+      "limits": [ { "basis": "PER_CLAIM", "type": "PERCENT_OF_SUM_INSURED", "percentage": "100" } ],
+      "deductibles": [
+        { "type": "PERCENT_OF_CLAIM", "percentage": "10", "minimum": { "amount": "250000", "currency": "GNF" } }
+      ]
+    },
+    {
+      "code": "DOMMAGES",
+      "name": { "fr": "Dommages tous accidents", "en": "Own damage" },
+      "nature": "OWN_DAMAGE",
+      "mandatoryByLaw": false,
+      "taxCategory": "AUTO_DOMMAGES",
+      "regulatoryCode": "GN_AUTO_DTA",
+      "limits": [ { "basis": "PER_CLAIM", "type": "PERCENT_OF_SUM_INSURED", "percentage": "100" } ],
+      "deductibles": [
+        { "type": "PERCENT_OF_CLAIM", "percentage": "10", "minimum": { "amount": "250000", "currency": "GNF" } }
+      ]
+    }
+  ],
+  "plans": [
+    {
+      "code": "TIERS",
+      "name": { "fr": "Tiers", "en": "Third party" },
+      "coverages": [
+        { "coverageCode": "RC", "inclusion": "INCLUDED" },
+        { "coverageCode": "DEFENSE_RECOURS", "inclusion": "INCLUDED" }
+      ]
+    },
+    {
+      "code": "TIERS_PLUS",
+      "name": { "fr": "Tiers Plus", "en": "Third party plus" },
+      "coverages": [
+        { "coverageCode": "RC", "inclusion": "INCLUDED" },
+        { "coverageCode": "DEFENSE_RECOURS", "inclusion": "INCLUDED" },
+        { "coverageCode": "BRIS_GLACES", "inclusion": "INCLUDED" },
+        { "coverageCode": "VOL", "inclusion": "OPTIONAL" }
+      ]
+    },
+    {
+      "code": "TOUS_RISQUES",
+      "name": { "fr": "Tous Risques", "en": "Comprehensive" },
+      "coverages": [
+        { "coverageCode": "RC", "inclusion": "INCLUDED" },
+        { "coverageCode": "DEFENSE_RECOURS", "inclusion": "INCLUDED" },
+        { "coverageCode": "BRIS_GLACES", "inclusion": "INCLUDED" },
+        { "coverageCode": "VOL", "inclusion": "INCLUDED" },
+        { "coverageCode": "DOMMAGES", "inclusion": "INCLUDED" }
+      ]
+    }
+  ]
+}
