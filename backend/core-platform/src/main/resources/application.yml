@@ -38,6 +38,10 @@ spring:
           jwk-set-uri: ${skyrocket.security.issuer-uri}/protocol/openid-connect/certs
 
 skyrocket:
+  # Packs juridictionnels datés (§11) : un fichier par version, <JURIDICTION>/<version>.json.
+  jurisdiction-packs:
+    locations:
+      - classpath*:jurisdiction-packs/*/*.json
   api:
     base-url: http://localhost:8080
     problem-base-uri: https://api.skyrocket.example/problems/
