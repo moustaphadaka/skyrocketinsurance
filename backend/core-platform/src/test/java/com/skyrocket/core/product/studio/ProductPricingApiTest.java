@@ -1,0 +1,263 @@
+package com.skyrocket.core.product.studio;
+
+import static com.skyrocket.core.product.studio.ProductStudioApiTest.PRODUCTS;
+import static com.skyrocket.core.product.studio.ProductStudioApiTest.TEST_VERSION;
+import static com.skyrocket.core.product.studio.ProductStudioApiTest.autoTestDefinition;
+import static com.skyrocket.core.product.studio.ProductStudioApiTest.createBody;
+import static com.skyrocket.core.product.studio.ProductStudioApiTest.newTenant;
+import static com.skyrocket.core.product.studio.ProductStudioApiTest.postJson;
+import static com.skyrocket.core.product.studio.ProductStudioApiTest.seedPublishedAuto;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.skyrocket.core.support.IntegrationTest;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Résultats des jeux de tests et simulation de prime (contrat {@code product-studio.yaml}). Chaque test travaille
+ * dans un locataire neuf, où {@code AUTO-PART-GN 0.1} est publiée avec son modèle tarifaire.
+ */
+class ProductPricingApiTest extends IntegrationTest {
+
+    static final String PUBLISHED = PRODUCTS + "/AUTO-PART-GN/versions/0.1";
+    static final String TIERS_CONAKRY = """
+            {"plan": "TIERS",
+             "inputs": {"puissanceFiscale": 7, "energie": "ESSENCE", "zone": "CONAKRY", "valeurVenale": 5000000,
+                        "antivol": false}}
+            """;
+
+    @Autowired
+    MockMvc mvc;
+
+    UUID tenant;
+
+    @BeforeEach
+    void newTenantWithPublishedAuto() {
+        tenant = newTenant();
+        seedPublishedAuto(tenant);
+    }
+
+    JwtRequestPostProcessor as(String who) {
+        return ProductStudioApiTest.as(who, tenant);
+    }
+
+    /** Brouillon AUTO-TEST-GN 1.0 portant {@code definition} ; ETag "1". */
+    void draftWith(ObjectNode definition) throws Exception {
+        mvc.perform(postJson(PRODUCTS, createBody("AUTO-TEST-GN")).with(as("dt"))).andExpect(status().isCreated());
+        mvc.perform(put(TEST_VERSION + "/definition")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .header("If-Match", "\"0\"")
+                        .content(Fixtures.JSON.writeValueAsString(definition))
+                        .with(as("dt")))
+                .andExpect(status().isOk());
+    }
+
+    ResultActions simulate(String version, String body, JwtRequestPostProcessor who) throws Exception {
+        return mvc.perform(postJson(version + "/simulations", body).with(who));
+    }
+
+    ResultActions simulateIn(String language, String version, String body, JwtRequestPostProcessor who)
+            throws Exception {
+        return mvc.perform(postJson(version + "/simulations", body).header("Accept-Language", language).with(who));
+    }
+
+    @Test
+    void les_jeux_de_tests_d_un_brouillon_au_modele_juste_sont_au_vert() throws Exception {
+        draftWith(autoTestDefinition());
+
+        mvc.perform(get(TEST_VERSION).with(as("dt")))
+                .andExpect(jsonPath("$._links.testResults.href").value(TEST_VERSION + "/test-results"))
+                .andExpect(jsonPath("$._links.simulations.href").value(TEST_VERSION + "/simulations"));
+
+        mvc.perform(get(TEST_VERSION + "/test-results").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Language", "fr"))
+                .andExpect(jsonPath("$.status").value("PASSED"))
+                .andExpect(jsonPath("$.findings", hasSize(0)))
+                .andExpect(jsonPath("$.uncovered", hasSize(0)))
+                .andExpect(jsonPath("$.outcomes[*].code").value(contains("TIERS_CONAKRY", "TIERS_PLUS_VOL", "TOUS_RISQUES")))
+                .andExpect(jsonPath("$.outcomes[0].label").value("Tiers, essence, Conakry"))
+                .andExpect(jsonPath("$.outcomes[0].passed").value(true))
+                .andExpect(jsonPath("$.outcomes[0].expected.coverages.RC").value("120000"))
+                .andExpect(jsonPath("$.outcomes[0].actual.coverages.RC").value("120000"))
+                .andExpect(jsonPath("$.outcomes[0].expected.total").value("135000"))
+                .andExpect(jsonPath("$.outcomes[0].actual.total").value("135000"))
+                .andExpect(jsonPath("$.outcomes[0].findings", hasSize(0)));
+    }
+
+    @Test
+    void une_formule_qui_cite_une_garantie_absente_reste_lisible_et_sa_simulation_echoue_en_422() throws Exception {
+        ObjectNode definition = autoTestDefinition();
+        Fixtures.planCoverages(definition, 0).addObject().put("coverageCode", "BRIS_DE_GLACE").put("inclusion", "INCLUDED");
+        draftWith(definition);
+
+        mvc.perform(get(TEST_VERSION).with(as("dt"))).andExpect(status().isOk());
+        mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checks[0].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[6].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[6].status").value("FAILED"));
+        mvc.perform(get(TEST_VERSION + "/test-results").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.outcomes[0].findings[0].pointer").value("/plans/0/coverages/2/coverageCode"));
+        simulate(TEST_VERSION, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.code").value("PRICING_FAILED"))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/plans/0/coverages/2/coverageCode"));
+    }
+
+    @Test
+    void un_test_faux_donne_failed_avec_l_ecart_dans_la_langue_demandee() throws Exception {
+        ObjectNode definition = autoTestDefinition();
+        ((ObjectNode) definition.get("pricing").get("tests").get(0).get("expected").get("coverages")).put("RC", "125000");
+        draftWith(definition);
+
+        mvc.perform(get(TEST_VERSION + "/test-results").header("Accept-Language", "en").with(as("dj")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Language", "en"))
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.outcomes[0].passed").value(false))
+                .andExpect(jsonPath("$.outcomes[0].actual.coverages.RC").value("120000"))
+                .andExpect(jsonPath("$.outcomes[0].findings[0].pointer").value("/pricing/tests/0"))
+                .andExpect(jsonPath("$.outcomes[0].findings[0].message").value(containsString("expected 125000, got 120000")))
+                .andExpect(jsonPath("$.outcomes[1].passed").value(true));
+    }
+
+    @Test
+    void une_simulation_donne_les_primes_en_chaines_decimales_et_la_trace() throws Exception {
+        simulate(PUBLISHED, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Language", "fr"))
+                .andExpect(jsonPath("$.currency").value("GNF"))
+                .andExpect(jsonPath("$.plan").value("TIERS"))
+                .andExpect(jsonPath("$.coverages[*].coverage").value(contains("RC", "DEFENSE_RECOURS")))
+                .andExpect(jsonPath("$.coverages[0].premium.amount").value("120000"))
+                .andExpect(jsonPath("$.coverages[0].premium.currency").value("GNF"))
+                .andExpect(jsonPath("$.coverages[0].trace", hasSize(4)))
+                .andExpect(jsonPath("$.coverages[0].trace[0].type").value("TABLE"))
+                .andExpect(jsonPath("$.coverages[0].trace[0].table").value("RC_BASE"))
+                .andExpect(jsonPath("$.coverages[0].trace[0].into").value("base"))
+                .andExpect(jsonPath("$.coverages[0].trace[0].value").value("100000"))
+                .andExpect(jsonPath("$.coverages[0].trace[0].rows").value(contains(0)))
+                .andExpect(jsonPath("$.coverages[0].trace[2].type").value("COEFFICIENTS"))
+                .andExpect(jsonPath("$.coverages[0].trace[2].factors").value(contains("ZONE_CONAKRY")))
+                .andExpect(jsonPath("$.coverages[0].trace[2].value").value("120000"))
+                .andExpect(jsonPath("$.total.amount").value("135000"))
+                .andExpect(jsonPath("$.total.currency").value("GNF"));
+
+        simulateIn("en", PUBLISHED, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Language", "en"))
+                .andExpect(jsonPath("$.coverages[0].premium.amount").value("120000"))
+                .andExpect(jsonPath("$.total.amount").value("135000"));
+    }
+
+    @Test
+    void des_entrees_fausses_donnent_400_avec_un_pointeur_par_erreur() throws Exception {
+        simulate(PUBLISHED, """
+                        {"plan": "TIERS",
+                         "inputs": {"puissanceFiscale": "sept", "energie": "GPL", "zone": "CONAKRY", "valeurVenale": -1,
+                                    "couleur": "rouge"}}
+                        """, as("dt"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[*].pointer").value(containsInAnyOrder(
+                        "/inputs/puissanceFiscale", "/inputs/energie", "/inputs/valeurVenale", "/inputs/antivol",
+                        "/inputs/couleur")));
+
+        simulate(PUBLISHED, "{\"options\": \"VOL\", \"inputs\": [], \"devise\": \"EUR\"}", as("dt"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[*].pointer").value(containsInAnyOrder(
+                        "/plan", "/options", "/inputs", "/devise")));
+    }
+
+    @Test
+    void une_division_par_zero_donne_422_pricing_failed_sur_l_etape() throws Exception {
+        ObjectNode definition = autoTestDefinition();
+        Fixtures.pricingStep(definition, 0, 1).put("expression", "base / 0.0");
+        draftWith(definition);
+
+        simulateIn("en", TEST_VERSION, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("PRICING_FAILED"))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/pricing/coverages/0/steps/1"))
+                .andExpect(jsonPath("$.errors[0].message").value(containsString("division by zero")));
+    }
+
+    @Test
+    void sans_modele_la_simulation_echoue_et_les_tests_ne_sont_pas_jouables() throws Exception {
+        ObjectNode definition = autoTestDefinition();
+        definition.remove("pricing");
+        draftWith(definition);
+
+        simulate(TEST_VERSION, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.code").value("PRICING_FAILED"))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/pricing"))
+                .andExpect(jsonPath("$.errors[0].code").value("PRICING"))
+                .andExpect(jsonPath("$.remediation[0].action").value("getProductVersionChecks"));
+
+        mvc.perform(get(TEST_VERSION + "/test-results").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NOT_RUNNABLE"))
+                .andExpect(jsonPath("$.outcomes", hasSize(0)))
+                .andExpect(jsonPath("$.findings[0].pointer").value("/pricing"));
+    }
+
+    @Test
+    void le_juriste_simule_une_version_soumise() throws Exception {
+        draftWith(autoTestDefinition());
+        mvc.perform(postJson(TEST_VERSION + "/submit", "{}").header("If-Match", "\"1\"").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"));
+
+        simulate(TEST_VERSION, TIERS_CONAKRY, as("dj"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total.amount").value("135000"));
+    }
+
+    @Test
+    void un_role_hors_atelier_n_a_pas_acces() throws Exception {
+        simulate(PUBLISHED, TIERS_CONAKRY, as("agent"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(get(PUBLISHED + "/test-results").with(as("agent"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void une_simulation_sans_idempotency_key_est_refusee() throws Exception {
+        mvc.perform(post(PUBLISHED + "/simulations")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(TIERS_CONAKRY)
+                        .with(as("dt")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void la_version_d_un_autre_locataire_est_introuvable() throws Exception {
+        UUID other = newTenant();
+
+        simulate(PUBLISHED, TIERS_CONAKRY, ProductStudioApiTest.as("dt", other))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        mvc.perform(get(PUBLISHED + "/test-results").with(ProductStudioApiTest.as("dt", other)))
+                .andExpect(status().isNotFound());
+    }
+}

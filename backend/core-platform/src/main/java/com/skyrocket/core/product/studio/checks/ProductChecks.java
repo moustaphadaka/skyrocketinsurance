@@ -22,7 +22,8 @@ import java.util.stream.Collectors;
 /**
  * Contrôles automatiques d'une version de produit (§4.5), toujours rendus dans le même ordre :
  * {@code STRUCTURE} (n°1), {@code COVERAGE_ATTRIBUTES} (n°2, en partie), {@code MOTOR_LIABILITY} (n°3),
- * {@code AMOUNTS} et {@code TRANSLATIONS} (n°12). Une version ne se soumet que si tous réussissent.
+ * {@code AMOUNTS} et {@code TRANSLATIONS} (n°12), {@code PRICING} (modèle tarifaire complet et compilable) et
+ * {@code TESTS} (n°10 : jeux de tests au vert et couvrants). Une version ne se soumet que si tous réussissent.
  */
 public final class ProductChecks {
 
@@ -31,13 +32,20 @@ public final class ProductChecks {
 
     private ProductChecks() {}
 
-    public static List<CheckResult> run(ProductHeader header, ProductDefinition definition) {
+    /**
+     * Les sept contrôles. {@code pricing} et {@code tests} sont les constats déjà établis par la compilation du
+     * modèle tarifaire et par ses jeux de tests (paquet {@code pricing}, qui dépend de celui-ci).
+     */
+    public static List<CheckResult> run(
+            ProductHeader header, ProductDefinition definition, List<Finding> pricing, List<Finding> tests) {
         return List.of(
                 CheckResult.of("STRUCTURE", structure(definition)),
                 CheckResult.of("COVERAGE_ATTRIBUTES", coverageAttributes(definition)),
                 CheckResult.of("MOTOR_LIABILITY", motorLiability(header, definition)),
                 CheckResult.of("AMOUNTS", amounts(header, definition)),
-                CheckResult.of("TRANSLATIONS", translations(definition)));
+                CheckResult.of("TRANSLATIONS", translations(definition)),
+                CheckResult.of("PRICING", pricing),
+                CheckResult.of("TESTS", tests));
     }
 
     public static boolean allPassed(List<CheckResult> results) {

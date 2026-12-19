@@ -1,15 +1,21 @@
 package com.skyrocket.core.product.studio.checks;
 
 import static com.skyrocket.core.product.studio.Fixtures.autoParticulier;
+import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithPricing;
 import static com.skyrocket.core.product.studio.Fixtures.coverage;
 import static com.skyrocket.core.product.studio.Fixtures.plan;
 import static com.skyrocket.core.product.studio.Fixtures.planCoverages;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
+import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.pricing.CompiledPricing;
+import com.skyrocket.core.product.studio.pricing.PricingCompiler;
+import com.skyrocket.core.product.studio.pricing.PricingTests;
 import com.skyrocket.kernel.money.CurrencyCode;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 class ProductChecksTest {
@@ -18,7 +24,13 @@ class ProductChecksTest {
     static final ProductHeader HOME = new ProductHeader("MRH-GN", "HABITATION", "GN", CurrencyCode.GNF);
 
     static List<CheckResult> run(ProductHeader header, ObjectNode json) {
-        return ProductChecks.run(header, DefinitionReader.read(json));
+        ProductDefinition definition = DefinitionReader.read(json);
+        CompiledPricing compiled = PricingCompiler.compile(definition);
+        return ProductChecks.run(
+                header,
+                definition,
+                compiled.findings(),
+                PricingTests.run(compiled, definition, header.currency()).findings());
     }
 
     static CheckResult result(List<CheckResult> results, String code) {
@@ -36,17 +48,75 @@ class ProductChecksTest {
     }
 
     @Test
-    void la_definition_complete_satisfait_les_cinq_controles_dans_l_ordre() {
-        List<CheckResult> results = run(AUTO, autoParticulier());
+    void la_definition_complete_avec_modele_et_tests_justes_satisfait_les_sept_controles_dans_l_ordre() {
+        List<CheckResult> results = run(AUTO, autoParticulierWithPricing());
 
         assertThat(results)
                 .extracting(CheckResult::code)
-                .containsExactly("STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS");
+                .containsExactly("STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS",
+                        "PRICING", "TESTS");
         assertThat(results).allSatisfy(r -> {
             assertThat(r.status()).as(r.code()).isEqualTo(CheckStatus.PASSED);
             assertThat(r.findings()).as(r.code()).isEmpty();
         });
         assertThat(ProductChecks.allPassed(results)).isTrue();
+    }
+
+    @Test
+    void sans_modele_tarifaire_les_controles_pricing_et_tests_echouent() {
+        List<CheckResult> results = run(AUTO, autoParticulier());
+
+        CheckResult pricing = result(results, "PRICING");
+        assertThat(pricing.status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(pricing.findings()).extracting(Finding::pointer).containsExactly("/pricing");
+        CheckResult tests = result(results, "TESTS");
+        assertThat(tests.status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(tests.findings()).extracting(Finding::pointer).containsExactly("/pricing");
+        assertThat(tests.findings().getFirst().message().in("fr")).contains("corrigez d'abord le modèle tarifaire");
+        assertThat(tests.findings().getFirst().message().in("en")).contains("fix the pricing model first");
+        assertThat(ProductChecks.allPassed(results)).isFalse();
+    }
+
+    @Test
+    void un_test_faux_fait_echouer_tests_avec_l_ecart_de_la_garantie() {
+        ObjectNode json = autoParticulierWithPricing();
+        ((ObjectNode) json.get("pricing").get("tests").get(0).get("expected").get("coverages")).put("RC", "125000");
+
+        List<CheckResult> results = run(AUTO, json);
+
+        assertThat(result(results, "PRICING").status()).isEqualTo(CheckStatus.PASSED);
+        CheckResult tests = result(results, "TESTS");
+        assertThat(tests.status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(tests.findings()).extracting(Finding::pointer).contains("/pricing/tests/0");
+        Finding gap = tests.findings().getFirst();
+        assertThat(gap.pointer()).isEqualTo("/pricing/tests/0");
+        assertThat(gap.message().in("fr")).contains("TIERS_CONAKRY", "RC", "attendue 125000", "obtenue 120000");
+        assertThat(gap.message().in("en")).contains("TIERS_CONAKRY", "RC", "expected 125000", "got 120000");
+    }
+
+    @Test
+    void une_ligne_de_table_qu_aucun_test_n_atteint_fait_echouer_tests() {
+        ObjectNode json = autoParticulierWithPricing();
+        ((ArrayNode) json.get("pricing").get("tests")).remove(2);
+
+        CheckResult tests = result(run(AUTO, json), "TESTS");
+
+        assertThat(tests.status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(tests.findings())
+                .extracting(Finding::pointer)
+                .containsExactly("/pricing/tables/0/rows/2", "/pricing/tables/1/rows/1");
+    }
+
+    @Test
+    void un_modele_sans_jeu_de_test_fait_echouer_tests() {
+        ObjectNode json = autoParticulierWithPricing();
+        ((ArrayNode) json.get("pricing").get("tests")).removeAll();
+
+        CheckResult tests = result(run(AUTO, json), "TESTS");
+
+        assertThat(tests.status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(tests.findings()).extracting(Finding::pointer).startsWith("/pricing/tests");
+        assertThat(tests.findings().getFirst().message().in("fr")).contains("au moins un jeu de test");
     }
 
     @Test

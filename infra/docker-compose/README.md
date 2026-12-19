@@ -21,7 +21,7 @@ Le test de fumée (prérequis : `curl` et `jq`) vérifie la découverte OIDC, ob
 lit le catalogue du locataire de développement (3 produits), obtient un jeton pour `porteur` et lit l'atelier
 des produits avec ce jeton, puis contrôle le refus sans jeton (401).
 
-Le circuit complet (création, définition, visas, publication) se rejoue dans Chromium avec
+Le circuit complet (création, définition, modèle tarifaire, jeux de tests, simulateur, visas, publication) se rejoue dans Chromium avec
 `cd frontend && pnpm e2e:circuit` : voir [frontend](../../frontend/README.md).
 
 Images de remplacement (miroir, registre interne) : variables `POSTGRES_IMAGE` et `KEYCLOAK_IMAGE`.

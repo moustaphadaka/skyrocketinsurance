@@ -1,11 +1,11 @@
-import type { ChecksReport, Problem, ProductDefinition, StudioVersion } from '@skyrocket/api-client';
+import type { ChecksReport, Problem, ProductDefinition } from '@skyrocket/api-client';
 import { studioVersion } from '@skyrocket/api-client/testing';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, renderStudio, VERSION_PATH } from './test-utils';
+import { API, draft, draftApi, FAILED_CHECKS, renderStudio, VERSION_PATH } from './test-utils';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -14,45 +14,14 @@ afterAll(() => server.close());
 
 const PAGE = '/produits/atelier/AUTO-TEST-GN/1.0';
 
-const FAILED: ChecksReport = {
-  passed: false,
-  checks: [{ code: 'STRUCTURE', status: 'FAILED', findings: [{ pointer: '/coverages', message: 'Au moins une garantie.' }] }],
-};
+const FAILED = FAILED_CHECKS;
 const PASSED: ChecksReport = { passed: true, checks: [{ code: 'STRUCTURE', status: 'PASSED', findings: [] }] };
-
-/** Brouillon modifiable : le serveur propose le gabarit updateDefinition. */
-function draft(definition?: ProductDefinition): StudioVersion {
-  return studioVersion({
-    ...(definition ? { definition } : {}),
-    _templates: {
-      updateDefinition: { method: 'PUT', target: `${VERSION_PATH}/definition`, title: 'Modifier la définition', properties: [] },
-    },
-  });
-}
 
 const WITH_RC: ProductDefinition = {
   name: { fr: 'Auto Test Guinée', en: 'Test Car Guinea' },
   coverages: [{ code: 'RC', name: { fr: 'Responsabilité civile' }, nature: 'LIABILITY', mandatoryByLaw: true }],
   plans: [],
 };
-
-/** Serveur du brouillon : version servie par `current()` (ETag "3") et contrôles servis par `checks()`. */
-function draftApi(current: () => StudioVersion, checks: () => ChecksReport = () => FAILED) {
-  const reads = { version: 0, checks: 0 };
-  return {
-    reads,
-    handlers: [
-      http.get(`${API}${VERSION_PATH}`, () => {
-        reads.version += 1;
-        return HttpResponse.json(current(), { headers: { ETag: '"3"' } });
-      }),
-      http.get(`${API}${VERSION_PATH}/checks`, () => {
-        reads.checks += 1;
-        return HttpResponse.json(checks());
-      }),
-    ],
-  };
-}
 
 async function openEditor() {
   await userEvent.click(await screen.findByRole('button', { name: 'Modifier la définition' }));
@@ -187,6 +156,32 @@ describe('atelier : éditeur de définition', () => {
     expect(api.reads.version).toBe(reads + 1);
     expect(within(form).queryByDisplayValue('CIMA-200')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renvoie le modèle tarifaire tel quel en enregistrant la définition', async () => {
+    const pricing: ProductDefinition['pricing'] = {
+      variables: [{ code: 'puissanceFiscale', label: { fr: 'Puissance fiscale' }, type: 'NUMBER' }],
+      tables: [{ code: 'RC_BASE', hitPolicy: 'FIRST', inputs: ['puissanceFiscale'], rows: [{ when: ['-'], result: '100000' }] }],
+      coverages: [{ coverage: 'RC', steps: [{ type: 'TABLE', table: 'RC_BASE', into: 'premium' }] }],
+      tests: [],
+    };
+    let sent: ProductDefinition | undefined;
+    server.use(
+      ...draftApi(() => draft({ ...WITH_RC, pricing })).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        sent = (await request.json()) as ProductDefinition;
+        return HttpResponse.json(draft(sent), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openEditor();
+    await userEvent.type(within(form).getByRole('textbox', { name: 'Nom (anglais)' }), ' 2');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Définition enregistrée.');
+    expect(sent?.name).toEqual({ fr: 'Auto Test Guinée', en: 'Test Car Guinea 2' });
+    expect(sent?.pricing).toEqual(pricing);
   });
 
   it('n’offre pas l’édition sans le gabarit du serveur', async () => {

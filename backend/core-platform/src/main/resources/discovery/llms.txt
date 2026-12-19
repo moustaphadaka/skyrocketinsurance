@@ -20,6 +20,8 @@
 - `POST /api/v1/product-studio/products`, `POST /api/v1/product-studio/products/{code}/versions` : créer un produit (version 1.0 en brouillon) ou une nouvelle version.
 - `GET|PUT /api/v1/product-studio/products/{code}/versions/{version}[/definition]` : lire une version, remplacer la définition d'un brouillon (`If-Match` obligatoire).
 - `GET …/versions/{version}/checks`, `…/allowed-actions`, `…/history` : contrôles automatiques, pourquoi une action est permise ou non, historique (journal d'audit).
+- `GET …/versions/{version}/test-results` : jeux de tests du modèle tarifaire (primes attendues et obtenues, écarts, lignes de table et facteurs non couverts).
+- `POST …/versions/{version}/simulations` : prime nette d'une formule pour des valeurs de variables tarifaires, avec la trace du calcul (lecture seule, `Idempotency-Key` obligatoire, tout statut de version).
 - `POST …/versions/{version}/submit`, `legal-review/{approve|request-changes|reject}`, `carrier-review/{approve|request-changes}`, `publish`, `suspend`, `reactivate`, `retire` : circuit de validation DT → DJ → assureur porteur → Administration (`If-Match` et `Idempotency-Key` obligatoires). Suivez les `_templates` de la version : une action absente n'est pas permise.
 
 ## Règles à connaître
@@ -29,7 +31,7 @@
 - Montants : chaîne décimale et devise ISO 4217, par exemple `{ "amount": "1685000", "currency": "GNF" }`. Le franc guinéen n'a pas de décimale.
 - Listes : pagination par curseur (`cursor`, `limit`) ; la réponse donne `items` et `nextCursor`.
 - Écritures : `Idempotency-Key` obligatoire sur tout `POST` (même clé et même requête → même réponse rejouée) ; `If-Match` (valeur de l'en-tête `ETag` lu) obligatoire pour modifier une version.
-- Erreurs : format RFC 9457 (`application/problem+json`) avec un `code` stable (`VALIDATION_FAILED`, `AUTHENTICATION_REQUIRED`, `TENANT_CONTEXT_MISSING`, `RESOURCE_NOT_FOUND`…), les champs en cause (`errors`) et des pistes de résolution (`remediation`).
+- Erreurs : format RFC 9457 (`application/problem+json`) avec un `code` stable (`VALIDATION_FAILED`, `AUTHENTICATION_REQUIRED`, `TENANT_CONTEXT_MISSING`, `RESOURCE_NOT_FOUND`, `PRICING_FAILED`…), les champs en cause (`errors`) et des pistes de résolution (`remediation`).
 - Règle métier clé : un contrat ne prend effet qu'après le paiement de la prime ; aucune attestation n'est délivrée avant.
 
 ## Vocabulaire

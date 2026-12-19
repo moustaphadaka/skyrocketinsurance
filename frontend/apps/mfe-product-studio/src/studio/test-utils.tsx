@@ -1,6 +1,14 @@
-import type { HalFormsTemplate, StudioVersionSummary } from '@skyrocket/api-client';
+import type {
+  ChecksReport,
+  HalFormsTemplate,
+  ProductDefinition,
+  StudioVersion,
+  StudioVersionSummary,
+} from '@skyrocket/api-client';
+import { studioVersion } from '@skyrocket/api-client/testing';
 import type { Locale } from '@skyrocket/i18n';
 import { render } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import App from '../App';
 
 export const API = 'http://api.test';
@@ -36,5 +44,38 @@ export function summary(
     statusChangedAt: '2027-11-03T10:15:00Z',
     _links: { self: { href: `/api/v1/product-studio/products/${code}/versions/1.0` } },
     _templates: templates,
+  };
+}
+
+export const FAILED_CHECKS: ChecksReport = {
+  passed: false,
+  checks: [{ code: 'STRUCTURE', status: 'FAILED', findings: [{ pointer: '/coverages', message: 'Au moins une garantie.' }] }],
+};
+
+/** Brouillon modifiable : le serveur propose le gabarit updateDefinition. */
+export function draft(definition?: ProductDefinition): StudioVersion {
+  return studioVersion({
+    ...(definition ? { definition } : {}),
+    _templates: {
+      updateDefinition: { method: 'PUT', target: `${VERSION_PATH}/definition`, title: 'Modifier la définition', properties: [] },
+    },
+  });
+}
+
+/** Serveur du brouillon : version servie par `current()` (ETag "3") et contrôles servis par `checks()`. */
+export function draftApi(current: () => StudioVersion, checks: () => ChecksReport = () => FAILED_CHECKS) {
+  const reads = { version: 0, checks: 0 };
+  return {
+    reads,
+    handlers: [
+      http.get(`${API}${VERSION_PATH}`, () => {
+        reads.version += 1;
+        return HttpResponse.json(current(), { headers: { ETag: '"3"' } });
+      }),
+      http.get(`${API}${VERSION_PATH}/checks`, () => {
+        reads.checks += 1;
+        return HttpResponse.json(checks());
+      }),
+    ],
   };
 }

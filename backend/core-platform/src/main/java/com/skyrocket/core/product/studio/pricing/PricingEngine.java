@@ -1,0 +1,276 @@
+package com.skyrocket.core.product.studio.pricing;
+
+import com.skyrocket.core.product.studio.definition.CoveragePricing;
+import com.skyrocket.core.product.studio.definition.Inclusion;
+import com.skyrocket.core.product.studio.definition.Plan;
+import com.skyrocket.core.product.studio.definition.PlanCoverage;
+import com.skyrocket.core.product.studio.definition.PricingVariable;
+import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.StepType;
+import com.skyrocket.kernel.error.BusinessException;
+import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.FieldViolation;
+import com.skyrocket.kernel.error.LocalizedMessage;
+import com.skyrocket.kernel.money.CurrencyCode;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Exécute un modèle tarifaire compilé (§4.3) : vérifie la demande, calcule la prime de chaque garantie
+ * tarifée (incluses dans la formule et options demandées) en {@code double}, l'arrondit à la précision de
+ * la devise (demi vers le haut) et fait le total. Chaque étape laisse une trace.
+ */
+public final class PricingEngine {
+
+    private PricingEngine() {}
+
+    /**
+     * @throws BusinessException {@code VALIDATION_FAILED} si la demande est fausse (pointeurs {@code /plan},
+     *     {@code /options/i}, {@code /inputs/code})
+     * @throws PricingFailure si le modèle n'est pas exécutable ou si un calcul est impossible
+     */
+    public static PricingResult price(
+            CompiledPricing compiled, ProductDefinition definition, CurrencyCode currency, PricingRequest request) {
+        if (!compiled.executable()) {
+            throw new PricingFailure("/pricing", LocalizedMessage.of(
+                    "Le modèle tarifaire n'est pas exécutable : corrigez les constats du contrôle PRICING.",
+                    "The pricing model cannot run: fix the findings of the PRICING check."));
+        }
+        List<FieldViolation> violations = new ArrayList<>();
+        Plan plan = plan(definition, request, violations);
+        List<String> coverages = plan == null ? List.of() : coverages(plan, request, violations);
+        Map<String, Object> values = values(compiled, request, violations);
+        if (!violations.isEmpty()) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(
+                            "La demande de tarification est incorrecte (" + violations.size()
+                                    + " erreur(s)) : voir errors.",
+                            "The pricing request is invalid (" + violations.size() + " error(s)): see errors."),
+                    violations,
+                    List.of());
+        }
+        requireComponents(compiled, definition, plan, coverages);
+        List<CoveragePremium> premiums = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO.setScale(currency.decimals());
+        for (String coverage : coverages) {
+            CoveragePremium premium = coverage(compiled, coverage, values, currency);
+            premiums.add(premium);
+            total = total.add(premium.premium());
+        }
+        return new PricingResult(currency, plan.code(), premiums, total);
+    }
+
+    private static Plan plan(ProductDefinition definition, PricingRequest request, List<FieldViolation> violations) {
+        if (request.plan() == null) {
+            violations.add(violation("/plan", "REQUIRED", "Champ obligatoire.", "Required field."));
+            return null;
+        }
+        Optional<Plan> plan = definition.plans().stream().filter(p -> p.code().equals(request.plan())).findFirst();
+        if (plan.isEmpty()) {
+            String allowed = String.join(", ", definition.plans().stream().map(Plan::code).toList());
+            violations.add(violation("/plan", "UNKNOWN_VALUE",
+                    "Formule inconnue ; formules du produit : " + allowed + ".",
+                    "Unknown plan; plans of the product: " + allowed + "."));
+            return null;
+        }
+        return plan.get();
+    }
+
+    /**
+     * Une formule peut citer une garantie absente de la définition (constat du contrôle STRUCTURE, enregistré
+     * avec le brouillon) : elle n'a pas de composant tarifaire, et le calcul échoue au pointeur de la citation.
+     */
+    private static void requireComponents(
+            CompiledPricing compiled, ProductDefinition definition, Plan plan, List<String> coverages) {
+        for (String coverage : coverages) {
+            if (!compiled.steps().containsKey(coverage)) {
+                int planIndex = definition.plans().indexOf(plan);
+                int position = plan.coverages().stream().map(PlanCoverage::coverageCode).toList().indexOf(coverage);
+                throw new PricingFailure(
+                        "/plans/" + planIndex + "/coverages/" + position + "/coverageCode",
+                        LocalizedMessage.of(
+                                "La formule " + plan.code() + " cite la garantie " + coverage
+                                        + ", absente de la définition : corrigez le contrôle STRUCTURE.",
+                                "Plan " + plan.code() + " refers to coverage " + coverage
+                                        + ", which is not in the definition: fix the STRUCTURE check."));
+            }
+        }
+    }
+
+    /** Garanties tarifées, dans l'ordre de la formule : incluses, puis options demandées. */
+    private static List<String> coverages(Plan plan, PricingRequest request, List<FieldViolation> violations) {
+        List<String> optional = plan.coverages().stream()
+                .filter(item -> item.inclusion() == Inclusion.OPTIONAL)
+                .map(PlanCoverage::coverageCode)
+                .toList();
+        for (int i = 0; i < request.options().size(); i++) {
+            if (!optional.contains(request.options().get(i))) {
+                String allowed = optional.isEmpty() ? "aucune" : String.join(", ", optional);
+                String allowedEn = optional.isEmpty() ? "none" : String.join(", ", optional);
+                violations.add(violation("/options/" + i, "UNKNOWN_VALUE",
+                        "Option absente de la formule " + plan.code() + " ; options possibles : " + allowed + ".",
+                        "Option not offered by plan " + plan.code() + "; possible options: " + allowedEn + "."));
+            }
+        }
+        return plan.coverages().stream()
+                .filter(item -> item.inclusion() == Inclusion.INCLUDED
+                        || request.options().contains(item.coverageCode()))
+                .map(PlanCoverage::coverageCode)
+                .toList();
+    }
+
+    /** Valeurs des variables pour CEL : Double, String ou Boolean ; chaque erreur a son pointeur. */
+    private static Map<String, Object> values(
+            CompiledPricing compiled, PricingRequest request, List<FieldViolation> violations) {
+        Map<String, Object> values = new HashMap<>();
+        Map<String, PricingVariable> declared = new HashMap<>();
+        compiled.model().variables().forEach(variable -> declared.put(variable.code(), variable));
+        for (String name : request.inputs().keySet()) {
+            if (!declared.containsKey(name)) {
+                violations.add(violation("/inputs/" + name, "UNKNOWN_FIELD",
+                        "Variable tarifaire inconnue ; variables : " + String.join(", ", declared.keySet()) + ".",
+                        "Unknown pricing variable; variables: " + String.join(", ", declared.keySet()) + "."));
+            }
+        }
+        for (PricingVariable variable : compiled.model().variables()) {
+            String at = "/inputs/" + variable.code();
+            JsonNode input = request.inputs().get(variable.code());
+            if (input == null || input.isNull()) {
+                violations.add(violation(at, "REQUIRED", "Valeur obligatoire.", "Value required."));
+                continue;
+            }
+            switch (variable.type()) {
+                case NUMBER -> {
+                    if (!input.isNumber()) {
+                        violations.add(violation(at, "INVALID_TYPE", "Nombre JSON attendu.", "JSON number expected."));
+                        continue;
+                    }
+                    BigDecimal number = input.decimalValue();
+                    if ((variable.minimum() != null && number.compareTo(variable.minimum()) < 0)
+                            || (variable.maximum() != null && number.compareTo(variable.maximum()) > 0)) {
+                        String bounds = bounds(variable);
+                        violations.add(violation(at, "OUT_OF_RANGE",
+                                "Valeur hors des bornes " + bounds + ".", "Value outside the bounds " + bounds + "."));
+                        continue;
+                    }
+                    values.put(variable.code(), input.doubleValue());
+                }
+                case TEXT -> {
+                    if (!input.isString()) {
+                        violations.add(violation(at, "INVALID_TYPE", "Texte attendu.", "String expected."));
+                        continue;
+                    }
+                    if (!variable.values().isEmpty() && !variable.values().contains(input.asString())) {
+                        String allowed = String.join(", ", variable.values());
+                        violations.add(violation(at, "UNKNOWN_VALUE",
+                                "Valeur inconnue ; valeurs admises : " + allowed + ".",
+                                "Unknown value; allowed values: " + allowed + "."));
+                        continue;
+                    }
+                    values.put(variable.code(), input.asString());
+                }
+                case BOOLEAN -> {
+                    if (!input.isBoolean()) {
+                        violations.add(violation(at, "INVALID_TYPE", "true ou false attendu.", "true or false expected."));
+                        continue;
+                    }
+                    values.put(variable.code(), input.booleanValue());
+                }
+            }
+        }
+        return values;
+    }
+
+    private static String bounds(PricingVariable variable) {
+        String minimum = variable.minimum() == null ? "" : variable.minimum().toPlainString();
+        String maximum = variable.maximum() == null ? "" : variable.maximum().toPlainString();
+        return "[" + minimum + " ; " + maximum + "]";
+    }
+
+    private static CoveragePremium coverage(
+            CompiledPricing compiled, String coverage, Map<String, Object> inputs, CurrencyCode currency) {
+        Map<String, Object> values = new HashMap<>(inputs);
+        List<TraceStep> trace = new ArrayList<>();
+        for (CompiledStep step : compiled.steps().get(coverage)) {
+            switch (step) {
+                case CompiledStep.Table table -> {
+                    CompiledTable.Lookup lookup = table.table().lookup(values);
+                    double value = finite(lookup.result(), step);
+                    values.put(table.into(), value);
+                    trace.add(new TraceStep(step.index(), StepType.TABLE, table.table().code(), table.into(),
+                            shown(value), lookup.rows(), List.of()));
+                }
+                case CompiledStep.Formula formula -> {
+                    double value = finite(PricingCompiler.number(formula.program(), values, step.pointer()), step);
+                    values.put(formula.into(), value);
+                    trace.add(new TraceStep(step.index(), StepType.FORMULA, null, formula.into(), shown(value),
+                            List.of(), List.of()));
+                }
+                case CompiledStep.Coefficients coefficients -> {
+                    double premium = (double) values.get(PricingCompiler.PREMIUM);
+                    List<String> applied = new ArrayList<>();
+                    for (CompiledStep.CompiledFactor factor : coefficients.factors()) {
+                        if (PricingCompiler.condition(factor.condition(), values, factor.pointer())) {
+                            premium *= factor.factor();
+                            applied.add(factor.code());
+                        }
+                    }
+                    premium = finite(premium, step);
+                    values.put(PricingCompiler.PREMIUM, premium);
+                    trace.add(new TraceStep(step.index(), StepType.COEFFICIENTS, null, PricingCompiler.PREMIUM,
+                            shown(premium), List.of(), applied));
+                }
+                case CompiledStep.Floor floor -> {
+                    double premium = Math.max((double) values.get(PricingCompiler.PREMIUM), floor.minimum());
+                    values.put(PricingCompiler.PREMIUM, premium);
+                    trace.add(new TraceStep(step.index(), StepType.FLOOR, null, PricingCompiler.PREMIUM,
+                            shown(premium), List.of(), List.of()));
+                }
+            }
+        }
+        double premium = (double) values.get(PricingCompiler.PREMIUM);
+        if (premium < 0) {
+            throw new PricingFailure(coveragePointer(compiled, coverage), LocalizedMessage.of(
+                    "La prime de " + coverage + " est négative (" + CompiledTable.display(premium) + ").",
+                    "The premium of " + coverage + " is negative (" + CompiledTable.display(premium) + ")."));
+        }
+        return new CoveragePremium(
+                coverage, BigDecimal.valueOf(premium).setScale(currency.decimals(), RoundingMode.HALF_UP), trace);
+    }
+
+    private static String coveragePointer(CompiledPricing compiled, String coverage) {
+        List<CoveragePricing> coverages = compiled.model().coverages();
+        for (int i = 0; i < coverages.size(); i++) {
+            if (coverages.get(i).coverage().equals(coverage)) {
+                return "/pricing/coverages/" + i;
+            }
+        }
+        return "/pricing/coverages";
+    }
+
+    private static double finite(double value, CompiledStep step) {
+        if (!Double.isFinite(value)) {
+            throw new PricingFailure(step.pointer(), LocalizedMessage.of(
+                    "Cette étape donne une valeur non finie (" + value + ") : division par zéro ?",
+                    "This step yields a non-finite value (" + value + "): division by zero?"));
+        }
+        return value;
+    }
+
+    /** Valeur affichée dans la trace : 6 décimales au plus. */
+    private static BigDecimal shown(double value) {
+        BigDecimal shown = BigDecimal.valueOf(value).setScale(6, RoundingMode.HALF_UP).stripTrailingZeros();
+        return shown.scale() < 0 ? shown.setScale(0) : shown;
+    }
+
+    private static FieldViolation violation(String pointer, String code, String fr, String en) {
+        return new FieldViolation(pointer, code, LocalizedMessage.of(fr, en));
+    }
+}

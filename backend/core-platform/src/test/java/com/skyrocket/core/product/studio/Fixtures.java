@@ -24,6 +24,30 @@ public final class Fixtures {
         }
     }
 
+    /** « Auto Particulier Guinée » avec son modèle tarifaire et trois jeux de tests justes et couvrants. */
+    public static ObjectNode autoParticulierWithPricing() {
+        ObjectNode definition = autoParticulier();
+        definition.set("pricing", pricing());
+        return definition;
+    }
+
+    /** Modèle tarifaire d'« Auto Particulier Guinée » seul. */
+    public static ObjectNode pricing() {
+        try (InputStream in = Fixtures.class.getResourceAsStream("/product/studio/auto-particulier-pricing.json")) {
+            return (ObjectNode) JSON.readTree(in);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public static ObjectNode pricingTable(JsonNode definition, int index) {
+        return (ObjectNode) definition.get("pricing").get("tables").get(index);
+    }
+
+    public static ObjectNode pricingStep(JsonNode definition, int coverageIndex, int stepIndex) {
+        return (ObjectNode) definition.get("pricing").get("coverages").get(coverageIndex).get("steps").get(stepIndex);
+    }
+
     public static ObjectNode coverage(JsonNode definition, int index) {
         return (ObjectNode) definition.get("coverages").get(index);
     }

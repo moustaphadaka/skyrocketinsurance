@@ -31,6 +31,19 @@ export type CreateVersionRequest = studio['schemas']['CreateVersionRequest'];
 export type ChecksReport = studio['schemas']['ChecksReport'];
 export type CheckResult = ChecksReport['checks'][number];
 export type HistoryPage = studio['schemas']['HistoryPage'];
+export type PricingModel = studio['schemas']['PricingModel'];
+export type PricingVariable = studio['schemas']['PricingVariable'];
+export type DecisionTable = studio['schemas']['DecisionTable'];
+export type CoveragePricing = studio['schemas']['CoveragePricing'];
+export type PricingStep = studio['schemas']['PricingStep'];
+export type PricingTest = studio['schemas']['PricingTest'];
+export type TestResults = studio['schemas']['TestResults'];
+export type TestOutcome = TestResults['outcomes'][number];
+export type PricingFinding = studio['schemas']['PricingFinding'];
+export type SimulationRequest = studio['schemas']['SimulationRequest'];
+export type SimulationResult = studio['schemas']['SimulationResult'];
+export type CoveragePremium = SimulationResult['coverages'][number];
+export type TraceStep = CoveragePremium['trace'][number];
 export type HistoryEntry = HistoryPage['items'][number];
 
 /** Version de l'atelier et son ETag, à renvoyer en If-Match pour la modifier. */

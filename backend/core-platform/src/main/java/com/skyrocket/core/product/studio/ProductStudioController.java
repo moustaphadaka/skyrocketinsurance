@@ -140,6 +140,26 @@ class ProductStudioController {
         return localized(language, new ChecksReport(snapshot.checksPassed(), checks));
     }
 
+    @GetMapping(path = StudioLinks.VERSION + "/test-results", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<TestResults> getProductVersionTestResults(
+            @PathVariable String code, @PathVariable String version, HttpServletRequest request) {
+        String language = Languages.resolve(request);
+        return localized(language, TestResults.of(studio.pricing(Actor.current(), code, version), language));
+    }
+
+    @PostMapping(
+            path = StudioLinks.VERSION + "/simulations",
+            consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<SimulationResult> simulateProductVersionPremium(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody JsonNode body,
+            HttpServletRequest request) {
+        String language = Languages.resolve(request);
+        return localized(language, SimulationResult.of(studio.simulate(Actor.current(), code, version, body)));
+    }
+
     @GetMapping(path = StudioLinks.VERSION + "/allowed-actions", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<AllowedActions> getProductVersionAllowedActions(
             @PathVariable String code, @PathVariable String version, HttpServletRequest request) {
@@ -310,6 +330,8 @@ class ProductStudioController {
         Map<String, Link> links = new LinkedHashMap<>();
         links.put("self", new Link(self));
         links.put("checks", new Link(self + "/checks"));
+        links.put("testResults", new Link(self + "/test-results"));
+        links.put("simulations", new Link(self + "/simulations"));
         links.put("allowedActions", new Link(self + "/allowed-actions"));
         links.put("history", new Link(self + "/history"));
         links.put("product-versions", new Link(StudioLinks.productVersions(row.code())));

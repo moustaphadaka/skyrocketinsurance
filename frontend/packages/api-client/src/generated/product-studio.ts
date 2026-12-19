@@ -113,7 +113,7 @@ export interface paths {
         };
         /**
          * Lire les contrôles automatiques d'une version
-         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition. Une version ne se soumet que si tous les contrôles réussissent.
+         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Chaque constat désigne le champ en cause par un pointeur JSON dans la définition. Une version ne se soumet que si tous les contrôles réussissent.
          */
         get: operations["getProductVersionChecks"];
         put?: never;
@@ -158,6 +158,46 @@ export interface paths {
         get: operations["listProductVersionHistory"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/product-studio/products/{code}/versions/{version}/test-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire les résultats des jeux de tests d'une version
+         * @description Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque test, les primes attendues et obtenues par garantie et au total, et les écarts au-delà de la tolérance ; puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+         */
+        get: operations["getProductVersionTestResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/product-studio/products/{code}/versions/{version}/simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simuler la prime d'une version
+         * @description Calcule la prime nette (hors frais et taxes) d'une formule, de ses options et des valeurs de chaque variable tarifaire, avec la trace de chaque étape (table et lignes retenues, facteurs appliqués, valeur obtenue). Rien n'est enregistré ni journalisé. 400 VALIDATION_FAILED si la demande est fausse (un pointeur /inputs/<variable> par erreur) ; 422 PRICING_FAILED si le modèle ne compile pas (constats du contrôle PRICING) ou si le calcul est impossible (pointeur de l'étape en cause). Ouvert aux quatre rôles de l'atelier, quel que soit le statut de la version.
+         */
+        post: operations["simulateProductVersionPremium"];
         delete?: never;
         options?: never;
         head?: never;
@@ -441,12 +481,84 @@ export interface components {
                 inclusion: "INCLUDED" | "OPTIONAL";
             }[];
         };
-        /** @description Définition d'une version (§4.2) : nom, description, garanties (100 au plus) et formules (20 au plus). Tout champ inconnu est refusé. */
+        /** @description Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus) et modèle tarifaire (§4.3, facultatif à l'enregistrement). Tout champ inconnu est refusé. */
         ProductDefinition: {
             name: components["schemas"]["LocalizedText"];
             description?: components["schemas"]["LocalizedText"];
             coverages: components["schemas"]["Coverage"][];
             plans: components["schemas"]["Plan"][];
+            pricing?: components["schemas"]["PricingModel"];
+        };
+        /** @description Nombre décimal signé en chaîne, six décimales au plus. */
+        SignedDecimal: string;
+        /** @description Nom utilisable dans une expression CEL (minuscule initiale, lettres et chiffres). */
+        PricingIdentifier: string;
+        PricingCode: string;
+        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, FLOOR) et jeux de tests. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
+        PricingModel: {
+            variables?: components["schemas"]["PricingVariable"][];
+            tables?: components["schemas"]["DecisionTable"][];
+            coverages?: components["schemas"]["CoveragePricing"][];
+            tests?: components["schemas"]["PricingTest"][];
+        };
+        /** @description Variable de tarification, saisie à chaque simulation : nombre (bornes facultatives), texte (liste de valeurs facultative, sans virgule) ou booléen. */
+        PricingVariable: {
+            code: components["schemas"]["PricingIdentifier"];
+            label: components["schemas"]["LocalizedText"];
+            /** @enum {string} */
+            type: "NUMBER" | "TEXT" | "BOOLEAN";
+            values?: string[];
+            minimum?: components["schemas"]["SignedDecimal"];
+            maximum?: components["schemas"]["SignedDecimal"];
+        };
+        /** @description Table de décision : une colonne par variable d'entrée, une condition par cellule (« - », valeur, liste « a, b », comparaison « >= 8 », intervalle « [1..8[ »). UNIQUE exige une seule ligne applicable, FIRST prend la première, SUM additionne les lignes applicables ; à défaut de ligne, la valeur par défaut. */
+        DecisionTable: {
+            code: components["schemas"]["PricingCode"];
+            label?: components["schemas"]["LocalizedText"];
+            /** @enum {string} */
+            hitPolicy: "UNIQUE" | "FIRST" | "SUM";
+            inputs?: components["schemas"]["PricingIdentifier"][];
+            rows?: {
+                when: string[];
+                result: components["schemas"]["SignedDecimal"];
+            }[];
+            default?: components["schemas"]["SignedDecimal"];
+        };
+        /** @description Composant tarifaire d'une garantie, étapes exécutées dans l'ordre jusqu'à la prime (premium). */
+        CoveragePricing: {
+            coverage: components["schemas"]["PricingCode"];
+            steps: components["schemas"]["PricingStep"][];
+        };
+        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime). */
+        PricingStep: {
+            /** @enum {string} */
+            type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
+            table?: components["schemas"]["PricingCode"];
+            into?: components["schemas"]["PricingIdentifier"];
+            expression?: string;
+            factors?: {
+                code: components["schemas"]["PricingCode"];
+                when: string;
+                factor: components["schemas"]["SignedDecimal"];
+            }[];
+            minimum?: components["schemas"]["SignedDecimal"];
+        };
+        /** @description Jeu de test : formule, options, valeur de chaque variable et primes attendues par garantie et au total, à la tolérance près (0 par défaut). */
+        PricingTest: {
+            code: components["schemas"]["PricingCode"];
+            label?: components["schemas"]["LocalizedText"];
+            plan: components["schemas"]["PricingCode"];
+            options?: components["schemas"]["PricingCode"][];
+            inputs?: {
+                [key: string]: number | string | boolean;
+            };
+            expected: {
+                coverages?: {
+                    [key: string]: components["schemas"]["SignedDecimal"];
+                };
+                total: components["schemas"]["SignedDecimal"];
+            };
+            tolerance?: components["schemas"]["SignedDecimal"];
         };
         /** @description Action HAL-FORMS que l'appelant peut entreprendre maintenant : méthode, cible et champs du corps. */
         HalFormsTemplate: {
@@ -505,6 +617,8 @@ export interface components {
             _links: {
                 self: components["schemas"]["Link"];
                 checks: components["schemas"]["Link"];
+                testResults: components["schemas"]["Link"];
+                simulations: components["schemas"]["Link"];
                 allowedActions: components["schemas"]["Link"];
                 history: components["schemas"]["Link"];
                 "product-versions": components["schemas"]["Link"];
@@ -580,7 +694,7 @@ export interface components {
             passed: boolean;
             checks: {
                 /** @enum {string} */
-                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS";
+                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "PRICING" | "TESTS";
                 /** @enum {string} */
                 status: "PASSED" | "FAILED";
                 findings: {
@@ -589,6 +703,68 @@ export interface components {
                     message: string;
                 }[];
             }[];
+        };
+        PricingFinding: {
+            /** @description Pointeur JSON (RFC 6901) dans la définition. */
+            pointer: string;
+            message: string;
+        };
+        PremiumAmounts: {
+            /** @description Prime de chaque garantie tarifée, en chaîne décimale. */
+            coverages: {
+                [key: string]: string;
+            };
+            total: string;
+        };
+        TestResults: {
+            /** @enum {string} */
+            status: "PASSED" | "FAILED" | "NOT_RUNNABLE";
+            /** @description Un résultat par jeu de test, dans l'ordre du modèle. */
+            outcomes: {
+                code: string;
+                label?: string;
+                passed: boolean;
+                expected: components["schemas"]["PremiumAmounts"];
+                actual?: components["schemas"]["PremiumAmounts"];
+                findings: components["schemas"]["PricingFinding"][];
+            }[];
+            /** @description Constats qui ne tiennent à aucun test : ceux du contrôle PRICING quand le statut est NOT_RUNNABLE, l'absence de jeu de test sinon. */
+            findings: components["schemas"]["PricingFinding"][];
+            /** @description Lignes de table et facteurs qu'aucun test n'atteint. */
+            uncovered: components["schemas"]["PricingFinding"][];
+        };
+        SimulationRequest: {
+            /** @description Code de la formule. */
+            plan: string;
+            /** @description Garanties optionnelles de la formule à ajouter. */
+            options?: string[];
+            /** @description Valeur de chaque variable tarifaire, toutes requises : nombre JSON (NUMBER), texte (TEXT) ou booléen (BOOLEAN). */
+            inputs?: {
+                [key: string]: number | string | boolean;
+            };
+        };
+        SimulationResult: {
+            currency: components["schemas"]["Currency"];
+            plan: string;
+            coverages: {
+                coverage: string;
+                premium: components["schemas"]["Money"];
+                trace: {
+                    index: number;
+                    /** @enum {string} */
+                    type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
+                    table?: string;
+                    /** @description Nom qui reçoit la valeur (premium pour COEFFICIENTS et FLOOR). */
+                    into: string;
+                    /** @description Valeur obtenue, six décimales au plus. */
+                    value: string;
+                    /** @description Lignes retenues de la table (indices à partir de 0). */
+                    rows: number[];
+                    /** @description Facteurs appliqués. */
+                    factors: string[];
+                }[];
+            }[];
+            total: components["schemas"]["Money"];
         };
         AllowedActions: {
             actions: {
@@ -840,6 +1016,35 @@ export interface components {
                  *           "href": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/checks"
                  *         }
                  *       ],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Tarification impossible (PRICING_FAILED) : modèle qui ne compile pas (un champ en cause par constat du contrôle PRICING, et la piste getProductVersionChecks) ou calcul impossible (pointeur de l'étape, par exemple une division par zéro ou une prime négative) ; ou clé d'idempotence déjà employée pour une requête différente (IDEMPOTENCY_KEY_REUSED). */
+        StudioPricingFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/pricing-failed",
+                 *       "title": "Tarification impossible",
+                 *       "status": 422,
+                 *       "detail": "Cette étape donne une valeur non finie (Infinity) : division par zéro ?",
+                 *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/simulations",
+                 *       "code": "PRICING_FAILED",
+                 *       "retryable": false,
+                 *       "errors": [
+                 *         {
+                 *           "pointer": "/pricing/coverages/0/steps/1",
+                 *           "code": "CALCULATION",
+                 *           "message": "Cette étape donne une valeur non finie (Infinity) : division par zéro ?"
+                 *         }
+                 *       ],
+                 *       "remediation": [],
                  *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
                  *     }
                  */
@@ -1417,6 +1622,16 @@ export interface operations {
                      *           "code": "TRANSLATIONS",
                      *           "status": "PASSED",
                      *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "PRICING",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "TESTS",
+                     *           "status": "PASSED",
+                     *           "findings": []
                      *         }
                      *       ]
                      *     }
@@ -1569,6 +1784,226 @@ export interface operations {
             401: components["responses"]["StudioUnauthorized"];
             403: components["responses"]["StudioForbidden"];
             404: components["responses"]["StudioNotFound"];
+        };
+    };
+    getProductVersionTestResults: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Résultats des jeux de tests. */
+            200: {
+                headers: {
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "FAILED",
+                     *       "outcomes": [
+                     *         {
+                     *           "code": "TIERS_CONAKRY",
+                     *           "label": "Tiers, essence, Conakry",
+                     *           "passed": false,
+                     *           "expected": {
+                     *             "coverages": {
+                     *               "RC": "125000",
+                     *               "DEFENSE_RECOURS": "15000"
+                     *             },
+                     *             "total": "140000"
+                     *           },
+                     *           "actual": {
+                     *             "coverages": {
+                     *               "RC": "120000",
+                     *               "DEFENSE_RECOURS": "15000"
+                     *             },
+                     *             "total": "135000"
+                     *           },
+                     *           "findings": [
+                     *             {
+                     *               "pointer": "/pricing/tests/0",
+                     *               "message": "Test TIERS_CONAKRY : RC attendue 125000, obtenue 120000 (écart 5000, tolérance 0)."
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "findings": [],
+                     *       "uncovered": [
+                     *         {
+                     *           "pointer": "/pricing/tables/0/rows/2",
+                     *           "message": "Table RC_BASE, ligne 3 : aucun test ne l'atteint."
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TestResults"];
+                };
+            };
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
+        };
+    };
+    simulateProductVersionPremium: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "plan": "TIERS",
+                 *       "options": [],
+                 *       "inputs": {
+                 *         "puissanceFiscale": 7,
+                 *         "energie": "ESSENCE",
+                 *         "zone": "CONAKRY",
+                 *         "valeurVenale": 5000000,
+                 *         "antivol": false
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["SimulationRequest"];
+            };
+        };
+        responses: {
+            /** @description Primes par garantie, total et trace du calcul. */
+            200: {
+                headers: {
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "currency": "GNF",
+                     *       "plan": "TIERS",
+                     *       "coverages": [
+                     *         {
+                     *           "coverage": "RC",
+                     *           "premium": {
+                     *             "amount": "120000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "trace": [
+                     *             {
+                     *               "index": 0,
+                     *               "type": "TABLE",
+                     *               "table": "RC_BASE",
+                     *               "into": "base",
+                     *               "value": "100000",
+                     *               "rows": [
+                     *                 0
+                     *               ],
+                     *               "factors": []
+                     *             },
+                     *             {
+                     *               "index": 1,
+                     *               "type": "FORMULA",
+                     *               "into": "premium",
+                     *               "value": "100000",
+                     *               "rows": [],
+                     *               "factors": []
+                     *             },
+                     *             {
+                     *               "index": 2,
+                     *               "type": "COEFFICIENTS",
+                     *               "into": "premium",
+                     *               "value": "120000",
+                     *               "rows": [],
+                     *               "factors": [
+                     *                 "ZONE_CONAKRY"
+                     *               ]
+                     *             },
+                     *             {
+                     *               "index": 3,
+                     *               "type": "FLOOR",
+                     *               "into": "premium",
+                     *               "value": "120000",
+                     *               "rows": [],
+                     *               "factors": []
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "coverage": "DEFENSE_RECOURS",
+                     *           "premium": {
+                     *             "amount": "15000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "trace": [
+                     *             {
+                     *               "index": 0,
+                     *               "type": "FORMULA",
+                     *               "into": "premium",
+                     *               "value": "15000",
+                     *               "rows": [],
+                     *               "factors": []
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "total": {
+                     *         "amount": "135000",
+                     *         "currency": "GNF"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SimulationResult"];
+                };
+            };
+            400: components["responses"]["StudioBadRequest"];
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
+            422: components["responses"]["StudioPricingFailed"];
         };
     };
     submitProductVersion: {

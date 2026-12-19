@@ -34,6 +34,8 @@ class ErrorCodeTest {
         assertThat(ErrorCode.PRODUCT_CHECKS_FAILED.status()).isEqualTo(422);
         assertThat(ErrorCode.SEPARATION_OF_DUTIES.status()).isEqualTo(403);
         assertThat(ErrorCode.APPROVAL_FINGERPRINT_MISMATCH.status()).isEqualTo(409);
+        assertThat(ErrorCode.PRICING_FAILED.status()).isEqualTo(422);
+        assertThat(ErrorCode.PRICING_FAILED.slug()).isEqualTo("pricing-failed");
         assertThat(ErrorCode.PRECONDITION_FAILED.retryable()).isFalse();
     }
 

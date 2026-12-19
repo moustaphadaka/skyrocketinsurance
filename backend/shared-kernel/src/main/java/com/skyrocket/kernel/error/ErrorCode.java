@@ -27,6 +27,7 @@ public enum ErrorCode {
     OPEN_VERSION_EXISTS(409, false, "Une version est déjà en cours", "A version is already open"),
     PRODUCT_CHECKS_FAILED(422, false, "Contrôles du produit non satisfaits", "Product checks not satisfied"),
     SEPARATION_OF_DUTIES(403, false, "Séparation des tâches", "Separation of duties"),
+    PRICING_FAILED(422, false, "Tarification impossible", "Pricing failed"),
     APPROVAL_FINGERPRINT_MISMATCH(
             409, false, "Définition modifiée depuis le visa", "Definition changed since approval"),
     INTERNAL_ERROR(500, true, "Erreur interne", "Internal error");
