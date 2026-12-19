@@ -40,3 +40,33 @@ export function formatDate(isoDate: string, locale: Locale): string {
 export function versionRoute(code: string, number: string): string {
   return `/atelier/${encodeURIComponent(code)}/${encodeURIComponent(number)}`;
 }
+
+/** Différence a − b de deux chaînes décimales, sans arrondi binaire (« 120000 » − « 125000 » : « -5000 »). */
+export function decimalDifference(a: string, b: string): string {
+  const scale = Math.max(decimals(a), decimals(b));
+  const difference = scaled(a, scale) - scaled(b, scale);
+  const digits = (difference < 0n ? -difference : difference).toString().padStart(scale + 1, '0');
+  const magnitude = scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  return difference < 0n ? `-${magnitude}` : magnitude;
+}
+
+function decimals(value: string): number {
+  const point = value.indexOf('.');
+  return point < 0 ? 0 : value.length - point - 1;
+}
+
+function scaled(value: string, scale: number): bigint {
+  const [whole = '0', fraction = ''] = value.replace('-', '').split('.');
+  const magnitude = BigInt(whole + fraction.padEnd(scale, '0'));
+  return value.startsWith('-') ? -magnitude : magnitude;
+}
+
+/** Nom d'une garantie de la définition dans la langue demandée, à défaut son code. */
+export function coverageName(
+  coverages: readonly { code: string; name: LocalizedText }[],
+  code: string,
+  locale: Locale,
+): string {
+  const coverage = coverages.find((candidate) => candidate.code === code);
+  return coverage ? localized(coverage.name, locale) : code;
+}

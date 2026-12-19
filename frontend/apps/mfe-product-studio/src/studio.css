@@ -175,3 +175,29 @@
   font-size: var(--sr-font-size-sm);
   color: var(--sr-color-text-muted);
 }
+
+.studio-table caption {
+  caption-side: top;
+  text-align: left;
+  font-weight: 600;
+  padding: var(--sr-space-2) 0;
+}
+.studio-table code {
+  font-size: var(--sr-font-size-sm);
+}
+.studio-test {
+  margin-bottom: var(--sr-space-4);
+}
+.studio-findings {
+  margin: 0 0 var(--sr-space-4);
+  padding-left: var(--sr-space-4);
+}
+.studio-findings code {
+  color: var(--sr-color-text-muted);
+  font-size: var(--sr-font-size-sm);
+}
+.studio-table details ol {
+  margin: var(--sr-space-2) 0 0;
+  padding-left: var(--sr-space-4);
+  font-size: var(--sr-font-size-sm);
+}

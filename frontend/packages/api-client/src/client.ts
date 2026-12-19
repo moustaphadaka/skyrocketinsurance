@@ -11,8 +11,11 @@ import type {
   HistoryPage,
   PageRequest,
   ProductDefinition,
+  SimulationRequest,
+  SimulationResult,
   StudioVersion,
   StudioVersionPage,
+  TestResults,
   VersionWithEtag,
 } from './types';
 
@@ -35,6 +38,15 @@ export interface ApiClient {
   listProductVersions(page?: PageRequest & { status?: string[]; product?: string }): Promise<StudioVersionPage>;
   getProductVersion(code: string, version: string): Promise<VersionWithEtag>;
   getProductVersionChecks(code: string, version: string): Promise<ChecksReport>;
+  /** Jeux de tests du modèle tarifaire joués sur la définition courante. */
+  getProductVersionTestResults(code: string, version: string): Promise<TestResults>;
+  /** Prime nette d'une formule ; une clé d'idempotence par calcul. */
+  simulateProductVersionPremium(
+    code: string,
+    version: string,
+    request: SimulationRequest,
+    options: { idempotencyKey: string },
+  ): Promise<SimulationResult>;
   listProductVersionHistory(code: string, version: string, page?: PageRequest): Promise<HistoryPage>;
   updateProductDefinition(
     code: string,
@@ -133,6 +145,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }),
     getProductVersion: async (code, version) => versionOf(await send(versionPath(code, version), {})),
     getProductVersionChecks: (code, version) => get<ChecksReport>(`${versionPath(code, version)}/checks`),
+    getProductVersionTestResults: (code, version) => get<TestResults>(`${versionPath(code, version)}/test-results`),
+    simulateProductVersionPremium: async (code, version, request, { idempotencyKey }) =>
+      (await (
+        await send(`${versionPath(code, version)}/simulations`, {
+          method: 'POST',
+          body: request,
+          headers: { 'Idempotency-Key': idempotencyKey },
+        })
+      ).json()) as SimulationResult,
     listProductVersionHistory: (code, version, page = {}) =>
       get<HistoryPage>(`${versionPath(code, version)}/history`, { cursor: page.cursor, limit: page.limit }),
     updateProductDefinition: async (code, version, definition, etag) =>

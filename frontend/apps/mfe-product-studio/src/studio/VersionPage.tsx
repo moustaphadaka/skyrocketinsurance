@@ -14,9 +14,12 @@ import { DefinitionView } from './DefinitionView';
 import { HistoryPanel } from './HistoryPanel';
 import { formatDate, formatInstant, localized, STATUS_TONE } from './labels';
 import { NewVersionDialog } from './NewVersionDialog';
+import { PricingView } from './PricingView';
 import { QueryError } from './QueryError';
+import { SimulatorPanel } from './SimulatorPanel';
+import { TestResultsPanel } from './TestResultsPanel';
 
-const TABS = ['definition', 'checks', 'history'] as const;
+const TABS = ['definition', 'pricing', 'tests', 'simulator', 'checks', 'history'] as const;
 type Tab = (typeof TABS)[number];
 
 function Approvals({ version, locale }: { version: StudioVersion; locale: Locale }) {
@@ -49,7 +52,7 @@ function Approvals({ version, locale }: { version: StudioVersion; locale: Locale
 
 /**
  * Page d'une version : en-tête, actions proposées par le serveur (gabarits HAL-FORMS) et onglets
- * Définition, Contrôles et Historique.
+ * Définition, Tarification, Tests, Simulateur, Contrôles et Historique.
  */
 export function VersionPage({ locale }: { locale: Locale }) {
   const { t } = useTranslation();
@@ -80,6 +83,7 @@ export function VersionPage({ locale }: { locale: Locale }) {
   function changed(result: VersionWithEtag) {
     queryClient.setQueryData(versionKey, result);
     void queryClient.invalidateQueries({ queryKey: ['studio', 'checks', code, number] });
+    void queryClient.invalidateQueries({ queryKey: ['studio', 'test-results', code, number] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'history', code, number] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'versions'] });
   }
@@ -165,6 +169,19 @@ export function VersionPage({ locale }: { locale: Locale }) {
             ) : null}
             <DefinitionView definition={version.definition} locale={locale} />
           </>
+        ) : null}
+        {tab === 'pricing' ? <PricingView definition={version.definition} locale={locale} /> : null}
+        {tab === 'tests' ? (
+          <TestResultsPanel code={code} number={number} currency={version.currency} locale={locale} />
+        ) : null}
+        {tab === 'simulator' ? (
+          <SimulatorPanel
+            key={etag}
+            code={code}
+            number={number}
+            definition={version.definition}
+            locale={locale}
+          />
         ) : null}
         {tab === 'checks' ? <ChecksPanel code={code} number={number} locale={locale} /> : null}
         {tab === 'history' ? <HistoryPanel code={code} number={number} locale={locale} /> : null}

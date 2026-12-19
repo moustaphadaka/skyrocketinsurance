@@ -1,7 +1,14 @@
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { ApiProblemError, createApiClient, type CatalogProductPage, type Problem } from './index';
+import {
+  ApiProblemError,
+  createApiClient,
+  type CatalogProductPage,
+  type Problem,
+  type SimulationResult,
+  type TestResults,
+} from './index';
 import { studioVersion } from './testing';
 
 const BASE = 'http://api.test';
@@ -160,5 +167,48 @@ describe('createApiClient', () => {
 
     expect(url?.searchParams.getAll('status')).toEqual(['DRAFT', 'SUBMITTED']);
     expect(url?.searchParams.get('limit')).toBe('20');
+  });
+
+  it('simule une prime avec une clé d’idempotence et le corps de la demande', async () => {
+    let request: Request | undefined;
+    let body: unknown;
+    const result: SimulationResult = {
+      currency: 'GNF',
+      plan: 'TIERS',
+      coverages: [{ coverage: 'RC', premium: { amount: '120000', currency: 'GNF' }, trace: [] }],
+      total: { amount: '120000', currency: 'GNF' },
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1/simulations`, async (info) => {
+        request = info.request;
+        body = await info.request.json();
+        return HttpResponse.json(result);
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    const simulated = await client.simulateProductVersionPremium(
+      'AUTO-PART-GN',
+      '0.1',
+      { plan: 'TIERS', options: [], inputs: { puissanceFiscale: 7, antivol: false } },
+      { idempotencyKey: 'cle-1' },
+    );
+
+    expect(simulated.total.amount).toBe('120000');
+    expect(request?.headers.get('idempotency-key')).toBe('cle-1');
+    expect(request?.headers.get('content-type')).toBe('application/json');
+    expect(body).toEqual({ plan: 'TIERS', options: [], inputs: { puissanceFiscale: 7, antivol: false } });
+  });
+
+  it('lit les résultats des jeux de tests', async () => {
+    const results: TestResults = { status: 'PASSED', outcomes: [], findings: [], uncovered: [] };
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1/test-results`, () =>
+        HttpResponse.json(results),
+      ),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    expect((await client.getProductVersionTestResults('AUTO-PART-GN', '0.1')).status).toBe('PASSED');
   });
 });

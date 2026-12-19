@@ -1,0 +1,142 @@
+import type { Currency, PricingFinding, TestOutcome } from '@skyrocket/api-client';
+import { MoneyText, StatusBadge } from '@skyrocket/design-system';
+import type { Locale } from '@skyrocket/i18n';
+import { useTranslation } from '@skyrocket/i18n/react';
+import { useQuery } from '@tanstack/react-query';
+import { useApi } from '../api';
+import { decimalDifference } from './labels';
+import { QueryError } from './QueryError';
+
+function Findings({ findings }: { findings: PricingFinding[] }) {
+  if (findings.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="studio-findings">
+      {findings.map((finding) => (
+        <li key={`${finding.pointer} ${finding.message}`}>
+          {finding.message} <code>{finding.pointer}</code>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Amount({ amount, currency, locale }: { amount: string | undefined; currency: Currency; locale: Locale }) {
+  return amount === undefined ? <>—</> : <MoneyText money={{ amount, currency }} locale={locale} />;
+}
+
+function OutcomeTable({ outcome, currency, locale }: { outcome: TestOutcome; currency: Currency; locale: Locale }) {
+  const { t } = useTranslation();
+  const title = outcome.label ? `${outcome.code} — ${outcome.label}` : outcome.code;
+  const coverages = [
+    ...new Set([...Object.keys(outcome.expected.coverages), ...Object.keys(outcome.actual?.coverages ?? {})]),
+  ];
+  const rows: [string, string | undefined, string | undefined][] = [
+    ...coverages.map(
+      (coverage): [string, string | undefined, string | undefined] => [
+        coverage,
+        outcome.expected.coverages[coverage],
+        outcome.actual?.coverages[coverage],
+      ],
+    ),
+    [t('studio.tests.total'), outcome.expected.total, outcome.actual?.total],
+  ];
+  return (
+    <section className="studio-test">
+      <h4>
+        {title}{' '}
+        <StatusBadge tone={outcome.passed ? 'success' : 'danger'}>
+          {t(`studio.tests.result.${outcome.passed ? 'PASSED' : 'FAILED'}`)}
+        </StatusBadge>
+      </h4>
+      <table className="studio-table" aria-label={title}>
+        <thead>
+          <tr>
+            <th scope="col">{t('studio.tests.columns.coverage')}</th>
+            <th scope="col">{t('studio.tests.columns.expected')}</th>
+            <th scope="col">{t('studio.tests.columns.actual')}</th>
+            <th scope="col">{t('studio.tests.columns.gap')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([name, expected, actual]) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              <td>
+                <Amount amount={expected} currency={currency} locale={locale} />
+              </td>
+              <td>
+                <Amount amount={actual} currency={currency} locale={locale} />
+              </td>
+              <td>
+                <Amount
+                  amount={expected !== undefined && actual !== undefined ? decimalDifference(actual, expected) : undefined}
+                  currency={currency}
+                  locale={locale}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Findings findings={outcome.findings} />
+    </section>
+  );
+}
+
+/** Jeux de tests du modèle tarifaire : bilan, attendu et obtenu par garantie, éléments non couverts. */
+export function TestResultsPanel({
+  code,
+  number,
+  currency,
+  locale,
+}: {
+  code: string;
+  number: string;
+  currency: Currency;
+  locale: Locale;
+}) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const results = useQuery({
+    queryKey: ['studio', 'test-results', code, number, locale],
+    queryFn: () => api.getProductVersionTestResults(code, number),
+  });
+
+  if (results.isPending) {
+    return <p role="status">{t('common.loading')}</p>;
+  }
+  if (results.isError) {
+    return <QueryError error={results.error} onRetry={() => void results.refetch()} />;
+  }
+  const report = results.data;
+  if (report.status === 'NOT_RUNNABLE') {
+    return (
+      <>
+        <p>{t('studio.tests.notRunnable')}</p>
+        <Findings findings={report.findings} />
+      </>
+    );
+  }
+  const passed = report.outcomes.filter((outcome) => outcome.passed).length;
+  return (
+    <>
+      <p>
+        {report.outcomes.length === 0
+          ? t('studio.tests.none')
+          : t('studio.tests.summary', { count: passed, total: report.outcomes.length })}
+      </p>
+      <Findings findings={report.findings} />
+      {report.outcomes.map((outcome) => (
+        <OutcomeTable key={outcome.code} outcome={outcome} currency={currency} locale={locale} />
+      ))}
+      {report.uncovered.length > 0 ? (
+        <>
+          <h4>{t('studio.tests.uncovered')}</h4>
+          <Findings findings={report.uncovered} />
+        </>
+      ) : null}
+    </>
+  );
+}
