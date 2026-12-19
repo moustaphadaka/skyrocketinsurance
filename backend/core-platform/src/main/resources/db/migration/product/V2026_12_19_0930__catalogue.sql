@@ -29,6 +29,9 @@ create table product.product_version (
     created_at       timestamptz not null default now(),
     version          bigint      not null default 0,
     unique (product_id, number),
+    -- Une version programmée ou publiée a une date de commercialisation ; une version publiée, une date de publication.
+    check (status not in ('SCHEDULED', 'PUBLISHED', 'SUSPENDED', 'RETIRED', 'ARCHIVED') or commercial_start is not null),
+    check (status not in ('PUBLISHED', 'SUSPENDED', 'RETIRED', 'ARCHIVED') or published_at is not null),
     -- La version appartient forcément au même locataire que son produit.
     foreign key (tenant_id, product_id) references product.product (tenant_id, id)
 );

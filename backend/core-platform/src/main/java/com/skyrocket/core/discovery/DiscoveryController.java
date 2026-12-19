@@ -36,7 +36,7 @@ public class DiscoveryController {
     }
 
     @GetMapping(value = "/.well-known/api-catalog", produces = LINKSET_JSON)
-    Map<String, Object> apiCatalog() {
+    Map<String, Object> getApiCatalog() {
         return Map.of(
                 "linkset",
                 List.of(Map.of(
@@ -46,12 +46,12 @@ public class DiscoveryController {
     }
 
     @GetMapping(value = "/llms.txt", produces = MARKDOWN)
-    String llmsTxt() {
+    String getLlmsTxt() {
         return llmsTxt;
     }
 
     @GetMapping(value = "/openapi/{module}.json", produces = OPENAPI_JSON)
-    JsonNode openApiDocument(@PathVariable String module) {
+    JsonNode getOpenApiDocument(@PathVariable String module) {
         return documents
                 .find(module)
                 .orElseThrow(() -> new BusinessException(
