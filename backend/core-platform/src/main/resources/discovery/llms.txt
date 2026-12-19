@@ -6,7 +6,7 @@
 ## Découverte
 
 - [Catalogue des APIs (RFC 9727)]({{baseUrl}}/.well-known/api-catalog)
-- [Contrat OpenAPI agrégé]({{baseUrl}}/openapi/all.json) ; contrats par module : `{{baseUrl}}/openapi/{module}.json` (platform, catalog)
+- [Contrat OpenAPI agrégé]({{baseUrl}}/openapi/all.json) ; contrats par module : `{{baseUrl}}/openapi/{module}.json` (platform, catalog, audit, product-studio)
 - [Où obtenir un jeton (RFC 9728)]({{baseUrl}}/.well-known/oauth-protected-resource)
 - [Glossaire français-anglais]({{baseUrl}}/api/v1/glossary)
 
@@ -15,6 +15,12 @@
 - `GET /api/v1/catalog/products` : produits publiés du locataire de l'appelant (jeton requis), paginés par curseur.
 - `GET /api/v1/catalog/products/{code}/versions/{version}` : une version publiée d'un produit.
 - `GET /api/v1/glossary` : termes métier et leurs libellés (public).
+- `GET /api/v1/audit/verification` : intégrité du journal d'audit chaîné du locataire (rôle TENANT_ADMIN).
+- `GET /api/v1/product-studio/versions` : versions de produit de l'atelier, tous statuts (rôles PRODUCT_DESIGNER, LEGAL_REVIEWER, RISK_CARRIER, TENANT_ADMIN) ; chaque version porte ses actions possibles (`_templates`).
+- `POST /api/v1/product-studio/products`, `POST /api/v1/product-studio/products/{code}/versions` : créer un produit (version 1.0 en brouillon) ou une nouvelle version.
+- `GET|PUT /api/v1/product-studio/products/{code}/versions/{version}[/definition]` : lire une version, remplacer la définition d'un brouillon (`If-Match` obligatoire).
+- `GET …/versions/{version}/checks`, `…/allowed-actions`, `…/history` : contrôles automatiques, pourquoi une action est permise ou non, historique (journal d'audit).
+- `POST …/versions/{version}/submit`, `legal-review/{approve|request-changes|reject}`, `carrier-review/{approve|request-changes}`, `publish`, `suspend`, `reactivate`, `retire` : circuit de validation DT → DJ → assureur porteur → Administration (`If-Match` et `Idempotency-Key` obligatoires). Suivez les `_templates` de la version : une action absente n'est pas permise.
 
 ## Règles à connaître
 
@@ -22,6 +28,7 @@
 - Chaque opération déclare son niveau de risque pour les agents IA (`x-agent-risk` : read, low, high, critical). Les actions `high` et `critical` exigent l'approbation d'un humain habilité ; la publication d'un produit est interdite aux agents IA.
 - Montants : chaîne décimale et devise ISO 4217, par exemple `{ "amount": "1685000", "currency": "GNF" }`. Le franc guinéen n'a pas de décimale.
 - Listes : pagination par curseur (`cursor`, `limit`) ; la réponse donne `items` et `nextCursor`.
+- Écritures : `Idempotency-Key` obligatoire sur tout `POST` (même clé et même requête → même réponse rejouée) ; `If-Match` (valeur de l'en-tête `ETag` lu) obligatoire pour modifier une version.
 - Erreurs : format RFC 9457 (`application/problem+json`) avec un `code` stable (`VALIDATION_FAILED`, `AUTHENTICATION_REQUIRED`, `TENANT_CONTEXT_MISSING`, `RESOURCE_NOT_FOUND`…), les champs en cause (`errors`) et des pistes de résolution (`remediation`).
 - Règle métier clé : un contrat ne prend effet qu'après le paiement de la prime ; aucune attestation n'est délivrée avant.
 

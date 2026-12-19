@@ -1,0 +1,179 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Journal d'audit
+  version: 1.0.0
+  summary: Vérification de l'intégrité du journal d'audit chaîné du locataire.
+  description: >-
+    Toute action métier est journalisée dans un journal en ajout seul : chaque entrée contient l'empreinte
+    de la précédente, si bien qu'une entrée modifiée, insérée ou supprimée est détectable (§8.6 du plan
+    directeur). Ce contrat expose la vérification de la chaîne ; l'historique d'un objet est servi par le
+    module qui le possède.
+  contact:
+    name: Équipe Plateforme — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: audit
+    description: Journal d'audit chaîné.
+paths:
+  /api/v1/audit/verification:
+    get:
+      operationId: verifyAuditTrail
+      summary: Vérifier l'intégrité du journal d'audit
+      description: >-
+        Relit toutes les entrées du journal d'audit du locataire de l'appelant sur un instantané cohérent,
+        recalcule leurs empreintes et indique si la chaîne est intègre ou la première séquence en défaut.
+        Réservé à l'administrateur du locataire (rôle TENANT_ADMIN). Lecture seule, sans effet de bord.
+      tags: [audit]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - name: Accept-Language
+          in: header
+          description: Langue des messages d'erreur (fr ou en) ; le français est servi par défaut.
+          schema:
+            type: string
+          example: fr
+      responses:
+        '200':
+          description: Résultat de la vérification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditVerification'
+              example:
+                valid: true
+                entriesChecked: 1284
+                firstInvalidSequence: null
+        '401':
+          $ref: '#/components/responses/AuditUnauthorized'
+        '403':
+          $ref: '#/components/responses/AuditForbidden'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  responses:
+    AuditUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/audit/verification
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    AuditForbidden:
+      description: Accès refusé (locataire absent du jeton, rôle TENANT_ADMIN manquant).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : TENANT_ADMIN).'
+            instance: /api/v1/audit/verification
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    AuditVerification:
+      type: object
+      description: Résultat de la vérification de la chaîne d'audit du locataire.
+      required: [valid, entriesChecked, firstInvalidSequence]
+      properties:
+        valid:
+          type: boolean
+          description: Vrai si aucune entrée n'a été modifiée, insérée ou supprimée.
+        entriesChecked:
+          type: integer
+          format: int64
+          description: Nombre d'entrées relues.
+        firstInvalidSequence:
+          type: [integer, 'null']
+          format: int64
+          description: Première séquence en défaut, ou null si la chaîne est intègre.
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string

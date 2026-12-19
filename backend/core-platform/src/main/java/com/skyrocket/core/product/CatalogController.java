@@ -6,6 +6,7 @@ import com.skyrocket.core.common.web.Languages;
 import com.skyrocket.core.common.web.Link;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.LocalizedMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
@@ -66,7 +67,9 @@ class CatalogController {
         CatalogRepository.PublishedVersion found = catalog.publishedVersion(tenant, code, version)
                 .orElseThrow(() -> new BusinessException(
                         ErrorCode.RESOURCE_NOT_FOUND,
-                        "Aucune version publiée " + version + " du produit " + code + " dans votre catalogue."));
+                        LocalizedMessage.of(
+                                "Aucune version publiée " + version + " du produit " + code + " dans votre catalogue.",
+                                "No published version " + version + " of product " + code + " in your catalog.")));
         String language = Languages.resolve(request);
         return localized(
                 language,

@@ -2,6 +2,7 @@ package com.skyrocket.core.common.web;
 
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.LocalizedMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.slf4j.Logger;
@@ -9,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.NativeWebRequest;
@@ -26,6 +26,10 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(ProblemDetailsAdvice.class);
 
+    private static final LocalizedMessage UNEXPECTED = LocalizedMessage.of(
+            "Une erreur inattendue s'est produite. Communiquez l'identifiant de trace au support.",
+            "An unexpected error occurred. Give the trace identifier to support.");
+
     private final ProblemFactory problems;
 
     public ProblemDetailsAdvice(ProblemFactory problems) {
@@ -36,7 +40,7 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     ResponseEntity<Object> business(BusinessException exception, HttpServletRequest request) {
         return problems.response(
                 exception.code(),
-                exception.getMessage(),
+                exception.detail(),
                 exception.violations(),
                 exception.remediation(),
                 new HttpHeaders(),
@@ -49,7 +53,7 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         LOG.error("Erreur inattendue (trace {}) sur {}", traceId, request.getRequestURI(), exception);
         return problems.response(
                 ErrorCode.INTERNAL_ERROR,
-                "Une erreur inattendue s'est produite. Communiquez l'identifiant de trace au support.",
+                UNEXPECTED,
                 List.of(),
                 List.of(),
                 new HttpHeaders(),
@@ -61,7 +65,30 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
             Exception exception, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         HttpServletRequest servletRequest = ((NativeWebRequest) request).getNativeRequest(HttpServletRequest.class);
         ErrorCode code = ErrorCode.forStatus(status.value());
-        String detail = exception instanceof ErrorResponse error ? error.getBody().getDetail() : null;
-        return problems.response(code, detail, List.of(), List.of(), headers, servletRequest);
+        return problems.response(code, frameworkDetail(code), List.of(), List.of(), headers, servletRequest);
+    }
+
+    /**
+     * Détail d'une erreur levée par le framework (routage, négociation de contenu, lecture de la requête),
+     * dont le message d'origine n'existe qu'en anglais.
+     */
+    private static LocalizedMessage frameworkDetail(ErrorCode code) {
+        return switch (code) {
+            case RESOURCE_NOT_FOUND -> LocalizedMessage.of(
+                    "Aucune ressource ne correspond à cette adresse.", "No resource matches this address.");
+            case METHOD_NOT_ALLOWED -> LocalizedMessage.of(
+                    "Cette méthode HTTP n'est pas prise en charge par la ressource ; l'en-tête Allow donne celles qui le sont.",
+                    "This HTTP method is not supported by the resource; the Allow header lists the supported ones.");
+            case NOT_ACCEPTABLE -> LocalizedMessage.of(
+                    "Le format de réponse demandé (en-tête Accept) n'est pas disponible.",
+                    "The requested response format (Accept header) is not available.");
+            case UNSUPPORTED_MEDIA_TYPE -> LocalizedMessage.of(
+                    "Le format du corps de la requête (en-tête Content-Type) n'est pas pris en charge.",
+                    "The request body format (Content-Type header) is not supported.");
+            case INTERNAL_ERROR -> UNEXPECTED;
+            default -> LocalizedMessage.of(
+                    "La requête est mal formée : un paramètre, un en-tête ou le corps est illisible.",
+                    "The request is malformed: a parameter, a header or the body is unreadable.");
+        };
     }
 }

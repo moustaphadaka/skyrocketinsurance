@@ -1,6 +1,20 @@
 import type { Locale } from '@skyrocket/i18n';
 import { ApiProblemError, problemOf } from './problem';
-import type { CatalogProductPage, CatalogProductVersion, GlossaryTermPage, PageRequest } from './types';
+import type {
+  CatalogProductPage,
+  CatalogProductVersion,
+  ChecksReport,
+  CreateProductRequest,
+  CreateVersionRequest,
+  GlossaryTermPage,
+  HalFormsTemplate,
+  HistoryPage,
+  PageRequest,
+  ProductDefinition,
+  StudioVersion,
+  StudioVersionPage,
+  VersionWithEtag,
+} from './types';
 
 export interface ApiClientOptions {
   /** Racine de l'API, par exemple http://localhost:8080. */
@@ -17,31 +31,89 @@ export interface ApiClient {
   listCatalogProducts(page?: PageRequest): Promise<CatalogProductPage>;
   getCatalogProductVersion(code: string, version: string): Promise<CatalogProductVersion>;
   listGlossaryTerms(page?: PageRequest): Promise<GlossaryTermPage>;
+  /** Versions de l'atelier, filtrables par statut (paramètre répété). */
+  listProductVersions(page?: PageRequest & { status?: string[]; product?: string }): Promise<StudioVersionPage>;
+  getProductVersion(code: string, version: string): Promise<VersionWithEtag>;
+  getProductVersionChecks(code: string, version: string): Promise<ChecksReport>;
+  listProductVersionHistory(code: string, version: string, page?: PageRequest): Promise<HistoryPage>;
+  updateProductDefinition(
+    code: string,
+    version: string,
+    definition: ProductDefinition,
+    etag: string,
+  ): Promise<VersionWithEtag>;
+  createProduct(request: CreateProductRequest, idempotencyKey: string): Promise<VersionWithEtag>;
+  createProductVersion(code: string, request: CreateVersionRequest, idempotencyKey: string): Promise<VersionWithEtag>;
+  /**
+   * Exécute un gabarit HAL-FORMS reçu du serveur : sa méthode, sa cible, If-Match, et Idempotency-Key
+   * pour un POST. Renvoie la version modifiée et son nouvel ETag.
+   */
+  submitTemplate(
+    template: HalFormsTemplate,
+    body: Record<string, unknown>,
+    options: { etag: string; idempotencyKey: string },
+  ): Promise<VersionWithEtag>;
+}
+
+type Query = Record<string, string | number | readonly string[] | undefined>;
+
+interface SendOptions {
+  method?: 'GET' | 'POST' | 'PUT';
+  query?: Query;
+  body?: unknown;
+  headers?: Record<string, string>;
 }
 
 /** Client des API SkyRocket : jeton, langue, et erreurs converties en {@link ApiProblemError}. */
 export function createApiClient(options: ApiClientOptions): ApiClient {
   const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
 
-  async function get<T>(path: string, query: Record<string, string | number | undefined> = {}): Promise<T> {
+  function urlOf(path: string, query: Query): URL {
     // Concaténation et non new URL(path, base) : un chemin absolu effacerait le préfixe de la racine.
-    const url = new URL(options.baseUrl.replace(/\/+$/, '') + path);
+    // Une cible de gabarit déjà absolue (http…) est prise telle quelle.
+    const url = /^https?:\/\//.test(path) ? new URL(path) : new URL(options.baseUrl.replace(/\/+$/, '') + path);
     for (const [name, value] of Object.entries(query)) {
-      if (value !== undefined) {
+      if (Array.isArray(value)) {
+        for (const item of value) {
+          url.searchParams.append(name, item);
+        }
+      } else if (value !== undefined) {
         url.searchParams.set(name, String(value));
       }
     }
-    const headers = new Headers({ Accept: 'application/json', 'Accept-Language': options.locale });
+    return url;
+  }
+
+  async function send(path: string, { method = 'GET', query = {}, body, headers: extra = {} }: SendOptions) {
+    const headers = new Headers({ Accept: 'application/json', 'Accept-Language': options.locale, ...extra });
+    if (body !== undefined) {
+      headers.set('Content-Type', 'application/json');
+    }
     const token = await options.getAccessToken();
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
-    const response = await doFetch(url, { headers });
+    const response = await doFetch(urlOf(path, query), {
+      method,
+      headers,
+      body: body === undefined ? null : JSON.stringify(body),
+    });
     if (!response.ok) {
       throw new ApiProblemError(response.status, await problemOf(response));
     }
-    return (await response.json()) as T;
+    return response;
   }
+
+  async function get<T>(path: string, query: Query = {}): Promise<T> {
+    return (await (await send(path, { query })).json()) as T;
+  }
+
+  async function versionOf(response: Response): Promise<VersionWithEtag> {
+    return { version: (await response.json()) as StudioVersion, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  const versionPath = (code: string, version: string) =>
+    `/api/v1/product-studio/products/${encodeURIComponent(code)}/versions/${encodeURIComponent(version)}`;
 
   return {
     listCatalogProducts: (page = {}) =>
@@ -52,5 +124,48 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       ),
     listGlossaryTerms: (page = {}) =>
       get<GlossaryTermPage>('/api/v1/glossary', { cursor: page.cursor, limit: page.limit }),
+    listProductVersions: (page = {}) =>
+      get<StudioVersionPage>('/api/v1/product-studio/versions', {
+        cursor: page.cursor,
+        limit: page.limit,
+        status: page.status,
+        product: page.product,
+      }),
+    getProductVersion: async (code, version) => versionOf(await send(versionPath(code, version), {})),
+    getProductVersionChecks: (code, version) => get<ChecksReport>(`${versionPath(code, version)}/checks`),
+    listProductVersionHistory: (code, version, page = {}) =>
+      get<HistoryPage>(`${versionPath(code, version)}/history`, { cursor: page.cursor, limit: page.limit }),
+    updateProductDefinition: async (code, version, definition, etag) =>
+      versionOf(
+        await send(`${versionPath(code, version)}/definition`, {
+          method: 'PUT',
+          body: definition,
+          headers: { 'If-Match': etag },
+        }),
+      ),
+    createProduct: async (request, idempotencyKey) =>
+      versionOf(
+        await send('/api/v1/product-studio/products', {
+          method: 'POST',
+          body: request,
+          headers: { 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    createProductVersion: async (code, request, idempotencyKey) =>
+      versionOf(
+        await send(`/api/v1/product-studio/products/${encodeURIComponent(code)}/versions`, {
+          method: 'POST',
+          body: request,
+          headers: { 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    submitTemplate: async (template, body, { etag, idempotencyKey }) =>
+      versionOf(
+        await send(template.target, {
+          method: template.method,
+          body,
+          headers: template.method === 'POST' ? { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } : { 'If-Match': etag },
+        }),
+      ),
   };
 }

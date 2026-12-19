@@ -2,6 +2,7 @@ package com.skyrocket.core.common.security;
 
 import com.skyrocket.core.common.web.ProblemFactory;
 import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.LocalizedMessage;
 import com.skyrocket.kernel.error.Remediation;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -36,11 +37,13 @@ public class ProblemAuthenticationEntryPoint implements AuthenticationEntryPoint
         bearer.commence(request, response, exception);
         var body = problems.body(
                 ErrorCode.AUTHENTICATION_REQUIRED,
-                "Un jeton d'accès valide est requis.",
+                LocalizedMessage.of("Un jeton d'accès valide est requis.", "A valid access token is required."),
                 List.of(),
                 List.of(new Remediation(
                         "obtainToken",
-                        "Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.",
+                        LocalizedMessage.of(
+                                "Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.",
+                                "Obtain a token from the authorization server named by the resource."),
                         "GET",
                         "/.well-known/oauth-protected-resource")),
                 request);

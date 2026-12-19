@@ -18,7 +18,11 @@ bash infra/docker-compose/smoke-test.sh
 ```
 
 Le test de fumée (prérequis : `curl` et `jq`) vérifie la découverte OIDC, obtient un jeton pour `agent`,
-lit le catalogue du locataire de développement (3 produits) et contrôle le refus sans jeton (401).
+lit le catalogue du locataire de développement (3 produits), obtient un jeton pour `porteur` et lit l'atelier
+des produits avec ce jeton, puis contrôle le refus sans jeton (401).
+
+Le circuit complet (création, définition, visas, publication) se rejoue dans Chromium avec
+`cd frontend && pnpm e2e:circuit` : voir [frontend](../../frontend/README.md).
 
 Images de remplacement (miroir, registre interne) : variables `POSTGRES_IMAGE` et `KEYCLOAK_IMAGE`.
 
@@ -49,12 +53,13 @@ Utilisateurs (mot de passe `skyrocket`), tous rattachés au locataire de dévelo
 |---|---|---|
 | `dt` | Direction Technique | `PRODUCT_DESIGNER` |
 | `dj` | Direction Juridique | `LEGAL_REVIEWER` |
+| `porteur` | Assureur porteur du risque | `RISK_CARRIER` |
 | `adm` | Administration globale | `TENANT_ADMIN` |
 | `agent` | Agent souscripteur | `UNDERWRITER` |
 | `courtier` | Courtier | `BROKER` |
 | `sinistres` | Gestionnaire sinistres | `CLAIMS_HANDLER` |
 
-Les rôles `RISK_CARRIER` (assureur porteur) et `PLATFORM_ADMIN` existent sans utilisateur. Seul un
+Le rôle `PLATFORM_ADMIN` existe sans utilisateur. Seul un
 administrateur peut modifier l'attribut `tenant_id` (profil utilisateur déclaratif).
 
 Obtenir un jeton à la main :

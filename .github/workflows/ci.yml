@@ -1,5 +1,6 @@
 # Intégration continue : contrats d'API, backend (Maven) et frontend (pnpm, Nx).
-# Les trois jobs sont indépendants ; chacun rejoue les commandes à lancer en local (README).
+# Les trois premiers jobs sont indépendants ; chacun rejoue les commandes à lancer en local (README).
+# Le job e2e rejoue ensuite le circuit produit complet sur la pile locale (Docker Compose).
 
 name: Intégration continue
 
@@ -102,3 +103,72 @@ jobs:
 
       - name: Reprise après la panne d'un microfrontend
         run: pnpm check:recovery
+
+  e2e:
+    name: Circuit produit de bout en bout (pile locale)
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    env:
+      NX_DAEMON: "false"
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+
+      - name: Installer pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Démarrer PostgreSQL et Keycloak
+        run: docker compose -f infra/docker-compose/compose.yaml up -d --wait
+
+      # Profil dev : migrations Flyway, données de démonstration et locataire SKYROCKET.
+      - name: Démarrer le backend (profil dev)
+        working-directory: backend
+        run: |
+          ./mvnw -B -q -pl core-platform -am install -DskipTests
+          nohup ./mvnw -B -pl core-platform spring-boot:run -Dspring-boot.run.profiles=dev > "${RUNNER_TEMP}/backend.log" 2>&1 &
+          for attempt in $(seq 1 90); do
+            curl -fsS -o /dev/null http://localhost:8080/llms.txt && exit 0
+            sleep 2
+          done
+          echo "Le backend n'a pas démarré en 3 minutes." >&2
+          exit 1
+
+      - name: Test de fumée (jetons Keycloak, catalogue, atelier)
+        run: bash infra/docker-compose/smoke-test.sh
+
+      - name: Installer les dépendances du frontend
+        working-directory: frontend
+        run: pnpm install --frozen-lockfile
+
+      # Le script sert lui-même ces builds : shell sur le port 3000, usine à produits sur le port 3001.
+      - name: Construire le shell et l'usine à produits
+        working-directory: frontend
+        run: pnpm nx run-many -t build -p @skyrocket/shell @skyrocket/mfe-product-studio
+
+      - name: Installer Chromium
+        working-directory: frontend
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: dt crée et soumet, dj et le porteur visent, adm publie
+        working-directory: frontend
+        run: pnpm e2e:circuit
+
+      - name: Journal du backend
+        if: failure()
+        run: tail -n 300 "${RUNNER_TEMP}/backend.log"

@@ -13,7 +13,8 @@
     "build": "nx run-many -t build",
     "verify": "nx run-many -t typecheck test build",
     "budget": "node scripts/check-bundle-budget.mjs",
-    "check:recovery": "node scripts/check-remote-recovery.mjs"
+    "check:recovery": "node scripts/check-remote-recovery.mjs",
+    "e2e:circuit": "node scripts/e2e-product-circuit.mjs"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",

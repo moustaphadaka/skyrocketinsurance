@@ -11,7 +11,7 @@ Frontend React en microfrontends, backend Java/Spring Boot, base PostgreSQL, API
 
 Les logiciels de gestion internes sont open source, hébergés et administrés en interne : Odoo Community pour la comptabilité SYSCOHADA, l'ERP et le CRM, Alfresco Community pour la gestion documentaire (§8.10 du plan).
 
-**Statut : phase 0 engagée.** Le plan directeur est en version 0.4 : décisions de la direction du 18 décembre 2026 (§17), build Maven (ADR-0023). Un premier squelette de bout en bout fonctionne : shell du back-office → microfrontend de l'usine à produits → API du catalogue → PostgreSQL, avec Keycloak pour l'identité.
+**Statut : phase 1, incrément A.** Le plan directeur est en version 0.5. Après le squelette de la phase 0 (shell du back-office → microfrontend de l'usine à produits → API du catalogue → PostgreSQL, avec Keycloak), l'atelier du Product Studio permet de définir une version de produit et de la faire passer par le circuit de validation : Direction Technique → Direction Juridique → assureur porteur → Administration (§4.5), avec actions HAL-FORMS, `Idempotency-Key` et `ETag`/`If-Match` (ADR-0010) et journal d'audit chaîné (ADR-0024).
 
 ## Organisation du dépôt
 
@@ -50,7 +50,7 @@ cd frontend && pnpm install && pnpm verify
 
 ## Intégration continue
 
-Le workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) rejoue ces contrôles à chaque pull request et sur `main` : contrats (Spectral), backend (`./mvnw -B verify`, Java 25 Temurin), frontend (tests, types, builds, types d'API à jour, budgets de poids et reprise après la panne d'un microfrontend dans Chromium).
+Le workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) rejoue ces contrôles à chaque pull request et sur `main` : contrats (Spectral), backend (`./mvnw -B verify`, Java 25 Temurin), frontend (tests, types, builds, types d'API à jour, budgets de poids et reprise après la panne d'un microfrontend dans Chromium), puis le circuit produit de bout en bout sur la pile locale (Docker Compose, backend en profil `dev`, test de fumée et `pnpm e2e:circuit`).
 
 ## Lire le plan directeur
 

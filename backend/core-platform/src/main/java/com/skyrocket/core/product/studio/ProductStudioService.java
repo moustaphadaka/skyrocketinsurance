@@ -1,0 +1,344 @@
+package com.skyrocket.core.product.studio;
+
+import static com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy.LEGAL_REVIEWER;
+import static com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy.PRODUCT_DESIGNER;
+import static com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy.RISK_CARRIER;
+import static com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy.TENANT_ADMIN;
+
+import com.skyrocket.core.audit.AuditEntry;
+import com.skyrocket.core.audit.AuditRecord;
+import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.common.tenancy.TenantContext;
+import com.skyrocket.core.common.web.CursorPage;
+import com.skyrocket.core.product.LocalizedText;
+import com.skyrocket.core.product.studio.StudioRepository.Position;
+import com.skyrocket.core.product.studio.StudioRepository.VersionRow;
+import com.skyrocket.core.product.studio.checks.CheckResult;
+import com.skyrocket.core.product.studio.checks.CheckStatus;
+import com.skyrocket.core.product.studio.checks.Finding;
+import com.skyrocket.core.product.studio.checks.ProductChecks;
+import com.skyrocket.core.product.studio.checks.ProductHeader;
+import com.skyrocket.core.product.studio.definition.DefinitionReader;
+import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.lifecycle.Decision;
+import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
+import com.skyrocket.core.product.studio.lifecycle.StudioAction;
+import com.skyrocket.core.product.studio.lifecycle.VersionStatus;
+import com.skyrocket.kernel.error.BusinessException;
+import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.FieldViolation;
+import com.skyrocket.kernel.error.LocalizedMessage;
+import com.skyrocket.kernel.error.Remediation;
+import com.skyrocket.kernel.money.CurrencyCode;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.LongConsumer;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Atelier de l'usine à produits : création des produits et des versions, modification des brouillons,
+ * contrôles et historique. Chaque écriture est décidée par {@link LifecyclePolicy} ou réservée aux
+ * concepteurs, puis journalisée dans la même transaction.
+ */
+@Service
+class ProductStudioService {
+
+    /** Rôles qui lisent l'atelier. */
+    static final String[] READERS = {PRODUCT_DESIGNER, LEGAL_REVIEWER, RISK_CARRIER, TENANT_ADMIN};
+    /** Rôles qui créent des produits et des versions (§3.4). */
+    static final String[] AUTHORS = {PRODUCT_DESIGNER, TENANT_ADMIN};
+
+    private final StudioRepository repository;
+    private final AuditTrail audit;
+    private final ObjectMapper json;
+    private final Clock clock = Clock.systemUTC();
+
+    ProductStudioService(StudioRepository repository, AuditTrail audit, ObjectMapper json) {
+        this.repository = repository;
+        this.audit = audit;
+        this.json = json;
+    }
+
+    static boolean canCreate(Actor actor) {
+        return actor.has(PRODUCT_DESIGNER) || actor.has(TENANT_ADMIN);
+    }
+
+    /** Au plus {@link CursorPage.Request#fetchSize()} versions, pour {@link CursorPage#of}. */
+    @Transactional(readOnly = true)
+    List<StudioSnapshot> versions(
+            Actor actor, CursorPage.Request page, Set<VersionStatus> statuses, String product) {
+        actor.requireAnyRole(READERS);
+        Position after = page.afterAs(Position::parse);
+        return repository
+                .versions(TenantContext.require(), after == null ? Position.START : after, statuses, product,
+                        page.fetchSize())
+                .stream()
+                .map(this::snapshot)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    StudioSnapshot version(Actor actor, String code, String number) {
+        actor.requireAnyRole(READERS);
+        return snapshot(find(TenantContext.require(), code, number));
+    }
+
+    @Transactional(readOnly = true)
+    List<AuditEntry> history(Actor actor, String code, String number, CursorPage.Request page) {
+        actor.requireAnyRole(READERS);
+        VersionRow row = find(TenantContext.require(), code, number);
+        return audit.entriesFor(StudioEvent.OBJECT_TYPE, row.id(), page);
+    }
+
+    @Transactional
+    StudioSnapshot createProduct(Actor actor, CreateProductRequest request) {
+        actor.requireAnyRole(AUTHORS);
+        requireValid(request.violations());
+        UUID tenant = TenantContext.require();
+        LocalizedText name = request.localizedName();
+        UUID productId;
+        try {
+            productId = repository.insertProduct(
+                    tenant,
+                    new StudioRepository.NewProduct(
+                            request.code(),
+                            request.lineOfBusiness(),
+                            request.jurisdiction(),
+                            CurrencyCode.valueOf(request.currency()),
+                            json.writeValueAsString(name),
+                            request.carriedByThirdParty()));
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(
+                    ErrorCode.RESOURCE_ALREADY_EXISTS,
+                    LocalizedMessage.of(
+                            "Le code produit " + request.code() + " est déjà pris dans votre locataire.",
+                            "Product code " + request.code() + " is already taken in your tenant."));
+        }
+        String definition = json.writeValueAsString(
+                DefinitionReader.write(new ProductDefinition(name, null, List.of(), List.of())));
+        String number = "1.0";
+        UUID versionId = repository.insertDraft(tenant, productId, number, definition, actor.subject(), actor.username());
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("code", request.code());
+        details.put("lineOfBusiness", request.lineOfBusiness());
+        details.put("jurisdiction", request.jurisdiction());
+        details.put("currency", request.currency());
+        details.put("thirdPartyCarrier", request.carriedByThirdParty());
+        record(StudioEvent.PRODUCT_CREATED, versionId, request.code() + " " + number, actor, details);
+        return snapshot(find(tenant, request.code(), number));
+    }
+
+    @Transactional
+    StudioSnapshot createVersion(Actor actor, String code, CreateVersionRequest request) {
+        actor.requireAnyRole(AUTHORS);
+        requireValid(request.violations());
+        UUID tenant = TenantContext.require();
+        UUID productId = repository.productId(tenant, code).orElseThrow(() -> productNotFound(code));
+        VersionRow base = repository.version(tenant, code, request.basedOn()).orElseThrow(() -> invalid(new FieldViolation(
+                "/basedOn",
+                "UNKNOWN_VALUE",
+                LocalizedMessage.of(
+                        "Le produit " + code + " n'a pas de version " + request.basedOn() + ".",
+                        "Product " + code + " has no version " + request.basedOn() + "."))));
+        repository.openVersion(tenant, productId).ifPresent(open -> {
+            throw openVersionExists(code, open);
+        });
+        VersionNumber highest = VersionNumber.parse(repository.highestNumber(tenant, productId).orElseThrow());
+        String number = (request.versionKind() == CreateVersionRequest.Kind.MAJOR ? highest.nextMajor() : highest.nextMinor())
+                .toString();
+        UUID versionId;
+        try {
+            versionId = repository.insertDraft(tenant, productId, number, base.definition(), actor.subject(), actor.username());
+        } catch (DuplicateKeyException e) {
+            // Création concurrente : l'autre demande a ouvert la version que celle-ci allait ouvrir.
+            throw openVersionExists(code, number);
+        }
+        record(StudioEvent.VERSION_CREATED, versionId, code + " " + number, actor,
+                Map.of("basedOn", request.basedOn(), "kind", request.kind()));
+        return snapshot(find(tenant, code, number));
+    }
+
+    /**
+     * Remplace la définition d'un brouillon. La politique décide d'abord ; {@code precondition} vérifie
+     * ensuite l'ETag de la requête contre la version lue.
+     */
+    @Transactional
+    StudioSnapshot updateDefinition(
+            Actor actor, String code, String number, JsonNode body, LongConsumer precondition) {
+        actor.requireAnyRole(READERS);
+        UUID tenant = TenantContext.require();
+        StudioSnapshot current = snapshot(find(tenant, code, number));
+        requireAllowed(LifecyclePolicy.decide(StudioAction.UPDATE_DEFINITION, current.state(), actor));
+        precondition.accept(current.row().version());
+        ProductDefinition definition = DefinitionReader.read(body);
+        JsonNode normalized = DefinitionReader.write(definition);
+        if (!repository.updateDefinition(tenant, current.row().id(), current.row().version(), json.writeValueAsString(normalized))) {
+            // Une autre modification est passée entre la lecture et l'écriture : 412 sur la version relue.
+            precondition.accept(find(tenant, code, number).version());
+        }
+        record(StudioEvent.DEFINITION_UPDATED, current.row().id(), current.row().label(), actor,
+                Map.of("fingerprint", DefinitionFingerprint.of(code, number, normalized)));
+        return snapshot(find(tenant, code, number));
+    }
+
+    /**
+     * Fait passer une version à l'étape suivante du circuit. La politique décide d'abord ; puis
+     * {@code precondition} vérifie l'ETag, puis le corps est validé ; la mise à jour ne passe que si la
+     * version n'a pas changé depuis la lecture (sinon 412). Journalisé dans la même transaction.
+     */
+    @Transactional
+    StudioSnapshot transition(
+            Actor actor, String code, String number, StudioAction action, ActionInput input, LongConsumer precondition) {
+        actor.requireAnyRole(READERS);
+        UUID tenant = TenantContext.require();
+        StudioSnapshot current = snapshot(find(tenant, code, number));
+        Decision decision = LifecyclePolicy.decide(action, current.state(), actor);
+        if (!decision.allowed()) {
+            throw decision.reason() == ErrorCode.PRODUCT_CHECKS_FAILED
+                    ? checksFailed(decision, current)
+                    : new BusinessException(decision.reason(), decision.explanation());
+        }
+        precondition.accept(current.row().version());
+        ActionInput body = input == null ? ActionInput.EMPTY : input;
+        requireValid(body.violations(action, LocalDate.now(clock)));
+
+        VersionStatus target = LifecyclePolicy.target(action);
+        LocalDate commercialStart = action == StudioAction.PUBLISH ? body.commercialStartDate() : null;
+        StudioRepository.Transition change = new StudioRepository.Transition(
+                action, target, current.currentFingerprint(), actor.subject(), actor.username(), commercialStart);
+        if (!repository.transition(tenant, current.row().id(), current.row().version(), change)) {
+            precondition.accept(find(tenant, code, number).version());
+        }
+        if (action == StudioAction.PUBLISH) {
+            repository.renameProductAfter(tenant, current.row().id());
+        }
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("from", current.row().status().name());
+        details.put("to", target.name());
+        details.put("fingerprint", current.currentFingerprint());
+        putIfPresent(details, "comment", body.comment(), action);
+        putIfPresent(details, "reason", body.reason(), action);
+        if (commercialStart != null) {
+            details.put("commercialStart", commercialStart.toString());
+        }
+        record(StudioEvent.of(action), current.row().id(), current.row().label(), actor, details);
+        return snapshot(find(tenant, code, number));
+    }
+
+    /** Ne journalise que le texte attendu par l'action (commentaire ou motif). */
+    private static void putIfPresent(Map<String, Object> details, String field, String value, StudioAction action) {
+        boolean expected = switch (action) {
+            case REQUEST_LEGAL_CHANGES, REQUEST_CARRIER_CHANGES, APPROVE_LEGAL, APPROVE_CARRIER -> field.equals("comment");
+            case REJECT, SUSPEND, RETIRE -> field.equals("reason");
+            default -> false;
+        };
+        if (expected && value != null && !value.isBlank()) {
+            details.put(field, value);
+        }
+    }
+
+    /** Refus de soumission : un champ en cause par constat, et la piste vers les contrôles. */
+    private static BusinessException checksFailed(Decision decision, StudioSnapshot current) {
+        List<FieldViolation> violations = current.checks().stream()
+                .filter(check -> check.status() == CheckStatus.FAILED)
+                .flatMap(check -> check.findings().stream()
+                        .map(finding -> new FieldViolation(finding.pointer(), check.code(), finding.message())))
+                .toList();
+        return new BusinessException(
+                decision.reason(),
+                decision.explanation(),
+                violations,
+                List.of(new Remediation(
+                        "getProductVersionChecks",
+                        LocalizedMessage.of("Lire les contrôles en échec.", "Read the failing checks."),
+                        "GET",
+                        StudioLinks.version(current.row().code(), current.row().number()) + "/checks")));
+    }
+
+    private StudioSnapshot snapshot(VersionRow row) {
+        JsonNode definition = json.readTree(row.definition());
+        String fingerprint = DefinitionFingerprint.of(row.code(), row.number(), definition);
+        List<CheckResult> checks;
+        try {
+            checks = ProductChecks.run(
+                    new ProductHeader(row.code(), row.lineOfBusiness(), row.jurisdiction(), row.currency()),
+                    DefinitionReader.read(definition));
+        } catch (BusinessException unreadable) {
+            // Version antérieure à l'atelier, sans définition : la structure est en échec.
+            checks = List.of(new CheckResult(
+                    "STRUCTURE",
+                    CheckStatus.FAILED,
+                    unreadable.violations().stream()
+                            .map(violation -> new Finding(violation.pointer(), violation.message()))
+                            .toList()));
+        }
+        return new StudioSnapshot(row, definition, checks, fingerprint);
+    }
+
+    private VersionRow find(UUID tenant, String code, String number) {
+        return repository.version(tenant, code, number).orElseThrow(() -> new BusinessException(
+                ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of(
+                        "Aucune version " + number + " du produit " + code + " dans votre atelier.",
+                        "No version " + number + " of product " + code + " in your studio.")));
+    }
+
+    private void record(StudioEvent event, UUID versionId, String label, Actor actor, Map<String, Object> details) {
+        audit.record(new AuditRecord(event.auditAction(), StudioEvent.OBJECT_TYPE, versionId, label, actor, details));
+    }
+
+    static void requireAllowed(Decision decision) {
+        if (!decision.allowed()) {
+            throw new BusinessException(decision.reason(), decision.explanation());
+        }
+    }
+
+    private static void requireValid(List<FieldViolation> violations) {
+        if (!violations.isEmpty()) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(
+                            "La demande est invalide (" + violations.size() + " erreur(s)) : voir errors.",
+                            "The request is invalid (" + violations.size() + " error(s)): see errors."),
+                    violations,
+                    List.of());
+        }
+    }
+
+    private static BusinessException invalid(FieldViolation violation) {
+        return new BusinessException(ErrorCode.VALIDATION_FAILED, violation.message(), List.of(violation), List.of());
+    }
+
+    private static BusinessException productNotFound(String code) {
+        return new BusinessException(
+                ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of(
+                        "Aucun produit " + code + " dans votre atelier.", "No product " + code + " in your studio."));
+    }
+
+    private static BusinessException openVersionExists(String code, String openNumber) {
+        return new BusinessException(
+                ErrorCode.OPEN_VERSION_EXISTS,
+                LocalizedMessage.of(
+                        "Le produit " + code + " a déjà une version ouverte (" + openNumber
+                                + ") : terminez-la avant d'en créer une autre.",
+                        "Product " + code + " already has an open version (" + openNumber
+                                + "): finish it before creating another one."),
+                List.of(),
+                List.of(new Remediation(
+                        "openExistingVersion",
+                        LocalizedMessage.of("Reprendre la version ouverte.", "Resume the open version."),
+                        "GET",
+                        StudioLinks.version(code, openNumber))));
+    }
+}

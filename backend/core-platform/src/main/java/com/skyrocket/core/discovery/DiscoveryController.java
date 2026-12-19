@@ -3,6 +3,7 @@ package com.skyrocket.core.discovery;
 import com.skyrocket.core.common.ApiProperties;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.LocalizedMessage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -56,8 +57,11 @@ public class DiscoveryController {
                 .find(module)
                 .orElseThrow(() -> new BusinessException(
                         ErrorCode.RESOURCE_NOT_FOUND,
-                        "Aucun contrat OpenAPI pour le module « " + module + " ». Modules disponibles : "
-                                + String.join(", ", documents.modules()) + "."));
+                        LocalizedMessage.of(
+                                "Aucun contrat OpenAPI pour le module « " + module + " ». Modules disponibles : "
+                                        + String.join(", ", documents.modules()) + ".",
+                                "No OpenAPI contract for module \"" + module + "\". Available modules: "
+                                        + String.join(", ", documents.modules()) + ".")));
     }
 
     private static String readLlmsTxt() {

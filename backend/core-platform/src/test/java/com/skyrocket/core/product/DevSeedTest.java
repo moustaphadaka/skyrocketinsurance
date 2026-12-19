@@ -11,6 +11,8 @@ import com.skyrocket.core.support.OwnerDatabase;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -67,5 +69,23 @@ class DevSeedTest {
                 .andExpect(jsonPath("$.items[*].code").value(contains("AUTO-PART-GN", "DEUX-TROIS-ROUES-GN", "MRH-GN")))
                 .andExpect(jsonPath("$.items[*].currentVersion.number").value(contains("0.1", "0.1", "0.1")))
                 .andExpect(jsonPath("$.items[0].name").value("Auto Particulier Guinée"));
+    }
+
+    @Test
+    void les_definitions_de_demonstration_passent_tous_les_controles() throws Exception {
+        Map<String, List<String>> plans = Map.of(
+                "AUTO-PART-GN", List.of("TIERS", "TIERS_PLUS", "TOUS_RISQUES"),
+                "DEUX-TROIS-ROUES-GN", List.of("TIERS", "TIERS_PLUS"),
+                "MRH-GN", List.of("ESSENTIELLE", "CONFORT"));
+        for (Map.Entry<String, List<String>> product : plans.entrySet()) {
+            mvc.perform(get("/api/v1/product-studio/products/" + product.getKey() + "/versions/0.1")
+                            .with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT)
+                                    .claim("realm_access", Map.of("roles", List.of("TENANT_ADMIN"))))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.checksPassed").value(true))
+                    .andExpect(jsonPath("$.definition.name.en").isString())
+                    .andExpect(jsonPath("$.definition.plans[*].code").value(contains(product.getValue().toArray(String[]::new))))
+                    .andExpect(jsonPath("$.approvals.legal").doesNotExist());
+        }
     }
 }

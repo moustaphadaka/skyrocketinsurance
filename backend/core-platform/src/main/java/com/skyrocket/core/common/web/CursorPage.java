@@ -3,6 +3,7 @@ package com.skyrocket.core.common.web;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
+import com.skyrocket.kernel.error.LocalizedMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -72,7 +73,9 @@ public record CursorPage<T>(List<T> items, String nextCursor, Map<String, Link> 
                 throw invalid(
                         "/" + LIMIT,
                         "OUT_OF_RANGE",
-                        "La limite doit être comprise entre 1 et " + maxLimit + " (reçu : " + effective + ").");
+                        LocalizedMessage.of(
+                                "La limite doit être comprise entre 1 et " + maxLimit + " (reçu : " + effective + ").",
+                                "The limit must be between 1 and " + maxLimit + " (received: " + effective + ")."));
             }
             if (cursor == null || cursor.isEmpty()) {
                 return new Request(null, effective);
@@ -105,10 +108,12 @@ public record CursorPage<T>(List<T> items, String nextCursor, Map<String, Link> 
             return invalid(
                     "/" + CURSOR,
                     "INVALID_CURSOR",
-                    "Le curseur est illisible : reprenez la valeur nextCursor d'une page précédente, ou omettez-le.");
+                    LocalizedMessage.of(
+                            "Le curseur est illisible : reprenez la valeur nextCursor d'une page précédente, ou omettez-le.",
+                            "The cursor is unreadable: reuse the nextCursor value of a previous page, or omit it."));
         }
 
-        private static BusinessException invalid(String pointer, String code, String message) {
+        private static BusinessException invalid(String pointer, String code, LocalizedMessage message) {
             return new BusinessException(
                     ErrorCode.VALIDATION_FAILED, message, List.of(new FieldViolation(pointer, code, message)), List.of());
         }

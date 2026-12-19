@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { ApiProblemError, createApiClient, type CatalogProductPage, type Problem } from './index';
+import { studioVersion } from './testing';
 
 const BASE = 'http://api.test';
 const server = setupServer();
@@ -129,5 +130,35 @@ describe('createApiClient', () => {
 
     expect(error).toBeInstanceOf(ApiProblemError);
     expect((error as ApiProblemError).problem).toMatchObject({ status: 502, code: 'UNEXPECTED_RESPONSE', retryable: true });
+  });
+
+  it('renvoie la version de l’atelier et son ETag', async () => {
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0`, () =>
+        HttpResponse.json(studioVersion(), { headers: { ETag: '"7"' } }),
+      ),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    const { version, etag } = await client.getProductVersion('AUTO-TEST-GN', '1.0');
+
+    expect(version.code).toBe('AUTO-TEST-GN');
+    expect(etag).toBe('"7"');
+  });
+
+  it('filtre la liste de l’atelier par statuts répétés', async () => {
+    let url: URL | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/versions`, ({ request }) => {
+        url = new URL(request.url);
+        return HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/' } }, _templates: {} });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    await client.listProductVersions({ status: ['DRAFT', 'SUBMITTED'], limit: 20 });
+
+    expect(url?.searchParams.getAll('status')).toEqual(['DRAFT', 'SUBMITTED']);
+    expect(url?.searchParams.get('limit')).toBe('20');
   });
 });

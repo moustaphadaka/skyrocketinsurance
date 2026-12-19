@@ -5,7 +5,8 @@
   "description": "Client typé des API SkyRocket, types générés depuis contracts/openapi (openapi-typescript).",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "generate": "node scripts/generate.mjs",

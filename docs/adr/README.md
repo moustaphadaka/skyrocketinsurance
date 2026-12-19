@@ -23,7 +23,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0007](0007-multi-locataire-rls.md) | Multi-locataire par colonne et sécurité au niveau des lignes de PostgreSQL | Acceptée |
 | [ADR-0008](0008-keycloak.md) | Keycloak pour l'identité, OAuth 2.1, échange de jetons et CIBA | Acceptée |
 | [ADR-0009](0009-hal-forms-et-rfc-9457.md) | HAL-FORMS pour les actions possibles et RFC 9457 pour les erreurs | Acceptée |
-| ADR-0010 | Idempotence, ETag et opérations longues | Décidée au plan, à rédiger |
+| [ADR-0010](0010-idempotence-etag-operations-longues.md) | Idempotence, ETag et opérations longues | Acceptée |
 | ADR-0011 | Serveur MCP dans une passerelle dédiée, sans droits propres | Décidée au plan, à rédiger |
 | ADR-0012 | Chaîne d'IA documentaire : « le modèle lit, les règles décident » | Décidée au plan, à rédiger |
 | ADR-0013 | Abstraction du fournisseur de modèles et politique de données | Décidée au plan, à rédiger |
@@ -37,6 +37,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0021](0021-internationalisation.md) | Internationalisation français-anglais des écrans, des notifications et des documents | Acceptée |
 | ADR-0022 | Logiciels de gestion open source hébergés en interne : Odoo Community et modules de l'OCA, Alfresco Community | Décidée au plan, à rédiger |
 | [ADR-0023](0023-maven.md) | Maven pour le build du backend (remplace Gradle au §8.4) | Acceptée |
+| [ADR-0024](0024-journal-audit-chaine.md) | Journal d'audit chaîné par locataire | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.

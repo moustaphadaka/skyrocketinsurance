@@ -4,6 +4,9 @@ import static org.springframework.security.config.Customizer.withDefaults;
 
 import com.skyrocket.core.common.ApiProperties;
 import com.skyrocket.core.common.tenancy.TenantResolutionFilter;
+import com.skyrocket.core.common.web.ProblemFactory;
+import com.skyrocket.core.common.web.idempotency.IdempotencyFilter;
+import com.skyrocket.core.common.web.idempotency.IdempotencyStore;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -34,7 +37,9 @@ public class SecurityConfig {
             ProblemAuthenticationEntryPoint authenticationEntryPoint,
             ProblemAccessDeniedHandler accessDeniedHandler,
             ApiProperties api,
-            SecurityProperties security)
+            SecurityProperties security,
+            IdempotencyStore idempotencyStore,
+            ProblemFactory problems)
             throws Exception {
         http.csrf(csrf -> csrf.disable())
                 .cors(withDefaults())
@@ -63,7 +68,10 @@ public class SecurityConfig {
                         .accessDeniedHandler(accessDeniedHandler))
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
-                .addFilterAfter(new TenantResolutionFilter(), BearerTokenAuthenticationFilter.class);
+                .addFilterAfter(new TenantResolutionFilter(), BearerTokenAuthenticationFilter.class)
+                // Les clés d'idempotence sont propres au locataire : après sa résolution. Les filtres sont
+                // créés ici, sans être des beans, pour ne pas être aussi enregistrés comme filtres de servlet.
+                .addFilterAfter(new IdempotencyFilter(idempotencyStore, problems), TenantResolutionFilter.class);
         return http.build();
     }
 
