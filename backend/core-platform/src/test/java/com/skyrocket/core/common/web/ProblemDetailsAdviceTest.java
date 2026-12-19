@@ -16,19 +16,16 @@ import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.Remediation;
 import java.util.List;
+import com.skyrocket.core.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@SpringBootTest
-@AutoConfigureMockMvc
 @Import(ProblemDetailsAdviceTest.FailingController.class)
-class ProblemDetailsAdviceTest {
+class ProblemDetailsAdviceTest extends IntegrationTest {
 
     @RestController
     static class FailingController {

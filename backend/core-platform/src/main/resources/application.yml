@@ -4,6 +4,30 @@ spring:
   threads:
     virtual:
       enabled: true
+  datasource:
+    # Rôle applicatif : ne possède aucune table, soumis à l'isolation des locataires (RLS).
+    url: jdbc:postgresql://localhost:5432/skyrocket
+    username: skyrocket_app
+    password: ${SKYROCKET_DB_APP_PASSWORD:skyrocket_app}
+    hikari:
+      # Le locataire est posé à chaque emprunt de connexion, hors transaction (TenantAwareDataSource).
+      auto-commit: true
+  flyway:
+    # Les migrations s'exécutent avec le rôle propriétaire, distinct du rôle applicatif.
+    url: ${spring.datasource.url}
+    user: ${SKYROCKET_DB_OWNER_USER:skyrocket}
+    password: ${SKYROCKET_DB_OWNER_PASSWORD:skyrocket}
+    # Un dossier par module (schéma par module, §8.3) ; l'historique vit dans son propre schéma.
+    locations:
+      - classpath:db/migration/common
+      - classpath:db/migration/org
+      - classpath:db/migration/referential
+      - classpath:db/migration/product
+    default-schema: flyway
+    schemas: flyway
+    placeholders:
+      appUser: ${spring.datasource.username}
+      appPassword: ${spring.datasource.password}
   security:
     oauth2:
       resourceserver:
