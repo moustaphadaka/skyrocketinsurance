@@ -270,6 +270,48 @@ class DecisionTableWorkbookTest {
         assertThat(pointers(bomb.toByteArray())).containsExactly("/workbook");
     }
 
+    /**
+     * Classeur valide de moins de 200 Kio dont la feuille se décompresse en 8 Mio, avec un taux de compression
+     * (≈ 1,5 %) que le contrôle d'Apache POI accepte : sa lecture en DOM coûterait plus de 150 Mio de mémoire.
+     */
+    @Test
+    void un_classeur_qui_se_decompresse_au_dela_de_4_Mio_est_refuse_avant_lecture() throws IOException {
+        ByteArrayOutputStream base = new ByteArrayOutputStream();
+        try (Workbook workbook = new XSSFWorkbook()) {
+            workbook.createSheet("T").createRow(0).createCell(0).setCellValue("x");
+            workbook.write(base);
+        }
+        java.util.Random random = new java.util.Random(1);
+        ByteArrayOutputStream inflating = new ByteArrayOutputStream();
+        try (java.util.zip.ZipInputStream in = new java.util.zip.ZipInputStream(new ByteArrayInputStream(base.toByteArray()));
+                ZipOutputStream zip = new ZipOutputStream(inflating)) {
+            for (ZipEntry entry; (entry = in.getNextEntry()) != null; ) {
+                zip.putNextEntry(new ZipEntry(entry.getName()));
+                if (entry.getName().equals("xl/worksheets/sheet1.xml")) {
+                    zip.write(("<?xml version=\"1.0\" encoding=\"UTF-8\"?><worksheet xmlns=\""
+                            + "http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>")
+                            .getBytes(StandardCharsets.UTF_8));
+                    for (int r = 1; r <= 24_000; r++) {
+                        StringBuilder row = new StringBuilder("<row r=\"").append(r).append("\">");
+                        for (int c = 0; c < 9; c++) {
+                            row.append("<c t=\"inlineStr\"><is><t>").append(c == 0 ? random.nextInt(10) : 1)
+                                    .append("</t></is></c>");
+                        }
+                        zip.write(row.append("</row>").toString().getBytes(StandardCharsets.UTF_8));
+                    }
+                    zip.write("</sheetData></worksheet>".getBytes(StandardCharsets.UTF_8));
+                } else {
+                    in.transferTo(zip);
+                }
+            }
+        }
+        assertThat(inflating.size()).isLessThan(200 * 1024);
+
+        assertThat(violations(inflating.toByteArray()))
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("/workbook", "TOO_LARGE"));
+    }
+
     @Test
     void un_classeur_sans_feuille_des_proprietes_laisse_politique_et_defaut_nuls() {
         TableSheet sheet = DecisionTableWorkbook.read(grid(

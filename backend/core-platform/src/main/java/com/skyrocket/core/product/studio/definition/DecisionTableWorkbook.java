@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.zip.ZipInputStream;
 import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -44,6 +45,12 @@ public final class DecisionTableWorkbook {
 
     /** Taille maximale d'un classeur importé : 1 Mio. */
     public static final int MAX_BYTES = 1_048_576;
+
+    /**
+     * Taille décompressée maximale du classeur entier : 4 Mio. Apache POI lit chaque partie XML en DOM, pour 15 à
+     * 20 fois sa taille en mémoire ; une table de 1 000 lignes en occupe moins de 1 Mio.
+     */
+    public static final int MAX_INFLATED_BYTES = 4 * 1_048_576;
 
     /** Taille décompressée maximale d'une entrée du classeur (défense contre les bombes zip). */
     static final long MAX_ENTRY_BYTES = 64L * 1024 * 1024;
@@ -127,6 +134,13 @@ public final class DecisionTableWorkbook {
                     "Classeur trop volumineux : " + MAX_BYTES / 1024 + " Kio au plus.",
                     "Workbook too large: " + MAX_BYTES / 1024 + " KiB at most."))));
         }
+        if (inflatesBeyond(bytes, MAX_INFLATED_BYTES)) {
+            throw refused(List.of(new FieldViolation("/workbook", "TOO_LARGE", LocalizedMessage.of(
+                    "Classeur trop volumineux une fois décompressé : " + MAX_INFLATED_BYTES / 1_048_576
+                            + " Mio au plus.",
+                    "Workbook too large once decompressed: " + MAX_INFLATED_BYTES / 1_048_576
+                            + " MiB at most."))));
+        }
         Workbook workbook;
         try {
             workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes));
@@ -145,6 +159,29 @@ public final class DecisionTableWorkbook {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /**
+     * Vrai si les entrées de l'archive dépassent {@code limit} octets une fois décompressées. La lecture s'arrête
+     * dès la limite franchie. Un fichier que {@link ZipInputStream} ne sait pas lire est laissé à Apache POI, qui le
+     * refuse ou le lit sous ses propres limites (un classeur .xls n'est pas compressé).
+     */
+    private static boolean inflatesBeyond(byte[] bytes, long limit) {
+        byte[] buffer = new byte[8192];
+        long total = 0;
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            while (zip.getNextEntry() != null) {
+                for (int read; (read = zip.read(buffer)) > 0; ) {
+                    total += read;
+                    if (total > limit) {
+                        return true;
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException unreadable) {
+            return false;
+        }
+        return false;
     }
 
     private static BusinessException refused(List<FieldViolation> violations) {

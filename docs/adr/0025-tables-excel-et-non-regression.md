@@ -51,9 +51,12 @@ publiée.
     longueur des conditions.
 - **Limites contre les classeurs hostiles.**
   - Le corps est refusé au-delà de 1 Mio, avant toute lecture.
-  - La décompression s'arrête au-delà de 64 Mio par entrée.
-  - Le contrôle du taux de compression d'Apache POI reste actif : une bombe ZIP est refusée sans être
-    décompressée.
+  - Le classeur est refusé s'il dépasse 4 Mio une fois décompressé. Une lecture en flux, arrêtée dès la limite
+    franchie, le vérifie avant qu'Apache POI ne le lise. POI lit chaque partie XML en DOM, pour 15 à 20 fois sa
+    taille en mémoire : sans cette limite, un classeur de 500 Kio qui se décompresse en 34 Mio épuisait un tas
+    de 512 Mio. Une table de 1 000 lignes occupe moins de 1 Mio décompressée.
+  - Le contrôle du taux de compression d'Apache POI reste actif, avec 64 Mio au plus par entrée : une bombe ZIP
+    est refusée sans être décompressée.
   - Le classeur est lu en mémoire par Apache POI (`poi-ooxml`), sans fichier temporaire.
 - **La non-régression compare deux versions d'un même produit, sans rien enregistrer.**
   - Elle est servie par `GET …/versions/{version}/regression?against={référence}`.
@@ -72,6 +75,8 @@ publiée.
 
 - L'aller-retour est sans perte : exporter une table puis la réimporter telle quelle ne change aucune règle. Le
   parcours de bout en bout le vérifie.
+- Une table extrême (des milliers de conditions longues, toutes différentes) peut dépasser 4 Mio décompressée :
+  elle s'exporte, mais ne se réimporte pas.
 - Un classeur ne peut pas créer une table : la table doit d'abord exister dans la définition. Les variables, les
   étapes et les jeux de tests restent saisis dans l'atelier.
 - L'import passe par la vue de lecture de l'onglet Tarification. L'éditeur ouvert garde son état non enregistré,

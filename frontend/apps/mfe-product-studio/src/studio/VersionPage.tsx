@@ -90,6 +90,8 @@ export function VersionPage({ locale }: { locale: Locale }) {
     void queryClient.invalidateQueries({ queryKey: ['studio', 'checks', code, number] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'test-results', code, number] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'history', code, number] });
+    // Toute comparaison où figure ce produit peut changer : la version modifiée sert aussi de référence.
+    void queryClient.invalidateQueries({ queryKey: ['studio', 'regression', code] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'versions'] });
   }
 

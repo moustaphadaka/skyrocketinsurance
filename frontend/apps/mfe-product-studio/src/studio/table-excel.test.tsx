@@ -1,11 +1,17 @@
-import { XLSX_MEDIA_TYPE, type Problem, type ProductDefinition, type StudioVersion } from '@skyrocket/api-client';
+import {
+  XLSX_MEDIA_TYPE,
+  type Problem,
+  type ProductDefinition,
+  type RegressionReport,
+  type StudioVersion,
+} from '@skyrocket/api-client';
 import { studioVersion } from '@skyrocket/api-client/testing';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { API, draft, packHandler, renderStudio, VERSION_PATH } from './test-utils';
+import { API, draft, packHandler, renderStudio, summary, VERSION_PATH } from './test-utils';
 
 const server = setupServer(packHandler());
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -133,6 +139,48 @@ describe('atelier : tables de décision en Excel', () => {
     expect(ifMatch).toBe('"3"');
     expect(contentType).toBe(XLSX_MEDIA_TYPE);
     expect(await screen.findByText('[5..8[')).toBeInTheDocument();
+  });
+
+  it('recalcule la comparaison après un import', async () => {
+    let current = draft(DEFINITION);
+    let increased = 0;
+    const report = (): RegressionReport => ({
+      version: '1.0',
+      against: '0.9',
+      date: '2026-12-19',
+      summary: { cases: 2, unchanged: 2 - increased, increased, decreased: 0, changed: 0, notComparable: 0 },
+      cases: [],
+      findings: [],
+    });
+    server.use(
+      http.get(`${API}${VERSION_PATH}`, () => HttpResponse.json(current, { headers: { ETag: '"3"' } })),
+      http.get(`${API}${VERSION_PATH}/checks`, () => HttpResponse.json({ passed: true, checks: [] })),
+      http.get(`${API}/api/v1/product-studio/versions`, () =>
+        HttpResponse.json({
+          items: [{ ...summary('AUTO-TEST-GN', 'Auto Test Guinée', 'PUBLISHED'), number: '0.9' }],
+          nextCursor: null,
+          _links: { self: { href: '/' } },
+          _templates: {},
+        }),
+      ),
+      http.get(`${API}${VERSION_PATH}/regression`, () => HttpResponse.json(report())),
+      http.put(TABLE_PATH, () => {
+        current = imported();
+        increased = 1;
+        return HttpResponse.json(current, { headers: { ETag: '"4"' } });
+      }),
+    );
+
+    renderStudio('fr', PAGE);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Comparaison' }));
+    expect(await screen.findByText(/2 inchangés, 0 en hausse/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Tarification' }));
+    const group = await screen.findByRole('group', { name: 'Excel — table RC_BASE' });
+    await userEvent.upload(within(group).getByLabelText('Classeur Excel de la table RC_BASE'), workbook());
+    await within(group).findByRole('status');
+    await userEvent.click(screen.getByRole('tab', { name: 'Comparaison' }));
+
+    expect(await screen.findByText(/1 inchangés, 1 en hausse/)).toBeInTheDocument();
   });
 
   it('montre les cellules en cause quand le classeur est refusé', async () => {

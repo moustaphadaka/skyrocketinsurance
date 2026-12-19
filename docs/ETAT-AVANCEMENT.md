@@ -233,4 +233,9 @@ Ces points ont été relevés en revue et reportés. Aucun ne bloque les parcour
 
 **1D**
 
-- voir la revue finale de l'incrément, consignée dans la description de sa pull request.
+- corps de l'import Excel lu en entier avant le contrôle de 1 Mio, comme toute requête (limite générale de taille
+  reportée depuis 1A) ;
+- lien de téléchargement de l'export révoqué juste après le clic : vérifié dans Chromium seulement ;
+- une seconde feuille quelconque est lue comme feuille des propriétés : vide, elle efface le résultat par défaut
+  de la table ;
+- une table extrême (plus de 4 Mio décompressée) s'exporte mais ne se réimporte pas.
