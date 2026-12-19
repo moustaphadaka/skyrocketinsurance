@@ -17,6 +17,18 @@ public enum ErrorCode {
     METHOD_NOT_ALLOWED(405, false, "Méthode non autorisée", "Method not allowed"),
     NOT_ACCEPTABLE(406, false, "Format de réponse non disponible", "Response format not available"),
     UNSUPPORTED_MEDIA_TYPE(415, false, "Format de requête non pris en charge", "Unsupported request format"),
+    PRECONDITION_FAILED(412, false, "Ressource modifiée entre-temps", "Resource changed in the meantime"),
+    PRECONDITION_REQUIRED(428, false, "Version de la ressource requise", "Resource version required"),
+    IDEMPOTENCY_KEY_REUSED(
+            422, false, "Clé d'idempotence déjà utilisée pour une autre requête", "Idempotency key reused for another request"),
+    IDEMPOTENCY_KEY_IN_USE(409, true, "Requête identique en cours de traitement", "Identical request still in progress"),
+    RESOURCE_ALREADY_EXISTS(409, false, "Ressource déjà existante", "Resource already exists"),
+    INVALID_STATE_TRANSITION(409, false, "Action impossible dans l'état actuel", "Action not allowed in the current state"),
+    OPEN_VERSION_EXISTS(409, false, "Une version est déjà en cours", "A version is already open"),
+    PRODUCT_CHECKS_FAILED(422, false, "Contrôles du produit non satisfaits", "Product checks not satisfied"),
+    SEPARATION_OF_DUTIES(403, false, "Séparation des tâches", "Separation of duties"),
+    APPROVAL_FINGERPRINT_MISMATCH(
+            409, false, "Définition modifiée depuis le visa", "Definition changed since approval"),
     INTERNAL_ERROR(500, true, "Erreur interne", "Internal error");
 
     private final int status;
@@ -42,7 +54,9 @@ public enum ErrorCode {
             case 404 -> RESOURCE_NOT_FOUND;
             case 405 -> METHOD_NOT_ALLOWED;
             case 406 -> NOT_ACCEPTABLE;
+            case 412 -> PRECONDITION_FAILED;
             case 415 -> UNSUPPORTED_MEDIA_TYPE;
+            case 428 -> PRECONDITION_REQUIRED;
             default -> status >= 400 && status < 500 ? VALIDATION_FAILED : INTERNAL_ERROR;
         };
     }

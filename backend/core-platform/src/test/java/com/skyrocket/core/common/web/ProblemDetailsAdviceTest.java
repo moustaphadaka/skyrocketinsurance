@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
+import com.skyrocket.kernel.error.LocalizedMessage;
 import com.skyrocket.kernel.error.Remediation;
 import java.util.List;
 import com.skyrocket.core.support.IntegrationTest;
@@ -34,9 +35,18 @@ class ProblemDetailsAdviceTest extends IntegrationTest {
         String businessError() {
             throw new BusinessException(
                     ErrorCode.VALIDATION_FAILED,
-                    "Le paramètre limit doit être compris entre 1 et 200.",
-                    List.of(new FieldViolation("/limit", "OUT_OF_RANGE", "Valeur attendue entre 1 et 200.")),
-                    List.of(new Remediation("reduceLimit", "Demander 200 éléments au plus.", null, null)));
+                    LocalizedMessage.of(
+                            "Le paramètre limit doit être compris entre 1 et 200.",
+                            "The limit parameter must be between 1 and 200."),
+                    List.of(new FieldViolation(
+                            "/limit",
+                            "OUT_OF_RANGE",
+                            LocalizedMessage.of("Valeur attendue entre 1 et 200.", "Expected a value between 1 and 200."))),
+                    List.of(new Remediation(
+                            "reduceLimit",
+                            LocalizedMessage.of("Demander 200 éléments au plus.", "Ask for 200 items at most."),
+                            null,
+                            null)));
         }
 
         @GetMapping("/test/erreur-inattendue")
@@ -62,15 +72,20 @@ class ProblemDetailsAdviceTest extends IntegrationTest {
                 .andExpect(jsonPath("$.retryable").value(false))
                 .andExpect(jsonPath("$.errors[0].pointer").value("/limit"))
                 .andExpect(jsonPath("$.errors[0].code").value("OUT_OF_RANGE"))
+                .andExpect(jsonPath("$.errors[0].message").value("Valeur attendue entre 1 et 200."))
                 .andExpect(jsonPath("$.remediation[0].action").value("reduceLimit"))
+                .andExpect(jsonPath("$.remediation[0].description").value("Demander 200 éléments au plus."))
                 .andExpect(jsonPath("$.remediation[0].method").doesNotExist())
                 .andExpect(jsonPath("$.traceId").value(matchesPattern("[0-9a-f]{32}")));
     }
 
     @Test
-    void le_titre_suit_la_langue_demandee() throws Exception {
+    void le_titre_le_detail_et_les_messages_suivent_la_langue_demandee() throws Exception {
         mvc.perform(get("/test/erreur-metier").with(jwt()).header("Accept-Language", "en-US,en;q=0.9"))
-                .andExpect(jsonPath("$.title").value("Invalid request"));
+                .andExpect(jsonPath("$.title").value("Invalid request"))
+                .andExpect(jsonPath("$.detail").value("The limit parameter must be between 1 and 200."))
+                .andExpect(jsonPath("$.errors[0].message").value("Expected a value between 1 and 200."))
+                .andExpect(jsonPath("$.remediation[0].description").value("Ask for 200 items at most."));
     }
 
     @Test

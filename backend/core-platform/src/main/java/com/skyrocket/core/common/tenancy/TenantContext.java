@@ -2,6 +2,7 @@ package com.skyrocket.core.common.tenancy;
 
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.LocalizedMessage;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -27,7 +28,9 @@ public final class TenantContext {
         return current()
                 .orElseThrow(() -> new BusinessException(
                         ErrorCode.TENANT_CONTEXT_MISSING,
-                        "Le jeton d'accès ne porte pas de locataire valide (revendication tenant_id)."));
+                        LocalizedMessage.of(
+                                "Le jeton d'accès ne porte pas de locataire valide (revendication tenant_id).",
+                                "The access token carries no valid tenant (tenant_id claim).")));
     }
 
     /** Ouvre une portée dans laquelle le locataire donné est courant ; la fermeture restaure le précédent. */

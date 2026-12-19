@@ -21,6 +21,33 @@ class ErrorCodeTest {
     }
 
     @Test
+    void codes_de_concurrence_d_idempotence_et_du_cycle_de_vie() {
+        assertThat(ErrorCode.PRECONDITION_FAILED.status()).isEqualTo(412);
+        assertThat(ErrorCode.PRECONDITION_REQUIRED.status()).isEqualTo(428);
+        assertThat(ErrorCode.IDEMPOTENCY_KEY_REUSED.status()).isEqualTo(422);
+        assertThat(ErrorCode.IDEMPOTENCY_KEY_REUSED.slug()).isEqualTo("idempotency-key-reused");
+        assertThat(ErrorCode.IDEMPOTENCY_KEY_IN_USE.status()).isEqualTo(409);
+        assertThat(ErrorCode.IDEMPOTENCY_KEY_IN_USE.retryable()).isTrue();
+        assertThat(ErrorCode.RESOURCE_ALREADY_EXISTS.status()).isEqualTo(409);
+        assertThat(ErrorCode.INVALID_STATE_TRANSITION.status()).isEqualTo(409);
+        assertThat(ErrorCode.OPEN_VERSION_EXISTS.status()).isEqualTo(409);
+        assertThat(ErrorCode.PRODUCT_CHECKS_FAILED.status()).isEqualTo(422);
+        assertThat(ErrorCode.SEPARATION_OF_DUTIES.status()).isEqualTo(403);
+        assertThat(ErrorCode.APPROVAL_FINGERPRINT_MISMATCH.status()).isEqualTo(409);
+        assertThat(ErrorCode.PRECONDITION_FAILED.retryable()).isFalse();
+    }
+
+    @Test
+    void un_message_se_lit_en_francais_ou_en_anglais() {
+        var message = LocalizedMessage.of("Limite invalide", "Invalid limit");
+
+        assertThat(message.in("en")).isEqualTo("Invalid limit");
+        assertThat(message.in("fr")).isEqualTo("Limite invalide");
+        assertThat(message.in("pu")).isEqualTo("Limite invalide");
+        assertThat(LocalizedMessage.same("AUTO-PART-GN").in("en")).isEqualTo("AUTO-PART-GN");
+    }
+
+    @Test
     void retrouve_le_code_d_un_statut_http() {
         assertThat(ErrorCode.forStatus(400)).isEqualTo(ErrorCode.VALIDATION_FAILED);
         assertThat(ErrorCode.forStatus(401)).isEqualTo(ErrorCode.AUTHENTICATION_REQUIRED);
@@ -29,6 +56,8 @@ class ErrorCodeTest {
         assertThat(ErrorCode.forStatus(405)).isEqualTo(ErrorCode.METHOD_NOT_ALLOWED);
         assertThat(ErrorCode.forStatus(406)).isEqualTo(ErrorCode.NOT_ACCEPTABLE);
         assertThat(ErrorCode.forStatus(415)).isEqualTo(ErrorCode.UNSUPPORTED_MEDIA_TYPE);
+        assertThat(ErrorCode.forStatus(412)).isEqualTo(ErrorCode.PRECONDITION_FAILED);
+        assertThat(ErrorCode.forStatus(428)).isEqualTo(ErrorCode.PRECONDITION_REQUIRED);
         assertThat(ErrorCode.forStatus(422)).isEqualTo(ErrorCode.VALIDATION_FAILED);
         assertThat(ErrorCode.forStatus(503)).isEqualTo(ErrorCode.INTERNAL_ERROR);
     }
@@ -45,16 +74,24 @@ class ErrorCodeTest {
 
     @Test
     void une_exception_metier_porte_son_code_ses_champs_et_ses_pistes() {
-        var violation = new FieldViolation("/limit", "OUT_OF_RANGE", "Valeur attendue entre 1 et 200.");
-        var piste = new Remediation("reduceLimit", "Demander 200 éléments au plus", null, null);
+        var violation = new FieldViolation(
+                "/limit", "OUT_OF_RANGE", LocalizedMessage.of("Valeur attendue entre 1 et 200.", "Expected 1 to 200."));
+        var piste = new Remediation(
+                "reduceLimit", LocalizedMessage.of("Demander 200 éléments au plus", "Ask for 200 items at most"), null, null);
 
         var exception = new BusinessException(
-                ErrorCode.VALIDATION_FAILED, "limit hors bornes", List.of(violation), List.of(piste));
+                ErrorCode.VALIDATION_FAILED,
+                LocalizedMessage.of("limit hors bornes", "limit out of range"),
+                List.of(violation),
+                List.of(piste));
 
         assertThat(exception.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
         assertThat(exception.getMessage()).isEqualTo("limit hors bornes");
+        assertThat(exception.detail().in("en")).isEqualTo("limit out of range");
         assertThat(exception.violations()).containsExactly(violation);
         assertThat(exception.remediation()).containsExactly(piste);
-        assertThat(new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "absent").violations()).isEmpty();
+        assertThat(new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, LocalizedMessage.of("absent", "missing"))
+                        .violations())
+                .isEmpty();
     }
 }
