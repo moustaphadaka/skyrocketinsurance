@@ -12,6 +12,7 @@ import com.skyrocket.core.product.studio.StudioRepository.Approval;
 import com.skyrocket.core.product.studio.StudioRepository.Position;
 import com.skyrocket.core.product.studio.StudioRepository.VersionRow;
 import com.skyrocket.core.product.studio.checks.CheckResult;
+import com.skyrocket.core.product.studio.definition.DecisionTableWorkbook;
 import com.skyrocket.core.product.studio.lifecycle.ActionTemplates;
 import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
 import com.skyrocket.core.product.studio.lifecycle.StudioAction;
@@ -28,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -126,6 +128,41 @@ class ProductStudioController {
         String self = StudioLinks.version(code, version);
         StudioSnapshot updated = studio.updateDefinition(
                 actor, code, version, definition, current -> EntityTags.requireMatch(request, current, self));
+        return versionResponse(updated, actor, Languages.resolve(request));
+    }
+
+    @GetMapping(path = StudioLinks.TABLE, produces = DecisionTableWorkbook.MEDIA_TYPE)
+    ResponseEntity<byte[]> exportDecisionTable(
+            @PathVariable String code,
+            @PathVariable String version,
+            @PathVariable String table,
+            HttpServletRequest request) {
+        String language = Languages.resolve(request);
+        byte[] workbook = DecisionTableWorkbook.write(studio.table(Actor.current(), code, version, table), language);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(DecisionTableWorkbook.MEDIA_TYPE))
+                .header(HttpHeaders.CONTENT_LANGUAGE, language)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(code + "-" + version + "-" + table + ".xlsx")
+                        .build()
+                        .toString())
+                .body(workbook);
+    }
+
+    @PutMapping(
+            path = StudioLinks.TABLE,
+            consumes = DecisionTableWorkbook.MEDIA_TYPE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> importDecisionTable(
+            @PathVariable String code,
+            @PathVariable String version,
+            @PathVariable String table,
+            @RequestBody byte[] workbook,
+            HttpServletRequest request) {
+        Actor actor = Actor.current();
+        String self = StudioLinks.version(code, version);
+        StudioSnapshot updated = studio.importTable(
+                actor, code, version, table, workbook, current -> EntityTags.requireMatch(request, current, self));
         return versionResponse(updated, actor, Languages.resolve(request));
     }
 

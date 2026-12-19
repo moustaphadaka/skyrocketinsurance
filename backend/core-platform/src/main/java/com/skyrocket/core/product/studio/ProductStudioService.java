@@ -19,8 +19,12 @@ import com.skyrocket.core.product.studio.checks.CheckStatus;
 import com.skyrocket.core.product.studio.checks.Finding;
 import com.skyrocket.core.product.studio.checks.ProductChecks;
 import com.skyrocket.core.product.studio.checks.ProductHeader;
+import com.skyrocket.core.product.studio.definition.DecisionTable;
+import com.skyrocket.core.product.studio.definition.DecisionTableWorkbook;
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.TableRow;
+import com.skyrocket.core.product.studio.definition.TableSheet;
 import com.skyrocket.core.product.studio.lifecycle.Decision;
 import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
 import com.skyrocket.core.product.studio.lifecycle.StudioAction;
@@ -53,6 +57,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Atelier de l'usine à produits : création des produits et des versions, modification des brouillons,
@@ -250,15 +256,114 @@ class ProductStudioService {
         StudioSnapshot current = snapshot(find(tenant, code, number));
         requireAllowed(LifecyclePolicy.decide(StudioAction.UPDATE_DEFINITION, current.state(), actor));
         precondition.accept(current.row().version());
+        return store(tenant, current, actor, body, precondition, Map.of());
+    }
+
+    /** Table de décision d'une version, à tout statut (export Excel) ; 404 si la version n'a pas cette table. */
+    @Transactional(readOnly = true)
+    DecisionTable table(Actor actor, String code, String number, String table) {
+        actor.requireAnyRole(READERS);
+        ProductDefinition definition = priced(find(TenantContext.require(), code, number)).definition();
+        if (definition == null || definition.pricing() == null) {
+            throw noTable(code, number, table);
+        }
+        return definition.pricing().tables().stream()
+                .filter(candidate -> candidate.code().equals(table))
+                .findFirst()
+                .orElseThrow(() -> noTable(code, number, table));
+    }
+
+    /**
+     * Remplace une table de décision d'un brouillon par celle d'un classeur Excel : entrées et lignes, et, si le
+     * classeur a sa feuille des propriétés, politique de résultat et résultat par défaut ; code et libellé restent.
+     * Mêmes règles que {@link #updateDefinition} : politique, puis ETag, puis lecture du classeur.
+     */
+    @Transactional
+    StudioSnapshot importTable(
+            Actor actor, String code, String number, String table, byte[] workbook, LongConsumer precondition) {
+        actor.requireAnyRole(READERS);
+        UUID tenant = TenantContext.require();
+        StudioSnapshot current = snapshot(find(tenant, code, number));
+        requireAllowed(LifecyclePolicy.decide(StudioAction.UPDATE_DEFINITION, current.state(), actor));
+        precondition.accept(current.row().version());
+        TableSheet sheet = DecisionTableWorkbook.read(workbook);
+        ObjectNode definition = (ObjectNode) current.definition().deepCopy();
+        ObjectNode target = null;
+        for (JsonNode candidate : definition.path("pricing").path("tables")) {
+            if (candidate.isObject() && table.equals(candidate.path("code").asString())) {
+                target = (ObjectNode) candidate;
+            }
+        }
+        if (target == null) {
+            throw noTable(code, number, table);
+        }
+        if (sheet.code() != null && !sheet.code().equals(table)) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(
+                            "Ce classeur est celui d'une autre table : voir errors.",
+                            "This workbook belongs to another table: see errors."),
+                    List.of(new FieldViolation("/workbook/1/B1", "OTHER_TABLE", LocalizedMessage.of(
+                            "Ce classeur est celui de la table " + sheet.code() + ", pas de " + table + " : exportez "
+                                    + table + " pour la modifier.",
+                            "This workbook is the one of table " + sheet.code() + ", not " + table + ": export "
+                                    + table + " to edit it."))),
+                    List.of());
+        }
+        ArrayNode inputs = target.putArray("inputs");
+        sheet.inputs().forEach(inputs::add);
+        ArrayNode rows = target.putArray("rows");
+        for (TableRow row : sheet.rows()) {
+            ObjectNode item = rows.addObject();
+            ArrayNode when = item.putArray("when");
+            row.when().forEach(when::add);
+            item.put("result", row.result().toPlainString());
+        }
+        if (sheet.hasProperties()) {
+            if (sheet.hitPolicy() != null) {
+                target.put("hitPolicy", sheet.hitPolicy().name());
+            }
+            if (sheet.defaultResult() == null) {
+                target.remove("default");
+            } else {
+                target.put("default", sheet.defaultResult().toPlainString());
+            }
+        }
+        return store(tenant, current, actor, definition, precondition, Map.of("table", table, "source", "XLSX"));
+    }
+
+    /**
+     * Lit, normalise et enregistre la définition d'un brouillon dont l'ETag a été vérifié, puis journalise
+     * {@code DEFINITION_UPDATED} (empreinte et {@code details}).
+     */
+    private StudioSnapshot store(
+            UUID tenant,
+            StudioSnapshot current,
+            Actor actor,
+            JsonNode body,
+            LongConsumer precondition,
+            Map<String, Object> details) {
+        String code = current.row().code();
+        String number = current.row().number();
         ProductDefinition definition = DefinitionReader.read(body);
         JsonNode normalized = DefinitionReader.write(definition);
         if (!repository.updateDefinition(tenant, current.row().id(), current.row().version(), json.writeValueAsString(normalized))) {
             // Une autre modification est passée entre la lecture et l'écriture : 412 sur la version relue.
             precondition.accept(find(tenant, code, number).version());
         }
-        record(StudioEvent.DEFINITION_UPDATED, current.row().id(), current.row().label(), actor,
-                Map.of("fingerprint", DefinitionFingerprint.of(code, number, normalized)));
+        Map<String, Object> journal = new LinkedHashMap<>();
+        journal.put("fingerprint", DefinitionFingerprint.of(code, number, normalized));
+        journal.putAll(details);
+        record(StudioEvent.DEFINITION_UPDATED, current.row().id(), current.row().label(), actor, journal);
         return snapshot(find(tenant, code, number));
+    }
+
+    private static BusinessException noTable(String code, String number, String table) {
+        return new BusinessException(
+                ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of(
+                        "Aucune table " + table + " dans la version " + number + " du produit " + code + ".",
+                        "No table " + table + " in version " + number + " of product " + code + "."));
     }
 
     /**
