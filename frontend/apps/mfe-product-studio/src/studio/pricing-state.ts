@@ -26,7 +26,7 @@ export type PricingAction =
   | { type: 'addTest'; test: PricingTest }
   | { type: 'updateTest'; index: number; changes: Partial<PricingTest> }
   | { type: 'setTestInput'; index: number; variable: PricingVariable; value: string | boolean }
-  | { type: 'setExpected'; index: number; coverage: string | 'total'; amount: string }
+  | { type: 'setExpected'; index: number; coverage: string | 'total' | 'invoiceTotal'; amount: string }
   | { type: 'removeTest'; index: number };
 
 /** Condition qui accepte toute valeur, celle d'une cellule ajoutée. */
@@ -176,6 +176,17 @@ function withStep(state: PricingModel, coverage: string, index: number, update: 
   });
 }
 
+/** Un plancher a soit un montant fixe, soit la source JURISDICTION_PACK : choisir l'un retire l'autre. */
+function mergeStep(step: PricingStep, changes: Partial<PricingStep>): PricingStep {
+  const merged: PricingStep = { ...step, ...changes };
+  if (changes.source !== undefined) {
+    delete merged.minimum;
+  } else if (changes.minimum !== undefined) {
+    delete merged.source;
+  }
+  return merged;
+}
+
 function withTest(state: PricingModel, index: number, update: (test: PricingTest) => PricingTest): PricingModel {
   const tests = state.tests ?? [];
   const test = tests[index];
@@ -288,7 +299,7 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
     case 'addStep':
       return withSteps(state, action.coverage, (steps) => [...steps, emptyStep(action.step)]);
     case 'updateStep':
-      return withStep(state, action.coverage, action.index, (step) => ({ ...step, ...action.changes }));
+      return withStep(state, action.coverage, action.index, (step) => mergeStep(step, action.changes));
     case 'moveStep':
       return withSteps(state, action.coverage, (steps) => {
         const target = action.index + action.delta;
@@ -331,6 +342,10 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
       return withTest(state, action.index, (test) => {
         if (action.coverage === 'total') {
           return { ...test, expected: { ...test.expected, total: action.amount } };
+        }
+        if (action.coverage === 'invoiceTotal') {
+          const { invoiceTotal: _previous, ...expected } = test.expected;
+          return { ...test, expected: action.amount === '' ? expected : { ...expected, invoiceTotal: action.amount } };
         }
         const { [action.coverage]: _previous, ...others } = test.expected.coverages ?? {};
         return {

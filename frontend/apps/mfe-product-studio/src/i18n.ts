@@ -263,6 +263,8 @@ const studioResources = {
         into: 'Résultat dans',
         expression: 'Expression (CEL)',
         floor: 'Prime minimale',
+        floorSource: 'Origine du minimum',
+        floorSources: { FIXED: 'Montant fixe', JURISDICTION_PACK: 'Tarif minimum RC du pack' },
         none: '—',
         moveUp: 'Monter l’étape {{n}}',
         moveDown: 'Descendre l’étape {{n}}',
@@ -282,6 +284,7 @@ const studioResources = {
         expected: 'Primes attendues',
         expectedCoverage: 'Prime attendue — {{coverage}}',
         expectedTotal: 'Prime totale attendue',
+        expectedInvoiceTotal: 'Prime TTC attendue (facultative)',
         tolerance: 'Tolérance',
       },
       history: {
@@ -633,6 +636,8 @@ const studioResources = {
         into: 'Result in',
         expression: 'Expression (CEL)',
         floor: 'Minimum premium',
+        floorSource: 'Minimum source',
+        floorSources: { FIXED: 'Fixed amount', JURISDICTION_PACK: 'Pack liability minimum' },
         none: '—',
         moveUp: 'Move step {{n}} up',
         moveDown: 'Move step {{n}} down',
@@ -652,6 +657,7 @@ const studioResources = {
         expected: 'Expected premiums',
         expectedCoverage: 'Expected premium — {{coverage}}',
         expectedTotal: 'Expected total premium',
+        expectedInvoiceTotal: 'Expected premium incl. taxes (optional)',
         tolerance: 'Tolerance',
       },
       history: {

@@ -6,7 +6,8 @@ import { SelectField, TextField } from './fields';
 import type { PricingAction, StepType } from './pricing-state';
 
 const STEP_TYPES = ['TABLE', 'FORMULA', 'COEFFICIENTS', 'FLOOR'] as const;
-const STEP_FIELDS = ['type', 'table', 'into', 'expression', 'minimum', 'factors'];
+const STEP_FIELDS = ['type', 'table', 'into', 'expression', 'minimum', 'source', 'factors'];
+const FLOOR_SOURCES = ['FIXED', 'JURISDICTION_PACK'] as const;
 
 /** Pointeurs affichés par l'éditeur des étapes du composant `index` (les autres vont dans l'alerte). */
 export function stepsPointers(component: CoveragePricing, index: number): string[] {
@@ -74,6 +75,18 @@ function StepEditor({ coverage, step, index, count, tables, at, dispatch }: Step
           />
         ) : null}
         {step.type === 'FLOOR' ? (
+          <SelectField
+            label={t('studio.pricingEditor.floorSource')}
+            value={step.source ?? 'FIXED'}
+            error={error('source')}
+            options={FLOOR_SOURCES.map((source) => ({
+              value: source,
+              label: t(`studio.pricingEditor.floorSources.${source}`),
+            }))}
+            onChange={(source) => update(source === 'FIXED' ? { minimum: '' } : { source })}
+          />
+        ) : null}
+        {step.type === 'FLOOR' && step.source === undefined ? (
           <TextField
             label={t('studio.pricingEditor.floor')}
             value={step.minimum ?? ''}
