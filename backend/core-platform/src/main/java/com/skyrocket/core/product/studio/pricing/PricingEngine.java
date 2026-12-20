@@ -2,6 +2,7 @@ package com.skyrocket.core.product.studio.pricing;
 
 import com.skyrocket.core.product.studio.definition.CoveragePricing;
 import com.skyrocket.core.product.studio.definition.Inclusion;
+import com.skyrocket.core.product.studio.definition.InstalmentPlan;
 import com.skyrocket.core.product.studio.definition.Plan;
 import com.skyrocket.core.product.studio.definition.PlanCoverage;
 import com.skyrocket.core.product.studio.definition.PricingStep;
@@ -14,8 +15,10 @@ import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
 import com.skyrocket.kernel.money.CurrencyCode;
+import com.skyrocket.kernel.money.RoundingRule;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -49,6 +52,8 @@ public final class PricingEngine {
         Plan plan = plan(definition, request, violations);
         List<String> coverages = plan == null ? List.of() : coverages(plan, request, violations);
         Map<String, Object> values = values(compiled, request, violations);
+        int months = termMonths(compiled, values, violations);
+        InstalmentPlan.Option option = instalmentOption(compiled, values, months, violations);
         if (!violations.isEmpty()) {
             throw new BusinessException(
                     ErrorCode.VALIDATION_FAILED,
@@ -63,12 +68,94 @@ public final class PricingEngine {
         List<CoveragePremium> premiums = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(currency.decimals());
         for (String coverage : coverages) {
-            CoveragePremium premium = coverage(compiled, coverage, values, currency);
+            CoveragePremium premium = coverage(compiled, coverage, values, months, option, currency);
             premiums.add(premium);
             total = total.add(premium.premium());
         }
-        return new PricingResult(
-                currency, plan.code(), premiums, total, context.pack(), invoice(definition, context, premiums, total));
+        Invoice invoice = invoice(definition, context, premiums, total);
+        int count = option == null || option.months() >= months ? 1 : months / option.months();
+        int period = option == null ? months : Math.min(option.months(), months);
+        return new PricingResult(currency, plan.code(), premiums, total, context.pack(), invoice, months,
+                schedule(invoice, context, count, period));
+    }
+
+    /** Durée en mois : valeur entière de la variable de durée, 12 sans variable de durée. */
+    private static int termMonths(CompiledPricing compiled, Map<String, Object> values, List<FieldViolation> violations) {
+        String variable = compiled.termVariable();
+        if (variable == null || !(values.get(variable) instanceof Double months)) {
+            return 12;
+        }
+        if (months != Math.rint(months)) {
+            violations.add(violation("/inputs/" + variable, "INVALID_VALUE",
+                    "Nombre entier de mois attendu.", "Whole number of months expected."));
+            return 12;
+        }
+        return months.intValue();
+    }
+
+    /**
+     * Option de fractionnement choisie (null sans fractionnement) : une période au moins égale à la durée donne une
+     * seule échéance, une période plus courte doit diviser la durée.
+     */
+    private static InstalmentPlan.Option instalmentOption(
+            CompiledPricing compiled, Map<String, Object> values, int months, List<FieldViolation> violations) {
+        InstalmentPlan plan = compiled.instalments();
+        if (plan == null || !(values.get(plan.variable()) instanceof String value)) {
+            return null;
+        }
+        String at = "/inputs/" + plan.variable();
+        Optional<InstalmentPlan.Option> option =
+                plan.options().stream().filter(candidate -> candidate.value().equals(value)).findFirst();
+        if (option.isEmpty()) {
+            String allowed = String.join(", ", plan.options().stream().map(InstalmentPlan.Option::value).toList());
+            violations.add(violation(at, "UNKNOWN_VALUE",
+                    "Fractionnement non proposé ; options : " + allowed + ".",
+                    "Instalment option not offered; options: " + allowed + "."));
+            return null;
+        }
+        int period = option.get().months();
+        if (period < months && months % period != 0) {
+            violations.add(violation(at, "INCOMPATIBLE",
+                    "Un paiement tous les " + period + " mois ne divise pas une durée de " + months + " mois.",
+                    "A payment every " + period + " months does not divide a " + months + "-month term."));
+            return null;
+        }
+        return option.get();
+    }
+
+    /**
+     * Échéancier de la quittance : {@code count} échéances, la k-ième à la date d'effet plus (k - 1) × {@code period}
+     * mois. Chaque échéance après la première reçoit sa part de la prime nette et des taxes, arrondie à la précision de
+     * la devise, et son montant suit la règle d'arrondi du pack ; la première porte le coût de police et tous les
+     * restes, de sorte que la somme des échéances soit exactement la quittance.
+     */
+    private static List<Instalment> schedule(Invoice invoice, PricingContext context, int count, int period) {
+        if (invoice == null) {
+            return List.of();
+        }
+        int scale = context.currency().decimals();
+        RoundingRule rounding = context.pack().invoiceRounding();
+        BigDecimal fee = invoice.policyFee() == null ? BigDecimal.ZERO.setScale(scale) : invoice.policyFee();
+        BigDecimal taxes = invoice.taxes().stream().map(TaxLine::amount).reduce(BigDecimal.ZERO.setScale(scale), BigDecimal::add);
+        BigDecimal divisor = BigDecimal.valueOf(count);
+        BigDecimal net = invoice.netPremium().divide(divisor, scale, RoundingMode.HALF_UP);
+        BigDecimal tax = taxes.divide(divisor, scale, RoundingMode.HALF_UP);
+        BigDecimal subtotal = net.add(tax);
+        BigDecimal amount = rounding == null ? subtotal : rounding.apply(subtotal);
+        BigDecimal others = BigDecimal.valueOf(count - 1L);
+        LocalDate start = context.date();
+        List<Instalment> schedule = new ArrayList<>();
+        BigDecimal firstNet = invoice.netPremium().subtract(net.multiply(others));
+        BigDecimal firstTaxes = taxes.subtract(tax.multiply(others));
+        BigDecimal firstAmount = invoice.total().subtract(amount.multiply(others));
+        schedule.add(new Instalment(1, start, firstNet, fee, firstTaxes,
+                firstAmount.subtract(firstNet).subtract(fee).subtract(firstTaxes), firstAmount));
+        BigDecimal zero = BigDecimal.ZERO.setScale(scale);
+        for (int k = 2; k <= count; k++) {
+            schedule.add(new Instalment(k, start.plusMonths((long) (k - 1) * period), net, zero, tax,
+                    amount.subtract(subtotal), amount));
+        }
+        return schedule;
     }
 
     /**
@@ -239,7 +326,12 @@ public final class PricingEngine {
     }
 
     private static CoveragePremium coverage(
-            CompiledPricing compiled, String coverage, Map<String, Object> inputs, CurrencyCode currency) {
+            CompiledPricing compiled,
+            String coverage,
+            Map<String, Object> inputs,
+            int months,
+            InstalmentPlan.Option option,
+            CurrencyCode currency) {
         Map<String, Object> values = new HashMap<>(inputs);
         List<TraceStep> trace = new ArrayList<>();
         for (CompiledStep step : compiled.steps().get(coverage)) {
@@ -249,13 +341,13 @@ public final class PricingEngine {
                     double value = finite(lookup.result(), step);
                     values.put(table.into(), value);
                     trace.add(new TraceStep(step.index(), StepType.TABLE, table.table().code(), table.into(),
-                            shown(value), lookup.rows(), List.of(), null));
+                            shown(value), lookup.rows(), List.of(), null, null));
                 }
                 case CompiledStep.Formula formula -> {
                     double value = finite(PricingCompiler.number(formula.program(), values, step.pointer()), step);
                     values.put(formula.into(), value);
                     trace.add(new TraceStep(step.index(), StepType.FORMULA, null, formula.into(), shown(value),
-                            List.of(), List.of(), null));
+                            List.of(), List.of(), null, null));
                 }
                 case CompiledStep.Coefficients coefficients -> {
                     double premium = (double) values.get(PricingCompiler.PREMIUM);
@@ -269,7 +361,7 @@ public final class PricingEngine {
                     premium = finite(premium, step);
                     values.put(PricingCompiler.PREMIUM, premium);
                     trace.add(new TraceStep(step.index(), StepType.COEFFICIENTS, null, PricingCompiler.PREMIUM,
-                            shown(premium), List.of(), applied, null));
+                            shown(premium), List.of(), applied, null, null));
                 }
                 case CompiledStep.PackFloor packFloor -> {
                     CompiledTable.Lookup lookup = packFloor.table().lookup(values);
@@ -278,19 +370,41 @@ public final class PricingEngine {
                     values.put(PricingCompiler.PREMIUM, premium);
                     trace.add(new TraceStep(step.index(), StepType.FLOOR, packFloor.table().code(),
                             PricingCompiler.PREMIUM, shown(premium), lookup.rows(), List.of(),
-                            PricingStep.JURISDICTION_PACK));
+                            PricingStep.JURISDICTION_PACK, null));
                 }
-                case CompiledStep.Adjustment adjustment -> throw notYet(step);
-                case CompiledStep.Duration duration -> throw notYet(step);
+                case CompiledStep.Adjustment adjustment -> {
+                    double coefficient = 1 + (double) values.get(adjustment.variable()) / 100;
+                    double premium = finite((double) values.get(PricingCompiler.PREMIUM) * coefficient, step);
+                    values.put(PricingCompiler.PREMIUM, premium);
+                    trace.add(new TraceStep(step.index(), StepType.ADJUSTMENT, null, PricingCompiler.PREMIUM,
+                            shown(premium), List.of(), List.of(adjustment.variable()), null, shown(coefficient)));
+                }
+                case CompiledStep.Duration duration -> {
+                    CompiledTable.Lookup lookup = duration.table() == null ? null : duration.table().lookup(values);
+                    double coefficient = lookup == null ? months / 12.0 : finite(lookup.result(), step);
+                    double premium = finite((double) values.get(PricingCompiler.PREMIUM) * coefficient, step);
+                    values.put(PricingCompiler.PREMIUM, premium);
+                    trace.add(new TraceStep(step.index(), StepType.DURATION,
+                            lookup == null ? null : duration.table().code(), PricingCompiler.PREMIUM, shown(premium),
+                            lookup == null ? List.of() : lookup.rows(), List.of(),
+                            lookup == null ? TraceStep.PRORATA : null, shown(coefficient)));
+                }
                 case CompiledStep.Floor floor -> {
                     double premium = Math.max((double) values.get(PricingCompiler.PREMIUM), floor.minimum());
                     values.put(PricingCompiler.PREMIUM, premium);
                     trace.add(new TraceStep(step.index(), StepType.FLOOR, null, PricingCompiler.PREMIUM,
-                            shown(premium), List.of(), List.of(), null));
+                            shown(premium), List.of(), List.of(), null, null));
                 }
             }
         }
         double premium = (double) values.get(PricingCompiler.PREMIUM);
+        if (option != null) {
+            double coefficient = 1 + option.loading().doubleValue() / 100;
+            premium = premium * coefficient;
+            trace.add(new TraceStep(compiled.steps().get(coverage).size(), StepType.INSTALMENT, null,
+                    PricingCompiler.PREMIUM, shown(premium), List.of(), List.of(option.value()), null,
+                    shown(coefficient)));
+        }
         if (premium < 0) {
             throw new PricingFailure(coveragePointer(compiled, coverage), LocalizedMessage.of(
                     "La prime de " + coverage + " est négative (" + CompiledTable.display(premium) + ").",
@@ -298,11 +412,6 @@ public final class PricingEngine {
         }
         return new CoveragePremium(
                 coverage, BigDecimal.valueOf(premium).setScale(currency.decimals(), RoundingMode.HALF_UP), trace);
-    }
-
-    private static PricingFailure notYet(CompiledStep step) {
-        return new PricingFailure(step.pointer(), LocalizedMessage.of(
-                "Étape pas encore exécutable.", "Step not runnable yet."));
     }
 
     private static String coveragePointer(CompiledPricing compiled, String coverage) {

@@ -2,6 +2,7 @@ package com.skyrocket.core.product.studio.pricing;
 
 import static com.skyrocket.core.product.studio.Fixtures.JSON;
 import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithPricing;
+import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithTerm;
 import static com.skyrocket.core.product.studio.Fixtures.pricingStep;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -349,5 +350,166 @@ class PricingEngineTest {
 
         assertThat(failure.pointer()).isEqualTo("/pricing/coverages/0/steps/1");
         assertThat(failure.message().in("fr")).contains("RC_MIN_AUTO").contains("puissanceFiscale = 15");
+    }
+
+    // Remise, court terme, fractionnement et échéancier (fixture autoParticulierWithTerm, formule TIERS :
+    // RC 120 000 à Conakry pour 7 CV avant remise et durée, défense-recours 15 000).
+
+    static PricingRequest term(int remise, Object months, String instalments) {
+        Map<String, JsonNode> inputs = conakry();
+        inputs.put("remise", JSON.valueToTree(remise));
+        inputs.put("dureeMois", JSON.valueToTree(months));
+        inputs.put("fractionnement", JSON.valueToTree(instalments));
+        return new PricingRequest("TIERS", List.of(), inputs);
+    }
+
+    static PricingResult priceTerm(ObjectNode json, PricingRequest request) {
+        return price(json, guinea(TestPacks.guinea()), request);
+    }
+
+    @Test
+    void une_remise_s_applique_avant_les_planchers() {
+        ObjectNode json = autoParticulierWithTerm();
+        pricingStep(json, 0, 4).put("minimum", "100000");
+
+        CoveragePremium rc = priceTerm(json, term(-20, 12, "ANNUEL")).coverages().getFirst();
+
+        assertThat(rc.premium()).isEqualByComparingTo("100000");
+        TraceStep adjustment = rc.trace().get(3);
+        assertThat(adjustment.type()).isEqualTo(StepType.ADJUSTMENT);
+        assertThat(adjustment.value()).isEqualByComparingTo("96000");
+        assertThat(adjustment.coefficient()).isEqualByComparingTo("0.8");
+        assertThat(adjustment.factors()).containsExactly("remise");
+        assertThat(rc.trace().get(4).value()).isEqualByComparingTo("100000");
+    }
+
+    @Test
+    void le_court_terme_lit_sa_table_et_le_prorata_divise_par_douze() {
+        PricingResult result = priceTerm(autoParticulierWithTerm(), term(0, 3, "ANNUEL"));
+
+        assertThat(result.termMonths()).isEqualTo(3);
+        CoveragePremium rc = result.coverages().getFirst();
+        assertThat(rc.premium()).isEqualByComparingTo("42000");
+        TraceStep shortTerm = rc.trace().get(6);
+        assertThat(shortTerm.type()).isEqualTo(StepType.DURATION);
+        assertThat(shortTerm.table()).isEqualTo("COURT_TERME");
+        assertThat(shortTerm.rows()).containsExactly(1);
+        assertThat(shortTerm.coefficient()).isEqualByComparingTo("0.35");
+        CoveragePremium defense = result.coverages().get(1);
+        assertThat(defense.premium()).isEqualByComparingTo("3750");
+        TraceStep prorata = defense.trace().get(1);
+        assertThat(prorata.source()).isEqualTo("PRORATA");
+        assertThat(prorata.table()).isNull();
+        assertThat(prorata.coefficient()).isEqualByComparingTo("0.25");
+    }
+
+    @Test
+    void une_duree_non_entiere_est_refusee() {
+        BusinessException error = catchThrowableOfType(BusinessException.class,
+                () -> priceTerm(autoParticulierWithTerm(), term(0, 2.5, "ANNUEL")));
+
+        assertThat(error.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+        assertThat(error.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/inputs/dureeMois", "INVALID_VALUE"));
+    }
+
+    @Test
+    void une_periode_qui_ne_divise_pas_la_duree_est_refusee() {
+        BusinessException error = catchThrowableOfType(BusinessException.class,
+                () -> priceTerm(autoParticulierWithTerm(), term(0, 4, "TRIMESTRIEL")));
+
+        assertThat(error.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+        assertThat(error.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/inputs/fractionnement", "INCOMPATIBLE"));
+        assertThat(error.violations().getFirst().message().in("fr")).contains("3 mois").contains("4 mois");
+    }
+
+    @Test
+    void une_valeur_de_fractionnement_sans_option_est_refusee() {
+        ObjectNode json = autoParticulierWithTerm();
+        ((ArrayNode) json.get("pricing").get("instalments").get("options")).remove(3);
+
+        BusinessException error = catchThrowableOfType(BusinessException.class,
+                () -> priceTerm(json, term(0, 12, "MENSUEL")));
+
+        assertThat(error.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/inputs/fractionnement", "UNKNOWN_VALUE"));
+    }
+
+    @Test
+    void une_periode_plus_longue_que_la_duree_donne_une_seule_echeance() {
+        PricingResult result = priceTerm(autoParticulierWithTerm(), term(0, 3, "SEMESTRIEL"));
+
+        assertThat(result.schedule()).hasSize(1);
+        assertThat(result.coverages().getFirst().premium()).isEqualByComparingTo("43260");
+    }
+
+    @Test
+    void la_majoration_de_fractionnement_s_applique_a_chaque_garantie() {
+        PricingResult result = priceTerm(autoParticulierWithTerm(), term(0, 12, "SEMESTRIEL"));
+
+        assertThat(result.coverages()).extracting(premium -> premium.premium().toPlainString())
+                .containsExactly("123600", "15450");
+        assertThat(result.total()).isEqualByComparingTo("139050");
+        for (CoveragePremium premium : result.coverages()) {
+            TraceStep loading = premium.trace().getLast();
+            assertThat(loading.type()).isEqualTo(StepType.INSTALMENT);
+            assertThat(loading.coefficient()).isEqualByComparingTo("1.03");
+            assertThat(loading.factors()).containsExactly("SEMESTRIEL");
+        }
+    }
+
+    @Test
+    void l_echeancier_somme_exactement_la_quittance() {
+        PricingResult result = priceTerm(autoParticulierWithTerm(), term(0, 12, "TRIMESTRIEL"));
+
+        Invoice invoice = result.invoice();
+        assertThat(invoice.netPremium()).isEqualByComparingTo("141750");
+        assertThat(invoice.policyFee()).isEqualByComparingTo("5000");
+        assertThat(invoice.rounding()).isEqualByComparingTo("25");
+        assertThat(invoice.total()).isEqualByComparingTo("164600");
+        assertThat(result.schedule())
+                .extracting(Instalment::number, Instalment::dueDate, i -> i.netPremium().toPlainString(),
+                        i -> i.policyFee().toPlainString(), i -> i.taxes().toPlainString(),
+                        i -> i.rounding().toPlainString(), i -> i.amount().toPlainString())
+                .containsExactly(
+                        tuple(1, LocalDate.parse("2026-12-19"), "35436", "5000", "4457", "7", "44900"),
+                        tuple(2, LocalDate.parse("2027-03-19"), "35438", "0", "4456", "6", "39900"),
+                        tuple(3, LocalDate.parse("2027-06-19"), "35438", "0", "4456", "6", "39900"),
+                        tuple(4, LocalDate.parse("2027-09-19"), "35438", "0", "4456", "6", "39900"));
+        assertThat(result.schedule().stream().map(Instalment::amount).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo(invoice.total());
+    }
+
+    @Test
+    void les_echeances_mensuelles_partent_toutes_de_la_date_d_effet() {
+        PricingContext endOfMonth =
+                new PricingContext(CurrencyCode.GNF, "AUTOMOBILE", "GN", LocalDate.parse("2027-01-31"), TestPacks.guinea());
+
+        PricingResult result = price(autoParticulierWithTerm(), endOfMonth, term(0, 3, "MENSUEL"));
+
+        assertThat(result.schedule()).extracting(Instalment::dueDate).containsExactly(
+                LocalDate.parse("2027-01-31"), LocalDate.parse("2027-02-28"), LocalDate.parse("2027-03-31"));
+    }
+
+    @Test
+    void sans_fractionnement_une_seule_echeance_egale_a_la_quittance() {
+        PricingResult result = price(autoParticulierWithPricing(), guinea(TestPacks.guinea()), tiers(7));
+
+        assertThat(result.termMonths()).isEqualTo(12);
+        assertThat(result.schedule())
+                .extracting(Instalment::number, Instalment::dueDate, i -> i.amount().toPlainString())
+                .containsExactly(tuple(1, LocalDate.parse("2026-12-19"), "157000"));
+        assertThat(result.coverages().getFirst().trace()).extracting(TraceStep::type).doesNotContain(StepType.INSTALMENT);
+    }
+
+    @Test
+    void sans_pack_il_n_y_a_pas_d_echeancier() {
+        ObjectNode withoutPackFloor = autoParticulierWithTerm();
+        ((ArrayNode) withoutPackFloor.get("pricing").get("coverages").get(0).get("steps")).remove(5);
+        PricingResult result = price(withoutPackFloor, guinea(null), term(0, 12, "TRIMESTRIEL"));
+
+        assertThat(result.invoice()).isNull();
+        assertThat(result.schedule()).isEmpty();
     }
 }

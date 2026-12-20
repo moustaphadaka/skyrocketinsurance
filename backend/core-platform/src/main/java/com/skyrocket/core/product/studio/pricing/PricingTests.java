@@ -73,7 +73,7 @@ public final class PricingTests {
         for (CoveragePremium premium : result.coverages()) {
             actual.put(premium.coverage(), premium.premium());
             for (TraceStep step : premium.trace()) {
-                if (step.type() == StepType.TABLE) {
+                if (step.table() != null && step.source() == null) {
                     rowsHit.computeIfAbsent(step.table(), table -> new HashSet<>()).addAll(step.rows());
                 }
                 for (String factor : step.factors()) {
