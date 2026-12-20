@@ -325,6 +325,11 @@ public final class PricingCompiler {
                     case FORMULA -> formula(step, s, stepAt, assigned);
                     case COEFFICIENTS -> coefficients(step, s, stepAt, assigned);
                     case FLOOR -> floor(step, s, stepAt, assigned);
+                    case ADJUSTMENT, DURATION, INSTALMENT -> {
+                        add(stepAt + "/type", "Type d'étape pas encore exécutable : " + step.type() + ".",
+                                "Step type not runnable yet: " + step.type() + ".");
+                        yield null;
+                    }
                 };
                 if (result != null) {
                     compiled.add(result);

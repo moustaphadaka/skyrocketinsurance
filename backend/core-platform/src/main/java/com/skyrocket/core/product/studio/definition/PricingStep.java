@@ -7,7 +7,9 @@ import java.util.List;
  * Étape de calcul ; les champs utiles dépendent du type : {@code TABLE} ({@code table}, {@code into}),
  * {@code FORMULA} ({@code expression}, {@code into}), {@code COEFFICIENTS} ({@code factors}),
  * {@code FLOOR} ({@code minimum}, ou {@code source} {@value #JURISDICTION_PACK} : le tarif minimum RC du
- * pack juridictionnel en vigueur).
+ * pack juridictionnel en vigueur), {@code ADJUSTMENT} ({@code variable} : remise ou majoration en pourcentage,
+ * bornée par la variable), {@code DURATION} ({@code table} de coefficients de court terme, ou prorata sans
+ * table).
  */
 public record PricingStep(
         StepType type,
@@ -16,7 +18,8 @@ public record PricingStep(
         String expression,
         List<Factor> factors,
         BigDecimal minimum,
-        String source) {
+        String source,
+        String variable) {
 
     /** Seule source de plancher : le tarif minimum RC du pack juridictionnel. */
     public static final String JURISDICTION_PACK = "JURISDICTION_PACK";

@@ -52,6 +52,7 @@ public final class DefinitionReader {
     private static final Pattern DECIMAL = Pattern.compile("^[0-9]{1,18}(\\.[0-9]{1,6})?$");
     static final Pattern SIGNED_DECIMAL = Pattern.compile("^-?[0-9]{1,18}(\\.[0-9]{1,6})?$");
     static final Pattern IDENTIFIER = Pattern.compile("^[a-z][A-Za-z0-9]{0,39}$");
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     private static final Set<String> ROOT_FIELDS = Set.of("name", "description", "coverages", "plans", "pricing");
     private static final Set<String> COVERAGE_FIELDS = Set.of(
@@ -62,12 +63,17 @@ public final class DefinitionReader {
     private static final Set<String> DEDUCTIBLE_FIELDS = Set.of("type", "amount", "percentage", "minimum", "maximum");
     private static final Set<String> TEXT_FIELDS = Set.of("fr", "en");
     private static final Set<String> MONEY_FIELDS = Set.of("amount", "currency");
-    private static final Set<String> PRICING_FIELDS = Set.of("variables", "tables", "coverages", "tests");
+    private static final Set<String> PRICING_FIELDS =
+            Set.of("variables", "tables", "coverages", "tests", "term", "instalments");
+    private static final Set<String> TERM_FIELDS = Set.of("variable");
+    private static final Set<String> INSTALMENTS_FIELDS = Set.of("variable", "options");
+    private static final Set<String> INSTALMENT_OPTION_FIELDS = Set.of("value", "months", "loading");
     private static final Set<String> VARIABLE_FIELDS = Set.of("code", "label", "type", "values", "minimum", "maximum");
     private static final Set<String> TABLE_FIELDS = Set.of("code", "label", "hitPolicy", "inputs", "rows", "default");
     private static final Set<String> ROW_FIELDS = Set.of("when", "result");
     private static final Set<String> COVERAGE_PRICING_FIELDS = Set.of("coverage", "steps");
-    private static final Set<String> STEP_FIELDS = Set.of("type", "table", "into", "expression", "factors", "minimum", "source");
+    private static final Set<String> STEP_FIELDS =
+            Set.of("type", "table", "into", "expression", "factors", "minimum", "source", "variable");
     private static final Set<String> FACTOR_FIELDS = Set.of("code", "when", "factor");
     private static final Set<String> TEST_FIELDS =
             Set.of("code", "label", "plan", "options", "inputs", "expected", "tolerance");
@@ -200,6 +206,7 @@ public final class DefinitionReader {
                 }
                 putIfPresent(item, "minimum", step.minimum());
                 putIfPresent(item, "source", step.source());
+                putIfPresent(item, "variable", step.variable());
             }
         }
         ArrayNode tests = root.putArray("tests");
@@ -220,6 +227,20 @@ public final class DefinitionReader {
             putIfPresent(expected, "invoiceTotal", test.expectedInvoiceTotal());
             if (test.tolerance().signum() != 0) {
                 node.put("tolerance", test.tolerance().toPlainString());
+            }
+        }
+        if (model.term() != null) {
+            root.putObject("term").put("variable", model.term().variable());
+        }
+        if (model.instalments() != null) {
+            ObjectNode instalments = root.putObject("instalments");
+            instalments.put("variable", model.instalments().variable());
+            ArrayNode options = instalments.putArray("options");
+            for (InstalmentPlan.Option option : model.instalments().options()) {
+                options.addObject()
+                        .put("value", option.value())
+                        .put("months", option.months())
+                        .put("loading", option.loading().toPlainString());
             }
         }
         return root;
@@ -291,7 +312,82 @@ public final class DefinitionReader {
                     list(node, "variables", pointer, MAX_VARIABLES, this::variable),
                     list(node, "tables", pointer, MAX_TABLES, this::table),
                     list(node, "coverages", pointer, MAX_COVERAGES, this::coveragePricing),
-                    list(node, "tests", pointer, MAX_TESTS, this::test));
+                    list(node, "tests", pointer, MAX_TESTS, this::test),
+                    term(node.get("term"), child(pointer, "term")),
+                    instalments(node.get("instalments"), child(pointer, "instalments")));
+        }
+
+        PricingTerm term(JsonNode json, String pointer) {
+            if (json == null || json.isNull()) {
+                return null;
+            }
+            ObjectNode node = object(json, pointer, TERM_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String variable = identifier(node, "variable", pointer, true);
+            return variable == null ? null : new PricingTerm(variable);
+        }
+
+        InstalmentPlan instalments(JsonNode json, String pointer) {
+            if (json == null || json.isNull()) {
+                return null;
+            }
+            ObjectNode node = object(json, pointer, INSTALMENTS_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String variable = identifier(node, "variable", pointer, true);
+            JsonNode options = node.get("options");
+            if (options == null || options.isNull() || (options.isArray() && options.isEmpty())) {
+                violation(child(pointer, "options"), "REQUIRED",
+                        "Au moins une option de fractionnement.", "At least one instalment option.");
+                return null;
+            }
+            List<InstalmentPlan.Option> read =
+                    list(node, "options", pointer, InstalmentPlan.MAX_OPTIONS, this::instalmentOption);
+            return variable == null ? null : new InstalmentPlan(variable, read);
+        }
+
+        InstalmentPlan.Option instalmentOption(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, INSTALMENT_OPTION_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String value = string(node, "value", pointer, MAX_LABEL, true);
+            Integer months = period(node, pointer);
+            BigDecimal loading = signedDecimal(node, "loading", pointer, true);
+            if (loading != null && (loading.signum() < 0 || loading.compareTo(HUNDRED) > 0)) {
+                violation(child(pointer, "loading"), "OUT_OF_RANGE",
+                        "Majoration en pourcentage attendue, de 0 à 100.",
+                        "Loading expected as a percentage, from 0 to 100.");
+                loading = null;
+            }
+            return value == null || months == null || loading == null
+                    ? null
+                    : new InstalmentPlan.Option(value, months, loading);
+        }
+
+        /** Période d'une option de fractionnement : nombre entier de mois qui divise une année. */
+        Integer period(ObjectNode node, String pointer) {
+            JsonNode value = node.get("months");
+            String at = child(pointer, "months");
+            if (value == null || value.isNull()) {
+                violation(at, "REQUIRED", "Champ obligatoire.", "Required field.");
+                return null;
+            }
+            if (!value.isIntegralNumber()) {
+                violation(at, "INVALID_TYPE", "Nombre entier de mois attendu.", "Whole number of months expected.");
+                return null;
+            }
+            String allowed = "1, 2, 3, 4, 6, 12";
+            if (!value.canConvertToInt() || !InstalmentPlan.PERIODS.contains(value.intValue())) {
+                violation(at, "INVALID_VALUE",
+                        "Période en mois parmi " + allowed + " : elle doit diviser une année.",
+                        "Period in months among " + allowed + ": it must divide a year.");
+                return null;
+            }
+            return value.intValue();
         }
 
         PricingVariable variable(JsonNode json, String pointer) {
@@ -347,14 +443,22 @@ public final class DefinitionReader {
                 return null;
             }
             JsonNode table = node.get("table");
+            StepType type = enumeration(node, "type", pointer, StepType.class);
+            if (type == StepType.INSTALMENT) {
+                violation(child(pointer, "type"), "INVALID_VALUE",
+                        "INSTALMENT n'est pas une étape : déclarez le fractionnement dans pricing.instalments.",
+                        "INSTALMENT is not a step: declare instalments in pricing.instalments.");
+                type = null;
+            }
             return new PricingStep(
-                    enumeration(node, "type", pointer, StepType.class),
+                    type,
                     table == null || table.isNull() ? null : code(node, "table", pointer),
                     identifier(node, "into", pointer, false),
                     string(node, "expression", pointer, MAX_EXPRESSION, false),
                     list(node, "factors", pointer, MAX_FACTORS, this::factor),
                     signedDecimal(node, "minimum", pointer, false),
-                    oneOf(node, "source", pointer, List.of(PricingStep.JURISDICTION_PACK)));
+                    oneOf(node, "source", pointer, List.of(PricingStep.JURISDICTION_PACK)),
+                    identifier(node, "variable", pointer, false));
         }
 
         Factor factor(JsonNode json, String pointer) {

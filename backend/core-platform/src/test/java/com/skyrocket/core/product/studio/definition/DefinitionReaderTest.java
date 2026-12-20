@@ -208,6 +208,150 @@ class DefinitionReaderTest {
         assertThat(DefinitionReader.write(DefinitionReader.read(json))).isEqualTo(json);
     }
 
+    /** Modèle tarifaire avec remise, court terme et fractionnement (variables, étapes et réglages ajoutés). */
+    static ObjectNode withTermAndInstalments() {
+        ObjectNode json = autoParticulierWithPricing();
+        ObjectNode pricing = (ObjectNode) json.get("pricing");
+        ArrayNode variables = (ArrayNode) pricing.get("variables");
+        ObjectNode remise = variables.addObject().put("code", "remise").put("type", "NUMBER");
+        remise.putObject("label").put("fr", "Remise commerciale (%)");
+        remise.put("minimum", "-20").put("maximum", "0");
+        ObjectNode duree = variables.addObject().put("code", "dureeMois").put("type", "NUMBER");
+        duree.putObject("label").put("fr", "Durée (mois)");
+        duree.put("minimum", "1").put("maximum", "12");
+        ObjectNode fractionnement = variables.addObject().put("code", "fractionnement").put("type", "TEXT");
+        fractionnement.putObject("label").put("fr", "Fractionnement");
+        fractionnement.putArray("values").add("ANNUEL").add("SEMESTRIEL");
+        ArrayNode steps = (ArrayNode) pricing.get("coverages").get(0).get("steps");
+        steps.insertObject(3).put("type", "ADJUSTMENT").put("variable", "remise");
+        steps.addObject().put("type", "DURATION").put("table", "COURT_TERME");
+        steps.addObject().put("type", "DURATION");
+        pricing.putObject("term").put("variable", "dureeMois");
+        ObjectNode instalments = pricing.putObject("instalments").put("variable", "fractionnement");
+        ArrayNode options = instalments.putArray("options");
+        options.addObject().put("value", "ANNUEL").put("months", 12).put("loading", "0");
+        options.addObject().put("value", "SEMESTRIEL").put("months", 6).put("loading", "3.5");
+        return json;
+    }
+
+    static ObjectNode instalmentOption(ObjectNode json, int index) {
+        return (ObjectNode) json.get("pricing").get("instalments").get("options").get(index);
+    }
+
+    @Test
+    void lit_et_ecrit_duree_et_fractionnement() {
+        ObjectNode json = withTermAndInstalments();
+
+        PricingModel pricing = DefinitionReader.read(json).pricing();
+
+        assertThat(pricing.term()).isEqualTo(new PricingTerm("dureeMois"));
+        assertThat(pricing.instalments().variable()).isEqualTo("fractionnement");
+        assertThat(pricing.instalments().options())
+                .containsExactly(
+                        new InstalmentPlan.Option("ANNUEL", 12, new BigDecimal("0")),
+                        new InstalmentPlan.Option("SEMESTRIEL", 6, new BigDecimal("3.5")));
+        List<PricingStep> steps = pricing.coverages().getFirst().steps();
+        assertThat(steps.get(3).type()).isEqualTo(StepType.ADJUSTMENT);
+        assertThat(steps.get(3).variable()).isEqualTo("remise");
+        assertThat(steps.get(6).type()).isEqualTo(StepType.DURATION);
+        assertThat(steps.get(6).table()).isEqualTo("COURT_TERME");
+        assertThat(steps.get(7).table()).isNull();
+
+        assertThat(DefinitionReader.write(DefinitionReader.read(json))).isEqualTo(json);
+    }
+
+    @Test
+    void sans_duree_ni_fractionnement_le_modele_n_en_porte_pas() {
+        PricingModel pricing = DefinitionReader.read(autoParticulierWithPricing()).pricing();
+
+        assertThat(pricing.term()).isNull();
+        assertThat(pricing.instalments()).isNull();
+        assertThat(DefinitionReader.write(DefinitionReader.read(autoParticulierWithPricing())).get("pricing").has("term"))
+                .isFalse();
+    }
+
+    @Test
+    void refuse_une_etape_INSTALMENT() {
+        ObjectNode json = autoParticulierWithPricing();
+        pricingStep(json, 0, 0).put("type", "INSTALMENT");
+
+        BusinessException error = invalid(json);
+
+        assertThat(error.violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/coverages/0/steps/0/type", "INVALID_VALUE"));
+        assertThat(error.violations().getFirst().message().in("fr")).contains("fractionnement");
+    }
+
+    @Test
+    void refuse_une_periode_hors_liste() {
+        ObjectNode json = withTermAndInstalments();
+        instalmentOption(json, 1).put("months", 5);
+
+        BusinessException error = invalid(json);
+
+        assertThat(error.violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/instalments/options/1/months", "INVALID_VALUE"));
+        assertThat(error.violations().getFirst().message().in("en")).contains("1, 2, 3, 4, 6, 12");
+    }
+
+    @Test
+    void refuse_une_periode_qui_n_est_pas_un_entier() {
+        ObjectNode json = withTermAndInstalments();
+        instalmentOption(json, 1).put("months", "6");
+
+        assertThat(invalid(json).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/instalments/options/1/months", "INVALID_TYPE"));
+    }
+
+    @Test
+    void refuse_une_majoration_hors_bornes() {
+        ObjectNode json = withTermAndInstalments();
+        instalmentOption(json, 0).put("loading", "-1");
+        instalmentOption(json, 1).put("loading", "100.5");
+
+        assertThat(invalid(json).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(
+                        tuple("/pricing/instalments/options/0/loading", "OUT_OF_RANGE"),
+                        tuple("/pricing/instalments/options/1/loading", "OUT_OF_RANGE"));
+    }
+
+    @Test
+    void refuse_un_fractionnement_sans_option_ou_avec_trop_d_options() {
+        ObjectNode empty = withTermAndInstalments();
+        ((ObjectNode) empty.get("pricing").get("instalments")).putArray("options");
+        ObjectNode tooMany = withTermAndInstalments();
+        ArrayNode options = (ArrayNode) tooMany.get("pricing").get("instalments").get("options");
+        for (int i = 0; i < 5; i++) {
+            options.addObject().put("value", "V" + i).put("months", 12).put("loading", "0");
+        }
+
+        assertThat(invalid(empty).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/instalments/options", "REQUIRED"));
+        assertThat(invalid(tooMany).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/pricing/instalments/options", "TOO_MANY"));
+    }
+
+    @Test
+    void refuse_les_champs_inconnus_de_la_duree_et_du_fractionnement() {
+        ObjectNode json = withTermAndInstalments();
+        ((ObjectNode) json.get("pricing").get("term")).put("unit", "MONTH");
+        instalmentOption(json, 0).put("count", 1);
+        ((ObjectNode) json.get("pricing").get("instalments")).remove("variable");
+
+        assertThat(invalid(json).violations())
+                .extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactlyInAnyOrder(
+                        tuple("/pricing/term/unit", "UNKNOWN_FIELD"),
+                        tuple("/pricing/instalments/variable", "REQUIRED"),
+                        tuple("/pricing/instalments/options/0/count", "UNKNOWN_FIELD"));
+    }
+
     @Test
     void une_politique_de_resultat_inconnue_est_signalee() {
         ObjectNode json = autoParticulierWithPricing();
