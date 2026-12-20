@@ -7,6 +7,7 @@ pnpm piloté par Nx.
 |---|---|
 | `apps/shell` | Hôte Module Federation (port 3000) : connexion OIDC, navigation selon le rôle, langue, thème, chargement des microfrontends |
 | `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; catalogue publié (`/produits/catalogue`) et atelier (`/produits/atelier`) : création de produit, éditeurs de la définition et du modèle tarifaire (variables, tables de décision, étapes dont le tarif minimum RC du pack, jeux de tests avec prime TTC facultative), bilan des tests, simulateur avec trace et quittance du pack juridictionnel (coût de police, taxes, arrondi, total TTC), pack en vigueur dans l'onglet Tarification, export et import Excel de chaque table de décision, onglet Comparaison (non-régression entre deux versions, cas par cas), contrôles, circuit de visas en HAL-FORMS, historique |
+| `apps/mfe-admin` | Administration (port 3002, rôles `TENANT_ADMIN` et `PLATFORM_ADMIN`) : expose `./App` ; référentiels communs (`/administration/referentiels`) : listes, éléments d'une juridiction avec recherche et navigation dans la hiérarchie, statut « à valider », export Excel et, pour `PLATFORM_ADMIN` seulement, import d'un classeur qui remplace la liste |
 | `packages/api-client` | Types générés depuis `contracts/openapi`, client `fetch`, erreurs RFC 9457, exécution des gabarits HAL-FORMS (`If-Match`, `Idempotency-Key`) ; fixtures de test sous `@skyrocket/api-client/testing` |
 | `packages/auth` | Session OIDC (oidc-client-ts, code + PKCE), rôles métier |
 | `packages/design-system` | Variables CSS, thème par locataire, composants (`Button`, `MoneyText`, `StatusBadge`…) |
@@ -14,7 +15,8 @@ pnpm piloté par Nx.
 | `packages/mfe-runtime` | Contrat des props d'un microfrontend et limite d'erreur `RemoteBoundary` |
 
 Les paquets internes sont consommés en source (pas de build séparé). Un microfrontend n'importe jamais un autre
-microfrontend : il reçoit du shell `apiBaseUrl`, `locale`, `getAccessToken` et `basePath`.
+microfrontend : il reçoit du shell `apiBaseUrl`, `locale`, `getAccessToken`, `basePath` et les rôles de
+l'utilisateur (`roles`, pour adapter l'interface ; l'API vérifie elle-même chaque droit).
 
 ## Prérequis
 
@@ -27,23 +29,28 @@ pnpm install
 ## Développer
 
 Backend et Keycloak locaux : voir [infra/docker-compose](../infra/docker-compose/README.md) (utilisateurs `dt`,
-`dj`, `porteur` et `adm`, mot de passe `skyrocket`, pour l'usine à produits).
+`dj`, `porteur` et `adm` pour l'usine à produits, `plateforme` pour l'administration des référentiels, mot de
+passe `skyrocket`).
 
 ```bash
 pnpm --filter @skyrocket/mfe-product-studio dev
 ```
 
 ```bash
+pnpm --filter @skyrocket/mfe-admin dev
+```
+
+```bash
 pnpm --filter @skyrocket/shell dev
 ```
 
-Puis ouvrir http://localhost:3000. Le microfrontend peut aussi s'ouvrir seul sur http://localhost:3001 (sans
-session : les appels à l'API répondent 401).
+Puis ouvrir http://localhost:3000. Un microfrontend peut aussi s'ouvrir seul, sur http://localhost:3001 ou
+http://localhost:3002 (sans session : les appels protégés de l'API répondent 401).
 
 Variables de build (préfixe `PUBLIC_`) : `PUBLIC_API_BASE_URL` (défaut `http://localhost:8080`),
 `PUBLIC_OIDC_AUTHORITY` (défaut `http://localhost:8180/realms/skyrocket`), `PUBLIC_OIDC_CLIENT_ID`,
-`PUBLIC_APP_URL`, `PUBLIC_PRODUCT_STUDIO_URL` (adresse du distant, défaut `http://localhost:3001`) et, pour le
-distant, `PUBLIC_SHELL_URL` (seule origine autorisée par son serveur de développement).
+`PUBLIC_APP_URL`, `PUBLIC_PRODUCT_STUDIO_URL` et `PUBLIC_ADMIN_URL` (adresses des distants, défauts
+`http://localhost:3001` et `http://localhost:3002`) et, pour un distant, `PUBLIC_SHELL_URL` (seule origine autorisée par son serveur de développement).
 
 ## Vérifier
 
@@ -67,8 +74,8 @@ Contrôles dans Chromium sur les builds de production (après `pnpm build`, Chro
 pnpm budget
 ```
 
-Budgets de poids : JavaScript chargé à l'ouverture du shell ≤ 150 Ko gzip, à l'ouverture d'un microfrontend
-≤ 250 Ko.
+Budgets de poids : JavaScript chargé à l'ouverture du shell ≤ 150 Ko gzip, à l'ouverture de chaque microfrontend
+(usine à produits, puis administration) ≤ 250 Ko.
 
 ```bash
 pnpm check:recovery
@@ -92,3 +99,13 @@ la réimporte telle quelle, puis soumet ; `dj` donne le visa juridique ; `porteu
 suivante, dont la comparaison avec la version publiée montre deux cas inchangés. Le script
 sert lui-même le shell (port 3000) et l'usine à produits (port 3001), sauf si `E2E_SHELL_URL` désigne un shell
 déjà servi ; une ligne ✔ ou ✘ par étape, code de sortie non nul en cas d'échec.
+
+```bash
+pnpm e2e:referentials
+```
+
+Référentiels communs sur la même pile : `plateforme` ouvre Administration → Référentiels, consulte le découpage
+administratif de la Guinée (46 éléments, à valider), descend dans Conakry (5 communes), exporte la liste en Excel
+et la réimporte telle quelle ; `adm` consulte et exporte la liste sans pouvoir l'importer. Le script sert
+lui-même le shell (port 3000) et l'administration (port 3002), sauf si `E2E_SHELL_URL` désigne un shell déjà
+servi.

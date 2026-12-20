@@ -170,6 +170,10 @@ jobs:
         working-directory: frontend
         run: pnpm e2e:circuit
 
+      - name: plateforme consulte, exporte et réimporte un référentiel
+        working-directory: frontend
+        run: pnpm e2e:referentials
+
       - name: Journal du backend
         if: failure()
         run: tail -n 300 "${RUNNER_TEMP}/backend.log"

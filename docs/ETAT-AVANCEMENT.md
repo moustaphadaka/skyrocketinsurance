@@ -1,23 +1,26 @@
 # État d'avancement de l'implémentation
 
-- **Date** : 19 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.8, feuille de route du §15.2
-- **Dernier incrément** : 1D, sur la branche `claude/phase-1d-excel-non-regression` (pull request pas encore ouverte)
+- **Date** : 20 décembre 2026
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.9, feuille de route du §15.2
+- **Dernier incrément** : 1E, sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas encore
+  ouverte)
 
 ## En bref
 
 - **Phase 0, partie technique** : terminée à environ 85 %.
   - Il manque le déploiement en recette : aucun environnement n'existe encore.
   - Il manque aussi quelques briques reportées (voir plus bas).
-- **Phase 1, usine à produits** : environ 60 %.
+- **Phase 1, usine à produits** : environ 65 %.
   - Le cœur de l'usine à produits fonctionne de bout en bout : définition, tarification CEL, tables de décision
     avec Excel, jeux de tests, simulation, prime TTC, non-régression, circuit de visas, audit chaîné.
-  - Il reste environ **4 incréments** : référentiels et étapes de quittance restantes, organisations et
-    délégations, corbeille de tâches, configuration des trois produits réels.
+  - Les référentiels communs (découpage administratif, usages, genres et marques de véhicules, pièces, fêtes)
+    sont servis par API et tenus par classeur Excel dans un nouveau microfrontend d'administration.
+  - Il reste environ **4 incréments** : étapes de quittance restantes (durée, fractionnement, échéancier),
+    organisations et délégations, corbeille de tâches, configuration des trois produits réels.
 - **Phases 2 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **19 % du lot 1** du P0 ;
-  - environ **14 % du P0 complet** (lots 1 et 2) ;
+  - environ **20 % du lot 1** du P0 ;
+  - environ **15 % du P0 complet** (lots 1 et 2) ;
   - environ **9 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
@@ -35,12 +38,14 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 1B — modèle tarifaire | [#5](https://github.com/moustaphadaka/skyrocketinsurance/pull/5) | Variables, tables de décision, étapes de calcul et expressions CEL ; jeux de tests et couverture exigés pour soumettre ; simulation avec trace ; éditeur du modèle | Fusionnée |
 | 1C — pack Guinée v0 et prime TTC | [#6](https://github.com/moustaphadaka/skyrocketinsurance/pull/6) | Packs juridictionnels datés ; quittance au comptant (coût de police, taxes, arrondi GNF) ; tarif minimum RC du pack ; contrôles n°4 et n°5 ; simulation datée | Fusionnée |
 | 1D — Excel et non-régression | branche `claude/phase-1d-excel-non-regression` | Export et import Excel d'une table de décision ; comparaison de deux versions cas par cas ; onglet Comparaison ; ADR-0025 | Poussée, à fusionner |
+| 1E — référentiels communs | branche `claude/suite-plan-directeur` | Listes de codes par juridiction (schéma `referential`), contenu initial « à valider » ; API publique de lecture ; export et import Excel réservés à l'administration de la plateforme ; microfrontend `mfe-admin` ; ADR-0026 | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
 - les tests du backend (Testcontainers sur PostgreSQL 18) ;
 - les tests du frontend et les budgets de taille ;
-- un parcours de bout en bout dans Chromium sur la pile locale réelle. Au 1D, ce parcours compte 14 étapes, de la
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 1D, le parcours du produit compte
+  14 étapes, de la
   création du produit à la comparaison de sa version suivante.
 
 ## Phase par phase (§15.2)
@@ -51,7 +56,7 @@ Chaque incrément est vérifié par :
 |---|---|
 | Monorepo, intégration continue, environnements locaux, Keycloak | ✅ Livré |
 | Squelette de bout en bout (shell → microfrontend → API → base) | ✅ Livré |
-| Premières ADR, règles d'API et Spectral | ✅ Livré (13 ADR rédigées sur 25 à ce jour) |
+| Premières ADR, règles d'API et Spectral | ✅ Livré (15 ADR rédigées sur 26 à ce jour) |
 | Amorce du design system | ✅ Livré |
 | Squelette déployé en recette | ❌ Pas d'environnement de recette |
 
@@ -76,7 +81,7 @@ Briques techniques reportées :
 | Découverte des APIs (`api-catalog`, `llms.txt`, OpenAPI) | ✅ Livré (phase 0) | — |
 | Pack Guinée v0 | 🟡 Structure livrée (1C) | Valeurs réelles (taxes, coût de police, tarif minimum RC) à collecter et à faire valider par la DJ |
 | Locataires, marques, organisations, utilisateurs, rôles, délégations, convention de délégation | 🟡 Partiel | Locataires (sécurité au niveau des lignes) et rôles Keycloak seulement. Manquent : marques, organisations, gestion des utilisateurs, délégations et convention |
-| Référentiels | 🟡 Partiel | Glossaire et packs seulement. Manquent : marques et modèles de véhicules, usages, zones, découpage administratif |
+| Référentiels | ✅ Livré (1E) | Contenu officiel à faire valider par la DJ ; modèles de véhicules et zones de tarification à saisir ; référentiels du Sénégal et de la Côte d'Ivoire (phase 5) ; lien des variables de produit aux référentiels (phase 2) |
 | Corbeille de tâches | ❌ Non commencé | Moteur de tâches interne (ADR-0016 à rédiger) |
 
 Critères de sortie de la phase 1 :
@@ -89,15 +94,14 @@ Critères de sortie de la phase 1 :
 
 **Reste pour clore la phase 1, en incréments de la taille des précédents :**
 
-1. **1E — Référentiels et étapes de quittance**
-   - marques et modèles de véhicules, usages, zones ;
+1. **1F — Étapes de quittance restantes**
    - étapes d'ajustement, de durée et de fractionnement ;
    - échéancier.
-2. **1F — Organisation**
+2. **1G — Organisation**
    - marques, organisations, utilisateurs, rôles et délégations ;
    - convention de délégation avec l'assureur porteur.
-3. **1G — Corbeille de tâches** : moteur de tâches interne, files par rôle, échéances.
-4. **1H — Produits réels**
+3. **1H — Corbeille de tâches** : moteur de tâches interne, files par rôle, échéances.
+4. **1I — Produits réels**
    - les trois produits configurés selon leurs notes techniques ;
    - jeux de tests issus des devis de référence ;
    - publication en recette.
@@ -169,16 +173,16 @@ Elle se termine par la **mise en production du lot 1**.
 | Phase | Durée au plan (§15.3) | Avancement estimé | Équivalent livré |
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
-| 1 — Socle et usine à produits | 10 semaines | ≈ 60 % | 6,0 semaines |
+| 1 — Socle et usine à produits | 10 semaines | ≈ 65 % | 6,5 semaines |
 | 2 — Souscription | 14 semaines | 0 % | 0 |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 19 %** | **9,4 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 20 %** | **9,9 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 14 %** | **9,4 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 15 %** | **9,9 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 9 %** | **9,4 semaines** |
+| **Programme** | **109 semaines** | **≈ 9 %** | **9,9 semaines** |
 
 **Méthode et limites**
 
@@ -187,7 +191,7 @@ Elle se termine par la **mise en production du lot 1**.
 - L'avancement d'une phase compte ses livrables techniques : livré pour 1, partiel pour ½.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
-- En incréments de la taille de 1A à 1D, il reste environ 4 incréments pour la phase 1, puis 25 à 30 pour les
+- En incréments de la taille de 1A à 1E, il reste environ 4 incréments pour la phase 1, puis 25 à 30 pour les
   phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
@@ -198,6 +202,9 @@ Elle se termine par la **mise en production du lot 1**.
   Juridique. Tant qu'elles manquent, aucun produit ne peut être soumis hors du profil de développement.
 - **Seuil d'écart** au-delà duquel la DT doit commenter une nouvelle version (non-régression, §4.4).
 - **Environnement de recette** : hébergement et accès, pour déployer le squelette et publier en recette.
+- **Contenu officiel des référentiels** : découpage administratif en vigueur (Institut national de la
+  statistique), usages et genres alignés sur le tarif officiel, fêtes à date lunaire. Les listes livrées sont au
+  statut « à valider ».
 
 ## Dette technique connue
 
