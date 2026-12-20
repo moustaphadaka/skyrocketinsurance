@@ -7,10 +7,12 @@ import com.skyrocket.core.product.studio.definition.CoveragePricing;
 import com.skyrocket.core.product.studio.definition.DecisionTable;
 import com.skyrocket.core.product.studio.definition.Factor;
 import com.skyrocket.core.product.studio.definition.HitPolicy;
+import com.skyrocket.core.product.studio.definition.InstalmentPlan;
 import com.skyrocket.core.product.studio.definition.PricingModel;
 import com.skyrocket.core.product.studio.definition.PricingStep;
 import com.skyrocket.core.product.studio.definition.PricingVariable;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.StepType;
 import com.skyrocket.core.product.studio.definition.TableRow;
 import com.skyrocket.core.product.studio.definition.VariableType;
 import com.skyrocket.core.referential.JurisdictionPack;
@@ -59,7 +61,7 @@ public final class PricingCompiler {
     public static CompiledPricing compile(ProductDefinition definition, PricingContext context) {
         PricingModel model = definition.pricing();
         if (model == null) {
-            return new CompiledPricing(null, Map.of(), Map.of(), List.of(finding(
+            return new CompiledPricing(null, Map.of(), Map.of(), null, null, List.of(finding(
                     "/pricing",
                     "Le modèle tarifaire n'est pas saisi : chaque garantie doit avoir un composant tarifaire.",
                     "The pricing model is missing: every coverage needs a pricing component.")));
@@ -114,8 +116,63 @@ public final class PricingCompiler {
         CompiledPricing run() {
             variables();
             tables();
+            term();
+            instalments();
             coverages();
-            return new CompiledPricing(model, tables, steps, findings);
+            return new CompiledPricing(model, tables, steps,
+                    model.term() == null ? null : model.term().variable(), model.instalments(), findings);
+        }
+
+        /** La durée est une variable numérique bornée dans [1 ; 12] mois. */
+        void term() {
+            if (model.term() == null) {
+                return;
+            }
+            String at = "/pricing/term/variable";
+            PricingVariable variable = variables.get(model.term().variable());
+            if (variable == null || variable.type() != VariableType.NUMBER) {
+                add(at,
+                        "La durée doit être une variable numérique (nombre de mois) : " + model.term().variable() + ".",
+                        "The term must be a number variable (months): " + model.term().variable() + ".");
+                return;
+            }
+            if (variable.minimum() == null || variable.maximum() == null
+                    || variable.minimum().compareTo(java.math.BigDecimal.ONE) < 0
+                    || variable.maximum().compareTo(java.math.BigDecimal.valueOf(12)) > 0) {
+                add(at,
+                        "La variable " + variable.code() + " doit avoir un minimum et un maximum entre 1 et 12 mois.",
+                        "Variable " + variable.code() + " must have a minimum and a maximum between 1 and 12 months.");
+            }
+        }
+
+        /** Le fractionnement est choisi par une variable textuelle ; chaque option en est une valeur, une fois. */
+        void instalments() {
+            if (model.instalments() == null) {
+                return;
+            }
+            PricingVariable variable = variables.get(model.instalments().variable());
+            if (variable == null || variable.type() != VariableType.TEXT) {
+                add("/pricing/instalments/variable",
+                        "Le fractionnement doit être choisi par une variable textuelle : "
+                                + model.instalments().variable() + ".",
+                        "Instalments must be chosen by a text variable: " + model.instalments().variable() + ".");
+                return;
+            }
+            Set<String> seen = new HashSet<>();
+            List<InstalmentPlan.Option> options = model.instalments().options();
+            for (int i = 0; i < options.size(); i++) {
+                String value = options.get(i).value();
+                String at = "/pricing/instalments/options/" + i + "/value";
+                if (!seen.add(value)) {
+                    add(at, "Option de fractionnement en double : " + value + ".", "Duplicate instalment option: " + value + ".");
+                } else if (!variable.values().isEmpty() && !variable.values().contains(value)) {
+                    add(at,
+                            "« " + value + " » n'est pas une valeur de " + variable.code() + " ; valeurs admises : "
+                                    + String.join(", ", variable.values()) + ".",
+                            "\"" + value + "\" is not a value of " + variable.code() + "; allowed values: "
+                                    + String.join(", ", variable.values()) + ".");
+                }
+            }
         }
 
         void add(String pointer, String fr, String en) {
@@ -317,19 +374,48 @@ public final class PricingCompiler {
             int before = findings.size();
             Set<String> assigned = new LinkedHashSet<>();
             List<CompiledStep> compiled = new ArrayList<>();
+            int lastFloor = -1;
+            for (int s = 0; s < pricing.steps().size(); s++) {
+                if (pricing.steps().get(s).type() == StepType.FLOOR) {
+                    lastFloor = s;
+                }
+            }
+            boolean floorSeen = false;
+            boolean durationSeen = false;
             for (int s = 0; s < pricing.steps().size(); s++) {
                 PricingStep step = pricing.steps().get(s);
                 String stepAt = at + "/steps/" + s;
+                if (step.type() == StepType.ADJUSTMENT && floorSeen) {
+                    add(stepAt,
+                            "Une remise ou majoration (ADJUSTMENT) s'applique avant les planchers (FLOOR) : déplacez-la"
+                                    + " avant le premier plancher.",
+                            "A discount or loading (ADJUSTMENT) applies before the floors (FLOOR): move it before the"
+                                    + " first floor.");
+                    continue;
+                }
+                if (step.type() == StepType.DURATION && s < lastFloor) {
+                    add(stepAt,
+                            "La durée (DURATION) s'applique après les planchers (FLOOR) : déplacez-la après le dernier"
+                                    + " plancher.",
+                            "The term (DURATION) applies after the floors (FLOOR): move it after the last floor.");
+                    continue;
+                }
+                if (step.type() == StepType.DURATION && durationSeen) {
+                    add(stepAt, "Une seule étape de durée (DURATION) par garantie.",
+                            "The term (DURATION) applies only once per coverage.");
+                    continue;
+                }
+                floorSeen |= step.type() == StepType.FLOOR;
+                durationSeen |= step.type() == StepType.DURATION;
                 CompiledStep result = switch (step.type()) {
                     case TABLE -> table(step, s, stepAt, assigned);
                     case FORMULA -> formula(step, s, stepAt, assigned);
                     case COEFFICIENTS -> coefficients(step, s, stepAt, assigned);
                     case FLOOR -> floor(step, s, stepAt, assigned);
-                    case ADJUSTMENT, DURATION, INSTALMENT -> {
-                        add(stepAt + "/type", "Type d'étape pas encore exécutable : " + step.type() + ".",
-                                "Step type not runnable yet: " + step.type() + ".");
-                        yield null;
-                    }
+                    case ADJUSTMENT -> adjustment(step, s, stepAt, assigned);
+                    case DURATION -> duration(step, s, stepAt, assigned);
+                    // Refusé par DefinitionReader : la majoration de fractionnement n'est pas une étape.
+                    case INSTALMENT -> throw new IllegalStateException("INSTALMENT step in a definition");
                 };
                 if (result != null) {
                     compiled.add(result);
@@ -410,6 +496,63 @@ public final class PricingCompiler {
             }
             CompiledTable table = packTable(at);
             return ready && table != null ? new CompiledStep.PackFloor(index, at, table) : null;
+        }
+
+        /** Remise ou majoration en pourcentage, lue dans une variable numérique bornée (minimum ≥ -100). */
+        CompiledStep adjustment(PricingStep step, int index, String at, Set<String> assigned) {
+            String variableAt = at + "/variable";
+            if (step.variable() == null) {
+                required(variableAt, "ADJUSTMENT");
+                return null;
+            }
+            PricingVariable variable = variables.get(step.variable());
+            if (variable == null) {
+                add(variableAt, "Variable inconnue : " + step.variable() + ".", "Unknown variable: " + step.variable() + ".");
+                return null;
+            }
+            if (variable.type() != VariableType.NUMBER) {
+                add(variableAt,
+                        "Une remise ou majoration se lit dans une variable numérique (pourcentage) : " + variable.code() + ".",
+                        "A discount or loading is read from a number variable (percentage): " + variable.code() + ".");
+                return null;
+            }
+            if (variable.minimum() == null || variable.maximum() == null) {
+                add(variableAt,
+                        "La variable " + variable.code() + " doit avoir un minimum et un maximum : une remise est"
+                                + " toujours bornée.",
+                        "Variable " + variable.code() + " must have a minimum and a maximum: a discount is always"
+                                + " bounded.");
+                return null;
+            }
+            if (variable.minimum().compareTo(java.math.BigDecimal.valueOf(-100)) < 0) {
+                add(variableAt,
+                        "Le minimum de " + variable.code() + " est inférieur à -100 % : la prime deviendrait négative.",
+                        "The minimum of " + variable.code() + " is below -100%: the premium would become negative.");
+                return null;
+            }
+            return premiumReady(at, assigned) ? new CompiledStep.Adjustment(index, at, variable.code()) : null;
+        }
+
+        /** Durée : table de coefficients de court terme, ou prorata ; exige le réglage {@code pricing.term}. */
+        CompiledStep duration(PricingStep step, int index, String at, Set<String> assigned) {
+            if (model.term() == null) {
+                add(at,
+                        "Une étape de durée (DURATION) exige la variable de durée du modèle (pricing.term).",
+                        "A term step (DURATION) needs the model's term variable (pricing.term).");
+                return null;
+            }
+            CompiledTable table = null;
+            if (step.table() != null) {
+                if (!tableCodes.contains(step.table())) {
+                    add(at + "/table", "Table inconnue : " + step.table() + ".", "Unknown table: " + step.table() + ".");
+                    return null;
+                }
+                table = tables.get(step.table());
+                if (table == null) {
+                    return null;
+                }
+            }
+            return premiumReady(at, assigned) ? new CompiledStep.Duration(index, at, table) : null;
         }
 
         /** Table de tarif minimum RC du pack en vigueur pour la branche du produit, compilée pour ce produit. */

@@ -141,7 +141,7 @@ class PricingRegressionTest {
 
     @Test
     void un_modele_non_executable_rend_tous_les_cas_incomparables() {
-        Side unreadable = new Side("0.9", new CompiledPricing(null, Map.of(), Map.of(), java.util.List.of()), null, CONTEXT);
+        Side unreadable = new Side("0.9", new CompiledPricing(null, Map.of(), Map.of(), null, null, java.util.List.of()), null, CONTEXT);
 
         RegressionReport report = PricingRegression.compare(side("1.0", autoParticulierWithPricing()), unreadable);
 

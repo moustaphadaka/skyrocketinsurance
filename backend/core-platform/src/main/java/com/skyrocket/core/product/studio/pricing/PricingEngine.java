@@ -280,6 +280,8 @@ public final class PricingEngine {
                             PricingCompiler.PREMIUM, shown(premium), lookup.rows(), List.of(),
                             PricingStep.JURISDICTION_PACK));
                 }
+                case CompiledStep.Adjustment adjustment -> throw notYet(step);
+                case CompiledStep.Duration duration -> throw notYet(step);
                 case CompiledStep.Floor floor -> {
                     double premium = Math.max((double) values.get(PricingCompiler.PREMIUM), floor.minimum());
                     values.put(PricingCompiler.PREMIUM, premium);
@@ -296,6 +298,11 @@ public final class PricingEngine {
         }
         return new CoveragePremium(
                 coverage, BigDecimal.valueOf(premium).setScale(currency.decimals(), RoundingMode.HALF_UP), trace);
+    }
+
+    private static PricingFailure notYet(CompiledStep step) {
+        return new PricingFailure(step.pointer(), LocalizedMessage.of(
+                "Étape pas encore exécutable.", "Step not runnable yet."));
     }
 
     private static String coveragePointer(CompiledPricing compiled, String coverage) {

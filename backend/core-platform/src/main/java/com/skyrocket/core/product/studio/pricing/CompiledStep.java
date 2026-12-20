@@ -22,6 +22,12 @@ public sealed interface CompiledStep {
 
     record Floor(int index, String pointer, double minimum) implements CompiledStep {}
 
+    /** Remise ou majoration : la prime est multipliée par 1 + valeur de {@code variable} / 100. */
+    record Adjustment(int index, String pointer, String variable) implements CompiledStep {}
+
+    /** Durée : coefficient lu dans {@code table} pour la durée en mois, ou prorata (durée / 12) sans table. */
+    record Duration(int index, String pointer, CompiledTable table) implements CompiledStep {}
+
     /** Plancher lu dans la table de tarif minimum RC du pack juridictionnel, compilée pour le produit. */
     record PackFloor(int index, String pointer, CompiledTable table) implements CompiledStep {}
 

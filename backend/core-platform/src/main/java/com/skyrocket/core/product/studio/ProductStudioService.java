@@ -531,7 +531,7 @@ class ProductStudioService {
                     .map(violation -> new Finding(violation.pointer(), violation.message()))
                     .toList();
             return new VersionPricing(row, definition, fingerprint, context, null, new PricingCache.Evaluation(
-                    new CompiledPricing(null, Map.of(), Map.of(), findings), TestReport.notRunnable()));
+                    new CompiledPricing(null, Map.of(), Map.of(), null, null, findings), TestReport.notRunnable()));
         }
     }
 
