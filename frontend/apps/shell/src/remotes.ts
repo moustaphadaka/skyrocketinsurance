@@ -6,4 +6,5 @@ export type RemoteModule = { default: ComponentType<MicrofrontendProps> };
 /** Chargement des microfrontends ; remplaçable (tests, distant de secours). */
 export interface Remotes {
   productStudio: () => Promise<RemoteModule>;
+  admin: () => Promise<RemoteModule>;
 }

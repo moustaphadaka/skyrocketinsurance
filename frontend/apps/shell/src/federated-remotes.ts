@@ -17,7 +17,7 @@ export function remotesFrom(load: LoadRemote): Remotes {
     }
     return loaded;
   };
-  return { productStudio: module('mfe_product_studio/App') };
+  return { productStudio: module('mfe_product_studio/App'), admin: module('mfe_admin/App') };
 }
 
 export const federatedRemotes: Remotes = remotesFrom((id) => loadRemote<RemoteModule>(id));

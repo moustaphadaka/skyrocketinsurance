@@ -14,6 +14,13 @@ describe('remotesFrom', () => {
     expect(loadRemote).toHaveBeenNthCalledWith(2, 'mfe_product_studio/App');
   });
 
+  it('charge l’administration depuis son propre distant', async () => {
+    const loadRemote = vi.fn().mockResolvedValue({ default: App });
+
+    await expect(remotesFrom(loadRemote).admin()).resolves.toEqual({ default: App });
+    expect(loadRemote).toHaveBeenCalledWith('mfe_admin/App');
+  });
+
   it('échoue quand le runtime ne rend aucun module', async () => {
     const remotes = remotesFrom(vi.fn().mockResolvedValue(null));
 

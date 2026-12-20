@@ -13,4 +13,9 @@ export interface MicrofrontendProps {
   getAccessToken(): Promise<string | undefined>;
   /** Chemin sous lequel le shell monte le microfrontend, par exemple /produits. */
   basePath: string;
+  /**
+   * Rôles métier de l'utilisateur (jeton du shell), pour n'afficher que les actions permises ; l'API vérifie
+   * elle-même chaque autorisation. Absent : aucun rôle.
+   */
+  roles?: readonly string[];
 }

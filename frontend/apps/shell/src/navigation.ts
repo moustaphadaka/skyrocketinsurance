@@ -1,6 +1,6 @@
 /** Modules du back-office montés par le shell, et rôles qui y donnent accès (§7). */
 export interface ShellModule {
-  key: 'productStudio';
+  key: 'productStudio' | 'admin';
   /** Clé de traduction du libellé. */
   labelKey: string;
   /** Chemin de montage ; le microfrontend gère ses routes en dessous. */
@@ -17,6 +17,13 @@ export const MODULES: readonly ShellModule[] = [
     basePath: '/produits',
     entryPath: '/produits/catalogue',
     roles: ['PRODUCT_DESIGNER', 'LEGAL_REVIEWER', 'TENANT_ADMIN', 'RISK_CARRIER', 'PLATFORM_ADMIN'],
+  },
+  {
+    key: 'admin',
+    labelKey: 'shell.modules.admin',
+    basePath: '/administration',
+    entryPath: '/administration/referentiels',
+    roles: ['PLATFORM_ADMIN', 'TENANT_ADMIN'],
   },
 ];
 
