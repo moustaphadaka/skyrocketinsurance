@@ -124,6 +124,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/referentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Référentiels communs
+         * @description Liste les référentiels communs (§11.5 du plan directeur) : découpage administratif, catégories d'usage, genres, marques et modèles de véhicules, types de pièces, jours fériés. Chaque référentiel indique ses attributs et, par juridiction (code pays ou * pour toutes), son statut de validation (VALIDATED ou TO_VALIDATE), sa source, sa révision et son nombre d'éléments.
+         */
+        get: operations["listReferentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/referentials/{list}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Un référentiel
+         * @description Renvoie la description d'un référentiel : libellés, liste parente (un référentiel hiérarchique est son propre parent), attributs typés et périmètres par juridiction.
+         */
+        get: operations["getReferential"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/referentials/{list}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Éléments d'un référentiel
+         * @description Liste les éléments d'un référentiel pour une juridiction, dans l'ordre de présentation, paginés par curseur. Filtres : enfants d'un élément (parent), éléments sans parent (roots=true) et recherche sans accents ni casse dans le code et les libellés (q). Une juridiction sans élément donne une page vide.
+         */
+        get: operations["listReferentialItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/referentials/{list}/workbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exporter une liste de référentiel en Excel
+         * @description Rend le classeur Excel (.xlsx) des éléments d'un référentiel pour une juridiction, à compléter dans un tableur puis à réimporter avec importReferential. Feuille 1 : code, parent, libellé français, libellé anglais, une colonne par attribut, début et fin de validité. Feuille 2 : B1 le code de la liste, B2 la juridiction, B3 le statut (VALIDATED ou TO_VALIDATE), B4 la source. L'ETag est la révision de la portée (0 si la juridiction n'a pas encore d'éléments) : c'est la valeur à renvoyer dans If-Match à l'import.
+         */
+        get: operations["exportReferential"];
+        /**
+         * Importer une liste de référentiel depuis Excel
+         * @description Remplace tous les éléments d'un référentiel pour une juridiction par ceux d'un classeur au format d'exportReferential (1 Mio au plus, 4 Mio une fois décompressé), ainsi que son statut et sa source. Le classeur d'une autre liste ou d'une autre juridiction est refusé, comme un code en double, un parent absent, un cycle ou un attribut du mauvais type : 400 avec un pointeur /workbook/{feuille}/{cellule} par erreur. Retirer un élément encore parent d'éléments d'une autre liste (la marque d'un modèle) donne 409 RESOURCE_IN_USE. If-Match porte la révision lue (428 sans, 412 si elle a changé). Réservé au rôle PLATFORM_ADMIN. Journalisé (referential.updated).
+         */
+        put: operations["importReferential"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -171,6 +255,84 @@ export interface components {
         };
         GlossaryTermPage: {
             items: components["schemas"]["GlossaryTerm"][];
+            /** @description Curseur de la page suivante, ou null s'il n'y en a pas. */
+            nextCursor: string | null;
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
+            };
+        };
+        /** @description Référentiel commun, libellés dans la langue de la réponse. */
+        Referential: {
+            /** @description Code du référentiel. */
+            code: string;
+            /** @description Libellé dans la langue de la réponse (Content-Language). */
+            label: string;
+            labels: components["schemas"]["LocalizedLabels"];
+            /** @description Description dans la langue de la réponse, ou null. */
+            description: string | null;
+            /** @description Référentiel des parents des éléments, ou null. */
+            parentList: string | null;
+            /** @description Vrai si les éléments ont pour parents des éléments du même référentiel. */
+            hierarchical: boolean;
+            attributes: components["schemas"]["ReferentialAttribute"][];
+            scopes: components["schemas"]["ReferentialScope"][];
+            _links: {
+                self: components["schemas"]["Link"];
+            };
+        };
+        /** @description Attribut typé porté par chaque élément d'un référentiel. */
+        ReferentialAttribute: {
+            code: string;
+            /** @enum {string} */
+            type: "TEXT" | "NUMBER" | "DATE" | "BOOLEAN";
+            label: string;
+            labels: components["schemas"]["LocalizedLabels"];
+            /** @description Vrai si chaque élément doit renseigner l'attribut. */
+            required: boolean;
+        };
+        /** @description Contenu d'un référentiel pour une juridiction. */
+        ReferentialScope: {
+            /** @description Code pays ISO 3166-1 alpha-2, ou * pour les éléments communs à tous les pays. */
+            jurisdiction: string;
+            /**
+             * @description TO_VALIDATE tant que la liste n'a pas été confirmée auprès de sa source officielle.
+             * @enum {string}
+             */
+            status: "VALIDATED" | "TO_VALIDATE";
+            /** @description Source de la liste, en français. */
+            source: string | null;
+            /** @description Révision, incrémentée à chaque import ; sert d'ETag pour l'import Excel. */
+            revision: number;
+            itemCount: number;
+        };
+        ReferentialPage: {
+            items: components["schemas"]["Referential"][];
+            /** @description Curseur de la page suivante, ou null s'il n'y en a pas. */
+            nextCursor: string | null;
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
+            };
+        };
+        /** @description Élément d'un référentiel. */
+        ReferentialItem: {
+            code: string;
+            /** @description Code de l'élément parent dans la liste parente, ou null. */
+            parent: string | null;
+            label: string;
+            labels: components["schemas"]["LocalizedLabels"];
+            /** @description Valeurs des attributs du référentiel, par code d'attribut. */
+            attributes: {
+                [key: string]: unknown;
+            };
+            /** Format: date */
+            validFrom: string | null;
+            /** Format: date */
+            validTo: string | null;
+        };
+        ReferentialItemPage: {
+            items: components["schemas"]["ReferentialItem"][];
             /** @description Curseur de la page suivante, ou null s'il n'y en a pas. */
             nextCursor: string | null;
             _links: {
@@ -305,6 +467,141 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Jeton d'accès absent, expiré ou invalide. */
+        ReferentialUnauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/authentication-required",
+                 *       "title": "Authentification requise",
+                 *       "status": 401,
+                 *       "detail": "Un jeton d'accès valide est requis.",
+                 *       "instance": "/api/v1/referentials/ADMIN_DIVISION/workbook",
+                 *       "code": "AUTHENTICATION_REQUIRED",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [
+                 *         {
+                 *           "action": "obtainToken",
+                 *           "description": "Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.",
+                 *           "method": "GET",
+                 *           "href": "/.well-known/oauth-protected-resource"
+                 *         }
+                 *       ],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Accès refusé (rôle requis absent du jeton). */
+        ReferentialForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/access-denied",
+                 *       "title": "Accès refusé",
+                 *       "status": 403,
+                 *       "detail": "Vos droits ne permettent pas cette action (rôle requis : PLATFORM_ADMIN).",
+                 *       "instance": "/api/v1/referentials/ADMIN_DIVISION/workbook",
+                 *       "code": "ACCESS_DENIED",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description La ressource a changé depuis la lecture (If-Match périmé). */
+        ReferentialPreconditionFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/precondition-failed",
+                 *       "title": "Ressource modifiée entre-temps",
+                 *       "status": 412,
+                 *       "detail": "La ressource a été modifiée depuis votre lecture (version actuelle : 2).",
+                 *       "instance": "/api/v1/referentials/ADMIN_DIVISION/workbook",
+                 *       "code": "PRECONDITION_FAILED",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [
+                 *         {
+                 *           "action": "reloadResource",
+                 *           "description": "Relire la ressource pour obtenir sa version actuelle (en-tête ETag), puis refaire la modification.",
+                 *           "method": "GET",
+                 *           "href": "/api/v1/referentials/ADMIN_DIVISION/workbook?jurisdiction=GN"
+                 *         }
+                 *       ],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description En-tête If-Match absent. */
+        ReferentialPreconditionRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/precondition-required",
+                 *       "title": "Version de la ressource requise",
+                 *       "status": 428,
+                 *       "detail": "L'en-tête If-Match est requis : renvoyez l'ETag de la version que vous modifiez.",
+                 *       "instance": "/api/v1/referentials/ADMIN_DIVISION/workbook",
+                 *       "code": "PRECONDITION_REQUIRED",
+                 *       "retryable": false,
+                 *       "errors": [
+                 *         {
+                 *           "pointer": "/headers/If-Match",
+                 *           "code": "REQUIRED",
+                 *           "message": "En-tête obligatoire."
+                 *         }
+                 *       ],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Type de contenu non pris en charge par l'opération (voir son corps de requête). */
+        ReferentialUnsupportedMediaType: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/unsupported-media-type",
+                 *       "title": "Format de requête non pris en charge",
+                 *       "status": 415,
+                 *       "detail": "Le format application/json n'est pas pris en charge ici.",
+                 *       "instance": "/api/v1/referentials/ADMIN_DIVISION/workbook",
+                 *       "code": "UNSUPPORTED_MEDIA_TYPE",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Ressource introuvable. */
         NotFound: {
             headers: {
@@ -335,9 +632,37 @@ export interface components {
          * @example QVVUTy1QQVJULUdO
          */
         Cursor: string;
+        /**
+         * @description Code du référentiel (ADMIN_DIVISION, VEHICLE_MAKE…).
+         * @example ADMIN_DIVISION
+         */
+        ReferentialCode: string;
+        /**
+         * @description Code pays ISO 3166-1 alpha-2 (GN, SN, CI) ou * pour les éléments communs à tous les pays.
+         * @example GN
+         */
+        ReferentialJurisdiction: string;
+        /**
+         * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+         * @example fr
+         */
+        AcceptLanguage: string;
+        /**
+         * @description ETag lu (révision de la portée, en-tête ETag d'exportReferential), par exemple "1".
+         * @example "1"
+         */
+        ReferentialIfMatch: string;
     };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description Langue des libellés renvoyés (fr ou en). */
+        ContentLanguage: "fr" | "en";
+        /**
+         * @description Version de la ressource, à renvoyer dans If-Match pour la modifier.
+         * @example "0"
+         */
+        ETag: string;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -672,6 +997,399 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listReferentials: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example QVVUTy1QQVJULUdO
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Nombre maximal de référentiels renvoyés (1 à 100, 100 par défaut).
+                 * @example 20
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Référentiels, dans l'ordre de présentation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "code": "VEHICLE_KIND",
+                     *           "label": "Genres de véhicules",
+                     *           "labels": {
+                     *             "fr": "Genres de véhicules",
+                     *             "en": "Vehicle kinds"
+                     *           },
+                     *           "description": "Genre du véhicule au sens de la carte grise.",
+                     *           "parentList": null,
+                     *           "hierarchical": false,
+                     *           "attributes": [],
+                     *           "scopes": [
+                     *             {
+                     *               "jurisdiction": "GN",
+                     *               "status": "TO_VALIDATE",
+                     *               "source": "Liste de travail à confirmer avec la DNA.",
+                     *               "revision": 1,
+                     *               "itemCount": 4
+                     *             }
+                     *           ],
+                     *           "_links": {
+                     *             "self": {
+                     *               "href": "/api/v1/referentials/VEHICLE_KIND"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/referentials"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReferentialPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    getReferential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Code du référentiel (ADMIN_DIVISION, VEHICLE_MAKE…).
+                 * @example ADMIN_DIVISION
+                 */
+                list: components["parameters"]["ReferentialCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Référentiel demandé. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "VEHICLE_MODEL",
+                     *       "label": "Modèles de véhicules",
+                     *       "labels": {
+                     *         "fr": "Modèles de véhicules",
+                     *         "en": "Vehicle models"
+                     *       },
+                     *       "description": "Modèle d'une marque, avec son genre et sa puissance fiscale.",
+                     *       "parentList": "VEHICLE_MAKE",
+                     *       "hierarchical": false,
+                     *       "attributes": [
+                     *         {
+                     *           "code": "kind",
+                     *           "type": "TEXT",
+                     *           "label": "Genre",
+                     *           "labels": {
+                     *             "fr": "Genre",
+                     *             "en": "Kind"
+                     *           },
+                     *           "required": false
+                     *         },
+                     *         {
+                     *           "code": "fiscalPower",
+                     *           "type": "NUMBER",
+                     *           "label": "Puissance fiscale usuelle",
+                     *           "labels": {
+                     *             "fr": "Puissance fiscale usuelle",
+                     *             "en": "Usual fiscal horsepower"
+                     *           },
+                     *           "required": false
+                     *         }
+                     *       ],
+                     *       "scopes": [],
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/referentials/VEHICLE_MODEL"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Referential"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listReferentialItems: {
+        parameters: {
+            query: {
+                /**
+                 * @description Code pays ISO 3166-1 alpha-2 (GN, SN, CI) ou * pour les éléments communs à tous les pays.
+                 * @example GN
+                 */
+                jurisdiction: string;
+                /**
+                 * @description Code de l'élément parent dont on veut les enfants.
+                 * @example R-CONAKRY
+                 */
+                parent?: string;
+                /**
+                 * @description true pour ne garder que les éléments sans parent.
+                 * @example true
+                 */
+                roots?: boolean;
+                /**
+                 * @description Texte recherché dans le code et les libellés, sans tenir compte des accents ni de la casse.
+                 * @example nzere
+                 */
+                q?: string;
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example QVVUTy1QQVJULUdO
+                 */
+                cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Nombre maximal d'éléments renvoyés (1 à 500, 100 par défaut).
+                 * @example 20
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description Code du référentiel (ADMIN_DIVISION, VEHICLE_MAKE…).
+                 * @example ADMIN_DIVISION
+                 */
+                list: components["parameters"]["ReferentialCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page d'éléments. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "code": "C-KALOUM",
+                     *           "parent": "R-CONAKRY",
+                     *           "label": "Kaloum",
+                     *           "labels": {
+                     *             "fr": "Kaloum",
+                     *             "en": "Kaloum"
+                     *           },
+                     *           "attributes": {
+                     *             "level": "COMMUNE"
+                     *           },
+                     *           "validFrom": null,
+                     *           "validTo": null
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/referentials/ADMIN_DIVISION/items?jurisdiction=GN&parent=R-CONAKRY"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReferentialItemPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    exportReferential: {
+        parameters: {
+            query: {
+                /**
+                 * @description Code pays ISO 3166-1 alpha-2 (GN, SN, CI) ou * pour les éléments communs à tous les pays.
+                 * @example GN
+                 */
+                jurisdiction: components["parameters"]["ReferentialJurisdiction"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code du référentiel (ADMIN_DIVISION, VEHICLE_MAKE…).
+                 * @example ADMIN_DIVISION
+                 */
+                list: components["parameters"]["ReferentialCode"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Classeur de la liste (pièce jointe nommée {liste}-{juridiction}.xlsx, ALL pour *). */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    /**
+                     * @description Pièce jointe et nom du fichier proposé.
+                     * @example attachment; filename="ADMIN_DIVISION-GN.xlsx"
+                     */
+                    "Content-Disposition"?: string;
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example (classeur Excel du découpage administratif de la Guinée) */
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    importReferential: {
+        parameters: {
+            query: {
+                /**
+                 * @description Code pays ISO 3166-1 alpha-2 (GN, SN, CI) ou * pour les éléments communs à tous les pays.
+                 * @example GN
+                 */
+                jurisdiction: components["parameters"]["ReferentialJurisdiction"];
+            };
+            header: {
+                /**
+                 * @description ETag lu (révision de la portée, en-tête ETag d'exportReferential), par exemple "1".
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["ReferentialIfMatch"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code du référentiel (ADMIN_DIVISION, VEHICLE_MAKE…).
+                 * @example ADMIN_DIVISION
+                 */
+                list: components["parameters"]["ReferentialCode"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            /** @description Éléments remplacés ; nouvelle révision dans l'ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "jurisdiction": "GN",
+                     *       "status": "TO_VALIDATE",
+                     *       "source": "Découpage administratif en vigueur à vérifier auprès de l'Institut national de la statistique.",
+                     *       "revision": 2,
+                     *       "itemCount": 46
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReferentialScope"];
+                };
+            };
+            /** @description Classeur illisible, trop volumineux, d'une autre liste ou d'une autre juridiction, ou cellules invalides. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/validation-failed",
+                     *       "title": "Requête invalide",
+                     *       "status": 400,
+                     *       "detail": "Classeur illisible (1 erreur(s)) : voir errors.",
+                     *       "instance": "/api/v1/referentials/ADMIN_DIVISION/workbook",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "retryable": false,
+                     *       "errors": [
+                     *         {
+                     *           "pointer": "/workbook/0/B12",
+                     *           "code": "UNKNOWN_PARENT",
+                     *           "message": "Feuille « Éléments », cellule B12 : le parent R-KINDYA n'existe pas dans ADMIN_DIVISION (GN)."
+                     *         }
+                     *       ],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["ReferentialUnauthorized"];
+            403: components["responses"]["ReferentialForbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description Des éléments retirés sont encore les parents d'éléments d'une autre liste. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/resource-in-use",
+                     *       "title": "Ressource encore utilisée",
+                     *       "status": 409,
+                     *       "detail": "Import refusé : des éléments retirés de VEHICLE_MAKE (*) sont encore les parents d'éléments d'une autre liste.",
+                     *       "instance": "/api/v1/referentials/VEHICLE_MAKE/workbook",
+                     *       "code": "RESOURCE_IN_USE",
+                     *       "retryable": false,
+                     *       "errors": [
+                     *         {
+                     *           "pointer": "/workbook/0",
+                     *           "code": "IN_USE",
+                     *           "message": "Codes encore utilisés comme parents : TOYOTA. Gardez-les, ou modifiez d'abord la liste qui les utilise."
+                     *         }
+                     *       ],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            412: components["responses"]["ReferentialPreconditionFailed"];
+            415: components["responses"]["ReferentialUnsupportedMediaType"];
+            428: components["responses"]["ReferentialPreconditionRequired"];
         };
     };
 }

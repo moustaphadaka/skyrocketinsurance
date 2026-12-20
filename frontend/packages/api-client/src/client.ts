@@ -13,6 +13,11 @@ import type {
   JurisdictionPack,
   PageRequest,
   ProductDefinition,
+  Referential,
+  ReferentialItemPage,
+  ReferentialItemQuery,
+  ReferentialPage,
+  ReferentialScope,
   RegressionReport,
   SimulationRequest,
   SimulationResult,
@@ -39,6 +44,17 @@ export interface ApiClient {
   listGlossaryTerms(page?: PageRequest): Promise<GlossaryTermPage>;
   /** Pack juridictionnel en vigueur à la date (AAAA-MM-JJ ; aujourd'hui par défaut). */
   getJurisdictionPack(jurisdiction: string, date?: string): Promise<JurisdictionPack>;
+  /** Référentiels communs (public), avec leurs portées par juridiction. */
+  listReferentials(page?: PageRequest): Promise<ReferentialPage>;
+  getReferential(code: string): Promise<Referential>;
+  listReferentialItems(code: string, query: ReferentialItemQuery): Promise<ReferentialItemPage>;
+  /** Classeur Excel des éléments d'un référentiel pour une juridiction (public). */
+  exportReferential(code: string, jurisdiction: string): Promise<Blob>;
+  /**
+   * Remplace les éléments d'un référentiel pour une juridiction par ceux d'un classeur (PLATFORM_ADMIN) ;
+   * {@code revision} est la révision lue de la portée (0 pour une juridiction sans éléments), envoyée en If-Match.
+   */
+  importReferential(code: string, jurisdiction: string, workbook: Blob, revision: number): Promise<ReferentialScope>;
   /** Versions de l'atelier, filtrables par statut (paramètre répété). */
   listProductVersions(page?: PageRequest & { status?: string[]; product?: string }): Promise<StudioVersionPage>;
   getProductVersion(code: string, version: string): Promise<VersionWithEtag>;
@@ -143,6 +159,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { version: (await response.json()) as StudioVersion, etag: response.headers.get('ETag') ?? '' };
   }
 
+  const referentialPath = (code: string) => `/api/v1/referentials/${encodeURIComponent(code)}`;
+
   const versionPath = (code: string, version: string) =>
     `/api/v1/product-studio/products/${encodeURIComponent(code)}/versions/${encodeURIComponent(version)}`;
 
@@ -157,6 +175,30 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       get<GlossaryTermPage>('/api/v1/glossary', { cursor: page.cursor, limit: page.limit }),
     getJurisdictionPack: (jurisdiction, date) =>
       get<JurisdictionPack>(`/api/v1/jurisdiction-packs/${encodeURIComponent(jurisdiction)}`, { date }),
+    listReferentials: (page = {}) =>
+      get<ReferentialPage>('/api/v1/referentials', { cursor: page.cursor, limit: page.limit }),
+    getReferential: (code) => get<Referential>(referentialPath(code)),
+    listReferentialItems: (code, query) =>
+      get<ReferentialItemPage>(`${referentialPath(code)}/items`, {
+        jurisdiction: query.jurisdiction,
+        parent: query.parent,
+        roots: query.roots ? 'true' : undefined,
+        q: query.q,
+        cursor: query.cursor,
+        limit: query.limit,
+      }),
+    exportReferential: async (code, jurisdiction) =>
+      (await send(`${referentialPath(code)}/workbook`, { query: { jurisdiction }, accept: XLSX_MEDIA_TYPE })).blob(),
+    importReferential: async (code, jurisdiction, workbook, revision) =>
+      (await (
+        await send(`${referentialPath(code)}/workbook`, {
+          method: 'PUT',
+          query: { jurisdiction },
+          body: workbook,
+          contentType: XLSX_MEDIA_TYPE,
+          headers: { 'If-Match': `"${revision}"` },
+        })
+      ).json()) as ReferentialScope,
     listProductVersions: (page = {}) =>
       get<StudioVersionPage>('/api/v1/product-studio/versions', {
         cursor: page.cursor,

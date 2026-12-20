@@ -12,6 +12,23 @@ export type GlossaryTerm = platform['schemas']['GlossaryTerm'];
 export type GlossaryTermPage = platform['schemas']['GlossaryTermPage'];
 export type JurisdictionPack = platform['schemas']['JurisdictionPack'];
 export type PackTable = platform['schemas']['PackTable'];
+export type Referential = platform['schemas']['Referential'];
+export type ReferentialPage = platform['schemas']['ReferentialPage'];
+export type ReferentialAttribute = platform['schemas']['ReferentialAttribute'];
+export type ReferentialScope = platform['schemas']['ReferentialScope'];
+export type ReferentialItem = platform['schemas']['ReferentialItem'];
+export type ReferentialItemPage = platform['schemas']['ReferentialItemPage'];
+
+/** Filtres des éléments d'un référentiel : juridiction obligatoire (code pays ou *). */
+export interface ReferentialItemQuery extends PageRequest {
+  jurisdiction: string;
+  /** Enfants de cet élément. */
+  parent?: string;
+  /** Éléments sans parent seulement. */
+  roots?: boolean;
+  /** Recherche sans accents ni casse dans le code et les libellés. */
+  q?: string;
+}
 
 export type ProductVersionStatus = studio['schemas']['ProductVersionStatus'];
 export type Currency = studio['schemas']['Currency'];
