@@ -1,8 +1,11 @@
 package com.skyrocket.core.referential;
 
+import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.web.CursorPage;
+import com.skyrocket.core.common.web.EntityTags;
 import com.skyrocket.core.common.web.Languages;
 import com.skyrocket.core.common.web.Link;
+import com.skyrocket.core.common.xlsx.WorkbookGuard;
 import com.skyrocket.core.referential.ReferentialViews.ItemView;
 import com.skyrocket.core.referential.ReferentialViews.ReferentialView;
 import com.skyrocket.kernel.error.BusinessException;
@@ -14,13 +17,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /** Référentiels communs (§11.5), publics comme le glossaire et les packs juridictionnels. */
 @RestController
@@ -32,9 +39,11 @@ class ReferentialController {
     static final Pattern JURISDICTION = Pattern.compile("^([A-Z]{2}|\\*)$");
 
     private final ReferentialRepository referentials;
+    private final ReferentialService service;
 
-    ReferentialController(ReferentialRepository referentials) {
+    ReferentialController(ReferentialRepository referentials, ReferentialService service) {
         this.referentials = referentials;
+        this.service = service;
     }
 
     @GetMapping(path = ReferentialViews.BASE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -96,6 +105,46 @@ class ReferentialController {
                         ranked.items().stream().map(item -> ItemView.of(item, language)).toList(),
                         ranked.nextCursor(),
                         ranked._links()));
+    }
+
+    @GetMapping(path = ReferentialViews.BASE + "/{list}/workbook", produces = WorkbookGuard.MEDIA_TYPE)
+    ResponseEntity<byte[]> exportReferential(
+            @PathVariable String list,
+            @RequestParam(required = false) String jurisdiction,
+            HttpServletRequest request) {
+        String language = Languages.resolve(request);
+        ReferentialService.Export export = service.export(list, jurisdiction, language);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(WorkbookGuard.MEDIA_TYPE))
+                .eTag(EntityTags.of(export.revision()))
+                .header(HttpHeaders.CONTENT_LANGUAGE, language)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(list + "-" + (Scope.ALL.equals(jurisdiction) ? "ALL" : jurisdiction) + ".xlsx")
+                        .build()
+                        .toString())
+                .body(export.workbook());
+    }
+
+    @PutMapping(
+            path = ReferentialViews.BASE + "/{list}/workbook",
+            consumes = WorkbookGuard.MEDIA_TYPE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<Scope> importReferential(
+            @PathVariable String list,
+            @RequestParam(required = false) String jurisdiction,
+            @RequestBody byte[] workbook,
+            HttpServletRequest request) {
+        String self = UriComponentsBuilder.fromPath(ReferentialViews.BASE + "/{list}/workbook")
+                .queryParam("jurisdiction", jurisdiction)
+                .encode()
+                .buildAndExpand(list)
+                .toUriString();
+        Scope scope = service.importWorkbook(
+                Actor.current(), list, jurisdiction, workbook, current -> EntityTags.requireMatch(request, current, self));
+        return ResponseEntity.ok()
+                .eTag(EntityTags.of(scope.revision()))
+                .header(HttpHeaders.CONTENT_LANGUAGE, Languages.resolve(request))
+                .body(scope);
     }
 
     static CodeList find(ReferentialRepository referentials, String code) {

@@ -426,12 +426,170 @@ paths:
                     validTo: null
                 nextCursor: null
                 _links:
-                  self: { href: /api/v1/referentials/ADMIN_DIVISION/items?jurisdiction=GN&parent=R-CONAKRY }
+                  self: { href: '/api/v1/referentials/ADMIN_DIVISION/items?jurisdiction=GN&parent=R-CONAKRY' }
         '400':
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/referentials/{list}/workbook:
+    get:
+      operationId: exportReferential
+      summary: Exporter une liste de référentiel en Excel
+      description: >-
+        Rend le classeur Excel (.xlsx) des éléments d'un référentiel pour une juridiction, à compléter dans un
+        tableur puis à réimporter avec importReferential. Feuille 1 : code, parent, libellé français, libellé
+        anglais, une colonne par attribut, début et fin de validité. Feuille 2 : B1 le code de la liste, B2 la
+        juridiction, B3 le statut (VALIDATED ou TO_VALIDATE), B4 la source. L'ETag est la révision de la portée
+        (0 si la juridiction n'a pas encore d'éléments) : c'est la valeur à renvoyer dans If-Match à l'import.
+      tags: [referentials]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - $ref: '#/components/parameters/ReferentialCode'
+        - $ref: '#/components/parameters/ReferentialJurisdiction'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Classeur de la liste (pièce jointe nommée {liste}-{juridiction}.xlsx, ALL pour *).
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Disposition:
+              description: Pièce jointe et nom du fichier proposé.
+              schema:
+                type: string
+              example: attachment; filename="ADMIN_DIVISION-GN.xlsx"
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+              example: (classeur Excel du découpage administratif de la Guinée)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: importReferential
+      summary: Importer une liste de référentiel depuis Excel
+      description: >-
+        Remplace tous les éléments d'un référentiel pour une juridiction par ceux d'un classeur au format
+        d'exportReferential (1 Mio au plus, 4 Mio une fois décompressé), ainsi que son statut et sa source. Le
+        classeur d'une autre liste ou d'une autre juridiction est refusé, comme un code en double, un parent
+        absent, un cycle ou un attribut du mauvais type : 400 avec un pointeur /workbook/{feuille}/{cellule} par
+        erreur. Retirer un élément encore parent d'éléments d'une autre liste (la marque d'un modèle) donne 409
+        RESOURCE_IN_USE. If-Match porte la révision lue (428 sans, 412 si elle a changé). Réservé au rôle
+        PLATFORM_ADMIN. Journalisé (referential.updated).
+      tags: [referentials]
+      security:
+        - bearerAuth: []
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/ReferentialCode'
+        - $ref: '#/components/parameters/ReferentialJurisdiction'
+        - $ref: '#/components/parameters/ReferentialIfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+            schema:
+              type: string
+              format: binary
+              maxLength: 1048576
+      responses:
+        '200':
+          description: Éléments remplacés ; nouvelle révision dans l'ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferentialScope'
+              example:
+                jurisdiction: GN
+                status: TO_VALIDATE
+                source: Découpage administratif en vigueur à vérifier auprès de l'Institut national de la statistique.
+                revision: 2
+                itemCount: 46
+        '400':
+          description: Classeur illisible, trop volumineux, d'une autre liste ou d'une autre juridiction, ou cellules invalides.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/validation-failed
+                title: Requête invalide
+                status: 400
+                detail: 'Classeur illisible (1 erreur(s)) : voir errors.'
+                instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+                code: VALIDATION_FAILED
+                retryable: false
+                errors:
+                  - pointer: /workbook/0/B12
+                    code: UNKNOWN_PARENT
+                    message: 'Feuille « Éléments », cellule B12 : le parent R-KINDYA n''existe pas dans ADMIN_DIVISION (GN).'
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '401':
+          $ref: '#/components/responses/ReferentialUnauthorized'
+        '403':
+          $ref: '#/components/responses/ReferentialForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Des éléments retirés sont encore les parents d'éléments d'une autre liste.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/resource-in-use
+                title: Ressource encore utilisée
+                status: 409
+                detail: 'Import refusé : des éléments retirés de VEHICLE_MAKE (*) sont encore les parents d''éléments d''une autre liste.'
+                instance: /api/v1/referentials/VEHICLE_MAKE/workbook
+                code: RESOURCE_IN_USE
+                retryable: false
+                errors:
+                  - pointer: /workbook/0
+                    code: IN_USE
+                    message: 'Codes encore utilisés comme parents : TOYOTA. Gardez-les, ou modifiez d''abord la liste qui les utilise.'
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '412':
+          $ref: '#/components/responses/ReferentialPreconditionFailed'
+        '415':
+          $ref: '#/components/responses/ReferentialUnsupportedMediaType'
+        '428':
+          $ref: '#/components/responses/ReferentialPreconditionRequired'
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  headers:
+    ContentLanguage:
+      description: Langue des libellés renvoyés (fr ou en).
+      schema:
+        type: string
+        enum: [fr, en]
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
   parameters:
     Cursor:
       name: cursor
@@ -449,6 +607,30 @@ components:
         type: string
         pattern: '^[A-Z][A-Z0-9_]*$'
       example: ADMIN_DIVISION
+    ReferentialJurisdiction:
+      name: jurisdiction
+      in: query
+      required: true
+      description: Code pays ISO 3166-1 alpha-2 (GN, SN, CI) ou * pour les éléments communs à tous les pays.
+      schema:
+        type: string
+        pattern: '^([A-Z]{2}|\*)$'
+      example: GN
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    ReferentialIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag lu (révision de la portée, en-tête ETag d'exportReferential), par exemple "1".
+      schema:
+        type: string
+      example: '"1"'
   responses:
     BadRequest:
       description: Requête invalide (paramètre hors bornes, curseur illisible…).
@@ -468,6 +650,104 @@ components:
               - pointer: /limit
                 code: OUT_OF_RANGE
                 message: Valeur attendue entre 1 et 200.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialForbidden:
+      description: Accès refusé (rôle requis absent du jeton).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : PLATFORM_ADMIN).'
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialPreconditionFailed:
+      description: La ressource a changé depuis la lecture (If-Match périmé).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: 'La ressource a été modifiée depuis votre lecture (version actuelle : 2).'
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation:
+              - action: reloadResource
+                description: >-
+                  Relire la ressource pour obtenir sa version actuelle (en-tête ETag), puis refaire la
+                  modification.
+                method: GET
+                href: /api/v1/referentials/ADMIN_DIVISION/workbook?jurisdiction=GN
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est requis : renvoyez l'ETag de la version que vous modifiez."
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors:
+              - pointer: /headers/If-Match
+                code: REQUIRED
+                message: En-tête obligatoire.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialUnsupportedMediaType:
+      description: Type de contenu non pris en charge par l'opération (voir son corps de requête).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/unsupported-media-type
+            title: Format de requête non pris en charge
+            status: 415
+            detail: "Le format application/json n'est pas pris en charge ici."
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: UNSUPPORTED_MEDIA_TYPE
+            retryable: false
+            errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     NotFound:

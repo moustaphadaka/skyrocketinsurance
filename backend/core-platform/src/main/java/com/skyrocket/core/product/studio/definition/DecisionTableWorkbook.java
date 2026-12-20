@@ -1,10 +1,9 @@
 package com.skyrocket.core.product.studio.definition;
 
+import com.skyrocket.core.common.xlsx.WorkbookGuard;
 import com.skyrocket.kernel.error.BusinessException;
-import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,8 +13,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.zip.ZipInputStream;
-import org.apache.poi.openxml4j.util.ZipSecureFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.CellType;
@@ -24,7 +21,6 @@ import org.apache.poi.ss.usermodel.Font;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.ss.util.WorkbookUtil;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -41,26 +37,13 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
  */
 public final class DecisionTableWorkbook {
 
-    public static final String MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    public static final String MEDIA_TYPE = WorkbookGuard.MEDIA_TYPE;
 
     /** Taille maximale d'un classeur importé : 1 Mio. */
-    public static final int MAX_BYTES = 1_048_576;
-
-    /**
-     * Taille décompressée maximale du classeur entier : 4 Mio. Apache POI lit chaque partie XML en DOM, pour 15 à
-     * 20 fois sa taille en mémoire ; une table de 1 000 lignes en occupe moins de 1 Mio.
-     */
-    public static final int MAX_INFLATED_BYTES = 4 * 1_048_576;
-
-    /** Taille décompressée maximale d'une entrée du classeur (défense contre les bombes zip). */
-    static final long MAX_ENTRY_BYTES = 64L * 1024 * 1024;
+    public static final int MAX_BYTES = WorkbookGuard.MAX_BYTES;
 
     private static final Set<String> RESULT_HEADERS = Set.of("résultat", "resultat", "result");
     private static final int COLUMN_WIDTH = 22 * 256;
-
-    static {
-        ZipSecureFile.setMaxEntrySize(MAX_ENTRY_BYTES);
-    }
 
     private DecisionTableWorkbook() {}
 
@@ -129,69 +112,16 @@ public final class DecisionTableWorkbook {
      *     n'est pas un classeur, dépasse {@link #MAX_BYTES} ou porte des cellules illisibles
      */
     public static TableSheet read(byte[] bytes) {
-        if (bytes.length > MAX_BYTES) {
-            throw refused(List.of(new FieldViolation("/workbook", "TOO_LARGE", LocalizedMessage.of(
-                    "Classeur trop volumineux : " + MAX_BYTES / 1024 + " Kio au plus.",
-                    "Workbook too large: " + MAX_BYTES / 1024 + " KiB at most."))));
-        }
-        if (inflatesBeyond(bytes, MAX_INFLATED_BYTES)) {
-            throw refused(List.of(new FieldViolation("/workbook", "TOO_LARGE", LocalizedMessage.of(
-                    "Classeur trop volumineux une fois décompressé : " + MAX_INFLATED_BYTES / 1_048_576
-                            + " Mio au plus.",
-                    "Workbook too large once decompressed: " + MAX_INFLATED_BYTES / 1_048_576
-                            + " MiB at most."))));
-        }
-        Workbook workbook;
-        try {
-            workbook = WorkbookFactory.create(new ByteArrayInputStream(bytes));
-        } catch (IOException | RuntimeException unreadable) {
-            throw refused(List.of(new FieldViolation("/workbook", "INVALID_FORMAT", LocalizedMessage.of(
-                    "Ce fichier n'est pas un classeur Excel lisible (.xlsx).",
-                    "This file is not a readable Excel workbook (.xlsx)."))));
-        }
-        try (workbook) {
+        try (Workbook workbook = WorkbookGuard.open(bytes)) {
             Reading reading = new Reading(workbook);
             TableSheet sheet = reading.read();
             if (!reading.violations.isEmpty()) {
-                throw refused(reading.violations);
+                throw WorkbookGuard.refused(reading.violations);
             }
             return sheet;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    /**
-     * Vrai si les entrées de l'archive dépassent {@code limit} octets une fois décompressées. La lecture s'arrête
-     * dès la limite franchie. Un fichier que {@link ZipInputStream} ne sait pas lire est laissé à Apache POI, qui le
-     * refuse ou le lit sous ses propres limites (un classeur .xls n'est pas compressé).
-     */
-    private static boolean inflatesBeyond(byte[] bytes, long limit) {
-        byte[] buffer = new byte[8192];
-        long total = 0;
-        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
-            while (zip.getNextEntry() != null) {
-                for (int read; (read = zip.read(buffer)) > 0; ) {
-                    total += read;
-                    if (total > limit) {
-                        return true;
-                    }
-                }
-            }
-        } catch (IOException | RuntimeException unreadable) {
-            return false;
-        }
-        return false;
-    }
-
-    private static BusinessException refused(List<FieldViolation> violations) {
-        return new BusinessException(
-                ErrorCode.VALIDATION_FAILED,
-                LocalizedMessage.of(
-                        "Classeur illisible (" + violations.size() + " erreur(s)) : voir errors.",
-                        "Unreadable workbook (" + violations.size() + " error(s)): see errors."),
-                violations,
-                List.of());
     }
 
     /** Valeur d'une cellule qui n'est ni du texte, ni un nombre, ni un booléen. */
