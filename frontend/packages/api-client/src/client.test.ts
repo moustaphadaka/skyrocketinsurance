@@ -7,8 +7,13 @@ import {
   type CatalogProductPage,
   type JurisdictionPack,
   type Problem,
+  type ReferentialItemPage,
+  type ReferentialPage,
+  type ReferentialScope,
+  type RegressionReport,
   type SimulationResult,
   type TestResults,
+  XLSX_MEDIA_TYPE,
 } from './index';
 import { studioVersion } from './testing';
 
@@ -213,6 +218,99 @@ describe('createApiClient', () => {
     expect((await client.getProductVersionTestResults('AUTO-PART-GN', '0.1')).status).toBe('PASSED');
   });
 
+  it('exporte une table de décision en classeur Excel', async () => {
+    let request: Request | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1/pricing/tables/RC_BASE`, (info) => {
+        request = info.request;
+        return new HttpResponse(new Uint8Array([80, 75, 3, 4]), { headers: { 'Content-Type': XLSX_MEDIA_TYPE } });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'en' });
+
+    const workbook = await client.exportDecisionTable('AUTO-PART-GN', '0.1', 'RC_BASE');
+
+    expect(request?.headers.get('accept')).toBe(XLSX_MEDIA_TYPE);
+    expect(request?.headers.get('accept-language')).toBe('en');
+    expect(workbook.size).toBe(4);
+    expect(Array.from(new Uint8Array(await workbook.arrayBuffer()))).toEqual([80, 75, 3, 4]);
+  });
+
+  it('importe un classeur Excel avec If-Match et renvoie la version et son ETag', async () => {
+    let request: Request | undefined;
+    let body: number[] = [];
+    server.use(
+      http.put(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0/pricing/tables/RC_BASE`, async (info) => {
+        request = info.request;
+        body = Array.from(new Uint8Array(await info.request.arrayBuffer()));
+        return HttpResponse.json(studioVersion(), { headers: { ETag: '"8"' } });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    const { version, etag } = await client.importDecisionTable(
+      'AUTO-TEST-GN',
+      '1.0',
+      'RC_BASE',
+      new Blob([new Uint8Array([80, 75, 5, 6])]),
+      '"7"',
+    );
+
+    expect(request?.method).toBe('PUT');
+    expect(request?.headers.get('content-type')).toBe(XLSX_MEDIA_TYPE);
+    expect(request?.headers.get('if-match')).toBe('"7"');
+    expect(request?.headers.get('accept')).toBe('application/json');
+    expect(body).toEqual([80, 75, 5, 6]);
+    expect(version.code).toBe('AUTO-TEST-GN');
+    expect(etag).toBe('"8"');
+  });
+
+  it('rend les erreurs de cellules d’un classeur refusé', async () => {
+    const refused: Problem = {
+      type: 'https://api.skyrocket.example/problems/validation-failed',
+      title: 'Requête invalide',
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      retryable: false,
+      errors: [{ pointer: '/workbook/0/B3', code: 'REQUIRED', message: 'Feuille « RC_BASE », cellule B3 : cellule vide.' }],
+    };
+    server.use(
+      http.put(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0/pricing/tables/RC_BASE`, () =>
+        HttpResponse.json(refused, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }),
+      ),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    const error = await client
+      .importDecisionTable('AUTO-TEST-GN', '1.0', 'RC_BASE', new Blob(['x']), '"1"')
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ApiProblemError);
+    expect((error as ApiProblemError).problem.errors?.[0]?.pointer).toBe('/workbook/0/B3');
+  });
+
+  it('compare deux versions d’un produit', async () => {
+    const report: RegressionReport = {
+      version: '0.2',
+      against: '0.1',
+      date: '2026-12-19',
+      summary: { cases: 0, unchanged: 0, increased: 0, decreased: 0, changed: 0, notComparable: 0 },
+      cases: [],
+      findings: [],
+    };
+    let url: URL | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.2/regression`, ({ request }) => {
+        url = new URL(request.url);
+        return HttpResponse.json(report);
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    expect((await client.compareProductVersions('AUTO-PART-GN', '0.2', '0.1')).against).toBe('0.1');
+    expect(url?.searchParams.get('against')).toBe('0.1');
+  });
+
   it('lit le pack juridictionnel en vigueur à une date', async () => {
     const pack: JurisdictionPack = {
       jurisdiction: 'GN',
@@ -241,5 +339,109 @@ describe('createApiClient', () => {
     expect(url).toBe(`${BASE}/api/v1/jurisdiction-packs/GN?date=2999-06-01`);
     await client.getJurisdictionPack('GN');
     expect(url).toBe(`${BASE}/api/v1/jurisdiction-packs/GN`);
+  });
+  it('liste les référentiels et leurs éléments filtrés, sans jeton', async () => {
+    const lists: ReferentialPage = {
+      items: [
+        {
+          code: 'ADMIN_DIVISION',
+          label: 'Découpage administratif',
+          labels: { fr: 'Découpage administratif', en: 'Administrative divisions' },
+          description: null,
+          parentList: 'ADMIN_DIVISION',
+          hierarchical: true,
+          attributes: [],
+          scopes: [{ jurisdiction: 'GN', status: 'TO_VALIDATE', source: null, revision: 1, itemCount: 46 }],
+          _links: { self: { href: '/api/v1/referentials/ADMIN_DIVISION' } },
+        },
+      ],
+      nextCursor: null,
+      _links: { self: { href: '/api/v1/referentials' } },
+    };
+    const items: ReferentialItemPage = {
+      items: [
+        {
+          code: 'C-KALOUM',
+          parent: 'R-CONAKRY',
+          label: 'Kaloum',
+          labels: { fr: 'Kaloum', en: 'Kaloum' },
+          attributes: { level: 'COMMUNE' },
+          validFrom: null,
+          validTo: null,
+        },
+      ],
+      nextCursor: null,
+      _links: { self: { href: '/api/v1/referentials/ADMIN_DIVISION/items' } },
+    };
+    const urls: string[] = [];
+    let authorization: string | null = 'absent';
+    server.use(
+      http.get(`${BASE}/api/v1/referentials`, ({ request }) => {
+        urls.push(request.url);
+        authorization = request.headers.get('authorization');
+        return HttpResponse.json(lists);
+      }),
+      http.get(`${BASE}/api/v1/referentials/ADMIN_DIVISION`, ({ request }) => {
+        urls.push(request.url);
+        return HttpResponse.json(lists.items[0]);
+      }),
+      http.get(`${BASE}/api/v1/referentials/ADMIN_DIVISION/items`, ({ request }) => {
+        urls.push(request.url);
+        return HttpResponse.json(items);
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => undefined, locale: 'fr' });
+
+    expect((await client.listReferentials()).items[0]?.scopes[0]?.itemCount).toBe(46);
+    expect((await client.getReferential('ADMIN_DIVISION')).hierarchical).toBe(true);
+    expect(
+      (await client.listReferentialItems('ADMIN_DIVISION', { jurisdiction: 'GN', parent: 'R-CONAKRY', q: 'kal', limit: 50 }))
+        .items[0]?.label,
+    ).toBe('Kaloum');
+    await client.listReferentialItems('ADMIN_DIVISION', { jurisdiction: '*', roots: true, cursor: 'QQ' });
+
+    expect(authorization).toBeNull();
+    expect(urls).toEqual([
+      `${BASE}/api/v1/referentials`,
+      `${BASE}/api/v1/referentials/ADMIN_DIVISION`,
+      `${BASE}/api/v1/referentials/ADMIN_DIVISION/items?jurisdiction=GN&parent=R-CONAKRY&q=kal&limit=50`,
+      `${BASE}/api/v1/referentials/ADMIN_DIVISION/items?jurisdiction=*&roots=true&cursor=QQ`,
+    ]);
+  });
+
+  it('exporte et importe le classeur d’un référentiel avec la révision en If-Match', async () => {
+    let exported: Request | undefined;
+    let imported: Request | undefined;
+    let body: number[] = [];
+    const scope: ReferentialScope = { jurisdiction: 'GN', status: 'TO_VALIDATE', source: null, revision: 2, itemCount: 46 };
+    server.use(
+      http.get(`${BASE}/api/v1/referentials/ADMIN_DIVISION/workbook`, ({ request }) => {
+        exported = request;
+        return new HttpResponse(new Uint8Array([80, 75, 3, 4]), {
+          headers: { 'Content-Type': XLSX_MEDIA_TYPE, ETag: '"1"' },
+        });
+      }),
+      http.put(`${BASE}/api/v1/referentials/ADMIN_DIVISION/workbook`, async ({ request }) => {
+        imported = request;
+        body = Array.from(new Uint8Array(await request.arrayBuffer()));
+        return HttpResponse.json(scope, { headers: { ETag: '"2"' } });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'en' });
+
+    const workbook = await client.exportReferential('ADMIN_DIVISION', 'GN');
+    const result = await client.importReferential('ADMIN_DIVISION', 'GN', new Blob([new Uint8Array([80, 75, 5, 6])]), 1);
+
+    expect(exported?.url).toBe(`${BASE}/api/v1/referentials/ADMIN_DIVISION/workbook?jurisdiction=GN`);
+    expect(exported?.headers.get('accept')).toBe(XLSX_MEDIA_TYPE);
+    expect(exported?.headers.get('accept-language')).toBe('en');
+    expect(workbook.size).toBe(4);
+    expect(imported?.url).toBe(`${BASE}/api/v1/referentials/ADMIN_DIVISION/workbook?jurisdiction=GN`);
+    expect(imported?.method).toBe('PUT');
+    expect(imported?.headers.get('content-type')).toBe(XLSX_MEDIA_TYPE);
+    expect(imported?.headers.get('if-match')).toBe('"1"');
+    expect(imported?.headers.get('authorization')).toBe('Bearer jeton');
+    expect(body).toEqual([80, 75, 5, 6]);
+    expect(result.revision).toBe(2);
   });
 });

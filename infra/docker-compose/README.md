@@ -58,12 +58,12 @@ Utilisateurs (mot de passe `skyrocket`), tous rattachés au locataire de dévelo
 | `dj` | Direction Juridique | `LEGAL_REVIEWER` |
 | `porteur` | Assureur porteur du risque | `RISK_CARRIER` |
 | `adm` | Administration globale | `TENANT_ADMIN` |
+| `plateforme` | Administration de la plateforme (référentiels communs) | `PLATFORM_ADMIN` |
 | `agent` | Agent souscripteur | `UNDERWRITER` |
 | `courtier` | Courtier | `BROKER` |
 | `sinistres` | Gestionnaire sinistres | `CLAIMS_HANDLER` |
 
-Le rôle `PLATFORM_ADMIN` existe sans utilisateur. Seul un
-administrateur peut modifier l'attribut `tenant_id` (profil utilisateur déclaratif).
+Seul un administrateur peut modifier l'attribut `tenant_id` (profil utilisateur déclaratif).
 
 Obtenir un jeton à la main :
 

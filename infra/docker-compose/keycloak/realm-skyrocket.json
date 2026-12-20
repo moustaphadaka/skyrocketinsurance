@@ -209,6 +209,29 @@
       ]
     },
     {
+      "username": "plateforme",
+      "enabled": true,
+      "firstName": "Ousmane",
+      "lastName": "Plateforme",
+      "email": "plateforme@skyrocket.example",
+      "emailVerified": true,
+      "attributes": {
+        "tenant_id": [
+          "0193f6d0-0000-7000-8000-000000000001"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "skyrocket",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "PLATFORM_ADMIN"
+      ]
+    },
+    {
       "username": "agent",
       "enabled": true,
       "firstName": "Alpha",

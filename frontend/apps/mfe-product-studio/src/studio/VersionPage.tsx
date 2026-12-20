@@ -9,6 +9,7 @@ import { useApi } from '../api';
 import { ActionDialog } from './ActionDialog';
 import { ActionsBar } from './ActionsBar';
 import { ChecksPanel } from './ChecksPanel';
+import { ComparisonPanel } from './ComparisonPanel';
 import { DefinitionEditor } from './DefinitionEditor';
 import { DefinitionView } from './DefinitionView';
 import { HistoryPanel } from './HistoryPanel';
@@ -19,9 +20,10 @@ import { PricingEditor } from './PricingEditor';
 import { PricingView } from './PricingView';
 import { QueryError } from './QueryError';
 import { SimulatorPanel } from './SimulatorPanel';
+import { TableExcelActions } from './TableExcelActions';
 import { TestResultsPanel } from './TestResultsPanel';
 
-const TABS = ['definition', 'pricing', 'tests', 'simulator', 'checks', 'history'] as const;
+const TABS = ['definition', 'pricing', 'tests', 'simulator', 'comparison', 'checks', 'history'] as const;
 type Tab = (typeof TABS)[number];
 
 function Approvals({ version, locale }: { version: StudioVersion; locale: Locale }) {
@@ -54,7 +56,7 @@ function Approvals({ version, locale }: { version: StudioVersion; locale: Locale
 
 /**
  * Page d'une version : en-tête, actions proposées par le serveur (gabarits HAL-FORMS) et onglets
- * Définition, Tarification, Tests, Simulateur, Contrôles et Historique.
+ * Définition, Tarification, Tests, Simulateur, Comparaison, Contrôles et Historique.
  */
 export function VersionPage({ locale }: { locale: Locale }) {
   const { t } = useTranslation();
@@ -88,6 +90,8 @@ export function VersionPage({ locale }: { locale: Locale }) {
     void queryClient.invalidateQueries({ queryKey: ['studio', 'checks', code, number] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'test-results', code, number] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'history', code, number] });
+    // Toute comparaison où figure ce produit peut changer : la version modifiée sert aussi de référence.
+    void queryClient.invalidateQueries({ queryKey: ['studio', 'regression', code] });
     void queryClient.invalidateQueries({ queryKey: ['studio', 'versions'] });
   }
 
@@ -192,7 +196,21 @@ export function VersionPage({ locale }: { locale: Locale }) {
                 </Button>
               </div>
             ) : null}
-            <PricingView definition={version.definition} locale={locale} />
+            <PricingView
+              definition={version.definition}
+              locale={locale}
+              tableActions={(table) => (
+                <TableExcelActions
+                  code={code}
+                  number={number}
+                  table={table.code}
+                  etag={etag}
+                  canImport={Boolean(editTemplate)}
+                  onImported={changed}
+                  onStale={() => setStale(true)}
+                />
+              )}
+            />
             <JurisdictionPackPanel
               jurisdiction={version.jurisdiction}
               date={version.commercialStart ?? undefined}
@@ -211,6 +229,9 @@ export function VersionPage({ locale }: { locale: Locale }) {
             definition={version.definition}
             locale={locale}
           />
+        ) : null}
+        {tab === 'comparison' ? (
+          <ComparisonPanel code={code} number={number} currency={version.currency} locale={locale} />
         ) : null}
         {tab === 'checks' ? <ChecksPanel code={code} number={number} locale={locale} /> : null}
         {tab === 'history' ? <HistoryPanel code={code} number={number} locale={locale} /> : null}

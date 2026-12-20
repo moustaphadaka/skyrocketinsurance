@@ -7,7 +7,7 @@ const shellResources = {
       modulesNav: 'Modules',
       switchLanguage: 'English',
       switchLanguageLang: 'en',
-      modules: { productStudio: 'Usine à produits' },
+      modules: { productStudio: 'Usine à produits', admin: 'Administration' },
       home: {
         title: 'Bienvenue sur SkyRocket',
         signedIn: 'Choisissez un module dans la navigation.',
@@ -29,7 +29,7 @@ const shellResources = {
       modulesNav: 'Modules',
       switchLanguage: 'Français',
       switchLanguageLang: 'fr',
-      modules: { productStudio: 'Product studio' },
+      modules: { productStudio: 'Product studio', admin: 'Administration' },
       home: {
         title: 'Welcome to SkyRocket',
         signedIn: 'Choose a module in the navigation.',

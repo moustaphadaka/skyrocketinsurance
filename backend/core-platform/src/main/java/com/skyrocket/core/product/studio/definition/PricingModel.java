@@ -4,14 +4,17 @@ import java.util.List;
 
 /**
  * Modèle tarifaire d'une version de produit (§4.2, §4.3) : variables tarifaires, tables de décision,
- * étapes de calcul par garantie et jeux de tests. Forme JSON : {@link DefinitionReader} ; compilation et
- * exécution : paquet {@code product.studio.pricing}.
+ * étapes de calcul par garantie, jeux de tests, durée du contrat ({@code term}, null : annuel) et
+ * fractionnements autorisés ({@code instalments}, null : paiement unique). Forme JSON :
+ * {@link DefinitionReader} ; compilation et exécution : paquet {@code product.studio.pricing}.
  */
 public record PricingModel(
         List<PricingVariable> variables,
         List<DecisionTable> tables,
         List<CoveragePricing> coverages,
-        List<PricingTest> tests) {
+        List<PricingTest> tests,
+        PricingTerm term,
+        InstalmentPlan instalments) {
 
     public PricingModel {
         variables = List.copyOf(variables);

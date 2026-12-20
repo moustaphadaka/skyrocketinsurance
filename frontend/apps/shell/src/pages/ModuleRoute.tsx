@@ -22,8 +22,8 @@ export function ModuleRoute(props: {
   const [attempt, setAttempt] = useState(0);
   const Remote = useMemo(() => lazy(load), [load, attempt]);
   const remoteProps = useMemo<MicrofrontendProps>(
-    () => ({ apiBaseUrl, locale, getAccessToken, basePath: module.basePath }),
-    [apiBaseUrl, locale, getAccessToken, module.basePath],
+    () => ({ apiBaseUrl, locale, getAccessToken, basePath: module.basePath, roles }),
+    [apiBaseUrl, locale, getAccessToken, module.basePath, roles],
   );
 
   if (status === 'loading') {

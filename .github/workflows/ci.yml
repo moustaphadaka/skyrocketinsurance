@@ -156,10 +156,11 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
-      # Le script sert lui-même ces builds : shell sur le port 3000, usine à produits sur le port 3001.
-      - name: Construire le shell et l'usine à produits
+      # Le script sert lui-même ces builds : shell sur le port 3000, usine à produits sur le port 3001,
+      # administration sur le port 3002.
+      - name: Construire le shell et les microfrontends
         working-directory: frontend
-        run: pnpm nx run-many -t build -p @skyrocket/shell @skyrocket/mfe-product-studio
+        run: pnpm nx run-many -t build -p @skyrocket/shell @skyrocket/mfe-product-studio @skyrocket/mfe-admin
 
       - name: Installer Chromium
         working-directory: frontend
@@ -168,6 +169,10 @@ jobs:
       - name: dt crée et soumet, dj et le porteur visent, adm publie
         working-directory: frontend
         run: pnpm e2e:circuit
+
+      - name: plateforme consulte, exporte et réimporte un référentiel
+        working-directory: frontend
+        run: pnpm e2e:referentials
 
       - name: Journal du backend
         if: failure()

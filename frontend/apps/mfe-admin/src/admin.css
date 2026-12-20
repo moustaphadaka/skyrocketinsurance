@@ -1,0 +1,117 @@
+.admin-nav {
+  display: flex;
+  gap: var(--sr-space-3);
+  margin-bottom: var(--sr-space-4);
+  border-bottom: 1px solid var(--sr-color-border);
+}
+.admin-nav a {
+  padding: var(--sr-space-2) 0;
+  color: var(--sr-color-text-muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.admin-nav a[aria-current='page'] {
+  color: var(--sr-color-text);
+  border-bottom-color: var(--sr-color-primary);
+  font-weight: 600;
+}
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--sr-color-surface);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-md);
+  margin-bottom: var(--sr-space-4);
+}
+.admin-table th,
+.admin-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--sr-space-2) var(--sr-space-3);
+  border-bottom: 1px solid var(--sr-color-border);
+}
+.admin-table th {
+  font-size: var(--sr-font-size-sm);
+  color: var(--sr-color-text-muted);
+  font-weight: 600;
+}
+.admin-table code,
+.admin-code {
+  font-size: var(--sr-font-size-sm);
+  color: var(--sr-color-text-muted);
+}
+.admin-scopes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sr-space-1);
+}
+.admin-scopes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sr-space-2);
+}
+.admin-toolbar,
+.admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--sr-space-3);
+  margin-bottom: var(--sr-space-4);
+}
+.admin-field {
+  display: grid;
+  gap: var(--sr-space-1);
+  font-size: var(--sr-font-size-sm);
+}
+.admin-field input,
+.admin-field select {
+  font: inherit;
+  padding: var(--sr-space-1) var(--sr-space-2);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-sm);
+  min-width: 14rem;
+}
+.admin-note {
+  border-left: 4px solid var(--sr-color-border);
+  background: var(--sr-color-surface);
+  padding: var(--sr-space-2) var(--sr-space-3);
+  margin-bottom: var(--sr-space-4);
+}
+.admin-note[data-status='TO_VALIDATE'] {
+  border-left-color: var(--sr-color-warning, #b45309);
+}
+.admin-note[data-status='VALIDATED'] {
+  border-left-color: var(--sr-color-success, #15803d);
+}
+.admin-note p {
+  margin: var(--sr-space-1) 0 0;
+}
+.admin-trail ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sr-space-2);
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--sr-space-3);
+}
+.admin-trail li + li::before {
+  content: '›';
+  margin-right: var(--sr-space-2);
+  color: var(--sr-color-text-muted);
+}
+.admin-link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: var(--sr-color-primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.admin-excel-import input[type='file'] {
+  display: block;
+  margin-top: var(--sr-space-1);
+}

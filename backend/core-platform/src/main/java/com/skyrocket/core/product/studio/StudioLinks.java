@@ -10,6 +10,7 @@ final class StudioLinks {
     static final String PRODUCTS = BASE + "/products";
     static final String PRODUCT_VERSIONS = PRODUCTS + "/{code}/versions";
     static final String VERSION = PRODUCT_VERSIONS + "/{version}";
+    static final String TABLE = VERSION + "/pricing/tables/{table}";
 
     private StudioLinks() {}
 

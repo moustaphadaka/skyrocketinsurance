@@ -1,0 +1,69 @@
+import { ApiProblemError, createApiClient } from '@skyrocket/api-client';
+import { I18nProvider, useTranslation } from '@skyrocket/i18n/react';
+import type { MicrofrontendProps } from '@skyrocket/mfe-runtime';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
+import './admin.css';
+import { ApiContext } from './api';
+import { createAdminI18n } from './i18n';
+import { ReferentialPage } from './referentials/ReferentialPage';
+import { ReferentialsPage } from './referentials/ReferentialsPage';
+
+const NO_ROLES: readonly string[] = [];
+
+function AdminNav() {
+  const { t } = useTranslation();
+  return (
+    <nav aria-label={t('admin.nav.label')} className="admin-nav">
+      <NavLink to="/referentiels">{t('admin.nav.referentials')}</NavLink>
+    </nav>
+  );
+}
+
+function NotFound() {
+  const { t } = useTranslation();
+  return <p>{t('admin.notFound')}</p>;
+}
+
+/** Une erreur est retentée seulement si l'API la déclare transitoire (retryable), deux fois au plus. */
+function shouldRetry(failureCount: number, error: Error): boolean {
+  const retryable = error instanceof ApiProblemError ? error.problem.retryable : true;
+  return retryable && failureCount < 2;
+}
+
+/**
+ * Administration de la plateforme, exposée au shell sous « ./App » : référentiels communs (§11.5). Elle possède
+ * son routeur, limité au chemin de montage choisi par le shell (basePath).
+ */
+export default function AdminApp({ apiBaseUrl, locale, getAccessToken, basePath, roles = NO_ROLES }: MicrofrontendProps) {
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: shouldRetry, staleTime: 30_000 } } }),
+  );
+  const api = useMemo(
+    () => createApiClient({ baseUrl: apiBaseUrl, getAccessToken, locale }),
+    [apiBaseUrl, getAccessToken, locale],
+  );
+  const i18n = useMemo(() => createAdminI18n(locale), [locale]);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider i18n={i18n}>
+        <ApiContext value={api}>
+          <BrowserRouter basename={basePath}>
+            <AdminNav />
+            <Routes>
+              <Route index element={<Navigate to="referentiels" replace />} />
+              <Route path="referentiels" element={<ReferentialsPage locale={locale} />} />
+              <Route
+                path="referentiels/:code"
+                element={<ReferentialPage locale={locale} canImport={roles.includes('PLATFORM_ADMIN')} />}
+              />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </BrowserRouter>
+        </ApiContext>
+      </I18nProvider>
+    </QueryClientProvider>
+  );
+}

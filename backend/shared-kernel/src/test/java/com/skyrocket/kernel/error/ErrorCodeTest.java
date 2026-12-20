@@ -37,6 +37,8 @@ class ErrorCodeTest {
         assertThat(ErrorCode.PRICING_FAILED.status()).isEqualTo(422);
         assertThat(ErrorCode.PRICING_FAILED.slug()).isEqualTo("pricing-failed");
         assertThat(ErrorCode.PRECONDITION_FAILED.retryable()).isFalse();
+        assertThat(ErrorCode.RESOURCE_IN_USE.status()).isEqualTo(409);
+        assertThat(ErrorCode.RESOURCE_IN_USE.slug()).isEqualTo("resource-in-use");
     }
 
     @Test

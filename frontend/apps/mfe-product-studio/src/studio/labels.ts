@@ -41,6 +41,13 @@ export function formatRate(rate: string, locale: string): string {
   return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 6 }).format(rate as `${number}`);
 }
 
+/** Écart relatif (« 0.0889 ») en pourcentage signé à deux décimales au plus (« +8,89 % », « −2,5 % », « 0 % »). */
+export function formatSignedRate(rate: string, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 2, signDisplay: 'exceptZero' }).format(
+    rate as `${number}`,
+  );
+}
+
 /** Chemin, relatif à l'atelier, de la page d'une version. */
 export function versionRoute(code: string, number: string): string {
   return `/atelier/${encodeURIComponent(code)}/${encodeURIComponent(number)}`;

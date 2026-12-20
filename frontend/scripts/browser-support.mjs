@@ -10,6 +10,7 @@ const root = resolve(fileURLToPath(import.meta.url), '../..');
 export const dists = {
   shell: join(root, 'apps/shell/dist'),
   productStudio: join(root, 'apps/mfe-product-studio/dist'),
+  admin: join(root, 'apps/mfe-admin/dist'),
 };
 
 /** Arrête le script si un build manque. */
@@ -22,15 +23,25 @@ export function requireBuilds() {
   }
 }
 
-/** Origine du distant mfe_product_studio inscrite dans le manifeste Module Federation du shell. */
-export function productStudioOrigin() {
+/** Origine d'un distant inscrite dans le manifeste Module Federation du shell. */
+function remoteOrigin(container) {
   const manifest = JSON.parse(readFileSync(join(dists.shell, 'mf-manifest.json'), 'utf8'));
-  const entry = manifest.remotes.find((remote) => remote.federationContainerName === 'mfe_product_studio')?.entry;
+  const entry = manifest.remotes.find((remote) => remote.federationContainerName === container)?.entry;
   if (!entry) {
-    console.error('Distant mfe_product_studio absent du manifeste du shell.');
+    console.error(`Distant ${container} absent du manifeste du shell.`);
     process.exit(2);
   }
   return new URL(entry).origin;
+}
+
+/** Origine du distant mfe_product_studio (usine à produits). */
+export function productStudioOrigin() {
+  return remoteOrigin('mfe_product_studio');
+}
+
+/** Origine du distant mfe_admin (administration). */
+export function adminOrigin() {
+  return remoteOrigin('mfe_admin');
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
@@ -63,12 +74,15 @@ export function stop(server) {
   return new Promise((done) => server.close(() => done()));
 }
 
-/** Session factice d'un concepteur de produits (exécutée dans la page) : le shell ouvre alors l'usine à produits. */
+/**
+ * Session factice d'un concepteur de produits qui administre aussi la plateforme (exécutée dans la page) :
+ * le shell ouvre alors l'usine à produits et l'administration.
+ */
 function fakeSession() {
   const encode = (value) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
   const now = Math.floor(Date.now() / 1000);
   const user = {
-    access_token: `${encode({ alg: 'none' })}.${encode({ realm_access: { roles: ['PRODUCT_DESIGNER'] } })}.x`,
+    access_token: `${encode({ alg: 'none' })}.${encode({ realm_access: { roles: ['PRODUCT_DESIGNER', 'PLATFORM_ADMIN'] } })}.x`,
     token_type: 'Bearer',
     profile: { sub: 'verification', preferred_username: 'verification' },
     expires_at: now + 3600,

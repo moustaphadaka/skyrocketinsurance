@@ -25,6 +25,7 @@ public enum ErrorCode {
     RESOURCE_ALREADY_EXISTS(409, false, "Ressource déjà existante", "Resource already exists"),
     INVALID_STATE_TRANSITION(409, false, "Action impossible dans l'état actuel", "Action not allowed in the current state"),
     OPEN_VERSION_EXISTS(409, false, "Une version est déjà en cours", "A version is already open"),
+    RESOURCE_IN_USE(409, false, "Ressource encore utilisée", "Resource still in use"),
     PRODUCT_CHECKS_FAILED(422, false, "Contrôles du produit non satisfaits", "Product checks not satisfied"),
     SEPARATION_OF_DUTIES(403, false, "Séparation des tâches", "Separation of duties"),
     PRICING_FAILED(422, false, "Tarification impossible", "Pricing failed"),

@@ -34,7 +34,19 @@ function FakeStudio(props: MicrofrontendProps) {
   );
 }
 
-const workingRemotes: Remotes = { productStudio: async () => ({ default: FakeStudio }) };
+/** Administration factice : affiche son chemin de montage et les rôles reçus du shell. */
+function FakeAdmin(props: MicrofrontendProps) {
+  return (
+    <p>
+      admin base={props.basePath} roles={(props.roles ?? []).join(',')}
+    </p>
+  );
+}
+
+const workingRemotes: Remotes = {
+  productStudio: async () => ({ default: FakeStudio }),
+  admin: async () => ({ default: FakeAdmin }),
+};
 
 async function renderShell(options: { roles?: string[]; path?: string; remotes?: Remotes } = {}) {
   const auth = createAuth({
@@ -106,6 +118,7 @@ describe('microfrontends', () => {
         }
         return { default: FakeStudio };
       },
+      admin: async () => ({ default: FakeAdmin }),
     };
     await renderShell({ roles: ['PRODUCT_DESIGNER'], path: '/produits/catalogue', remotes });
 
@@ -115,6 +128,23 @@ describe('microfrontends', () => {
     available = true;
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(await screen.findByText(/^studio/)).toBeInTheDocument();
+  });
+});
+
+describe('administration', () => {
+  it('l’administrateur de la plateforme l’ouvre et y reçoit ses rôles', async () => {
+    await renderShell({ roles: ['PLATFORM_ADMIN'] });
+    const nav = screen.getByRole('navigation', { name: 'Modules' });
+    await userEvent.click(within(nav).getByRole('link', { name: 'Administration' }));
+
+    expect(await screen.findByText('admin base=/administration roles=PLATFORM_ADMIN')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/administration/referentiels');
+  });
+
+  it('un concepteur de produits n’y accède pas', async () => {
+    await renderShell({ roles: ['PRODUCT_DESIGNER'], path: '/administration/referentiels' });
+    expect(screen.queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
+    expect(screen.getByText('Vous n’avez pas accès à ce module.')).toBeInTheDocument();
   });
 });
 

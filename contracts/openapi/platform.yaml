@@ -6,7 +6,8 @@ info:
   description: >-
     Découverte de la plateforme sans documentation externe (§9.2 du plan directeur) : catalogue des APIs
     (RFC 9727), métadonnées de ressource protégée (RFC 9728), présentation pour les modèles (llms.txt),
-    contrats OpenAPI par module, glossaire métier français-anglais et packs juridictionnels en vigueur (§11).
+    contrats OpenAPI par module, glossaire métier français-anglais, packs juridictionnels en vigueur (§11) et
+    référentiels communs (§11.5).
     Ces ressources sont publiques.
   contact:
     name: Équipe Plateforme et IA — SkyRocket Insurance
@@ -25,6 +26,10 @@ tags:
     description: >-
       Packs juridictionnels datés (§11 du plan directeur) : devise et arrondi des quittances, catégories
       fiscales, taxes et contributions, barèmes du coût de police, tarifs minimums de la responsabilité civile.
+  - name: referentials
+    description: >-
+      Référentiels communs (§11.5 du plan directeur) : listes de codes par juridiction, avec leur statut de
+      validation et leur source.
 paths:
   /.well-known/api-catalog:
     get:
@@ -256,7 +261,335 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/referentials:
+    get:
+      operationId: listReferentials
+      summary: Référentiels communs
+      description: >-
+        Liste les référentiels communs (§11.5 du plan directeur) : découpage administratif, catégories d'usage,
+        genres, marques et modèles de véhicules, types de pièces, jours fériés. Chaque référentiel indique ses
+        attributs et, par juridiction (code pays ou * pour toutes), son statut de validation (VALIDATED ou
+        TO_VALIDATE), sa source, sa révision et son nombre d'éléments.
+      tags: [referentials]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          description: Nombre maximal de référentiels renvoyés (1 à 100, 100 par défaut).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 100
+          example: 20
+      responses:
+        '200':
+          description: Référentiels, dans l'ordre de présentation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferentialPage'
+              example:
+                items:
+                  - code: VEHICLE_KIND
+                    label: Genres de véhicules
+                    labels: { fr: Genres de véhicules, en: Vehicle kinds }
+                    description: Genre du véhicule au sens de la carte grise.
+                    parentList: null
+                    hierarchical: false
+                    attributes: []
+                    scopes:
+                      - jurisdiction: GN
+                        status: TO_VALIDATE
+                        source: Liste de travail à confirmer avec la DNA.
+                        revision: 1
+                        itemCount: 4
+                    _links:
+                      self: { href: /api/v1/referentials/VEHICLE_KIND }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/referentials }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /api/v1/referentials/{list}:
+    get:
+      operationId: getReferential
+      summary: Un référentiel
+      description: >-
+        Renvoie la description d'un référentiel : libellés, liste parente (un référentiel hiérarchique est son
+        propre parent), attributs typés et périmètres par juridiction.
+      tags: [referentials]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - $ref: '#/components/parameters/ReferentialCode'
+      responses:
+        '200':
+          description: Référentiel demandé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Referential'
+              example:
+                code: VEHICLE_MODEL
+                label: Modèles de véhicules
+                labels: { fr: Modèles de véhicules, en: Vehicle models }
+                description: Modèle d'une marque, avec son genre et sa puissance fiscale.
+                parentList: VEHICLE_MAKE
+                hierarchical: false
+                attributes:
+                  - code: kind
+                    type: TEXT
+                    label: Genre
+                    labels: { fr: Genre, en: Kind }
+                    required: false
+                  - code: fiscalPower
+                    type: NUMBER
+                    label: Puissance fiscale usuelle
+                    labels: { fr: Puissance fiscale usuelle, en: Usual fiscal horsepower }
+                    required: false
+                scopes: []
+                _links:
+                  self: { href: /api/v1/referentials/VEHICLE_MODEL }
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/referentials/{list}/items:
+    get:
+      operationId: listReferentialItems
+      summary: Éléments d'un référentiel
+      description: >-
+        Liste les éléments d'un référentiel pour une juridiction, dans l'ordre de présentation, paginés par
+        curseur. Filtres : enfants d'un élément (parent), éléments sans parent (roots=true) et recherche sans
+        accents ni casse dans le code et les libellés (q). Une juridiction sans élément donne une page vide.
+      tags: [referentials]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - $ref: '#/components/parameters/ReferentialCode'
+        - name: jurisdiction
+          in: query
+          required: true
+          description: Code pays ISO 3166-1 alpha-2 (GN, SN, CI) ou * pour les éléments communs à tous les pays.
+          schema:
+            type: string
+            pattern: '^([A-Z]{2}|\*)$'
+          example: GN
+        - name: parent
+          in: query
+          description: Code de l'élément parent dont on veut les enfants.
+          schema:
+            type: string
+          example: R-CONAKRY
+        - name: roots
+          in: query
+          description: true pour ne garder que les éléments sans parent.
+          schema:
+            type: boolean
+            default: false
+          example: true
+        - name: q
+          in: query
+          description: Texte recherché dans le code et les libellés, sans tenir compte des accents ni de la casse.
+          schema:
+            type: string
+          example: nzere
+        - $ref: '#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          description: Nombre maximal d'éléments renvoyés (1 à 500, 100 par défaut).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+          example: 20
+      responses:
+        '200':
+          description: Page d'éléments.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferentialItemPage'
+              example:
+                items:
+                  - code: C-KALOUM
+                    parent: R-CONAKRY
+                    label: Kaloum
+                    labels: { fr: Kaloum, en: Kaloum }
+                    attributes: { level: COMMUNE }
+                    validFrom: null
+                    validTo: null
+                nextCursor: null
+                _links:
+                  self: { href: '/api/v1/referentials/ADMIN_DIVISION/items?jurisdiction=GN&parent=R-CONAKRY' }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/referentials/{list}/workbook:
+    get:
+      operationId: exportReferential
+      summary: Exporter une liste de référentiel en Excel
+      description: >-
+        Rend le classeur Excel (.xlsx) des éléments d'un référentiel pour une juridiction, à compléter dans un
+        tableur puis à réimporter avec importReferential. Feuille 1 : code, parent, libellé français, libellé
+        anglais, une colonne par attribut, début et fin de validité. Feuille 2 : B1 le code de la liste, B2 la
+        juridiction, B3 le statut (VALIDATED ou TO_VALIDATE), B4 la source. L'ETag est la révision de la portée
+        (0 si la juridiction n'a pas encore d'éléments) : c'est la valeur à renvoyer dans If-Match à l'import.
+      tags: [referentials]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - $ref: '#/components/parameters/ReferentialCode'
+        - $ref: '#/components/parameters/ReferentialJurisdiction'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Classeur de la liste (pièce jointe nommée {liste}-{juridiction}.xlsx, ALL pour *).
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Disposition:
+              description: Pièce jointe et nom du fichier proposé.
+              schema:
+                type: string
+              example: attachment; filename="ADMIN_DIVISION-GN.xlsx"
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+              example: (classeur Excel du découpage administratif de la Guinée)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: importReferential
+      summary: Importer une liste de référentiel depuis Excel
+      description: >-
+        Remplace tous les éléments d'un référentiel pour une juridiction par ceux d'un classeur au format
+        d'exportReferential (1 Mio au plus, 4 Mio une fois décompressé), ainsi que son statut et sa source. Le
+        classeur d'une autre liste ou d'une autre juridiction est refusé, comme un code en double, un parent
+        absent, un cycle ou un attribut du mauvais type : 400 avec un pointeur /workbook/{feuille}/{cellule} par
+        erreur. Retirer un élément encore parent d'éléments d'une autre liste (la marque d'un modèle) donne 409
+        RESOURCE_IN_USE. If-Match porte la révision lue (428 sans, 412 si elle a changé). Réservé au rôle
+        PLATFORM_ADMIN. Journalisé (referential.updated).
+      tags: [referentials]
+      security:
+        - bearerAuth: []
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/ReferentialCode'
+        - $ref: '#/components/parameters/ReferentialJurisdiction'
+        - $ref: '#/components/parameters/ReferentialIfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+            schema:
+              type: string
+              format: binary
+              maxLength: 1048576
+      responses:
+        '200':
+          description: Éléments remplacés ; nouvelle révision dans l'ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferentialScope'
+              example:
+                jurisdiction: GN
+                status: TO_VALIDATE
+                source: Découpage administratif en vigueur à vérifier auprès de l'Institut national de la statistique.
+                revision: 2
+                itemCount: 46
+        '400':
+          description: Classeur illisible, trop volumineux, d'une autre liste ou d'une autre juridiction, ou cellules invalides.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/validation-failed
+                title: Requête invalide
+                status: 400
+                detail: 'Classeur illisible (1 erreur(s)) : voir errors.'
+                instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+                code: VALIDATION_FAILED
+                retryable: false
+                errors:
+                  - pointer: /workbook/0/B12
+                    code: UNKNOWN_PARENT
+                    message: 'Feuille « Éléments », cellule B12 : le parent R-KINDYA n''existe pas dans ADMIN_DIVISION (GN).'
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '401':
+          $ref: '#/components/responses/ReferentialUnauthorized'
+        '403':
+          $ref: '#/components/responses/ReferentialForbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Des éléments retirés sont encore les parents d'éléments d'une autre liste.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/resource-in-use
+                title: Ressource encore utilisée
+                status: 409
+                detail: 'Import refusé : des éléments retirés de VEHICLE_MAKE (*) sont encore les parents d''éléments d''une autre liste.'
+                instance: /api/v1/referentials/VEHICLE_MAKE/workbook
+                code: RESOURCE_IN_USE
+                retryable: false
+                errors:
+                  - pointer: /workbook/0
+                    code: IN_USE
+                    message: 'Codes encore utilisés comme parents : TOYOTA. Gardez-les, ou modifiez d''abord la liste qui les utilise.'
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '412':
+          $ref: '#/components/responses/ReferentialPreconditionFailed'
+        '415':
+          $ref: '#/components/responses/ReferentialUnsupportedMediaType'
+        '428':
+          $ref: '#/components/responses/ReferentialPreconditionRequired'
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  headers:
+    ContentLanguage:
+      description: Langue des libellés renvoyés (fr ou en).
+      schema:
+        type: string
+        enum: [fr, en]
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
   parameters:
     Cursor:
       name: cursor
@@ -265,6 +598,39 @@ components:
       schema:
         type: string
       example: QVVUTy1QQVJULUdO
+    ReferentialCode:
+      name: list
+      in: path
+      required: true
+      description: Code du référentiel (ADMIN_DIVISION, VEHICLE_MAKE…).
+      schema:
+        type: string
+        pattern: '^[A-Z][A-Z0-9_]*$'
+      example: ADMIN_DIVISION
+    ReferentialJurisdiction:
+      name: jurisdiction
+      in: query
+      required: true
+      description: Code pays ISO 3166-1 alpha-2 (GN, SN, CI) ou * pour les éléments communs à tous les pays.
+      schema:
+        type: string
+        pattern: '^([A-Z]{2}|\*)$'
+      example: GN
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    ReferentialIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag lu (révision de la portée, en-tête ETag d'exportReferential), par exemple "1".
+      schema:
+        type: string
+      example: '"1"'
   responses:
     BadRequest:
       description: Requête invalide (paramètre hors bornes, curseur illisible…).
@@ -284,6 +650,104 @@ components:
               - pointer: /limit
                 code: OUT_OF_RANGE
                 message: Valeur attendue entre 1 et 200.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialForbidden:
+      description: Accès refusé (rôle requis absent du jeton).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : PLATFORM_ADMIN).'
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialPreconditionFailed:
+      description: La ressource a changé depuis la lecture (If-Match périmé).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: 'La ressource a été modifiée depuis votre lecture (version actuelle : 2).'
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation:
+              - action: reloadResource
+                description: >-
+                  Relire la ressource pour obtenir sa version actuelle (en-tête ETag), puis refaire la
+                  modification.
+                method: GET
+                href: /api/v1/referentials/ADMIN_DIVISION/workbook?jurisdiction=GN
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est requis : renvoyez l'ETag de la version que vous modifiez."
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors:
+              - pointer: /headers/If-Match
+                code: REQUIRED
+                message: En-tête obligatoire.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ReferentialUnsupportedMediaType:
+      description: Type de contenu non pris en charge par l'opération (voir son corps de requête).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/unsupported-media-type
+            title: Format de requête non pris en charge
+            status: 415
+            detail: "Le format application/json n'est pas pris en charge ici."
+            instance: /api/v1/referentials/ADMIN_DIVISION/workbook
+            code: UNSUPPORTED_MEDIA_TYPE
+            retryable: false
+            errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     NotFound:
@@ -395,6 +859,141 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/GlossaryTerm'
+        nextCursor:
+          type: [string, 'null']
+          description: Curseur de la page suivante, ou null s'il n'y en a pas.
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    Referential:
+      type: object
+      description: Référentiel commun, libellés dans la langue de la réponse.
+      required: [code, label, labels, description, parentList, hierarchical, attributes, scopes, _links]
+      properties:
+        code:
+          type: string
+          description: Code du référentiel.
+        label:
+          type: string
+          description: Libellé dans la langue de la réponse (Content-Language).
+        labels:
+          $ref: '#/components/schemas/LocalizedLabels'
+        description:
+          type: [string, 'null']
+          description: Description dans la langue de la réponse, ou null.
+        parentList:
+          type: [string, 'null']
+          description: Référentiel des parents des éléments, ou null.
+        hierarchical:
+          type: boolean
+          description: Vrai si les éléments ont pour parents des éléments du même référentiel.
+        attributes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferentialAttribute'
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferentialScope'
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    ReferentialAttribute:
+      type: object
+      description: Attribut typé porté par chaque élément d'un référentiel.
+      required: [code, type, label, labels, required]
+      properties:
+        code:
+          type: string
+        type:
+          type: string
+          enum: [TEXT, NUMBER, DATE, BOOLEAN]
+        label:
+          type: string
+        labels:
+          $ref: '#/components/schemas/LocalizedLabels'
+        required:
+          type: boolean
+          description: Vrai si chaque élément doit renseigner l'attribut.
+    ReferentialScope:
+      type: object
+      description: Contenu d'un référentiel pour une juridiction.
+      required: [jurisdiction, status, source, revision, itemCount]
+      properties:
+        jurisdiction:
+          type: string
+          description: Code pays ISO 3166-1 alpha-2, ou * pour les éléments communs à tous les pays.
+        status:
+          type: string
+          enum: [VALIDATED, TO_VALIDATE]
+          description: TO_VALIDATE tant que la liste n'a pas été confirmée auprès de sa source officielle.
+        source:
+          type: [string, 'null']
+          description: Source de la liste, en français.
+        revision:
+          type: integer
+          description: Révision, incrémentée à chaque import ; sert d'ETag pour l'import Excel.
+        itemCount:
+          type: integer
+    ReferentialPage:
+      type: object
+      required: [items, nextCursor, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Referential'
+        nextCursor:
+          type: [string, 'null']
+          description: Curseur de la page suivante, ou null s'il n'y en a pas.
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    ReferentialItem:
+      type: object
+      description: Élément d'un référentiel.
+      required: [code, parent, label, labels, attributes, validFrom, validTo]
+      properties:
+        code:
+          type: string
+        parent:
+          type: [string, 'null']
+          description: Code de l'élément parent dans la liste parente, ou null.
+        label:
+          type: string
+        labels:
+          $ref: '#/components/schemas/LocalizedLabels'
+        attributes:
+          type: object
+          description: Valeurs des attributs du référentiel, par code d'attribut.
+          additionalProperties: true
+        validFrom:
+          type: [string, 'null']
+          format: date
+        validTo:
+          type: [string, 'null']
+          format: date
+    ReferentialItemPage:
+      type: object
+      required: [items, nextCursor, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferentialItem'
         nextCursor:
           type: [string, 'null']
           description: Curseur de la page suivante, ou null s'il n'y en a pas.

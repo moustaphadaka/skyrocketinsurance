@@ -1,6 +1,7 @@
 export { createApiClient, type ApiClient, type ApiClientOptions } from './client';
 export { newIdempotencyKey, requiredFilled, templateBody } from './hal-forms';
 export { ApiProblemError } from './problem';
+export { XLSX_MEDIA_TYPE } from './types';
 export type {
   CatalogProduct,
   CatalogProductPage,
@@ -36,10 +37,21 @@ export type {
   PricingModel,
   PricingStep,
   PricingTest,
+  PremiumAmounts,
   PricingVariable,
   Problem,
   ProductDefinition,
   ProductVersionStatus,
+  Referential,
+  ReferentialAttribute,
+  ReferentialItem,
+  ReferentialItemPage,
+  ReferentialItemQuery,
+  ReferentialPage,
+  ReferentialScope,
+  RegressionCase,
+  RegressionReport,
+  RegressionSummary,
   SimulationRequest,
   SimulationResult,
   StudioVersion,

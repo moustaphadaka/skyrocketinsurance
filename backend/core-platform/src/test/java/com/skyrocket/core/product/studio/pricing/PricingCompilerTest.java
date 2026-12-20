@@ -1,6 +1,7 @@
 package com.skyrocket.core.product.studio.pricing;
 
 import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithPricing;
+import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithTerm;
 import static com.skyrocket.core.product.studio.Fixtures.pricingStep;
 import static com.skyrocket.core.product.studio.Fixtures.pricingTable;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -278,5 +279,170 @@ class PricingCompilerTest {
         assertThat(messages(compiled, PACK_FLOOR, "en")).first().isEqualTo(
                 "Pack table RC_MIN_AUTO, row 1: Comparisons and intervals are for numeric variables only; write a"
                         + " value or a list.");
+    }
+
+    // Durée, ajustements et fractionnement (fixture autoParticulierWithTerm : RC = TABLE, FORMULA,
+    // COEFFICIENTS, ADJUSTMENT, FLOOR, FLOOR du pack, DURATION ; défense-recours = FORMULA, DURATION).
+
+    static ArrayNode rcSteps(ObjectNode json) {
+        return (ArrayNode) json.get("pricing").get("coverages").get(0).get("steps");
+    }
+
+    static ObjectNode variable(ObjectNode json, String code) {
+        for (var node : json.get("pricing").get("variables")) {
+            if (node.get("code").asString().equals(code)) {
+                return (ObjectNode) node;
+            }
+        }
+        throw new IllegalArgumentException(code);
+    }
+
+    static List<String> pointers(CompiledPricing compiled) {
+        return compiled.findings().stream().map(Finding::pointer).toList();
+    }
+
+    @Test
+    void le_modele_avec_duree_et_fractionnement_compile_sans_constat() {
+        CompiledPricing compiled = compile(autoParticulierWithTerm());
+
+        assertThat(compiled.findings()).isEmpty();
+        assertThat(compiled.termVariable()).isEqualTo("dureeMois");
+        assertThat(compiled.instalments().options()).hasSize(4);
+        assertThat(compiled.steps().get("RC")).hasSize(7);
+        assertThat(compiled.steps().get("RC").get(3)).isEqualTo(
+                new CompiledStep.Adjustment(3, "/pricing/coverages/0/steps/3", "remise"));
+        assertThat(compiled.steps().get("RC").get(6)).isInstanceOfSatisfying(CompiledStep.Duration.class,
+                duration -> assertThat(duration.table().code()).isEqualTo("COURT_TERME"));
+        assertThat(compiled.steps().get("DEFENSE_RECOURS").get(1)).isInstanceOfSatisfying(CompiledStep.Duration.class,
+                duration -> assertThat(duration.table()).isNull());
+    }
+
+    @Test
+    void la_variable_d_un_ajustement_doit_etre_une_variable_numerique() {
+        ObjectNode missing = autoParticulierWithTerm();
+        ((ObjectNode) rcSteps(missing).get(3)).remove("variable");
+        ObjectNode unknown = autoParticulierWithTerm();
+        ((ObjectNode) rcSteps(unknown).get(3)).put("variable", "rabais");
+        ObjectNode text = autoParticulierWithTerm();
+        ((ObjectNode) rcSteps(text).get(3)).put("variable", "zone");
+
+        for (ObjectNode json : List.of(missing, unknown, text)) {
+            assertThat(pointers(compile(json))).containsExactly("/pricing/coverages/0/steps/3/variable");
+        }
+        assertThat(only(compile(unknown)).message().in("fr")).contains("rabais");
+        assertThat(only(compile(text)).message().in("en")).contains("number");
+    }
+
+    @Test
+    void un_ajustement_doit_etre_borne_et_ne_peut_pas_annuler_la_prime() {
+        ObjectNode unbounded = autoParticulierWithTerm();
+        variable(unbounded, "remise").remove("minimum");
+        ObjectNode belowHundred = autoParticulierWithTerm();
+        variable(belowHundred, "remise").put("minimum", "-150");
+
+        assertThat(pointers(compile(unbounded))).containsExactly("/pricing/coverages/0/steps/3/variable");
+        assertThat(only(compile(unbounded)).message().in("fr")).contains("minimum et un maximum");
+        assertThat(pointers(compile(belowHundred))).containsExactly("/pricing/coverages/0/steps/3/variable");
+        assertThat(only(compile(belowHundred)).message().in("en")).contains("-100");
+    }
+
+    @Test
+    void un_ajustement_apres_un_plancher_est_signale() {
+        ObjectNode json = autoParticulierWithTerm();
+        ArrayNode steps = rcSteps(json);
+        steps.insert(5, steps.remove(3));
+
+        CompiledPricing compiled = compile(json);
+
+        assertThat(pointers(compiled)).containsExactly("/pricing/coverages/0/steps/5");
+        assertThat(only(compiled).message().in("fr")).contains("avant les planchers");
+    }
+
+    @Test
+    void une_duree_sans_reglage_de_duree_est_signalee() {
+        ObjectNode json = autoParticulierWithTerm();
+        ((ObjectNode) json.get("pricing")).remove("term");
+
+        assertThat(pointers(compile(json)))
+                .containsExactlyInAnyOrder("/pricing/coverages/0/steps/6", "/pricing/coverages/1/steps/1");
+        assertThat(messages(compile(json), "/pricing/coverages/0/steps/6", "fr").getFirst()).contains("pricing.term");
+    }
+
+    @Test
+    void une_duree_avant_un_plancher_ou_en_double_est_signalee() {
+        ObjectNode early = autoParticulierWithTerm();
+        ArrayNode steps = rcSteps(early);
+        steps.insert(4, steps.remove(6));
+        ObjectNode twice = autoParticulierWithTerm();
+        rcSteps(twice).addObject().put("type", "DURATION");
+
+        assertThat(pointers(compile(early))).containsExactly("/pricing/coverages/0/steps/4");
+        assertThat(only(compile(early)).message().in("fr")).contains("après les planchers");
+        assertThat(pointers(compile(twice))).containsExactly("/pricing/coverages/0/steps/7");
+        assertThat(only(compile(twice)).message().in("en")).contains("once");
+    }
+
+    @Test
+    void la_table_d_une_duree_doit_exister() {
+        ObjectNode json = autoParticulierWithTerm();
+        ((ObjectNode) rcSteps(json).get(6)).put("table", "INCONNUE");
+
+        assertThat(pointers(compile(json))).containsExactly("/pricing/coverages/0/steps/6/table");
+    }
+
+    @Test
+    void ajustement_et_duree_exigent_une_prime_deja_calculee() {
+        ObjectNode json = autoParticulierWithTerm();
+        ArrayNode defense = (ArrayNode) json.get("pricing").get("coverages").get(1).get("steps");
+        defense.insert(0, defense.remove(1));
+        ArrayNode rc = rcSteps(json);
+        rc.insert(0, rc.remove(3));
+
+        assertThat(pointers(compile(json)))
+                .containsExactlyInAnyOrder("/pricing/coverages/0/steps/0", "/pricing/coverages/1/steps/0");
+    }
+
+    @Test
+    void la_variable_de_duree_est_un_nombre_de_mois_entre_1_et_12() {
+        ObjectNode unknown = autoParticulierWithTerm();
+        ((ObjectNode) unknown.get("pricing").get("term")).put("variable", "duree");
+        ObjectNode text = autoParticulierWithTerm();
+        ((ObjectNode) text.get("pricing").get("term")).put("variable", "energie");
+        ObjectNode tooLong = autoParticulierWithTerm();
+        variable(tooLong, "dureeMois").put("maximum", "24");
+        ObjectNode unbounded = autoParticulierWithTerm();
+        variable(unbounded, "dureeMois").remove("minimum");
+
+        for (ObjectNode json : List.of(unknown, text, tooLong, unbounded)) {
+            assertThat(pointers(compile(json))).containsExactly("/pricing/term/variable");
+        }
+        assertThat(only(compile(tooLong)).message().in("fr")).contains("entre 1 et 12");
+    }
+
+    @Test
+    void la_variable_de_fractionnement_est_une_variable_textuelle() {
+        ObjectNode unknown = autoParticulierWithTerm();
+        ((ObjectNode) unknown.get("pricing").get("instalments")).put("variable", "paiement");
+        ObjectNode number = autoParticulierWithTerm();
+        ((ObjectNode) number.get("pricing").get("instalments")).put("variable", "puissanceFiscale");
+
+        for (ObjectNode json : List.of(unknown, number)) {
+            assertThat(pointers(compile(json))).containsExactly("/pricing/instalments/variable");
+        }
+    }
+
+    @Test
+    void une_option_de_fractionnement_en_double_ou_hors_des_valeurs_est_signalee() {
+        ObjectNode json = autoParticulierWithTerm();
+        ArrayNode options = (ArrayNode) json.get("pricing").get("instalments").get("options");
+        ((ObjectNode) options.get(1)).put("value", "ANNUEL");
+        ((ObjectNode) options.get(3)).put("value", "HEBDOMADAIRE");
+
+        CompiledPricing compiled = compile(json);
+
+        assertThat(pointers(compiled)).containsExactly(
+                "/pricing/instalments/options/1/value", "/pricing/instalments/options/3/value");
+        assertThat(messages(compiled, "/pricing/instalments/options/3/value", "fr").getFirst())
+                .contains("HEBDOMADAIRE");
     }
 }

@@ -19,8 +19,12 @@ import com.skyrocket.core.product.studio.checks.CheckStatus;
 import com.skyrocket.core.product.studio.checks.Finding;
 import com.skyrocket.core.product.studio.checks.ProductChecks;
 import com.skyrocket.core.product.studio.checks.ProductHeader;
+import com.skyrocket.core.product.studio.definition.DecisionTable;
+import com.skyrocket.core.product.studio.definition.DecisionTableWorkbook;
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.TableRow;
+import com.skyrocket.core.product.studio.definition.TableSheet;
 import com.skyrocket.core.product.studio.lifecycle.Decision;
 import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
 import com.skyrocket.core.product.studio.lifecycle.StudioAction;
@@ -31,8 +35,11 @@ import com.skyrocket.core.product.studio.pricing.PricingContext;
 import com.skyrocket.core.product.studio.pricing.PricingEngine;
 import com.skyrocket.core.product.studio.pricing.PricingFailure;
 import com.skyrocket.core.product.studio.pricing.PricingRequest;
+import com.skyrocket.core.product.studio.pricing.PricingRegression;
 import com.skyrocket.core.product.studio.pricing.PricingResult;
+import com.skyrocket.core.product.studio.pricing.RegressionReport;
 import com.skyrocket.core.product.studio.pricing.TestReport;
+import com.skyrocket.core.referential.JurisdictionPack;
 import com.skyrocket.core.referential.JurisdictionPacks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
@@ -53,6 +60,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Atelier de l'usine à produits : création des produits et des versions, modification des brouillons,
@@ -117,6 +126,45 @@ class ProductStudioService {
         actor.requireAnyRole(READERS);
         return priced(find(TenantContext.require(), code, number));
     }
+
+    /**
+     * Non-régression de la version {@code number} contre la version {@code against} du même produit (§4.3) :
+     * les deux modèles sont tarifés à la date de référence de la version comparée, avec le pack juridictionnel en
+     * vigueur à cette date. 400 sans {@code against}, 404 si l'une des versions n'existe pas.
+     */
+    @Transactional(readOnly = true)
+    RegressionRun regression(Actor actor, String code, String number, String against) {
+        actor.requireAnyRole(READERS);
+        if (against == null || against.isBlank()) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(
+                            "Indiquez la version de référence (paramètre against).",
+                            "Give the reference version (against parameter)."),
+                    List.of(new FieldViolation("/query/against", "REQUIRED", LocalizedMessage.of(
+                            "Paramètre obligatoire : numéro de la version de référence, par exemple 1.0.",
+                            "Required parameter: number of the reference version, for example 1.0."))),
+                    List.of());
+        }
+        UUID tenant = TenantContext.require();
+        VersionPricing version = priced(find(tenant, code, number));
+        PricingContext context = version.context();
+        VersionRow other = find(tenant, code, against.strip());
+        VersionPricing reference = priced(other, context(other, context.date()));
+        RegressionReport report = PricingRegression.compare(
+                new PricingRegression.Side(number, version.evaluation().compiled(), version.definition(), context),
+                new PricingRegression.Side(other.number(), reference.evaluation().compiled(), reference.definition(),
+                        reference.context()));
+        return new RegressionRun(version, reference, context.date(), context.pack(), report);
+    }
+
+    /** Versions comparées, date de référence commune, pack en vigueur à cette date (nul sans pack) et écarts. */
+    record RegressionRun(
+            VersionPricing version,
+            VersionPricing against,
+            LocalDate date,
+            JurisdictionPack pack,
+            RegressionReport report) {}
 
     /**
      * Prime nette d'une formule : 400 si la demande est fausse, 422 {@code PRICING_FAILED} si le modèle ne compile
@@ -250,15 +298,114 @@ class ProductStudioService {
         StudioSnapshot current = snapshot(find(tenant, code, number));
         requireAllowed(LifecyclePolicy.decide(StudioAction.UPDATE_DEFINITION, current.state(), actor));
         precondition.accept(current.row().version());
+        return store(tenant, current, actor, body, precondition, Map.of());
+    }
+
+    /** Table de décision d'une version, à tout statut (export Excel) ; 404 si la version n'a pas cette table. */
+    @Transactional(readOnly = true)
+    DecisionTable table(Actor actor, String code, String number, String table) {
+        actor.requireAnyRole(READERS);
+        ProductDefinition definition = priced(find(TenantContext.require(), code, number)).definition();
+        if (definition == null || definition.pricing() == null) {
+            throw noTable(code, number, table);
+        }
+        return definition.pricing().tables().stream()
+                .filter(candidate -> candidate.code().equals(table))
+                .findFirst()
+                .orElseThrow(() -> noTable(code, number, table));
+    }
+
+    /**
+     * Remplace une table de décision d'un brouillon par celle d'un classeur Excel : entrées et lignes, et, si le
+     * classeur a sa feuille des propriétés, politique de résultat et résultat par défaut ; code et libellé restent.
+     * Mêmes règles que {@link #updateDefinition} : politique, puis ETag, puis lecture du classeur.
+     */
+    @Transactional
+    StudioSnapshot importTable(
+            Actor actor, String code, String number, String table, byte[] workbook, LongConsumer precondition) {
+        actor.requireAnyRole(READERS);
+        UUID tenant = TenantContext.require();
+        StudioSnapshot current = snapshot(find(tenant, code, number));
+        requireAllowed(LifecyclePolicy.decide(StudioAction.UPDATE_DEFINITION, current.state(), actor));
+        precondition.accept(current.row().version());
+        TableSheet sheet = DecisionTableWorkbook.read(workbook);
+        ObjectNode definition = (ObjectNode) current.definition().deepCopy();
+        ObjectNode target = null;
+        for (JsonNode candidate : definition.path("pricing").path("tables")) {
+            if (candidate.isObject() && table.equals(candidate.path("code").asString())) {
+                target = (ObjectNode) candidate;
+            }
+        }
+        if (target == null) {
+            throw noTable(code, number, table);
+        }
+        if (sheet.code() != null && !sheet.code().equals(table)) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(
+                            "Ce classeur est celui d'une autre table : voir errors.",
+                            "This workbook belongs to another table: see errors."),
+                    List.of(new FieldViolation("/workbook/1/B1", "OTHER_TABLE", LocalizedMessage.of(
+                            "Ce classeur est celui de la table " + sheet.code() + ", pas de " + table + " : exportez "
+                                    + table + " pour la modifier.",
+                            "This workbook is the one of table " + sheet.code() + ", not " + table + ": export "
+                                    + table + " to edit it."))),
+                    List.of());
+        }
+        ArrayNode inputs = target.putArray("inputs");
+        sheet.inputs().forEach(inputs::add);
+        ArrayNode rows = target.putArray("rows");
+        for (TableRow row : sheet.rows()) {
+            ObjectNode item = rows.addObject();
+            ArrayNode when = item.putArray("when");
+            row.when().forEach(when::add);
+            item.put("result", row.result().toPlainString());
+        }
+        if (sheet.hasProperties()) {
+            if (sheet.hitPolicy() != null) {
+                target.put("hitPolicy", sheet.hitPolicy().name());
+            }
+            if (sheet.defaultResult() == null) {
+                target.remove("default");
+            } else {
+                target.put("default", sheet.defaultResult().toPlainString());
+            }
+        }
+        return store(tenant, current, actor, definition, precondition, Map.of("table", table, "source", "XLSX"));
+    }
+
+    /**
+     * Lit, normalise et enregistre la définition d'un brouillon dont l'ETag a été vérifié, puis journalise
+     * {@code DEFINITION_UPDATED} (empreinte et {@code details}).
+     */
+    private StudioSnapshot store(
+            UUID tenant,
+            StudioSnapshot current,
+            Actor actor,
+            JsonNode body,
+            LongConsumer precondition,
+            Map<String, Object> details) {
+        String code = current.row().code();
+        String number = current.row().number();
         ProductDefinition definition = DefinitionReader.read(body);
         JsonNode normalized = DefinitionReader.write(definition);
         if (!repository.updateDefinition(tenant, current.row().id(), current.row().version(), json.writeValueAsString(normalized))) {
             // Une autre modification est passée entre la lecture et l'écriture : 412 sur la version relue.
             precondition.accept(find(tenant, code, number).version());
         }
-        record(StudioEvent.DEFINITION_UPDATED, current.row().id(), current.row().label(), actor,
-                Map.of("fingerprint", DefinitionFingerprint.of(code, number, normalized)));
+        Map<String, Object> journal = new LinkedHashMap<>();
+        journal.put("fingerprint", DefinitionFingerprint.of(code, number, normalized));
+        journal.putAll(details);
+        record(StudioEvent.DEFINITION_UPDATED, current.row().id(), current.row().label(), actor, journal);
         return snapshot(find(tenant, code, number));
+    }
+
+    private static BusinessException noTable(String code, String number, String table) {
+        return new BusinessException(
+                ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of(
+                        "Aucune table " + table + " dans la version " + number + " du produit " + code + ".",
+                        "No table " + table + " in version " + number + " of product " + code + "."));
     }
 
     /**
@@ -368,9 +515,13 @@ class ProductStudioService {
 
     /** Définition lue et son évaluation tarifaire (cache) ; définition nulle, et constats de lecture, si illisible. */
     private VersionPricing priced(VersionRow row) {
+        return priced(row, context(row));
+    }
+
+    /** Idem, dans un contexte de calcul donné (une autre date de référence). */
+    private VersionPricing priced(VersionRow row, PricingContext context) {
         JsonNode definition = json.readTree(row.definition());
         String fingerprint = DefinitionFingerprint.of(row.code(), row.number(), definition);
-        PricingContext context = context(row);
         try {
             ProductDefinition read = DefinitionReader.read(definition);
             return new VersionPricing(
@@ -380,7 +531,7 @@ class ProductStudioService {
                     .map(violation -> new Finding(violation.pointer(), violation.message()))
                     .toList();
             return new VersionPricing(row, definition, fingerprint, context, null, new PricingCache.Evaluation(
-                    new CompiledPricing(null, Map.of(), Map.of(), findings), TestReport.notRunnable()));
+                    new CompiledPricing(null, Map.of(), Map.of(), null, null, findings), TestReport.notRunnable()));
         }
     }
 

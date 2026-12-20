@@ -1,0 +1,248 @@
+# État d'avancement de l'implémentation
+
+- **Date** : 20 décembre 2026
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.9, feuille de route du §15.2
+- **Dernier incrément** : 1E, sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas encore
+  ouverte)
+
+## En bref
+
+- **Phase 0, partie technique** : terminée à environ 85 %.
+  - Il manque le déploiement en recette : aucun environnement n'existe encore.
+  - Il manque aussi quelques briques reportées (voir plus bas).
+- **Phase 1, usine à produits** : environ 65 %.
+  - Le cœur de l'usine à produits fonctionne de bout en bout : définition, tarification CEL, tables de décision
+    avec Excel, jeux de tests, simulation, prime TTC, non-régression, circuit de visas, audit chaîné.
+  - Les référentiels communs (découpage administratif, usages, genres et marques de véhicules, pièces, fêtes)
+    sont servis par API et tenus par classeur Excel dans un nouveau microfrontend d'administration.
+  - Il reste environ **4 incréments** : étapes de quittance restantes (durée, fractionnement, échéancier),
+    organisations et délégations, corbeille de tâches, configuration des trois produits réels.
+- **Phases 2 à 6** : non commencées.
+- **Ordre de grandeur global** :
+  - environ **20 % du lot 1** du P0 ;
+  - environ **15 % du P0 complet** (lots 1 et 2) ;
+  - environ **9 %** du programme jusqu'à la phase 6.
+  - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
+
+Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
+convention de délégation, avis juridiques, comptes Orange Money, recrutement, notes techniques actuarielles, ateliers
+terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivantes.
+
+## Livré, incrément par incrément
+
+| Incrément | Pull request | Contenu | État |
+|---|---|---|---|
+| Plan directeur 0.1 à 0.3 | [#1](https://github.com/moustaphadaka/skyrocketinsurance/pull/1), [#2](https://github.com/moustaphadaka/skyrocketinsurance/pull/2) | Plan, décisions de la direction, logiciels de gestion | Fusionnée |
+| Phase 0 — squelette | [#3](https://github.com/moustaphadaka/skyrocketinsurance/pull/3) | Monorepo Maven et pnpm/Nx ; contrats OpenAPI et règles Spectral ; PostgreSQL avec sécurité au niveau des lignes par locataire ; Keycloak ; catalogue de bout en bout (shell → microfrontend → API → base) ; découverte (`api-catalog`, `llms.txt`, OpenAPI) ; design system et i18n français-anglais ; intégration continue ; premières ADR | Fusionnée |
+| 1A — circuit de validation | [#4](https://github.com/moustaphadaka/skyrocketinsurance/pull/4) | Définition d'une version de produit et ses contrôles ; circuit DT → DJ → assureur porteur → Administration ; actions HAL-FORMS ; `Idempotency-Key`, `ETag` et `If-Match` ; journal d'audit chaîné ; atelier du Product Studio | Fusionnée |
+| 1B — modèle tarifaire | [#5](https://github.com/moustaphadaka/skyrocketinsurance/pull/5) | Variables, tables de décision, étapes de calcul et expressions CEL ; jeux de tests et couverture exigés pour soumettre ; simulation avec trace ; éditeur du modèle | Fusionnée |
+| 1C — pack Guinée v0 et prime TTC | [#6](https://github.com/moustaphadaka/skyrocketinsurance/pull/6) | Packs juridictionnels datés ; quittance au comptant (coût de police, taxes, arrondi GNF) ; tarif minimum RC du pack ; contrôles n°4 et n°5 ; simulation datée | Fusionnée |
+| 1D — Excel et non-régression | branche `claude/phase-1d-excel-non-regression` | Export et import Excel d'une table de décision ; comparaison de deux versions cas par cas ; onglet Comparaison ; ADR-0025 | Poussée, à fusionner |
+| 1E — référentiels communs | branche `claude/suite-plan-directeur` | Listes de codes par juridiction (schéma `referential`), contenu initial « à valider » ; API publique de lecture ; export et import Excel réservés à l'administration de la plateforme ; microfrontend `mfe-admin` ; ADR-0026 | Poussée, à fusionner |
+
+Chaque incrément est vérifié par :
+
+- les tests du backend (Testcontainers sur PostgreSQL 18) ;
+- les tests du frontend et les budgets de taille ;
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 1D, le parcours du produit compte
+  14 étapes, de la
+  création du produit à la comparaison de sa version suivante.
+
+## Phase par phase (§15.2)
+
+### Phase 0 — Cadrage et fondations
+
+| Livrable technique | État |
+|---|---|
+| Monorepo, intégration continue, environnements locaux, Keycloak | ✅ Livré |
+| Squelette de bout en bout (shell → microfrontend → API → base) | ✅ Livré |
+| Premières ADR, règles d'API et Spectral | ✅ Livré (15 ADR rédigées sur 26 à ce jour) |
+| Amorce du design system | ✅ Livré |
+| Squelette déployé en recette | ❌ Pas d'environnement de recette |
+
+Briques techniques reportées :
+
+- API de thème par locataire ;
+- génération springdoc et contrôle de compatibilité oasdiff ;
+- client généré par Orval ;
+- validation de l'audience des jetons ;
+- session du microfrontend servi seul.
+
+### Phase 1 — Socle et usine à produits
+
+| Livrable | État | Ce qui reste |
+|---|---|---|
+| Méta-modèle produit | ✅ Livré (1A) | — |
+| Moteur de tarification CEL et tables de décision, import et export Excel | ✅ Livré (1B, 1D) | Étapes d'ajustement, de durée et de fractionnement ; échéancier ; frais Carte Brune |
+| Tests et simulations | ✅ Livré (1B, 1C, 1D) | Simulation d'impact sur un portefeuille (attend les contrats de la phase 2) ; tests de propriétés ; commentaire de la DT au-delà d'un seuil d'écart |
+| Circuit DT → DJ → assureur porteur → Administration | ✅ Livré (1A) | — |
+| Product Studio | ✅ Livré (1A à 1D) | — |
+| Audit chaîné | ✅ Livré (1A) | Points de contrôle signés |
+| Découverte des APIs (`api-catalog`, `llms.txt`, OpenAPI) | ✅ Livré (phase 0) | — |
+| Pack Guinée v0 | 🟡 Structure livrée (1C) | Valeurs réelles (taxes, coût de police, tarif minimum RC) à collecter et à faire valider par la DJ |
+| Locataires, marques, organisations, utilisateurs, rôles, délégations, convention de délégation | 🟡 Partiel | Locataires (sécurité au niveau des lignes) et rôles Keycloak seulement. Manquent : marques, organisations, gestion des utilisateurs, délégations et convention |
+| Référentiels | ✅ Livré (1E) | Contenu officiel à faire valider par la DJ ; modèles de véhicules et zones de tarification à saisir ; référentiels du Sénégal et de la Côte d'Ivoire (phase 5) ; lien des variables de produit aux référentiels (phase 2) |
+| Corbeille de tâches | ❌ Non commencé | Moteur de tâches interne (ADR-0016 à rédiger) |
+
+Critères de sortie de la phase 1 :
+
+| Critère | État |
+|---|---|
+| Tarification par API en simulation | ✅ Atteint |
+| Trois nouveaux produits (Auto, Deux et trois-roues, MRH) configurés selon leurs notes techniques, retrouvant 100 % des devis de référence | ❌ Bloqué : notes techniques et devis de référence non fournis. Les trois produits de démonstration ont des tarifs fictifs |
+| Produits publiés en recette après les visas | 🟡 Le circuit fonctionne ; aucun environnement de recette |
+
+**Reste pour clore la phase 1, en incréments de la taille des précédents :**
+
+1. **1F — Étapes de quittance restantes**
+   - étapes d'ajustement, de durée et de fractionnement ;
+   - échéancier.
+2. **1G — Organisation**
+   - marques, organisations, utilisateurs, rôles et délégations ;
+   - convention de délégation avec l'assureur porteur.
+3. **1H — Corbeille de tâches** : moteur de tâches interne, files par rôle, échéances.
+4. **1I — Produits réels**
+   - les trois produits configurés selon leurs notes techniques ;
+   - jeux de tests issus des devis de référence ;
+   - publication en recette.
+   - Il dépend de l'actuariat, de la DJ (valeurs du pack) et d'un environnement de recette.
+
+### Phase 2 — Souscription de bout en bout
+
+❌ Non commencée. Elle réutilisera directement :
+
+- la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
+- l'idempotence et les ETag ;
+- le journal d'audit ;
+- l'i18n.
+
+Livrables :
+
+- clients et KYC ;
+- devis et révisions ;
+- questionnaire dynamique ;
+- transmission courtier → agent ;
+- pièces et IA documentaire v1, avec la console de revue ;
+- paiements : Orange Money, caisse agence, virement et chèque ;
+- émission : contrat, conditions particulières, quittance, attestation à QR code ;
+- acceptation par code à usage unique et dossier de preuve ;
+- SMS et WhatsApp ;
+- espace client ;
+- parcours mobile hors-ligne ;
+- serveur MCP (outils `read` et `low`) ;
+- workflows Arazzo.
+
+Ordre de grandeur : 12 à 15 incréments.
+
+### Phase 3 — Gestion des contrats et sinistres
+
+❌ Non commencée. Livrables :
+
+- avenants, suspensions, résiliations, renouvellements ;
+- quittancement, encaissements et commissions ;
+- reversements et bordereaux de l'assureur porteur ;
+- écritures vers Odoo, documents vers Alfresco ;
+- stocks d'attestations ;
+- réclamations ;
+- sinistres : déclaration, provisions, expertise, règlements, recours, calculateur du corporel ;
+- tableaux de bord.
+
+Ordre de grandeur : 12 à 15 incréments.
+
+### Phase 4 — Durcissement, pilote et généralisation
+
+❌ Non commencée. Elle relève surtout de l'exploitation :
+
+- tests de charge et test d'intrusion ;
+- restauration et bascule vers le cloud de secours ;
+- objectifs de niveau de service ;
+- formation et pilote à Conakry.
+
+Elle se termine par la **mise en production du lot 1**.
+
+### Lot 2 du P0, phase 5 (Sénégal, Côte d'Ivoire) et phase 6 (IARD Entreprises)
+
+❌ Non commencés :
+
+- le lot 2 apporte la souscription en ligne par le client ;
+- la phase 5 ajoute les packs CIMA, le XOF, les portefeuilles mobiles locaux et la Carte Brune ;
+- la phase 6 ajoute les flottes, la multirisque professionnelle et la coassurance.
+
+## Estimation de ce qui reste
+
+| Phase | Durée au plan (§15.3) | Avancement estimé | Équivalent livré |
+|---|---|---|---|
+| 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
+| 1 — Socle et usine à produits | 10 semaines | ≈ 65 % | 6,5 semaines |
+| 2 — Souscription | 14 semaines | 0 % | 0 |
+| 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
+| 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
+| **Lot 1** | **50 semaines** | **≈ 20 %** | **9,9 semaines** |
+| Lot 2 du P0 | 15 semaines | 0 % | 0 |
+| **P0 complet** | **65 semaines** | **≈ 15 %** | **9,9 semaines** |
+| 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
+| 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
+| **Programme** | **109 semaines** | **≈ 9 %** | **9,9 semaines** |
+
+**Méthode et limites**
+
+- Les pourcentages pondèrent chaque phase par sa durée au calendrier du §15.3. Cette durée suppose cinq équipes
+  et des phases qui se chevauchent : ce n'est pas une mesure d'effort.
+- L'avancement d'une phase compte ses livrables techniques : livré pour 1, partiel pour ½.
+- Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
+  SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
+- En incréments de la taille de 1A à 1E, il reste environ 4 incréments pour la phase 1, puis 25 à 30 pour les
+  phases 2 et 3.
+
+## Points qui attendent une décision ou une contribution extérieure
+
+- **Confirmer le statut « Phase 0 engagée »** du plan directeur : le GO du §15.1 est supposé au 11 janvier 2027.
+- **Notes techniques et devis de référence** des trois produits (actuariat) : critère de sortie de la phase 1.
+- **Valeurs réelles du pack Guinée** (taxes, coût de police, tarif minimum RC) à faire valider par la Direction
+  Juridique. Tant qu'elles manquent, aucun produit ne peut être soumis hors du profil de développement.
+- **Seuil d'écart** au-delà duquel la DT doit commenter une nouvelle version (non-régression, §4.4).
+- **Environnement de recette** : hébergement et accès, pour déployer le squelette et publier en recette.
+- **Contenu officiel des référentiels** : découpage administratif en vigueur (Institut national de la
+  statistique), usages et genres alignés sur le tarif officiel, fêtes à date lunaire. Les listes livrées sont au
+  statut « à valider ».
+
+## Dette technique connue
+
+Ces points ont été relevés en revue et reportés. Aucun ne bloque les parcours livrés.
+
+**Phase 0**
+
+- audience des jetons non validée ;
+- microfrontend servi seul sans session ;
+- budgets de taille mesurés avec une session simulée.
+
+**1A**
+
+- pas de limite de taille générale des requêtes ;
+- pas de points de contrôle signés du journal d'audit ;
+- jeton envoyé aux cibles HAL-FORMS absolues ;
+- dépendance à la revérification `If-Match`.
+
+**1B**
+
+- pas de limite de coût des expressions CEL ;
+- renommages non propagés dans les expressions ;
+- objectif de 150 ms non mesuré ;
+- simulation qui exige une `Idempotency-Key`.
+
+**1C**
+
+- ligne « Arrondi » toujours affichée ;
+- `source` ignorée hors des étapes `FLOOR` ;
+- une entrée de cache par date pour les simulations datées ;
+- juridiction de l'URL du pack non validée ;
+- lecture des packs depuis un jar imbriqué non testée.
+
+**1D**
+
+- corps de l'import Excel lu en entier avant le contrôle de 1 Mio, comme toute requête (limite générale de taille
+  reportée depuis 1A) ;
+- lien de téléchargement de l'export révoqué juste après le clic : vérifié dans Chromium seulement ;
+- une seconde feuille quelconque est lue comme feuille des propriétés : vide, elle efface le résultat par défaut
+  de la table ;
+- une table extrême (plus de 4 Mio décompressée) s'exporte mais ne se réimporte pas.

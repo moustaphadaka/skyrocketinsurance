@@ -329,6 +329,126 @@ paths:
           $ref: '#/components/responses/StudioPreconditionFailed'
         '428':
           $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/pricing/tables/{table}:
+    get:
+      operationId: exportDecisionTable
+      summary: Exporter une table de décision en Excel
+      description: >-
+        Rend le classeur Excel (.xlsx) d'une table de décision du modèle tarifaire (§4.3), à retravailler dans
+        un tableur puis à réimporter avec importDecisionTable. Feuille 1 : en ligne 1 les codes des entrées puis
+        « Résultat » (« Result » en anglais), une ligne par règle ensuite (conditions en texte, résultat
+        numérique). Feuille 2 : B1 le code de la table, B2 la politique de résultat, B3 le résultat par défaut.
+        En-têtes dans la langue demandée. Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/TableCode'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Classeur de la table (pièce jointe nommée {code}-{version}-{table}.xlsx).
+          headers:
+            Content-Disposition:
+              description: Pièce jointe et nom du fichier proposé.
+              schema:
+                type: string
+              example: attachment; filename="AUTO-PART-GN-1.0-RC_BASE.xlsx"
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+              example: (classeur Excel de la table RC_BASE)
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+    put:
+      operationId: importDecisionTable
+      summary: Importer une table de décision depuis Excel
+      description: >-
+        Remplace une table de décision d'une version en brouillon (DRAFT) ou à corriger (CHANGES_REQUESTED) par
+        celle d'un classeur Excel au format d'exportDecisionTable (1 Mio au plus) : entrées et lignes, et,
+        si le classeur a sa feuille des propriétés, politique de résultat et résultat par défaut (vide : pas de
+        défaut) ; code et libellé de la table restent. Le classeur d'une autre table est refusé. Une cellule
+        illisible donne 400 avec un pointeur /workbook/{feuille}/{cellule} par erreur (par exemple
+        /workbook/0/B3) ; une table bien formée est enregistrée même si des contrôles échouent. If-Match est
+        obligatoire (428 sans, 412 si la version a changé). Réservé aux rôles PRODUCT_DESIGNER et TENANT_ADMIN.
+        Journalisé (DEFINITION_UPDATED, avec la table et la source XLSX).
+      tags: [product-studio]
+      x-agent-risk: low
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/TableCode'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+            schema:
+              type: string
+              format: binary
+              maxLength: 1048576
+      responses:
+        '200':
+          description: Table remplacée ; nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          description: Classeur illisible, trop volumineux ou d'une autre table ; un pointeur par cellule en cause.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/validation-failed
+                title: Requête invalide
+                status: 400
+                detail: 'Classeur illisible (1 erreur(s)) : voir errors.'
+                instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tables/RC_BASE
+                code: VALIDATION_FAILED
+                retryable: false
+                errors:
+                  - pointer: /workbook/0/B3
+                    code: REQUIRED
+                    message: 'Feuille « RC_BASE », cellule B3 : cellule vide : écrivez « - » pour accepter toute valeur.'
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '415':
+          $ref: '#/components/responses/StudioUnsupportedMediaType'
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
   /api/v1/product-studio/products/{code}/versions/{version}/checks:
     get:
       operationId: getProductVersionChecks
@@ -611,6 +731,83 @@ paths:
           $ref: '#/components/responses/StudioNotFound'
         '422':
           $ref: '#/components/responses/StudioPricingFailed'
+  /api/v1/product-studio/products/{code}/versions/{version}/regression:
+    get:
+      operationId: compareProductVersions
+      summary: Comparer deux versions d'un produit (non-régression)
+      description: >-
+        Non-régression entre la version {version} et la version de référence against du même produit (§4.3) :
+        chaque jeu de test de l'une ou de l'autre est tarifé sur les deux modèles, à la date de référence de la
+        version comparée (début de commercialisation, sinon aujourd'hui) et avec le pack juridictionnel en
+        vigueur à cette date. Rend, par cas, les primes de chaque côté, l'écart de prime nette, l'écart relatif
+        (à 4 décimales, rapporté à la prime de référence) et l'écart TTC, puis la répartition des écarts. Un cas
+        qu'un des modèles ne sait pas tarifer est NOT_COMPARABLE, avec son motif. Lecture seule, ouverte aux
+        quatre rôles de l'atelier, quel que soit le statut.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - name: against
+          in: query
+          required: true
+          description: Numéro de la version de référence du même produit, par exemple la version publiée.
+          schema:
+            type: string
+            pattern: '^[0-9]+\.[0-9]+$'
+          example: '1.0'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Écarts par cas et répartition.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegressionReport'
+              example:
+                version: '1.1'
+                against: '1.0'
+                date: '2026-12-19'
+                pack: { jurisdiction: GN, version: '2026.1', effectiveFrom: '2026-01-01' }
+                summary:
+                  cases: 2
+                  unchanged: 1
+                  increased: 1
+                  decreased: 0
+                  changed: 0
+                  notComparable: 0
+                  largestIncrease: '0.0889'
+                cases:
+                  - code: TIERS_CONAKRY
+                    label: Tiers, essence, Conakry
+                    source: BOTH
+                    status: INCREASED
+                    version: { coverages: { RC: '132000', DEFENSE_RECOURS: '15000' }, total: '147000', invoiceTotal: '170900' }
+                    against: { coverages: { RC: '120000', DEFENSE_RECOURS: '15000' }, total: '135000', invoiceTotal: '157000' }
+                    gap: { total: '12000', rate: '0.0889', invoiceTotal: '13900' }
+                    findings: []
+                  - code: TOUS_RISQUES
+                    label: Tous risques
+                    source: BOTH
+                    status: UNCHANGED
+                    version: { coverages: { RC: '180000' }, total: '180000' }
+                    against: { coverages: { RC: '180000' }, total: '180000' }
+                    gap: { total: '0', rate: '0.0000' }
+                    findings: []
+                findings: []
+        '400':
+          $ref: '#/components/responses/StudioBadRequest'
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
   /api/v1/product-studio/products/{code}/versions/{version}/submit:
     post:
       operationId: submitProductVersion
@@ -1215,6 +1412,15 @@ components:
         type: string
         pattern: '^[0-9]+\.[0-9]+$'
       example: '1.0'
+    TableCode:
+      name: table
+      in: path
+      required: true
+      description: Code de la table de décision dans le modèle tarifaire.
+      schema:
+        type: string
+        pattern: '^[A-Z][A-Z0-9_]{0,39}$'
+      example: RC_BASE
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -1512,6 +1718,23 @@ components:
                   modification.
                 method: GET
                 href: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    StudioUnsupportedMediaType:
+      description: Type de contenu non pris en charge par l'opération (voir son corps de requête).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/unsupported-media-type
+            title: Format de requête non pris en charge
+            status: 415
+            detail: "Le format application/json n'est pas pris en charge ici."
+            instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tables/RC_BASE
+            code: UNSUPPORTED_MEDIA_TYPE
+            retryable: false
+            errors: []
+            remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     StudioPreconditionRequired:
       description: En-tête If-Match absent.
@@ -2237,6 +2460,93 @@ components:
         uncovered:
           type: array
           description: Lignes de table et facteurs qu'aucun test n'atteint.
+          items:
+            $ref: '#/components/schemas/PricingFinding'
+    RegressionReport:
+      type: object
+      description: Non-régression entre deux versions d'un produit.
+      required: [version, against, date, summary, cases, findings]
+      properties:
+        version:
+          type: string
+          description: Version comparée.
+        against:
+          type: string
+          description: Version de référence.
+        date:
+          type: string
+          format: date
+          description: Date de référence commune des deux tarifications.
+        pack:
+          $ref: '#/components/schemas/PackReference'
+        summary:
+          $ref: '#/components/schemas/RegressionSummary'
+        cases:
+          type: array
+          description: >-
+            Les jeux de tests de la version comparée, dans leur ordre, puis ceux que seule la version de
+            référence porte.
+          items:
+            $ref: '#/components/schemas/RegressionCase'
+        findings:
+          type: array
+          description: Constats généraux (modèle tarifaire non exécutable d'un côté).
+          items:
+            $ref: '#/components/schemas/PricingFinding'
+    RegressionSummary:
+      type: object
+      description: Répartition des écarts ; plus forte hausse et plus forte baisse relatives, si elles existent.
+      required: [cases, unchanged, increased, decreased, changed, notComparable]
+      properties:
+        cases:
+          type: integer
+        unchanged:
+          type: integer
+        increased:
+          type: integer
+        decreased:
+          type: integer
+        changed:
+          type: integer
+          description: Prime nette égale, mais détail par garantie ou prime TTC différents.
+        notComparable:
+          type: integer
+        largestIncrease:
+          $ref: '#/components/schemas/SignedDecimal'
+        largestDecrease:
+          $ref: '#/components/schemas/SignedDecimal'
+    RegressionCase:
+      type: object
+      required: [code, source, status, findings]
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        source:
+          type: string
+          description: Version qui porte le jeu de test (les deux, la version comparée, la version de référence).
+          enum: [BOTH, VERSION, AGAINST]
+        status:
+          type: string
+          enum: [UNCHANGED, INCREASED, DECREASED, CHANGED, NOT_COMPARABLE]
+        version:
+          $ref: '#/components/schemas/PremiumAmounts'
+        against:
+          $ref: '#/components/schemas/PremiumAmounts'
+        gap:
+          type: object
+          description: Écarts (version comparée moins version de référence), quand le cas est tarifé des deux côtés.
+          required: [total]
+          properties:
+            total:
+              $ref: '#/components/schemas/SignedDecimal'
+            rate:
+              $ref: '#/components/schemas/SignedDecimal'
+            invoiceTotal:
+              $ref: '#/components/schemas/SignedDecimal'
+        findings:
+          type: array
           items:
             $ref: '#/components/schemas/PricingFinding'
     SimulationRequest:

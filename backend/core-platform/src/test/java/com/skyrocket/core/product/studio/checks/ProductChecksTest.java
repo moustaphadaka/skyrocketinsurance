@@ -2,6 +2,7 @@ package com.skyrocket.core.product.studio.checks;
 
 import static com.skyrocket.core.product.studio.Fixtures.autoParticulier;
 import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithPricing;
+import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithTerm;
 import static com.skyrocket.core.product.studio.Fixtures.coverage;
 import static com.skyrocket.core.product.studio.Fixtures.plan;
 import static com.skyrocket.core.product.studio.Fixtures.planCoverages;
@@ -319,11 +320,33 @@ class ProductChecksTest {
             assertThat(floor.findings()).extracting(Finding::pointer).containsExactly("/pricing/coverages/0/steps");
             assertThat(messages(floor, "fr")).containsExactly(
                     "La garantie RC doit se terminer par le tarif minimum RC du pack (étape FLOOR, source"
-                            + " JURISDICTION_PACK), appliqué après les autres étapes.");
+                            + " JURISDICTION_PACK), appliqué après les autres étapes ; seules les étapes de durée"
+                            + " (DURATION) peuvent le suivre.");
             assertThat(messages(floor, "en")).containsExactly(
                     "Coverage RC must end with the pack's compulsory liability minimum (FLOOR step, JURISDICTION_PACK"
-                            + " source), applied after the other steps.");
+                            + " source), applied after the other steps; only term steps (DURATION) may follow it.");
         }
+    }
+
+    @Test
+    void la_duree_peut_suivre_le_tarif_minimum_du_pack() {
+        List<CheckResult> results = run(AUTO, autoParticulierWithTerm());
+
+        assertThat(result(results, "REGULATORY_FLOOR").status()).isEqualTo(CheckStatus.PASSED);
+        assertThat(result(results, "PRICING").status()).isEqualTo(CheckStatus.PASSED);
+    }
+
+    @Test
+    void une_etape_autre_que_la_duree_apres_le_tarif_minimum_est_signalee() {
+        ObjectNode json = autoParticulierWithTerm();
+        ((ArrayNode) json.get("pricing").get("coverages").get(0).get("steps")).addObject()
+                .put("type", "COEFFICIENTS").putArray("factors").addObject()
+                .put("code", "X").put("when", "true").put("factor", "0.5");
+
+        CheckResult floor = result(run(AUTO, json), "REGULATORY_FLOOR");
+
+        assertThat(floor.status()).isEqualTo(CheckStatus.FAILED);
+        assertThat(floor.findings()).extracting(Finding::pointer).containsExactly("/pricing/coverages/0/steps");
     }
 
     @Test

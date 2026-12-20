@@ -34,6 +34,9 @@
     <archunit.version>1.5.1</archunit.version>
     <uuid-creator.version>6.1.1</uuid-creator.version>
     <cel.version>0.16.0</cel.version>
+    <poi.version>5.5.1</poi.version>
+    <!-- Version tirée par poi ; commons-compress en demande une plus ancienne (convergence). -->
+    <commons-io.version>2.21.0</commons-io.version>
   </properties>
 
   <dependencyManagement>
@@ -64,6 +67,16 @@
         <groupId>dev.cel</groupId>
         <artifactId>cel</artifactId>
         <version>${cel.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.poi</groupId>
+        <artifactId>poi-ooxml</artifactId>
+        <version>${poi.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>commons-io</groupId>
+        <artifactId>commons-io</artifactId>
+        <version>${commons-io.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

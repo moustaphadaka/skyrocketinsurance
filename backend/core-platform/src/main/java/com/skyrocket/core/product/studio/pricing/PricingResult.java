@@ -8,7 +8,7 @@ import java.util.List;
 /**
  * Résultat d'une tarification : primes par garantie, dans l'ordre de la formule, et total (prime nette) ;
  * pack juridictionnel en vigueur et quittance (nuls sans pack, quittance nulle si le pack est dans une autre
- * devise que le produit).
+ * devise que le produit) ; durée du contrat en mois et échéancier de la quittance (vide sans quittance).
  */
 public record PricingResult(
         CurrencyCode currency,
@@ -16,9 +16,12 @@ public record PricingResult(
         List<CoveragePremium> coverages,
         BigDecimal total,
         JurisdictionPack pack,
-        Invoice invoice) {
+        Invoice invoice,
+        int termMonths,
+        List<Instalment> schedule) {
 
     public PricingResult {
         coverages = List.copyOf(coverages);
+        schedule = List.copyOf(schedule);
     }
 }

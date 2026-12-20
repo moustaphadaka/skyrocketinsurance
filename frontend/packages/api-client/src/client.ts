@@ -1,5 +1,6 @@
 import type { Locale } from '@skyrocket/i18n';
 import { ApiProblemError, problemOf } from './problem';
+import { XLSX_MEDIA_TYPE } from './types';
 import type {
   CatalogProductPage,
   CatalogProductVersion,
@@ -12,6 +13,12 @@ import type {
   JurisdictionPack,
   PageRequest,
   ProductDefinition,
+  Referential,
+  ReferentialItemPage,
+  ReferentialItemQuery,
+  ReferentialPage,
+  ReferentialScope,
+  RegressionReport,
   SimulationRequest,
   SimulationResult,
   StudioVersion,
@@ -37,6 +44,17 @@ export interface ApiClient {
   listGlossaryTerms(page?: PageRequest): Promise<GlossaryTermPage>;
   /** Pack juridictionnel en vigueur à la date (AAAA-MM-JJ ; aujourd'hui par défaut). */
   getJurisdictionPack(jurisdiction: string, date?: string): Promise<JurisdictionPack>;
+  /** Référentiels communs (public), avec leurs portées par juridiction. */
+  listReferentials(page?: PageRequest): Promise<ReferentialPage>;
+  getReferential(code: string): Promise<Referential>;
+  listReferentialItems(code: string, query: ReferentialItemQuery): Promise<ReferentialItemPage>;
+  /** Classeur Excel des éléments d'un référentiel pour une juridiction (public). */
+  exportReferential(code: string, jurisdiction: string): Promise<Blob>;
+  /**
+   * Remplace les éléments d'un référentiel pour une juridiction par ceux d'un classeur (PLATFORM_ADMIN) ;
+   * {@code revision} est la révision lue de la portée (0 pour une juridiction sans éléments), envoyée en If-Match.
+   */
+  importReferential(code: string, jurisdiction: string, workbook: Blob, revision: number): Promise<ReferentialScope>;
   /** Versions de l'atelier, filtrables par statut (paramètre répété). */
   listProductVersions(page?: PageRequest & { status?: string[]; product?: string }): Promise<StudioVersionPage>;
   getProductVersion(code: string, version: string): Promise<VersionWithEtag>;
@@ -58,6 +76,12 @@ export interface ApiClient {
     etag: string,
   ): Promise<VersionWithEtag>;
   createProduct(request: CreateProductRequest, idempotencyKey: string): Promise<VersionWithEtag>;
+  /** Classeur Excel d'une table de décision, à tout statut. */
+  exportDecisionTable(code: string, version: string, table: string): Promise<Blob>;
+  /** Remplace une table de décision d'un brouillon par celle d'un classeur Excel (If-Match obligatoire). */
+  importDecisionTable(code: string, version: string, table: string, workbook: Blob, etag: string): Promise<VersionWithEtag>;
+  /** Non-régression de la version contre la version de référence {@code against} du même produit. */
+  compareProductVersions(code: string, version: string, against: string): Promise<RegressionReport>;
   createProductVersion(code: string, request: CreateVersionRequest, idempotencyKey: string): Promise<VersionWithEtag>;
   /**
    * Exécute un gabarit HAL-FORMS reçu du serveur : sa méthode, sa cible, If-Match, et Idempotency-Key
@@ -75,7 +99,10 @@ type Query = Record<string, string | number | readonly string[] | undefined>;
 interface SendOptions {
   method?: 'GET' | 'POST' | 'PUT';
   query?: Query;
+  /** Corps JSON, ou contenu brut (Blob) envoyé tel quel avec {@link SendOptions.contentType}. */
   body?: unknown;
+  contentType?: string;
+  accept?: string;
   headers?: Record<string, string>;
 }
 
@@ -99,10 +126,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return url;
   }
 
-  async function send(path: string, { method = 'GET', query = {}, body, headers: extra = {} }: SendOptions) {
-    const headers = new Headers({ Accept: 'application/json', 'Accept-Language': options.locale, ...extra });
+  async function send(
+    path: string,
+    { method = 'GET', query = {}, body, contentType, accept = 'application/json', headers: extra = {} }: SendOptions,
+  ) {
+    const headers = new Headers({ Accept: accept, 'Accept-Language': options.locale, ...extra });
+    const raw = body instanceof Blob;
     if (body !== undefined) {
-      headers.set('Content-Type', 'application/json');
+      headers.set('Content-Type', contentType ?? 'application/json');
     }
     const token = await options.getAccessToken();
     if (token) {
@@ -111,7 +142,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const response = await doFetch(urlOf(path, query), {
       method,
       headers,
-      body: body === undefined ? null : JSON.stringify(body),
+      // Contenu brut lu en ArrayBuffer : accepté par tout fetch, quel que soit le domaine d'origine du Blob.
+      body: body === undefined ? null : raw ? await body.arrayBuffer() : JSON.stringify(body),
     });
     if (!response.ok) {
       throw new ApiProblemError(response.status, await problemOf(response));
@@ -127,6 +159,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { version: (await response.json()) as StudioVersion, etag: response.headers.get('ETag') ?? '' };
   }
 
+  const referentialPath = (code: string) => `/api/v1/referentials/${encodeURIComponent(code)}`;
+
   const versionPath = (code: string, version: string) =>
     `/api/v1/product-studio/products/${encodeURIComponent(code)}/versions/${encodeURIComponent(version)}`;
 
@@ -141,6 +175,30 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       get<GlossaryTermPage>('/api/v1/glossary', { cursor: page.cursor, limit: page.limit }),
     getJurisdictionPack: (jurisdiction, date) =>
       get<JurisdictionPack>(`/api/v1/jurisdiction-packs/${encodeURIComponent(jurisdiction)}`, { date }),
+    listReferentials: (page = {}) =>
+      get<ReferentialPage>('/api/v1/referentials', { cursor: page.cursor, limit: page.limit }),
+    getReferential: (code) => get<Referential>(referentialPath(code)),
+    listReferentialItems: (code, query) =>
+      get<ReferentialItemPage>(`${referentialPath(code)}/items`, {
+        jurisdiction: query.jurisdiction,
+        parent: query.parent,
+        roots: query.roots ? 'true' : undefined,
+        q: query.q,
+        cursor: query.cursor,
+        limit: query.limit,
+      }),
+    exportReferential: async (code, jurisdiction) =>
+      (await send(`${referentialPath(code)}/workbook`, { query: { jurisdiction }, accept: XLSX_MEDIA_TYPE })).blob(),
+    importReferential: async (code, jurisdiction, workbook, revision) =>
+      (await (
+        await send(`${referentialPath(code)}/workbook`, {
+          method: 'PUT',
+          query: { jurisdiction },
+          body: workbook,
+          contentType: XLSX_MEDIA_TYPE,
+          headers: { 'If-Match': `"${revision}"` },
+        })
+      ).json()) as ReferentialScope,
     listProductVersions: (page = {}) =>
       get<StudioVersionPage>('/api/v1/product-studio/versions', {
         cursor: page.cursor,
@@ -169,6 +227,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers: { 'If-Match': etag },
         }),
       ),
+    exportDecisionTable: async (code, version, table) =>
+      (await send(`${versionPath(code, version)}/pricing/tables/${encodeURIComponent(table)}`, { accept: XLSX_MEDIA_TYPE })).blob(),
+    importDecisionTable: async (code, version, table, workbook, etag) =>
+      versionOf(
+        await send(`${versionPath(code, version)}/pricing/tables/${encodeURIComponent(table)}`, {
+          method: 'PUT',
+          body: workbook,
+          contentType: XLSX_MEDIA_TYPE,
+          headers: { 'If-Match': etag },
+        }),
+      ),
+    compareProductVersions: (code, version, against) =>
+      get<RegressionReport>(`${versionPath(code, version)}/regression`, { against }),
     createProduct: async (request, idempotencyKey) =>
       versionOf(
         await send('/api/v1/product-studio/products', {

@@ -40,6 +40,69 @@ public final class Fixtures {
         }
     }
 
+    /**
+     * « Auto Particulier Guinée » avec remise bornée (remise, de -20 à 0 %), durée en mois (dureeMois, table
+     * COURT_TERME sur la RC, prorata sur la défense-recours) et fractionnement (ANNUEL, SEMESTRIEL à 3 %,
+     * TRIMESTRIEL à 5 %, MENSUEL à 8 %). Les trois jeux de tests d'origine restent annuels, sans remise ;
+     * trois jeux de court terme couvrent la table COURT_TERME.
+     */
+    public static ObjectNode autoParticulierWithTerm() {
+        ObjectNode definition = autoParticulierWithPricing();
+        ObjectNode pricing = (ObjectNode) definition.get("pricing");
+        ArrayNode variables = (ArrayNode) pricing.get("variables");
+        ObjectNode remise = variables.addObject().put("code", "remise");
+        remise.putObject("label").put("fr", "Remise commerciale (%)").put("en", "Commercial discount (%)");
+        remise.put("type", "NUMBER").put("minimum", "-20").put("maximum", "0");
+        ObjectNode duree = variables.addObject().put("code", "dureeMois");
+        duree.putObject("label").put("fr", "Durée (mois)").put("en", "Term (months)");
+        duree.put("type", "NUMBER").put("minimum", "1").put("maximum", "12");
+        ObjectNode fractionnement = variables.addObject().put("code", "fractionnement");
+        fractionnement.putObject("label").put("fr", "Fractionnement").put("en", "Instalments");
+        fractionnement.put("type", "TEXT");
+        fractionnement.putArray("values").add("ANNUEL").add("SEMESTRIEL").add("TRIMESTRIEL").add("MENSUEL");
+        ObjectNode table = ((ArrayNode) pricing.get("tables")).addObject().put("code", "COURT_TERME");
+        table.putObject("label").put("fr", "Coefficients de court terme").put("en", "Short-term coefficients");
+        table.put("hitPolicy", "FIRST");
+        table.putArray("inputs").add("dureeMois");
+        ArrayNode rows = table.putArray("rows");
+        rows.addObject().put("result", "0.15").putArray("when").add("<= 1");
+        rows.addObject().put("result", "0.35").putArray("when").add("<= 3");
+        rows.addObject().put("result", "0.6").putArray("when").add("<= 6");
+        rows.addObject().put("result", "1").putArray("when").add("-");
+        ArrayNode rc = (ArrayNode) pricing.get("coverages").get(0).get("steps");
+        rc.insertObject(3).put("type", "ADJUSTMENT").put("variable", "remise");
+        rc.addObject().put("type", "DURATION").put("table", "COURT_TERME");
+        ((ArrayNode) pricing.get("coverages").get(1).get("steps")).addObject().put("type", "DURATION");
+        pricing.putObject("term").put("variable", "dureeMois");
+        ObjectNode instalments = pricing.putObject("instalments").put("variable", "fractionnement");
+        ArrayNode options = instalments.putArray("options");
+        options.addObject().put("value", "ANNUEL").put("months", 12).put("loading", "0");
+        options.addObject().put("value", "SEMESTRIEL").put("months", 6).put("loading", "3");
+        options.addObject().put("value", "TRIMESTRIEL").put("months", 3).put("loading", "5");
+        options.addObject().put("value", "MENSUEL").put("months", 1).put("loading", "8");
+        ArrayNode tests = (ArrayNode) pricing.get("tests");
+        for (JsonNode test : tests) {
+            ((ObjectNode) test.get("inputs")).put("remise", 0).put("dureeMois", 12).put("fractionnement", "ANNUEL");
+        }
+        ObjectNode base = (ObjectNode) tests.get(0);
+        shortTerm(tests, base, "COURT_TERME_1M", 0, 1, "ANNUEL", "18000", "1250", "19250");
+        shortTerm(tests, base, "COURT_TERME_3M_REMISE", -10, 3, "ANNUEL", "37800", "3750", "41550");
+        shortTerm(tests, base, "COURT_TERME_6M_TRIMESTRIEL", 0, 6, "TRIMESTRIEL", "75600", "7875", "83475");
+        return definition;
+    }
+
+    private static void shortTerm(
+            ArrayNode tests, ObjectNode base, String code, int remise, int months, String instalments, String rc,
+            String defense, String total) {
+        ObjectNode test = tests.addObject().put("code", code).put("plan", "TIERS");
+        ObjectNode inputs = (ObjectNode) base.get("inputs").deepCopy();
+        inputs.put("remise", remise).put("dureeMois", months).put("fractionnement", instalments);
+        test.set("inputs", inputs);
+        ObjectNode expected = test.putObject("expected");
+        expected.putObject("coverages").put("RC", rc).put("DEFENSE_RECOURS", defense);
+        expected.put("total", total);
+    }
+
     public static ObjectNode pricingTable(JsonNode definition, int index) {
         return (ObjectNode) definition.get("pricing").get("tables").get(index);
     }

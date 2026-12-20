@@ -1,6 +1,7 @@
 package com.skyrocket.core.product.studio.pricing;
 
 import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithPricing;
+import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithTerm;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.skyrocket.core.product.studio.checks.Finding;
@@ -165,5 +166,16 @@ class PricingTestsTest {
 
         assertThat(report.outcomes()).allSatisfy(outcome -> assertThat(outcome.passed()).isTrue());
         assertThat(report.uncovered()).isEmpty();
+    }
+
+    @Test
+    void les_lignes_de_la_table_de_court_terme_comptent_dans_la_couverture() {
+        TestReport complete = run(autoParticulierWithTerm());
+        ObjectNode json = autoParticulierWithTerm();
+        tests(json).remove(3);
+
+        assertThat(complete.outcomes()).allSatisfy(outcome -> assertThat(outcome.passed()).isTrue());
+        assertThat(complete.uncovered()).isEmpty();
+        assertThat(run(json).uncovered()).extracting(Finding::pointer).containsExactly("/pricing/tables/2/rows/0");
     }
 }

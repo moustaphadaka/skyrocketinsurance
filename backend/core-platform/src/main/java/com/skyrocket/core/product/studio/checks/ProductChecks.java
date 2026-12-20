@@ -222,14 +222,19 @@ public final class ProductChecks {
                                 + " compulsory liability minimum (FLOOR step, JURISDICTION_PACK source)."));
                 continue;
             }
-            List<PricingStep> steps = components.get(index).steps();
+            // Seules les étapes de durée suivent le tarif minimum : il vaut pour une année (§4.3).
+            List<PricingStep> steps = components.get(index).steps().stream()
+                    .filter(step -> step.type() != StepType.DURATION)
+                    .toList();
             PricingStep last = steps.isEmpty() ? null : steps.getLast();
             if (last == null || last.type() != StepType.FLOOR || !PricingStep.JURISDICTION_PACK.equals(last.source())) {
                 findings.add(finding("/pricing/coverages/" + index + "/steps",
                         "La garantie " + coverage.code() + " doit se terminer par le tarif minimum RC du pack (étape"
-                                + " FLOOR, source JURISDICTION_PACK), appliqué après les autres étapes.",
+                                + " FLOOR, source JURISDICTION_PACK), appliqué après les autres étapes ; seules les étapes"
+                                + " de durée (DURATION) peuvent le suivre.",
                         "Coverage " + coverage.code() + " must end with the pack's compulsory liability minimum"
-                                + " (FLOOR step, JURISDICTION_PACK source), applied after the other steps."));
+                                + " (FLOOR step, JURISDICTION_PACK source), applied after the other steps; only term steps"
+                                + " (DURATION) may follow it."));
             }
         }
         return findings;

@@ -2,9 +2,10 @@
 // (dt) crée un produit, saisit une définition puis un modèle tarifaire (variable, table de décision,
 // étape de calcul, tarif minimum RC du pack juridictionnel, deux jeux de tests dont un attend la prime
 // TTC) qui passent les neuf contrôles, vérifie le bilan des tests, le simulateur et la quittance du
-// pack, et soumet la version ; la direction
+// pack, exporte la table RC en Excel et la réimporte telle quelle, et soumet la version ; la direction
 // juridique (dj) vise ; l'assureur porteur (porteur) vise ; l'administration (adm) publie. Le catalogue
-// doit alors afficher le produit, et l'historique de la version lister chaque étape.
+// doit alors afficher le produit, et l'historique de la version lister chaque étape. Enfin dt crée la
+// version suivante, dont la comparaison avec la version publiée ne montre aucun écart.
 //
 // Prérequis : PostgreSQL et Keycloak (infra/docker-compose), backend en profil dev sur le port 8080,
 // builds de production (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000) et
@@ -14,10 +15,12 @@
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:circuit
 //
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { dists, productStudioOrigin, requireBuilds, serve, stop } from './browser-support.mjs';
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const TIMEOUT = Number(process.env.E2E_TIMEOUT ?? 20000);
 const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 const code = `E2E-${stamp}`;
@@ -222,6 +225,24 @@ try {
     }
   });
 
+  await step('dt exporte la table RC_BASE en Excel et la réimporte telle quelle', async () => {
+    await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Tarification', exact: true });
+    await panel.getByRole('button', { name: 'Fermer l’éditeur' }).click();
+    const excel = panel.getByRole('group', { name: 'Excel — table RC_BASE', exact: true });
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      excel.getByRole('button', { name: 'Exporter vers Excel' }).click(),
+    ]);
+    const name = download.suggestedFilename();
+    if (name !== `${code}-1.0-RC_BASE.xlsx`) {
+      throw new Error(`nom de fichier inattendu : ${name}`);
+    }
+    const buffer = await readFile(await download.path());
+    await excel.getByLabel('Classeur Excel de la table RC_BASE').setInputFiles({ name, mimeType: XLSX, buffer });
+    await excel.getByRole('status').filter({ hasText: 'Table RC_BASE importée : 2 lignes.' }).waitFor();
+  });
+
   await step('dt soumet la version au juridique', () => act(page, 'Soumettre au juridique', 'Soumise'));
 
   await step('dj donne le visa juridique', async () => {
@@ -289,6 +310,18 @@ try {
     if (position !== expected.length) {
       throw new Error(`étapes lues : ${actions.join(' → ')}`);
     }
+  });
+
+  await step('dt crée la version suivante ; la comparaison avec la version publiée montre 2 cas inchangés', async () => {
+    page = sessions[0].page;
+    await page.goto(`${shellUrl}${versionPath}`);
+    await page.getByRole('button', { name: 'Nouvelle version', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Nouvelle version' }).getByRole('button', { name: 'Créer la version' }).click();
+    await page.waitForURL((url) => url.pathname.startsWith(`/produits/atelier/${code}/`) && url.pathname !== versionPath);
+    await page.getByRole('tab', { name: 'Comparaison', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Comparaison', exact: true });
+    await panel.getByRole('combobox', { name: 'Version de référence' }).filter({ hasText: '1.0' }).waitFor();
+    await panel.getByText('2 inchangés, 0 en hausse, 0 en baisse, 0 modifiés, 0 non comparables, sur 2 cas.').waitFor();
   });
 } finally {
   for (const session of sessions) {
