@@ -8,6 +8,7 @@ spring:
       - classpath:db/migration/product
       - classpath:db/migration/task
       - classpath:db/migration/party
+      - classpath:db/migration/quote
       - classpath:db/migration/audit
       - classpath:db/dev-seed
 
