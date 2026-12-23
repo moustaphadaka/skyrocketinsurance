@@ -48,8 +48,8 @@ public final class DefinitionReader {
     static final int MAX_TESTS = 200;
     static final int MAX_EXPRESSION = 1000;
 
-    private static final Pattern CODE = Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
-    private static final Pattern DECIMAL = Pattern.compile("^[0-9]{1,18}(\\.[0-9]{1,6})?$");
+    static final Pattern CODE = Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
+    static final Pattern DECIMAL = Pattern.compile("^[0-9]{1,18}(\\.[0-9]{1,6})?$");
     static final Pattern SIGNED_DECIMAL = Pattern.compile("^-?[0-9]{1,18}(\\.[0-9]{1,6})?$");
     static final Pattern IDENTIFIER = Pattern.compile("^[a-z][A-Za-z0-9]{0,39}$");
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);

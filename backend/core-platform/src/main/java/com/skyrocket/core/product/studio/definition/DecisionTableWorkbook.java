@@ -1,6 +1,11 @@
 package com.skyrocket.core.product.studio.definition;
 
+import static com.skyrocket.core.product.studio.definition.WorkbookCells.cellAt;
+import static com.skyrocket.core.product.studio.definition.WorkbookCells.lastFilled;
+import static com.skyrocket.core.product.studio.definition.WorkbookCells.value;
+
 import com.skyrocket.core.common.xlsx.WorkbookGuard;
+import com.skyrocket.core.product.studio.definition.WorkbookCells.Unusable;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
@@ -15,13 +20,10 @@ import java.util.Locale;
 import java.util.Set;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
-import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.Font;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.util.CellReference;
 import org.apache.poi.ss.util.WorkbookUtil;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
@@ -122,12 +124,6 @@ public final class DecisionTableWorkbook {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    /** Valeur d'une cellule qui n'est ni du texte, ni un nombre, ni un booléen. */
-    private enum Unusable {
-        DATE,
-        ERROR
     }
 
     /** Lecture d'un classeur : accumule les violations au lieu de s'arrêter à la première. */
@@ -286,36 +282,11 @@ public final class DecisionTableWorkbook {
         }
 
         private void cell(Sheet sheet, int r, int c, String code, String fr, String en) {
-            String address = new CellReference(r, c).formatAsString(false);
-            violations.add(new FieldViolation(
-                    "/workbook/" + workbook.getSheetIndex(sheet) + "/" + address,
-                    code,
-                    LocalizedMessage.of(
-                            "Feuille « " + sheet.getSheetName() + " », cellule " + address + " : " + fr,
-                            "Sheet \"" + sheet.getSheetName() + "\", cell " + address + ": " + en)));
+            violations.add(WorkbookCells.cell(workbook, sheet, r, c, code, fr, en));
         }
 
         private void sheet(Sheet sheet, int index, String code, String fr, String en) {
-            violations.add(new FieldViolation(
-                    "/workbook/" + index,
-                    code,
-                    LocalizedMessage.of(
-                            "Feuille « " + sheet.getSheetName() + " » : " + fr,
-                            "Sheet \"" + sheet.getSheetName() + "\": " + en)));
-        }
-
-        private static Cell cellAt(Sheet sheet, int r, int c) {
-            Row row = sheet.getRow(r);
-            return row == null ? null : row.getCell(c);
-        }
-
-        private static int lastFilled(Row row) {
-            for (int c = row.getLastCellNum() - 1; c >= 0; c--) {
-                if (value(row.getCell(c)) != null) {
-                    return c;
-                }
-            }
-            return -1;
+            violations.add(WorkbookCells.sheet(workbook, sheet, code, fr, en));
         }
 
         private static boolean blank(Row row, int resultColumn) {
@@ -333,26 +304,6 @@ public final class DecisionTableWorkbook {
                 case BigDecimal number -> number.toPlainString();
                 case Boolean flag -> flag.toString();
                 default -> value.toString().strip();
-            };
-        }
-
-        /**
-         * Valeur d'une cellule : null si vide, texte, nombre ({@link BigDecimal}), booléen, ou {@link Unusable}.
-         * Une formule vaut sa dernière valeur calculée.
-         */
-        private static Object value(Cell cell) {
-            if (cell == null) {
-                return null;
-            }
-            CellType type = cell.getCellType() == CellType.FORMULA ? cell.getCachedFormulaResultType() : cell.getCellType();
-            return switch (type) {
-                case STRING -> cell.getStringCellValue().isBlank() ? null : cell.getStringCellValue();
-                case NUMERIC -> DateUtil.isCellDateFormatted(cell)
-                        ? Unusable.DATE
-                        : BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros();
-                case BOOLEAN -> cell.getBooleanCellValue();
-                case ERROR -> Unusable.ERROR;
-                default -> null;
             };
         }
     }
