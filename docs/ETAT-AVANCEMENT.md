@@ -246,3 +246,15 @@ Ces points ont été relevés en revue et reportés. Aucun ne bloque les parcour
 - une seconde feuille quelconque est lue comme feuille des propriétés : vide, elle efface le résultat par défaut
   de la table ;
 - une table extrême (plus de 4 Mio décompressée) s'exporte mais ne se réimporte pas.
+
+**1G**
+
+- liste des utilisateurs lue dans Keycloak en une page de 1000 au plus, avec un appel par utilisateur pour ses
+  rôles ;
+- délégation approuvée après sa date d'effet : une vérification datée d'un jour antérieur à l'approbation la
+  compte déjà ;
+- un administrateur du locataire peut désactiver un compte `PLATFORM_ADMIN` qui porte l'attribut du locataire
+  (ses rôles réservés sont conservés) ;
+- tant que `/me` n'a pas répondu, le formulaire d'accès de l'administrateur courant n'est pas encore figé (l'API
+  refuse tout de même, 409) ;
+- « aujourd'hui » de l'écran des délégations pris dans le fuseau du navigateur, celui de l'API en UTC.

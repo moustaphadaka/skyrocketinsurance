@@ -66,6 +66,15 @@ final class PermissionFixture {
         });
     }
 
+    /** Ferme une organisation, comme l'administrateur le ferait par l'API. */
+    void close(String code) {
+        TenantContext.callAs(tenant, () -> {
+            Organization current = org.organization(code).orElseThrow();
+            return org.update(new Organization(current.id(), code, current.name(), current.kind(), current.legalEntity(),
+                    current.parent(), OrganizationStatus.CLOSED, current.version()), current.version());
+        });
+    }
+
     private void organization(String code, OrganizationKind kind, String entity, String parent) {
         org.insert(new Organization(null, code, code, kind, entity, parent, OrganizationStatus.ACTIVE, 0));
     }

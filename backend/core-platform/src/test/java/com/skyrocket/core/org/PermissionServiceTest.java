@@ -66,6 +66,19 @@ class PermissionServiceTest extends IntegrationTest {
     }
 
     @Test
+    void un_utilisateur_d_une_organisation_fermee_n_herite_plus_d_aucune_delegation() {
+        fixture.approve(HolderType.ORGANIZATION, "SIEGE", TODAY,
+                new Powers(BOTH, amount("200000000"), amount("5"), 1, true, false, null));
+        fixture.close("AG-1");
+
+        PermissionDecision decision = check("agent", "UNDERWRITER", PermissionAction.ISSUE, AUTO, "1000");
+
+        assertThat(decision.allowed()).isFalse();
+        assertThat(decision.source()).isEqualTo(DecisionSource.NONE);
+        assertThat(permissions.ownDelegation(fixture.tenant, fixture.user("agent"), TODAY)).isEmpty();
+    }
+
+    @Test
     void la_delegation_propre_l_emporte_sur_celle_de_l_organisation() {
         fixture.approve(HolderType.USER, fixture.user("agent"), TODAY,
                 new Powers(BOTH, amount("100000000"), amount("5"), 0, true, false, null));

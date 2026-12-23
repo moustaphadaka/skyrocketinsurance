@@ -18,8 +18,8 @@ import org.springframework.stereotype.Service;
  *
  * <ol>
  *   <li>le rôle requis ;
- *   <li>sa délégation propre, sinon celle de l'organisation la plus proche en remontant l'arbre (TENANT_ADMIN n'en a
- *       pas besoin) ;
+ *   <li>sa délégation propre, sinon celle de l'organisation la plus proche en remontant l'arbre ; rattaché à une
+ *       organisation fermée, il n'hérite de rien (TENANT_ADMIN n'en a pas besoin) ;
  *   <li>la convention : si l'entité légale de son organisation est distributeur d'au moins une convention, l'une
  *       d'elles doit déléguer le produit à cette date, et ses plafonds bornent la valeur ; une entité distributeur
  *       d'aucune convention (l'assureur) n'est pas bornée.
@@ -127,7 +127,9 @@ public class PermissionService {
             return Optional.of(new OwnDelegation(DecisionSource.USER, mine.get()));
         }
         Optional<String> attachment = org.attachment(username);
-        if (attachment.isEmpty()) {
+        // Une organisation fermée ne transmet plus de pouvoirs, ni les siens ni ceux de ses ancêtres.
+        if (attachment.isEmpty() || org.organization(attachment.get())
+                .map(organization -> organization.status() == OrganizationStatus.CLOSED).orElse(true)) {
             return Optional.empty();
         }
         OrganizationTree tree = new OrganizationTree(org.organizations());
