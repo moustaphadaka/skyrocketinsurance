@@ -5,6 +5,12 @@ import {
   ApiProblemError,
   createApiClient,
   type CatalogProductPage,
+  type CreatedUser,
+  type Delegation,
+  type DelegationAgreement,
+  type Me,
+  type Organization,
+  type PermissionDecision,
   type JurisdictionPack,
   type Problem,
   type ReferentialItemPage,
@@ -459,5 +465,216 @@ describe('createApiClient', () => {
     expect(imported?.headers.get('authorization')).toBe('Bearer jeton');
     expect(body).toEqual([80, 75, 5, 6]);
     expect(result.revision).toBe(2);
+  });
+});
+
+describe('organisation, utilisateurs et délégations', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+  it('lit une organisation avec son ETag et la modifie sous If-Match', async () => {
+    const organization: Organization = {
+      code: 'AG-KALOUM',
+      name: 'Agence générale de Kaloum',
+      kind: 'GENERAL_AGENT',
+      legalEntity: 'SKYROCKET-GN',
+      parent: 'SIEGE',
+      status: 'ACTIVE',
+      depth: 1,
+      version: 3,
+      _links: { self: { href: '/api/v1/organizations/AG-KALOUM' } },
+    };
+    let ifMatch: string | null = null;
+    server.use(
+      http.get(`${BASE}/api/v1/organizations/AG-KALOUM`, () =>
+        HttpResponse.json(organization, { headers: { ETag: '"3"' } }),
+      ),
+      http.put(`${BASE}/api/v1/organizations/AG-KALOUM`, async ({ request }) => {
+        ifMatch = request.headers.get('If-Match');
+        return HttpResponse.json({ ...organization, name: 'Kaloum', version: 4 }, { headers: { ETag: '"4"' } });
+      }),
+    );
+
+    const read = await client().getOrganization('AG-KALOUM');
+    const updated = await client().updateOrganization('AG-KALOUM', { name: 'Kaloum', parent: 'SIEGE', status: 'ACTIVE' }, read.etag);
+
+    expect(read).toEqual({ organization, etag: '"3"' });
+    expect(ifMatch).toBe('"3"');
+    expect(updated.etag).toBe('"4"');
+    expect(updated.organization.name).toBe('Kaloum');
+  });
+
+  it('envoie une clé d’idempotence sur chaque POST et lit le mot de passe temporaire', async () => {
+    const keys: (string | null)[] = [];
+    const paths: string[] = [];
+    const created: CreatedUser = {
+      user: { username: 'agent.matoto', enabled: true, roles: ['UNDERWRITER'], organization: 'AG-MATOTO' },
+      temporaryPassword: 'Xk7pQ2mNa9vRt4Lc',
+    };
+    const delegation: Delegation = {
+      id: '0194a1b2-0000-7000-8000-0000000000d1',
+      holderType: 'USER',
+      holder: 'agent.matoto',
+      validFrom: '2026-12-23',
+      powers: { products: ['AUTO-PART-GN'], referralLevel: 1, canIssue: true, canCancel: false },
+      status: 'PENDING',
+      proposedBy: 'adm',
+      proposedAt: '2026-12-23T09:00:00Z',
+      _links: { self: { href: '/api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1' } },
+    };
+    const record = ({ request }: { request: Request }) => {
+      keys.push(request.headers.get('Idempotency-Key'));
+      paths.push(new URL(request.url).pathname);
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/users`, (info) => {
+        record(info);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.post(`${BASE}/api/v1/organizations`, (info) => {
+        record(info);
+        return HttpResponse.json({}, { status: 201, headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/delegations`, (info) => {
+        record(info);
+        return HttpResponse.json(delegation, { status: 201 });
+      }),
+      http.post(`${BASE}/api/v1/delegations/:id/approve`, (info) => {
+        record(info);
+        return HttpResponse.json({ ...delegation, status: 'APPROVED' });
+      }),
+      http.post(`${BASE}/api/v1/delegations/:id/reject`, async (info) => {
+        record(info);
+        const body = (await info.request.json()) as { reason: string };
+        return HttpResponse.json({ ...delegation, status: 'REJECTED', reason: body.reason });
+      }),
+    );
+
+    const user = await client().createUser({
+      username: 'agent.matoto',
+      firstName: 'Mariama',
+      lastName: 'Camara',
+      email: 'mariama@skyrocket.example',
+      organization: 'AG-MATOTO',
+      roles: ['UNDERWRITER'],
+    });
+    await client().createOrganization({ code: 'AG-MATOTO', name: 'Matoto', kind: 'AGENCY', legalEntity: 'SKYROCKET-GN', parent: 'SIEGE' });
+    await client().submitDelegation({ holderType: 'USER', holder: 'agent.matoto', validFrom: '2026-12-23', powers: delegation.powers });
+    await client().approveDelegation(delegation.id);
+    const rejected = await client().rejectDelegation(delegation.id, 'Trop large');
+
+    expect(user.temporaryPassword).toBe('Xk7pQ2mNa9vRt4Lc');
+    expect(rejected.reason).toBe('Trop large');
+    expect(paths).toEqual([
+      '/api/v1/users',
+      '/api/v1/organizations',
+      '/api/v1/delegations',
+      `/api/v1/delegations/${delegation.id}/approve`,
+      `/api/v1/delegations/${delegation.id}/reject`,
+    ]);
+    expect(keys.every((key) => key !== null && key.length > 0)).toBe(true);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('modifie l’accès d’un utilisateur et la marque sous If-Match', async () => {
+    let access: unknown;
+    let brandIfMatch: string | null = null;
+    server.use(
+      http.put(`${BASE}/api/v1/users/agent.un/access`, async ({ request }) => {
+        access = await request.json();
+        return HttpResponse.json({ username: 'agent.un', enabled: false, roles: ['BROKER'], organization: 'AG-1' });
+      }),
+      http.put(`${BASE}/api/v1/brand`, ({ request }) => {
+        brandIfMatch = request.headers.get('If-Match');
+        return HttpResponse.json({ displayName: 'SkyRocket', primaryColor: '#0B3D91', version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const user = await client().updateUserAccess('agent.un', { organization: 'AG-1', roles: ['BROKER'], enabled: false });
+    const brand = await client().updateBrand({ displayName: 'SkyRocket', primaryColor: '#0B3D91' }, '"1"');
+
+    expect(access).toEqual({ organization: 'AG-1', roles: ['BROKER'], enabled: false });
+    expect(user.enabled).toBe(false);
+    expect(brandIfMatch).toBe('"1"');
+    expect(brand).toEqual({ brand: { displayName: 'SkyRocket', primaryColor: '#0B3D91', version: 2 }, etag: '"2"' });
+  });
+
+  it('sérialise la vérification sans paramètres vides et filtre les délégations par titulaire', async () => {
+    let check: URL | undefined;
+    let list: URL | undefined;
+    const decision: PermissionDecision = {
+      action: 'GRANT_DISCOUNT',
+      allowed: false,
+      source: 'AGREEMENT',
+      limit: '15',
+      reason: 'Remise de 18 % au-delà de votre délégation (15 %, convention CONV-PORTEUR-GN).',
+      user: 'agent',
+      product: 'AUTO-PART-GN',
+      value: '18',
+      date: '2026-12-23',
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/permissions/check`, ({ request }) => {
+        check = new URL(request.url);
+        return HttpResponse.json(decision);
+      }),
+      http.get(`${BASE}/api/v1/delegations`, ({ request }) => {
+        list = new URL(request.url);
+        return HttpResponse.json({ items: [], _links: { self: { href: '/api/v1/delegations' } } });
+      }),
+    );
+
+    const answer = await client().checkPermission({ action: 'GRANT_DISCOUNT', product: 'AUTO-PART-GN', value: '18', user: '', date: undefined });
+    await client().listDelegations('ORGANIZATION', 'AG-KALOUM');
+
+    expect(answer).toEqual(decision);
+    expect([...check!.searchParams.entries()]).toEqual([
+      ['action', 'GRANT_DISCOUNT'],
+      ['product', 'AUTO-PART-GN'],
+      ['value', '18'],
+    ]);
+    expect(list!.searchParams.get('holderType')).toBe('ORGANIZATION');
+    expect(list!.searchParams.get('holder')).toBe('AG-KALOUM');
+  });
+
+  it('lit les listes, la convention et le profil courant', async () => {
+    const paths: string[] = [];
+    const empty = { items: [], _links: { self: { href: '/' } } };
+    server.use(
+      http.get(`${BASE}/api/v1/*`, ({ request }) => {
+        const path = new URL(request.url).pathname;
+        paths.push(path);
+        if (path === '/api/v1/me') {
+          return HttpResponse.json({ username: 'agent', roles: ['UNDERWRITER'] } satisfies Me);
+        }
+        if (path === '/api/v1/brand') {
+          return HttpResponse.json({ displayName: 'SkyRocket', primaryColor: '#0B3D91', version: 0 }, { headers: { ETag: '"0"' } });
+        }
+        if (path === '/api/v1/delegation-agreements/CONV-1') {
+          return HttpResponse.json({ code: 'CONV-1' });
+        }
+        return HttpResponse.json(empty);
+      }),
+    );
+
+    await client().listLegalEntities();
+    await client().listOrganizations();
+    await client().listUsers();
+    await client().listDelegationAgreements();
+    const agreement: DelegationAgreement = await client().getDelegationAgreement('CONV-1');
+    const me = await client().getMe();
+    const brand = await client().getBrand();
+
+    expect(paths).toEqual([
+      '/api/v1/legal-entities',
+      '/api/v1/organizations',
+      '/api/v1/users',
+      '/api/v1/delegation-agreements',
+      '/api/v1/delegation-agreements/CONV-1',
+      '/api/v1/me',
+      '/api/v1/brand',
+    ]);
+    expect(agreement.code).toBe('CONV-1');
+    expect(me.username).toBe('agent');
+    expect(brand.etag).toBe('"0"');
   });
 });

@@ -1,4 +1,5 @@
 import type { components as catalog } from './generated/catalog';
+import type { components as organization } from './generated/organization';
 import type { components as platform } from './generated/platform';
 import type { components as studio } from './generated/product-studio';
 
@@ -75,6 +76,53 @@ export type RegressionReport = studio['schemas']['RegressionReport'];
 export type RegressionCase = studio['schemas']['RegressionCase'];
 export type RegressionSummary = studio['schemas']['RegressionSummary'];
 export type PremiumAmounts = studio['schemas']['PremiumAmounts'];
+
+export type LegalEntity = organization['schemas']['LegalEntity'];
+export type LegalEntityPage = organization['schemas']['LegalEntityPage'];
+export type OrganizationKind = organization['schemas']['OrganizationKind'];
+export type Organization = organization['schemas']['Organization'];
+export type OrganizationPage = organization['schemas']['OrganizationPage'];
+export type CreateOrganizationRequest = organization['schemas']['CreateOrganizationRequest'];
+export type UpdateOrganizationRequest = organization['schemas']['UpdateOrganizationRequest'];
+export type Brand = organization['schemas']['Brand'];
+export type BrandRequest = organization['schemas']['BrandRequest'];
+export type Role = organization['schemas']['Role'];
+export type DirectoryUser = organization['schemas']['DirectoryUser'];
+export type DirectoryUserPage = organization['schemas']['DirectoryUserPage'];
+export type CreateUserRequest = organization['schemas']['CreateUserRequest'];
+export type CreatedUser = organization['schemas']['CreatedUser'];
+export type UserAccessRequest = organization['schemas']['UserAccessRequest'];
+export type Me = organization['schemas']['Me'];
+export type HolderType = organization['schemas']['HolderType'];
+export type DelegationPowers = organization['schemas']['Powers'];
+export type Delegation = organization['schemas']['Delegation'];
+export type DelegationPage = organization['schemas']['DelegationPage'];
+export type SubmitDelegationRequest = organization['schemas']['SubmitDelegationRequest'];
+export type DelegationAgreement = organization['schemas']['DelegationAgreement'];
+export type DelegationAgreementPage = organization['schemas']['DelegationAgreementPage'];
+export type PermissionDecision = organization['schemas']['PermissionCheck'];
+export type PermissionAction = PermissionDecision['action'];
+
+/** Organisation et son ETag, à renvoyer en If-Match pour la modifier. */
+export interface OrganizationWithEtag {
+  organization: Organization;
+  etag: string;
+}
+
+/** Marque du locataire et son ETag. */
+export interface BrandWithEtag {
+  brand: Brand;
+  etag: string;
+}
+
+/** Question « puis-je ? » : valeur et date facultatives (aujourd'hui), user réservé à TENANT_ADMIN. */
+export interface PermissionQuery {
+  action: PermissionAction;
+  product: string;
+  value?: string | undefined;
+  date?: string | undefined;
+  user?: string | undefined;
+}
 
 /** Type de média des classeurs Excel échangés avec l'atelier (tables de décision). */
 export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

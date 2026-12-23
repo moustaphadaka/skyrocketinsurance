@@ -1,7 +1,31 @@
 import type { Locale } from '@skyrocket/i18n';
+import { newIdempotencyKey } from './hal-forms';
 import { ApiProblemError, problemOf } from './problem';
 import { XLSX_MEDIA_TYPE } from './types';
 import type {
+  Brand,
+  BrandRequest,
+  BrandWithEtag,
+  CreatedUser,
+  CreateOrganizationRequest,
+  CreateUserRequest,
+  Delegation,
+  DelegationAgreement,
+  DelegationAgreementPage,
+  DelegationPage,
+  DirectoryUser,
+  DirectoryUserPage,
+  HolderType,
+  LegalEntityPage,
+  Me,
+  Organization,
+  OrganizationPage,
+  OrganizationWithEtag,
+  PermissionDecision,
+  PermissionQuery,
+  SubmitDelegationRequest,
+  UpdateOrganizationRequest,
+  UserAccessRequest,
   CatalogProductPage,
   CatalogProductVersion,
   ChecksReport,
@@ -92,6 +116,29 @@ export interface ApiClient {
     body: Record<string, unknown>,
     options: { etag: string; idempotencyKey: string },
   ): Promise<VersionWithEtag>;
+  listLegalEntities(page?: PageRequest): Promise<LegalEntityPage>;
+  /** Arbre des organisations, en profondeur d'abord (champ depth). */
+  listOrganizations(page?: PageRequest): Promise<OrganizationPage>;
+  createOrganization(request: CreateOrganizationRequest, idempotencyKey?: string): Promise<OrganizationWithEtag>;
+  getOrganization(code: string): Promise<OrganizationWithEtag>;
+  updateOrganization(code: string, request: UpdateOrganizationRequest, etag: string): Promise<OrganizationWithEtag>;
+  getBrand(): Promise<BrandWithEtag>;
+  updateBrand(request: BrandRequest, etag: string): Promise<BrandWithEtag>;
+  listUsers(page?: PageRequest): Promise<DirectoryUserPage>;
+  /** Crée un utilisateur ; le mot de passe temporaire n'est rendu qu'ici. */
+  createUser(request: CreateUserRequest, idempotencyKey?: string): Promise<CreatedUser>;
+  updateUserAccess(username: string, request: UserAccessRequest): Promise<DirectoryUser>;
+  getMe(): Promise<Me>;
+  listDelegationAgreements(page?: PageRequest): Promise<DelegationAgreementPage>;
+  /** Convention, délégation en vigueur et propositions en attente. */
+  getDelegationAgreement(code: string): Promise<DelegationAgreement>;
+  /** Délégations, les plus récentes d'abord ; avec un titulaire, son historique. */
+  listDelegations(holderType?: HolderType, holder?: string, page?: PageRequest): Promise<DelegationPage>;
+  submitDelegation(request: SubmitDelegationRequest, idempotencyKey?: string): Promise<Delegation>;
+  approveDelegation(id: string, reason?: string, idempotencyKey?: string): Promise<Delegation>;
+  rejectDelegation(id: string, reason: string, idempotencyKey?: string): Promise<Delegation>;
+  /** « Puis-je ? » : décision, contrainte déterminante et plafond. */
+  checkPermission(query: PermissionQuery): Promise<PermissionDecision>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -158,6 +205,25 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   async function versionOf(response: Response): Promise<VersionWithEtag> {
     return { version: (await response.json()) as StudioVersion, etag: response.headers.get('ETag') ?? '' };
   }
+
+  async function organizationOf(response: Response): Promise<OrganizationWithEtag> {
+    return { organization: (await response.json()) as Organization, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function brandOf(response: Response): Promise<BrandWithEtag> {
+    return { brand: (await response.json()) as Brand, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function post<T>(path: string, body: unknown, idempotencyKey = newIdempotencyKey()): Promise<T> {
+    return (await (await send(path, { method: 'POST', body, headers: { 'Idempotency-Key': idempotencyKey } })).json()) as T;
+  }
+
+  /** Paramètres vides ('' ou undefined) omis de la requête. */
+  const filled = (query: Record<string, string | undefined>): Query =>
+    Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== ''));
+
+  const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
+  const delegationPath = (id: string) => `/api/v1/delegations/${encodeURIComponent(id)}`;
 
   const referentialPath = (code: string) => `/api/v1/referentials/${encodeURIComponent(code)}`;
 
@@ -263,6 +329,43 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           body,
           headers: template.method === 'POST' ? { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } : { 'If-Match': etag },
         }),
+      ),
+    listLegalEntities: (page = {}) =>
+      get<LegalEntityPage>('/api/v1/legal-entities', { cursor: page.cursor, limit: page.limit }),
+    listOrganizations: (page = {}) =>
+      get<OrganizationPage>('/api/v1/organizations', { cursor: page.cursor, limit: page.limit }),
+    createOrganization: async (request, idempotencyKey = newIdempotencyKey()) =>
+      organizationOf(
+        await send('/api/v1/organizations', { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } }),
+      ),
+    getOrganization: async (code) => organizationOf(await send(organizationPath(code), {})),
+    updateOrganization: async (code, request, etag) =>
+      organizationOf(await send(organizationPath(code), { method: 'PUT', body: request, headers: { 'If-Match': etag } })),
+    getBrand: async () => brandOf(await send('/api/v1/brand', {})),
+    updateBrand: async (request, etag) =>
+      brandOf(await send('/api/v1/brand', { method: 'PUT', body: request, headers: { 'If-Match': etag } })),
+    listUsers: (page = {}) => get<DirectoryUserPage>('/api/v1/users', { cursor: page.cursor, limit: page.limit }),
+    createUser: (request, idempotencyKey) => post<CreatedUser>('/api/v1/users', request, idempotencyKey),
+    updateUserAccess: async (username, request) =>
+      (await (
+        await send(`/api/v1/users/${encodeURIComponent(username)}/access`, { method: 'PUT', body: request })
+      ).json()) as DirectoryUser,
+    getMe: () => get<Me>('/api/v1/me'),
+    listDelegationAgreements: (page = {}) =>
+      get<DelegationAgreementPage>('/api/v1/delegation-agreements', { cursor: page.cursor, limit: page.limit }),
+    getDelegationAgreement: (code) =>
+      get<DelegationAgreement>(`/api/v1/delegation-agreements/${encodeURIComponent(code)}`),
+    listDelegations: (holderType, holder, page = {}) =>
+      get<DelegationPage>('/api/v1/delegations', { holderType, holder, cursor: page.cursor, limit: page.limit }),
+    submitDelegation: (request, idempotencyKey) => post<Delegation>('/api/v1/delegations', request, idempotencyKey),
+    approveDelegation: (id, reason, idempotencyKey) =>
+      post<Delegation>(`${delegationPath(id)}/approve`, reason ? { reason } : {}, idempotencyKey),
+    rejectDelegation: (id, reason, idempotencyKey) =>
+      post<Delegation>(`${delegationPath(id)}/reject`, { reason }, idempotencyKey),
+    checkPermission: (query) =>
+      get<PermissionDecision>(
+        '/api/v1/permissions/check',
+        filled({ action: query.action, product: query.product, value: query.value, date: query.date, user: query.user }),
       ),
   };
 }
