@@ -59,13 +59,15 @@ export function TextField({
   maxLength,
   type = 'text',
   disabled,
+  inputMode,
 }: FieldProps & {
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
   maxLength?: number;
-  type?: 'text' | 'email';
+  type?: 'text' | 'email' | 'date';
   disabled?: boolean;
+  inputMode?: 'decimal' | 'numeric';
 }) {
   const field = useField(error, hint);
   return (
@@ -78,6 +80,32 @@ export function TextField({
         required={required}
         maxLength={maxLength}
         disabled={disabled}
+        inputMode={inputMode}
+        onChange={(event) => onChange(event.target.value)}
+        {...field.aria}
+      />
+      {field.after}
+    </div>
+  );
+}
+
+export function TextAreaField({
+  label,
+  error,
+  hint,
+  value,
+  onChange,
+  maxLength,
+}: FieldProps & { value: string; onChange: (value: string) => void; maxLength?: number }) {
+  const field = useField(error, hint);
+  return (
+    <div className="admin-field">
+      <label htmlFor={field.id}>{label}</label>
+      <textarea
+        id={field.id}
+        value={value}
+        maxLength={maxLength}
+        rows={3}
         onChange={(event) => onChange(event.target.value)}
         {...field.aria}
       />

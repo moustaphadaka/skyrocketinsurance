@@ -6,6 +6,8 @@ import { useMemo, useState } from 'react';
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
 import './admin.css';
 import { ApiContext } from './api';
+import { AgreementPage } from './delegations/AgreementPage';
+import { DelegationsPage } from './delegations/DelegationsPage';
 import { createAdminI18n } from './i18n';
 import { BrandPage } from './organization/BrandForm';
 import { OrganizationPage } from './organization/OrganizationPage';
@@ -25,6 +27,7 @@ function AdminNav({ tenantAdmin }: { tenantAdmin: boolean }) {
           <NavLink to="/organisation">{t('admin.nav.organization')}</NavLink>
           <NavLink to="/marque">{t('admin.nav.brand')}</NavLink>
           <NavLink to="/utilisateurs">{t('admin.nav.users')}</NavLink>
+          <NavLink to="/delegations">{t('admin.nav.delegations')}</NavLink>
         </>
       ) : null}
       <NavLink to="/referentiels">{t('admin.nav.referentials')}</NavLink>
@@ -70,6 +73,8 @@ export default function AdminApp({ apiBaseUrl, locale, getAccessToken, basePath,
               <Route path="organisation" element={<OrganizationPage />} />
               <Route path="marque" element={<BrandPage />} />
               <Route path="utilisateurs" element={<UsersPage />} />
+              <Route path="delegations" element={<DelegationsPage locale={locale} />} />
+              <Route path="convention/:code" element={<AgreementPage locale={locale} />} />
               <Route path="referentiels" element={<ReferentialsPage locale={locale} />} />
               <Route
                 path="referentiels/:code"
