@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -441,8 +442,37 @@ class PricingCompilerTest {
         CompiledPricing compiled = compile(json);
 
         assertThat(pointers(compiled)).containsExactly(
-                "/pricing/instalments/options/1/value", "/pricing/instalments/options/3/value");
+                "/pricing/instalments/options/1/value",
+                "/pricing/instalments/options/3/value",
+                "/pricing/instalments/options");
         assertThat(messages(compiled, "/pricing/instalments/options/3/value", "fr").getFirst())
                 .contains("HEBDOMADAIRE");
+    }
+
+    @Test
+    void chaque_valeur_de_la_variable_de_fractionnement_a_son_option() {
+        ObjectNode json = autoParticulierWithTerm();
+        ((ArrayNode) json.get("pricing").get("instalments").get("options")).remove(3);
+
+        CompiledPricing compiled = compile(json);
+
+        assertThat(pointers(compiled)).containsExactly("/pricing/instalments/options");
+        assertThat(messages(compiled, "/pricing/instalments/options", "fr").getFirst()).contains("MENSUEL");
+        assertThat(messages(compiled, "/pricing/instalments/options", "en").getFirst()).contains("MENSUEL");
+    }
+
+    @Test
+    void la_variable_de_fractionnement_propose_une_liste_de_valeurs() {
+        ObjectNode json = autoParticulierWithTerm();
+        for (JsonNode variable : json.get("pricing").get("variables")) {
+            if (variable.get("code").asString().equals("fractionnement")) {
+                ((ObjectNode) variable).remove("values");
+            }
+        }
+
+        CompiledPricing compiled = compile(json);
+
+        assertThat(pointers(compiled)).containsExactly("/pricing/instalments/variable");
+        assertThat(messages(compiled, "/pricing/instalments/variable", "fr").getFirst()).contains("liste de valeurs");
     }
 }

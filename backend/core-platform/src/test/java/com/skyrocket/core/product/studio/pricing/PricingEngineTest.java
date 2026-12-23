@@ -425,15 +425,14 @@ class PricingEngineTest {
     }
 
     @Test
-    void une_valeur_de_fractionnement_sans_option_est_refusee() {
+    void une_valeur_de_fractionnement_sans_option_rend_le_modele_non_executable() {
         ObjectNode json = autoParticulierWithTerm();
         ((ArrayNode) json.get("pricing").get("instalments").get("options")).remove(3);
 
-        BusinessException error = catchThrowableOfType(BusinessException.class,
-                () -> priceTerm(json, term(0, 12, "MENSUEL")));
+        PricingFailure failure = catchThrowableOfType(PricingFailure.class,
+                () -> priceTerm(json, term(0, 12, "ANNUEL")));
 
-        assertThat(error.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
-                .containsExactly(tuple("/inputs/fractionnement", "UNKNOWN_VALUE"));
+        assertThat(failure).isNotNull();
     }
 
     @Test

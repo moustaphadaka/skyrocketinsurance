@@ -31,7 +31,9 @@ unique : l'échéancier en est un découpage, dont la somme doit tomber juste.
     tarif minimum RC du pack peut donc être suivi d'une étape de durée, et de nulle autre.
 - **Fractionnement (`instalments`).**
   - `pricing.instalments` désigne une variable `TEXT` et, pour chacune de ses valeurs proposées, une option :
-    période en mois (1, 2, 3, 4, 6 ou 12, diviseurs de l'année) et majoration en pourcentage (0 à 100).
+    période en mois (1, 2, 3, 4, 6 ou 12, diviseurs de l'année) et majoration en pourcentage (0 à 100). Le
+    contrôle `PRICING` exige une liste de valeurs et une option par valeur : aucune valeur offerte au devis ne
+    peut rester sans période ni majoration.
   - La majoration de l'option choisie s'applique à la prime de chaque garantie, tracée comme une étape
     `INSTALMENT` après les étapes du modèle (coefficient 1 + majoration / 100), même à 0 %.
   - Une période au moins égale à la durée donne une seule échéance ; une période plus courte doit diviser la

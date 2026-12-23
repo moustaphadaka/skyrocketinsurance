@@ -145,7 +145,10 @@ public final class PricingCompiler {
             }
         }
 
-        /** Le fractionnement est choisi par une variable textuelle ; chaque option en est une valeur, une fois. */
+        /**
+         * Le fractionnement est choisi par une variable textuelle à liste de valeurs : chaque option en est une
+         * valeur, une fois, et chaque valeur a son option.
+         */
         void instalments() {
             if (model.instalments() == null) {
                 return;
@@ -158,6 +161,14 @@ public final class PricingCompiler {
                         "Instalments must be chosen by a text variable: " + model.instalments().variable() + ".");
                 return;
             }
+            if (variable.values().isEmpty()) {
+                add("/pricing/instalments/variable",
+                        "La variable " + variable.code() + " doit proposer une liste de valeurs : une option de"
+                                + " fractionnement par valeur.",
+                        "Variable " + variable.code() + " must offer a list of values: one instalment option per"
+                                + " value.");
+                return;
+            }
             Set<String> seen = new HashSet<>();
             List<InstalmentPlan.Option> options = model.instalments().options();
             for (int i = 0; i < options.size(); i++) {
@@ -165,13 +176,21 @@ public final class PricingCompiler {
                 String at = "/pricing/instalments/options/" + i + "/value";
                 if (!seen.add(value)) {
                     add(at, "Option de fractionnement en double : " + value + ".", "Duplicate instalment option: " + value + ".");
-                } else if (!variable.values().isEmpty() && !variable.values().contains(value)) {
+                } else if (!variable.values().contains(value)) {
                     add(at,
                             "« " + value + " » n'est pas une valeur de " + variable.code() + " ; valeurs admises : "
                                     + String.join(", ", variable.values()) + ".",
                             "\"" + value + "\" is not a value of " + variable.code() + "; allowed values: "
                                     + String.join(", ", variable.values()) + ".");
                 }
+            }
+            List<String> missing = variable.values().stream().filter(value -> !seen.contains(value)).toList();
+            if (!missing.isEmpty()) {
+                add("/pricing/instalments/options",
+                        "Valeurs de " + variable.code() + " sans option de fractionnement : "
+                                + String.join(", ", missing) + ".",
+                        "Values of " + variable.code() + " without an instalment option: "
+                                + String.join(", ", missing) + ".");
             }
         }
 
