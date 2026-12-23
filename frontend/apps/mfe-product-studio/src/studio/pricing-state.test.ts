@@ -1,6 +1,6 @@
 import type { PricingModel } from '@skyrocket/api-client';
 import { describe, expect, it } from 'vitest';
-import { emptyTable, emptyTest, emptyVariable, pricingReducer } from './pricing-state';
+import { emptyProperty, emptyTable, emptyTest, emptyVariable, pricingReducer, propertyValues } from './pricing-state';
 
 const MODEL: PricingModel = {
   variables: [
@@ -269,5 +269,37 @@ describe('pricingReducer', () => {
 
     next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { table: '' } });
     expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'DURATION' });
+  });
+
+  it('renommer une variable renomme la variable des propriétés qui la font varier', () => {
+    const withProperty = pricingReducer(MODEL, { type: 'addProperty', property: emptyProperty('T1', 'puissanceFiscale') });
+
+    const next = pricingReducer(withProperty, { type: 'updateVariable', index: 0, changes: { code: 'cv' } });
+
+    expect(next.properties?.[0]?.variable).toBe('cv');
+  });
+
+  it('un libellé de propriété vide est retiré ; retirer la dernière propriété retire la liste', () => {
+    let next = pricingReducer(MODEL, { type: 'addProperty', property: emptyProperty('T1', 'puissanceFiscale') });
+    next = pricingReducer(next, { type: 'updateProperty', index: 0, changes: { label: { fr: 'Monotone' } } });
+    expect(next.properties?.[0]?.label).toEqual({ fr: 'Monotone' });
+    next = pricingReducer(next, { type: 'updateProperty', index: 0, changes: { label: { fr: '' } } });
+    expect(next.properties?.[0]).not.toHaveProperty('label');
+
+    next = pricingReducer(next, { type: 'removeProperty', index: 0 });
+
+    expect(next).not.toHaveProperty('properties');
+  });
+});
+
+describe('propertyValues', () => {
+  it('lit des nombres séparés par « ; », virgule décimale admise, valeurs vides ignorées', () => {
+    expect(propertyValues(' 5 ; 8;; 12,5 ; -1.25 ')).toEqual([5, 8, 12.5, -1.25]);
+    expect(propertyValues('')).toEqual([]);
+  });
+
+  it('refuse une valeur qui n’est pas un nombre', () => {
+    expect(propertyValues('5 ; huit')).toBeUndefined();
+    expect(propertyValues('5,5,5')).toBeUndefined();
   });
 });

@@ -1,8 +1,9 @@
-import type { Currency, PricingFinding, TestOutcome } from '@skyrocket/api-client';
+import type { Currency, PricingFinding, PropertyResult, TestOutcome } from '@skyrocket/api-client';
 import { MoneyText, StatusBadge } from '@skyrocket/design-system';
 import type { Locale } from '@skyrocket/i18n';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useQuery } from '@tanstack/react-query';
+import { useId, type ReactNode } from 'react';
 import { useApi } from '../api';
 import { PackLegend } from './InvoiceTable';
 import { decimalDifference } from './labels';
@@ -89,18 +90,60 @@ function OutcomeTable({ outcome, currency, locale }: { outcome: TestOutcome; cur
   );
 }
 
-/** Jeux de tests du modèle tarifaire : bilan, attendu et obtenu par garantie, éléments non couverts. */
+/** Tests de propriétés : bilan, puis chaque propriété avec son résultat et les paires en défaut. */
+function PropertiesSection({ properties }: { properties: PropertyResult[] }) {
+  const { t } = useTranslation();
+  const heading = useId();
+  if (properties.length === 0) {
+    return null;
+  }
+  const passed = properties.filter((property) => property.passed).length;
+  return (
+    <section aria-labelledby={heading} className="studio-properties">
+      <h4 id={heading}>{t('studio.tests.properties')}</h4>
+      <p>{t('studio.tests.propertiesSummary', { count: passed, total: properties.length })}</p>
+      {properties.map((property) => (
+        <div key={property.code} className="studio-test">
+          <h5>
+            {property.label ? `${property.code} — ${property.label}` : property.code}{' '}
+            <StatusBadge tone={property.passed ? 'success' : 'danger'}>
+              {t(`studio.tests.result.${property.passed ? 'PASSED' : 'FAILED'}`)}
+            </StatusBadge>
+          </h5>
+          <Findings findings={property.findings} />
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/**
+ * Jeux de tests du modèle tarifaire : actions sur les devis de référence, bilan, attendu et obtenu par garantie,
+ * propriétés et éléments non couverts.
+ */
 export function TestResultsPanel({
   code,
   number,
   currency,
   locale,
+  actions,
 }: {
   code: string;
   number: string;
   currency: Currency;
   locale: Locale;
+  /** Actions affichées en tête quel que soit le résultat (export et import des devis de référence). */
+  actions?: ReactNode;
 }) {
+  return (
+    <>
+      {actions}
+      <TestResultsBody code={code} number={number} currency={currency} locale={locale} />
+    </>
+  );
+}
+
+function TestResultsBody({ code, number, currency, locale }: { code: string; number: string; currency: Currency; locale: Locale }) {
   const { t } = useTranslation();
   const api = useApi();
   const results = useQuery({
@@ -136,6 +179,7 @@ export function TestResultsPanel({
       {report.outcomes.map((outcome) => (
         <OutcomeTable key={outcome.code} outcome={outcome} currency={currency} locale={locale} />
       ))}
+      <PropertiesSection properties={report.properties} />
       {report.uncovered.length > 0 ? (
         <>
           <h4>{t('studio.tests.uncovered')}</h4>

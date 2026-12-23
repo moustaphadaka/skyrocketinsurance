@@ -3,6 +3,7 @@ import type {
   DecisionTable,
   InstalmentOption,
   PricingModel,
+  PricingProperty,
   PricingStep,
   PricingTest,
   PricingVariable,
@@ -36,6 +37,9 @@ export type PricingAction =
   | { type: 'setTestInput'; index: number; variable: PricingVariable; value: string | boolean }
   | { type: 'setExpected'; index: number; coverage: string | 'total' | 'invoiceTotal'; amount: string }
   | { type: 'removeTest'; index: number }
+  | { type: 'addProperty'; property: PricingProperty }
+  | { type: 'updateProperty'; index: number; changes: Partial<PricingProperty> }
+  | { type: 'removeProperty'; index: number }
   | { type: 'setTerm'; variable: string }
   | { type: 'setInstalmentVariable'; variable: string }
   | { type: 'addInstalmentOption' }
@@ -76,6 +80,28 @@ export function emptyStep(type: StepType): PricingStep {
     case 'DURATION':
       return { type };
   }
+}
+
+/** Propriété neuve : premier jeu de test et première variable numérique, prime totale qui ne diminue pas. */
+export function emptyProperty(test: string, variable: string): PricingProperty {
+  return { code: '', test, variable, values: [], target: 'TOTAL', direction: 'NON_DECREASING' };
+}
+
+const PROPERTY_VALUE = /^-?\d+([.,]\d+)?$/;
+
+/**
+ * Valeurs d'une propriété saisies séparées par « ; » (virgule décimale admise) : la liste de nombres, ou
+ * undefined si une valeur n'est pas un nombre. Les valeurs vides sont ignorées.
+ */
+export function propertyValues(text: string): number[] | undefined {
+  const parts = text
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+  if (parts.some((part) => !PROPERTY_VALUE.test(part))) {
+    return undefined;
+  }
+  return parts.map((part) => Number(part.replace(',', '.')));
 }
 
 export function emptyTest(plan: string): PricingTest {
@@ -219,6 +245,15 @@ function withTest(state: PricingModel, index: number, update: (test: PricingTest
   return test ? { ...state, tests: replaceAt(tests, index, update(test)) } : state;
 }
 
+/** Propriété fusionnée : un libellé vide est retiré. */
+function mergeProperty(property: PricingProperty, changes: Partial<PricingProperty>): PricingProperty {
+  const merged: PricingProperty = { ...property, ...changes };
+  if (merged.label === undefined || (merged.label.fr === '' && !merged.label.en)) {
+    delete merged.label;
+  }
+  return merged;
+}
+
 function mergeTest(test: PricingTest, changes: Partial<PricingTest>): PricingTest {
   const merged: PricingTest = { ...test, ...changes };
   if (changes.plan !== undefined && changes.plan !== test.plan && changes.options === undefined) {
@@ -262,6 +297,13 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
           inputs: (table.inputs ?? []).map((input) => (input === previous.code ? next.code : input)),
         })),
         tests: (state.tests ?? []).map((test) => renameTestInput(test, previous.code, next.code)),
+        ...(state.properties
+          ? {
+              properties: state.properties.map((property) =>
+                property.variable === previous.code ? { ...property, variable: next.code } : property,
+              ),
+            }
+          : {}),
         coverages: (state.coverages ?? []).map((component) => ({
           ...component,
           steps: component.steps.map((step) =>
@@ -430,5 +472,22 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
         : state;
     case 'removeTest':
       return { ...state, tests: removeAt(state.tests ?? [], action.index) };
+    case 'addProperty':
+      return { ...state, properties: [...(state.properties ?? []), action.property] };
+    case 'updateProperty': {
+      const properties = state.properties ?? [];
+      const property = properties[action.index];
+      return property
+        ? { ...state, properties: replaceAt(properties, action.index, mergeProperty(property, action.changes)) }
+        : state;
+    }
+    case 'removeProperty': {
+      const properties = removeAt(state.properties ?? [], action.index);
+      if (properties.length > 0) {
+        return { ...state, properties };
+      }
+      const { properties: _removed, ...rest } = state;
+      return rest;
+    }
   }
 }

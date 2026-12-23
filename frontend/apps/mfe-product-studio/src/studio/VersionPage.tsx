@@ -21,6 +21,7 @@ import { PricingView } from './PricingView';
 import { QueryError } from './QueryError';
 import { SimulatorPanel } from './SimulatorPanel';
 import { TableExcelActions } from './TableExcelActions';
+import { TestsExcelActions } from './TestsExcelActions';
 import { TestResultsPanel } from './TestResultsPanel';
 
 const TABS = ['definition', 'pricing', 'tests', 'simulator', 'comparison', 'checks', 'history'] as const;
@@ -219,7 +220,22 @@ export function VersionPage({ locale }: { locale: Locale }) {
           </>
         ) : null}
         {tab === 'tests' ? (
-          <TestResultsPanel code={code} number={number} currency={version.currency} locale={locale} />
+          <TestResultsPanel
+            code={code}
+            number={number}
+            currency={version.currency}
+            locale={locale}
+            actions={
+              <TestsExcelActions
+                code={code}
+                number={number}
+                etag={etag}
+                canImport={Boolean(editTemplate)}
+                onImported={changed}
+                onStale={() => setStale(true)}
+              />
+            }
+          />
         ) : null}
         {tab === 'simulator' ? (
           <SimulatorPanel
