@@ -45,6 +45,9 @@ class ErrorCodeTest {
         assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.status()).isEqualTo(409);
         assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.retryable()).isFalse();
         assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.slug()).isEqualTo("party-duplicate-suspected");
+        assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.status()).isEqualTo(409);
+        assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.retryable()).isFalse();
+        assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.slug()).isEqualTo("product-not-sellable");
     }
 
     @Test

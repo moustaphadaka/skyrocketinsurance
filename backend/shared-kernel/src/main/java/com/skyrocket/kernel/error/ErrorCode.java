@@ -33,7 +33,8 @@ public enum ErrorCode {
             409, false, "Définition modifiée depuis le visa", "Definition changed since approval"),
     INTERNAL_ERROR(500, true, "Erreur interne", "Internal error"),
     IDENTITY_PROVIDER_UNAVAILABLE(503, true, "Annuaire des identités indisponible", "Identity provider unavailable"),
-    PARTY_DUPLICATE_SUSPECTED(409, false, "Doublon possible", "Possible duplicate");
+    PARTY_DUPLICATE_SUSPECTED(409, false, "Doublon possible", "Possible duplicate"),
+    PRODUCT_NOT_SELLABLE(409, false, "Produit non commercialisable", "Product not for sale");
 
     private final int status;
     private final boolean retryable;

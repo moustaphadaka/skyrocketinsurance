@@ -135,6 +135,74 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/catalog/products/{code}/versions/{version}/offer:
+    get:
+      operationId: getProductOffer
+      summary: Lire l'offre de vente d'une version publiée
+      description: >-
+        Ce qu'il faut pour établir un devis sur une version publiée : formules dans l'ordre de la définition,
+        garanties incluses ou optionnelles (à demander), obligation légale, variables tarifaires à saisir avec leur
+        type, leurs valeurs admises et leurs bornes, et variables de durée et de fractionnement s'il y en a.
+        Libellés dans la langue demandée. Réservé aux rôles de vente (UNDERWRITER, BROKER, TENANT_ADMIN). Une
+        version suspendue ou retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE).
+      tags: [catalog]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: Code stable du produit.
+          schema:
+            type: string
+          example: AUTO-PART-GN
+        - name: version
+          in: path
+          required: true
+          description: Numéro de version au format MAJEUR.MINEUR.
+          schema:
+            type: string
+            pattern: '^[0-9]+\.[0-9]+$'
+          example: '0.1'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Offre de vente.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOffer'
+              example:
+                productCode: AUTO-PART-GN
+                productName: Auto Particulier Guinée
+                versionNumber: '0.1'
+                jurisdiction: GN
+                currency: GNF
+                plans:
+                  - code: TIERS_PLUS
+                    name: Tiers Plus
+                    coverages:
+                      - { code: RC, name: Responsabilité civile, included: true, mandatoryByLaw: true }
+                      - { code: VOL, name: Vol, included: false, mandatoryByLaw: false }
+                variables:
+                  - { code: puissanceFiscale, label: Puissance fiscale, type: NUMBER, values: [], minimum: '1', maximum: '50' }
+                  - { code: zone, label: Zone de circulation, type: TEXT, values: [CONAKRY, INTERIEUR] }
+                  - { code: antivol, label: Antivol agréé, type: BOOLEAN, values: [] }
+                _links:
+                  self: { href: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer }
+                  version: { href: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1 }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/NotSellable'
 components:
   securitySchemes:
     bearerAuth:
@@ -237,6 +305,23 @@ components:
             detail: La ressource demandée n'existe pas ou n'est pas visible par l'appelant.
             instance: /api/v1/catalog/products/AUTO-PART-GN/versions/9.9
             code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    NotSellable:
+      description: La version n'est pas commercialisée (suspendue, retirée ou archivée).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/product-not-sellable
+            title: Produit non commercialisable
+            status: 409
+            detail: La version 0.1 du produit AUTO-PART-GN n'est pas commercialisée (statut SUSPENDED).
+            instance: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer
+            code: PRODUCT_NOT_SELLABLE
             retryable: false
             errors: []
             remediation: []
@@ -348,6 +433,92 @@ components:
               $ref: '#/components/schemas/Link'
             catalog:
               $ref: '#/components/schemas/Link'
+    ProductOffer:
+      type: object
+      description: Offre de vente d'une version publiée.
+      required: [productCode, productName, versionNumber, jurisdiction, currency, plans, variables, _links]
+      properties:
+        productCode:
+          type: string
+        productName:
+          type: string
+        versionNumber:
+          type: string
+        jurisdiction:
+          type: string
+          description: Code pays ISO 3166-1 alpha-2.
+        currency:
+          type: string
+          description: Code devise ISO 4217.
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductOfferPlan'
+        variables:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductOfferVariable'
+        termVariable:
+          type: string
+          description: Variable qui porte la durée en mois, absente pour une durée annuelle fixe.
+        instalmentVariable:
+          type: string
+          description: Variable qui porte le fractionnement, absente sans fractionnement.
+        _links:
+          type: object
+          required: [self, version]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            version:
+              $ref: '#/components/schemas/Link'
+    ProductOfferPlan:
+      type: object
+      required: [code, name, coverages]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        coverages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductOfferCoverage'
+    ProductOfferCoverage:
+      type: object
+      required: [code, name, included, mandatoryByLaw]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        included:
+          type: boolean
+          description: Incluse dans la formule ; sinon optionnelle, à demander.
+        mandatoryByLaw:
+          type: boolean
+    ProductOfferVariable:
+      type: object
+      required: [code, label, type, values]
+      properties:
+        code:
+          type: string
+        label:
+          type: string
+        type:
+          type: string
+          enum: [NUMBER, TEXT, BOOLEAN]
+        values:
+          type: array
+          description: Valeurs admises d'une variable texte ; vide si la saisie est libre.
+          items:
+            type: string
+        minimum:
+          type: string
+          description: Borne basse d'une variable numérique, en chaîne décimale.
+        maximum:
+          type: string
+          description: Borne haute d'une variable numérique, en chaîne décimale.
     Problem:
       type: object
       description: >-

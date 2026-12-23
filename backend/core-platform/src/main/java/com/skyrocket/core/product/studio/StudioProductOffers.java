@@ -1,0 +1,131 @@
+package com.skyrocket.core.product.studio;
+
+import com.skyrocket.core.product.Offer;
+import com.skyrocket.core.product.ProductOffers;
+import com.skyrocket.core.product.SalePrice;
+import com.skyrocket.core.product.SaleRequest;
+import com.skyrocket.core.product.studio.definition.Coverage;
+import com.skyrocket.core.product.studio.definition.Inclusion;
+import com.skyrocket.core.product.studio.definition.PricingModel;
+import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.pricing.Instalment;
+import com.skyrocket.core.product.studio.pricing.PricingRequest;
+import com.skyrocket.core.product.studio.pricing.PricingResult;
+import com.skyrocket.kernel.error.BusinessException;
+import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.LocalizedMessage;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Vente des versions publiées ({@link ProductOffers}) : lecture de la définition et tarification de l'atelier. */
+@Service
+class StudioProductOffers implements ProductOffers {
+
+    private final ProductStudioService studio;
+
+    StudioProductOffers(ProductStudioService studio) {
+        this.studio = studio;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Offer offer(String code, String version) {
+        ProductStudioService.SaleVersion sale = studio.sellable(code, version);
+        ProductDefinition definition = sale.definition();
+        Map<String, Coverage> coverages =
+                definition.coverages().stream().collect(Collectors.toMap(Coverage::code, Function.identity()));
+        List<Offer.OfferPlan> plans = definition.plans().stream()
+                .map(plan -> new Offer.OfferPlan(
+                        plan.code(),
+                        plan.name(),
+                        plan.coverages().stream()
+                                .filter(link -> coverages.containsKey(link.coverageCode()))
+                                .map(link -> {
+                                    Coverage coverage = coverages.get(link.coverageCode());
+                                    return new Offer.OfferCoverage(
+                                            coverage.code(),
+                                            coverage.name(),
+                                            link.inclusion() == Inclusion.INCLUDED,
+                                            coverage.mandatoryByLaw());
+                                })
+                                .toList()))
+                .toList();
+        PricingModel pricing = definition.pricing();
+        List<Offer.OfferVariable> variables = pricing == null
+                ? List.of()
+                : pricing.variables().stream()
+                        .map(variable -> new Offer.OfferVariable(
+                                variable.code(),
+                                variable.label(),
+                                variable.type().name(),
+                                variable.values(),
+                                variable.minimum(),
+                                variable.maximum()))
+                        .toList();
+        return new Offer(
+                sale.row().code(),
+                sale.row().productName(),
+                sale.row().number(),
+                sale.row().jurisdiction(),
+                sale.row().currency().name(),
+                plans,
+                variables,
+                pricing == null || pricing.term() == null ? null : pricing.term().variable(),
+                pricing == null || pricing.instalments() == null ? null : pricing.instalments().variable());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SalePrice price(String code, String version, SaleRequest request) {
+        ProductStudioService.SaleVersion sale = studio.sellable(code, version);
+        PricingResult result = studio.sell(
+                sale, new PricingRequest(request.plan(), request.options(), request.inputs(), request.effectiveDate()));
+        if (result.invoice() == null) {
+            throw new BusinessException(
+                    ErrorCode.PRICING_FAILED,
+                    LocalizedMessage.of(
+                            "Aucun pack juridictionnel " + sale.row().jurisdiction() + " en " + sale.row().currency()
+                                    + " n'est en vigueur au " + request.effectiveDate() + " : la prime TTC ne se calcule"
+                                    + " pas.",
+                            "No " + sale.row().jurisdiction() + " jurisdiction pack in " + sale.row().currency()
+                                    + " is in force on " + request.effectiveDate() + ": the gross premium cannot be"
+                                    + " computed."));
+        }
+        return new SalePrice(
+                result.currency().name(),
+                result.plan(),
+                result.coverages().stream()
+                        .map(coverage -> new SalePrice.SaleCoverage(coverage.coverage(), coverage.premium()))
+                        .toList(),
+                result.total(),
+                new SalePrice.PackRef(
+                        result.pack().jurisdiction(), result.pack().version(), result.pack().effectiveFrom()),
+                new SalePrice.SaleInvoice(
+                        result.invoice().netPremium(),
+                        result.invoice().policyFee() == null ? BigDecimal.ZERO : result.invoice().policyFee(),
+                        result.invoice().taxes().stream()
+                                .map(tax -> new SalePrice.SaleTax(
+                                        tax.code(), tax.label(), tax.rate(), tax.base(), tax.amount()))
+                                .toList(),
+                        result.invoice().rounding(),
+                        result.invoice().total()),
+                result.termMonths(),
+                result.schedule().stream().map(StudioProductOffers::instalment).toList());
+    }
+
+    private static SalePrice.SaleInstalment instalment(Instalment instalment) {
+        return new SalePrice.SaleInstalment(
+                instalment.number(),
+                instalment.dueDate(),
+                instalment.netPremium(),
+                instalment.policyFee(),
+                instalment.taxes(),
+                instalment.rounding(),
+                instalment.amount());
+    }
+}

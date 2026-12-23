@@ -1,0 +1,134 @@
+package com.skyrocket.core.product;
+
+import static com.skyrocket.core.product.studio.PublishedProducts.AUTO;
+import static com.skyrocket.core.product.studio.PublishedProducts.AUTO_VERSION;
+import static com.skyrocket.core.common.tenancy.TenantContext.callAs;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.skyrocket.core.product.studio.PublishedProducts;
+import com.skyrocket.core.support.IntegrationTest;
+import com.skyrocket.kernel.error.BusinessException;
+import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.FieldViolation;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+
+/** Offre de vente d'une version publiée (§5.1 étape 5) : formules, garanties, variables, tarification datée. */
+class ProductOffersTest extends IntegrationTest {
+
+    static final JsonNodeFactory NODES = JsonNodeFactory.instance;
+    static final LocalDate EFFECT = LocalDate.of(2027, 1, 15);
+
+    @Autowired
+    ProductOffers offers;
+
+    UUID tenant;
+
+    @BeforeEach
+    void publishedAuto() {
+        tenant = PublishedProducts.newTenant();
+        PublishedProducts.auto(tenant);
+    }
+
+    static Map<String, JsonNode> tiersConakry() {
+        return Map.of(
+                "puissanceFiscale", NODES.numberNode(7),
+                "energie", NODES.stringNode("ESSENCE"),
+                "zone", NODES.stringNode("CONAKRY"),
+                "valeurVenale", NODES.numberNode(5000000),
+                "antivol", NODES.booleanNode(false));
+    }
+
+    @Test
+    void l_offre_d_une_version_publiee_liste_formules_garanties_et_variables() {
+        Offer offer = callAs(tenant, () -> offers.offer(AUTO, AUTO_VERSION));
+
+        assertThat(offer.productCode()).isEqualTo(AUTO);
+        assertThat(offer.productName().in("fr")).isEqualTo("Auto Particulier Guinée");
+        assertThat(offer.versionNumber()).isEqualTo(AUTO_VERSION);
+        assertThat(offer.jurisdiction()).isEqualTo("GN");
+        assertThat(offer.currency()).isEqualTo("GNF");
+        assertThat(offer.plans()).extracting(Offer.OfferPlan::code).containsExactly("TIERS", "TIERS_PLUS", "TOUS_RISQUES");
+        Offer.OfferPlan tiersPlus = offer.plans().get(1);
+        assertThat(tiersPlus.name().in("fr")).isEqualTo("Tiers Plus");
+        assertThat(tiersPlus.coverages())
+                .extracting(Offer.OfferCoverage::code, Offer.OfferCoverage::included, Offer.OfferCoverage::mandatoryByLaw)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("RC", true, true),
+                        org.assertj.core.groups.Tuple.tuple("DEFENSE_RECOURS", true, false),
+                        org.assertj.core.groups.Tuple.tuple("BRIS_GLACES", true, false),
+                        org.assertj.core.groups.Tuple.tuple("VOL", false, false));
+        assertThat(tiersPlus.coverages().get(3).name().in("fr")).isEqualTo("Vol");
+        assertThat(offer.variables()).extracting(Offer.OfferVariable::code)
+                .containsExactly("puissanceFiscale", "energie", "zone", "valeurVenale", "antivol");
+        Offer.OfferVariable power = offer.variables().get(0);
+        assertThat(power.type()).isEqualTo("NUMBER");
+        assertThat(power.minimum()).isEqualByComparingTo("1");
+        assertThat(power.maximum()).isEqualByComparingTo("50");
+        assertThat(offer.variables().get(1).values()).containsExactly("ESSENCE", "DIESEL");
+        assertThat(offer.variables().get(4).type()).isEqualTo("BOOLEAN");
+        assertThat(offer.termVariable()).isNull();
+        assertThat(offer.instalmentVariable()).isNull();
+    }
+
+    @Test
+    void tarifer_une_version_publiee_rend_la_quittance_du_pack_a_la_date_d_effet() {
+        SalePrice price = callAs(tenant, () -> offers.price(AUTO, AUTO_VERSION,
+                new SaleRequest("TIERS", List.of(), tiersConakry(), EFFECT)));
+
+        assertThat(price.currency()).isEqualTo("GNF");
+        assertThat(price.plan()).isEqualTo("TIERS");
+        assertThat(price.coverages()).extracting(SalePrice.SaleCoverage::code).containsExactly("RC", "DEFENSE_RECOURS");
+        assertThat(price.coverages().get(0).premium()).isEqualByComparingTo("120000");
+        assertThat(price.netPremium()).isEqualByComparingTo("135000");
+        assertThat(price.pack().version()).isEqualTo("2000.1");
+        assertThat(price.invoice().total()).isEqualByComparingTo("157000");
+        assertThat(price.invoice().taxes()).isNotEmpty();
+        assertThat(price.termMonths()).isEqualTo(12);
+        assertThat(price.schedule()).hasSize(1);
+        assertThat(price.schedule().get(0).dueDate()).isEqualTo(EFFECT);
+        assertThat(price.schedule().get(0).amount()).isEqualByComparingTo(new BigDecimal("157000"));
+    }
+
+    @Test
+    void une_version_suspendue_ou_inconnue_ne_se_vend_pas() {
+        assertThat(refusal(() -> offers.offer(AUTO, "9.9")).code()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
+
+        PublishedProducts.setStatus(tenant, "SUSPENDED");
+        BusinessException suspended = refusal(() -> offers.offer(AUTO, AUTO_VERSION));
+        assertThat(suspended.code()).isEqualTo(ErrorCode.PRODUCT_NOT_SELLABLE);
+        assertThat(suspended.detail().in("fr")).contains(AUTO).contains(AUTO_VERSION);
+
+        PublishedProducts.setStatus(tenant, "RETIRED");
+        assertThat(refusal(() -> offers.price(AUTO, AUTO_VERSION,
+                new SaleRequest("TIERS", List.of(), tiersConakry(), EFFECT))).code())
+                .isEqualTo(ErrorCode.PRODUCT_NOT_SELLABLE);
+    }
+
+    @Test
+    void une_saisie_fausse_rend_400_avec_ses_pointeurs() {
+        BusinessException refused = refusal(() -> offers.price(AUTO, AUTO_VERSION,
+                new SaleRequest("TIERS", List.of("VOL"), Map.of("puissanceFiscale", NODES.numberNode(99)), EFFECT)));
+
+        assertThat(refused.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+        assertThat(refused.violations()).extracting(FieldViolation::pointer)
+                .contains("/options/0", "/inputs/puissanceFiscale", "/inputs/energie");
+    }
+
+    private BusinessException refusal(Runnable action) {
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> callAs(tenant, () -> {
+            action.run();
+            return null;
+        }));
+        assertThat(thrown).isInstanceOf(BusinessException.class);
+        return (BusinessException) thrown;
+    }
+}

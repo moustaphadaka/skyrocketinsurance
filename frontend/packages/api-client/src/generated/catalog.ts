@@ -44,6 +44,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalog/products/{code}/versions/{version}/offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire l'offre de vente d'une version publiée
+         * @description Ce qu'il faut pour établir un devis sur une version publiée : formules dans l'ordre de la définition, garanties incluses ou optionnelles (à demander), obligation légale, variables tarifaires à saisir avec leur type, leurs valeurs admises et leurs bornes, et variables de durée et de fractionnement s'il y en a. Libellés dans la langue demandée. Réservé aux rôles de vente (UNDERWRITER, BROKER, TENANT_ADMIN). Une version suspendue ou retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE).
+         */
+        get: operations["getProductOffer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -110,6 +130,50 @@ export interface components {
                 self: components["schemas"]["Link"];
                 catalog: components["schemas"]["Link"];
             };
+        };
+        /** @description Offre de vente d'une version publiée. */
+        ProductOffer: {
+            productCode: string;
+            productName: string;
+            versionNumber: string;
+            /** @description Code pays ISO 3166-1 alpha-2. */
+            jurisdiction: string;
+            /** @description Code devise ISO 4217. */
+            currency: string;
+            plans: components["schemas"]["ProductOfferPlan"][];
+            variables: components["schemas"]["ProductOfferVariable"][];
+            /** @description Variable qui porte la durée en mois, absente pour une durée annuelle fixe. */
+            termVariable?: string;
+            /** @description Variable qui porte le fractionnement, absente sans fractionnement. */
+            instalmentVariable?: string;
+            _links: {
+                self: components["schemas"]["Link"];
+                version: components["schemas"]["Link"];
+            };
+        };
+        ProductOfferPlan: {
+            code: string;
+            name: string;
+            coverages: components["schemas"]["ProductOfferCoverage"][];
+        };
+        ProductOfferCoverage: {
+            code: string;
+            name: string;
+            /** @description Incluse dans la formule ; sinon optionnelle, à demander. */
+            included: boolean;
+            mandatoryByLaw: boolean;
+        };
+        ProductOfferVariable: {
+            code: string;
+            label: string;
+            /** @enum {string} */
+            type: "NUMBER" | "TEXT" | "BOOLEAN";
+            /** @description Valeurs admises d'une variable texte ; vide si la saisie est libre. */
+            values: string[];
+            /** @description Borne basse d'une variable numérique, en chaîne décimale. */
+            minimum?: string;
+            /** @description Borne haute d'une variable numérique, en chaîne décimale. */
+            maximum?: string;
         };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
         Problem: {
@@ -238,6 +302,29 @@ export interface components {
                  *       "detail": "La ressource demandée n'existe pas ou n'est pas visible par l'appelant.",
                  *       "instance": "/api/v1/catalog/products/AUTO-PART-GN/versions/9.9",
                  *       "code": "RESOURCE_NOT_FOUND",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description La version n'est pas commercialisée (suspendue, retirée ou archivée). */
+        NotSellable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/product-not-sellable",
+                 *       "title": "Produit non commercialisable",
+                 *       "status": 409,
+                 *       "detail": "La version 0.1 du produit AUTO-PART-GN n'est pas commercialisée (statut SUSPENDED).",
+                 *       "instance": "/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer",
+                 *       "code": "PRODUCT_NOT_SELLABLE",
                  *       "retryable": false,
                  *       "errors": [],
                  *       "remediation": [],
@@ -397,6 +484,110 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getProductOffer: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: string;
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 0.1
+                 */
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Offre de vente. */
+            200: {
+                headers: {
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "productCode": "AUTO-PART-GN",
+                     *       "productName": "Auto Particulier Guinée",
+                     *       "versionNumber": "0.1",
+                     *       "jurisdiction": "GN",
+                     *       "currency": "GNF",
+                     *       "plans": [
+                     *         {
+                     *           "code": "TIERS_PLUS",
+                     *           "name": "Tiers Plus",
+                     *           "coverages": [
+                     *             {
+                     *               "code": "RC",
+                     *               "name": "Responsabilité civile",
+                     *               "included": true,
+                     *               "mandatoryByLaw": true
+                     *             },
+                     *             {
+                     *               "code": "VOL",
+                     *               "name": "Vol",
+                     *               "included": false,
+                     *               "mandatoryByLaw": false
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "variables": [
+                     *         {
+                     *           "code": "puissanceFiscale",
+                     *           "label": "Puissance fiscale",
+                     *           "type": "NUMBER",
+                     *           "values": [],
+                     *           "minimum": "1",
+                     *           "maximum": "50"
+                     *         },
+                     *         {
+                     *           "code": "zone",
+                     *           "label": "Zone de circulation",
+                     *           "type": "TEXT",
+                     *           "values": [
+                     *             "CONAKRY",
+                     *             "INTERIEUR"
+                     *           ]
+                     *         },
+                     *         {
+                     *           "code": "antivol",
+                     *           "label": "Antivol agréé",
+                     *           "type": "BOOLEAN",
+                     *           "values": []
+                     *         }
+                     *       ],
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer"
+                     *         },
+                     *         "version": {
+                     *           "href": "/api/v1/catalog/products/AUTO-PART-GN/versions/0.1"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ProductOffer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["NotSellable"];
         };
     };
 }

@@ -186,6 +186,57 @@ class ProductStudioService {
             context = context(priced.row(), request.date());
             evaluation = pricing.evaluate(priced.fingerprint(), context, priced.definition());
         }
+        return execute(code, number, context, evaluation, priced.definition(), request);
+    }
+
+    /**
+     * Version vendable (§5.1) : publiée, définition lue. 404 si inconnue, 409 {@code PRODUCT_NOT_SELLABLE} si elle
+     * n'est pas publiée, 422 {@code PRICING_FAILED} si sa définition est illisible.
+     */
+    SaleVersion sellable(String code, String number) {
+        VersionRow row = find(TenantContext.require(), code, number);
+        if (row.status() != VersionStatus.PUBLISHED) {
+            throw new BusinessException(
+                    ErrorCode.PRODUCT_NOT_SELLABLE,
+                    LocalizedMessage.of(
+                            "La version " + number + " du produit " + code + " n'est pas commercialisée (statut "
+                                    + row.status() + ").",
+                            "Version " + number + " of product " + code + " is not for sale (status " + row.status()
+                                    + ")."));
+        }
+        JsonNode definition = json.readTree(row.definition());
+        try {
+            return new SaleVersion(
+                    row, DefinitionReader.read(definition), DefinitionFingerprint.of(row.code(), row.number(), definition));
+        } catch (BusinessException unreadable) {
+            throw new BusinessException(
+                    ErrorCode.PRICING_FAILED,
+                    LocalizedMessage.of(
+                            "La définition de la version " + number + " du produit " + code + " est illisible.",
+                            "The definition of version " + number + " of product " + code + " is unreadable."),
+                    unreadable.violations(),
+                    List.of());
+        }
+    }
+
+    /** Tarification de vente : pack en vigueur à la date de la demande, modèle compilé et mis en cache. */
+    PricingResult sell(SaleVersion version, PricingRequest request) {
+        PricingContext context = context(version.row(), request.date());
+        PricingCache.Evaluation evaluation = pricing.evaluate(version.fingerprint(), context, version.definition());
+        return execute(version.row().code(), version.row().number(), context, evaluation, version.definition(), request);
+    }
+
+    /** Version publiée, sa définition lue et son empreinte. */
+    record SaleVersion(VersionRow row, ProductDefinition definition, String fingerprint) {}
+
+    /** Exécute le modèle compilé : 422 {@code PRICING_FAILED} s'il ne s'exécute pas ou si le calcul échoue. */
+    private PricingResult execute(
+            String code,
+            String number,
+            PricingContext context,
+            PricingCache.Evaluation evaluation,
+            ProductDefinition definition,
+            PricingRequest request) {
         CompiledPricing compiled = evaluation.compiled();
         if (!compiled.executable()) {
             throw new BusinessException(
@@ -205,7 +256,7 @@ class ProductStudioService {
                             StudioLinks.version(code, number) + "/checks")));
         }
         try {
-            return PricingEngine.price(compiled, priced.definition(), context, request);
+            return PricingEngine.price(compiled, definition, context, request);
         } catch (PricingFailure failure) {
             throw new BusinessException(
                     ErrorCode.PRICING_FAILED,
