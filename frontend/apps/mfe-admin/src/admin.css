@@ -115,3 +115,109 @@
   display: block;
   margin-top: var(--sr-space-1);
 }
+.admin-form {
+  display: grid;
+  gap: var(--sr-space-3);
+  max-width: 40rem;
+  background: var(--sr-color-surface);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-md);
+  padding: var(--sr-space-4);
+  margin-bottom: var(--sr-space-4);
+}
+.admin-form h2 {
+  margin: 0;
+  font-size: var(--sr-font-size-lg, 1.125rem);
+}
+.admin-hint {
+  margin: 0;
+  font-size: var(--sr-font-size-sm);
+  color: var(--sr-color-text-muted);
+}
+.admin-field-error {
+  margin: 0;
+  font-size: var(--sr-font-size-sm);
+  color: var(--sr-color-danger, #b91c1c);
+}
+.admin-field [aria-invalid='true'] {
+  border-color: var(--sr-color-danger, #b91c1c);
+}
+.admin-checkbox {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--sr-space-2);
+}
+.admin-checkbox .admin-hint,
+.admin-checkbox .admin-field-error {
+  grid-column: 2;
+}
+.admin-roles {
+  display: grid;
+  gap: var(--sr-space-1);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-sm);
+  padding: var(--sr-space-2) var(--sr-space-3);
+}
+.admin-alert {
+  border-left: 4px solid var(--sr-color-danger, #b91c1c);
+  background: var(--sr-color-surface);
+  padding: var(--sr-space-2) var(--sr-space-3);
+}
+.admin-alert p,
+.admin-alert ul {
+  margin: 0;
+}
+.admin-entity {
+  margin-bottom: var(--sr-space-4);
+}
+.admin-entity h2 {
+  margin-bottom: 0;
+}
+.admin-tree {
+  list-style: none;
+  margin: var(--sr-space-2) 0 0;
+  padding: 0;
+  background: var(--sr-color-surface);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-md);
+}
+.admin-tree li {
+  padding-block: var(--sr-space-2);
+  padding-inline-end: var(--sr-space-3);
+  border-bottom: 1px solid var(--sr-color-border);
+  margin-inline-start: var(--sr-space-3);
+}
+.admin-tree li:last-child {
+  border-bottom: none;
+}
+.admin-tree-name {
+  font-weight: 600;
+}
+.admin-brand-preview {
+  margin: 0;
+  display: grid;
+  gap: var(--sr-space-1);
+}
+.admin-brand-bar {
+  color: #fff;
+  font-weight: 600;
+  padding: var(--sr-space-3) var(--sr-space-4);
+  border-radius: var(--sr-radius-md);
+}
+.admin-password {
+  border-left-color: var(--sr-color-warning, #b45309);
+}
+.admin-secret {
+  font-size: var(--sr-font-size-lg, 1.125rem);
+  letter-spacing: 0.05em;
+  user-select: all;
+}
+.admin-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

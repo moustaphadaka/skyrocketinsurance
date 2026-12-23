@@ -15,6 +15,13 @@ describe('modulesFor', () => {
     expect(MODULES.find((module) => module.key === 'admin')?.entryPath).toBe('/administration/referentiels');
   });
 
+  it('l_administrateur_du_locataire_entre_par_l_organisation', () => {
+    const entry = (roles: string[]) => modulesFor(roles).find((module) => module.key === 'admin')?.entryPath;
+    expect(entry(['TENANT_ADMIN'])).toBe('/administration/organisation');
+    expect(entry(['PLATFORM_ADMIN'])).toBe('/administration/referentiels');
+    expect(entry(['PLATFORM_ADMIN', 'TENANT_ADMIN'])).toBe('/administration/organisation');
+  });
+
   it('ne propose rien aux autres profils pour l’instant', () => {
     expect(modulesFor(['CLAIMS_HANDLER'])).toEqual([]);
     expect(modulesFor([])).toEqual([]);

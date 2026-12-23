@@ -7,6 +7,8 @@ export interface ShellModule {
   basePath: string;
   /** Page d'entrée proposée dans la navigation. */
   entryPath: string;
+  /** Page d'entrée propre à un rôle, la première qui s'applique l'emportant sur entryPath. */
+  entries?: readonly { role: string; path: string }[];
   roles: readonly string[];
 }
 
@@ -23,6 +25,7 @@ export const MODULES: readonly ShellModule[] = [
     labelKey: 'shell.modules.admin',
     basePath: '/administration',
     entryPath: '/administration/referentiels',
+    entries: [{ role: 'TENANT_ADMIN', path: '/administration/organisation' }],
     roles: ['PLATFORM_ADMIN', 'TENANT_ADMIN'],
   },
 ];
@@ -32,7 +35,10 @@ export const MODULES: readonly ShellModule[] = [
  * elle-même chaque autorisation.
  */
 export function modulesFor(roles: readonly string[]): ShellModule[] {
-  return MODULES.filter((module) => module.roles.some((role) => roles.includes(role)));
+  return MODULES.filter((module) => module.roles.some((role) => roles.includes(role))).map((module) => {
+    const entry = module.entries?.find((candidate) => roles.includes(candidate.role));
+    return entry ? { ...module, entryPath: entry.path } : module;
+  });
 }
 
 export function canOpen(key: ShellModule['key'], roles: readonly string[]): boolean {
