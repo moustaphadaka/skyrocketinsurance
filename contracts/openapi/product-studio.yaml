@@ -755,9 +755,10 @@ paths:
         test, les primes attendues et obtenues par garantie, au total et TTC (quittance du pack juridictionnel
         en vigueur à la date de référence de la version, rappelé dans pack), et les écarts au-delà de la
         tolérance ;
-        puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous
-        au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du
-        contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+        puis les lignes de table et les facteurs qu'aucun test n'atteint ; puis le résultat de chaque test de
+        propriété (la prime évolue dans le sens attendu quand une variable augmente). Statut PASSED (au moins un
+        test, tous au vert, couverture complète, propriétés respectées), FAILED, ou NOT_RUNNABLE quand le modèle
+        ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
       tags: [product-studio]
       x-agent-risk: read
       x-idempotent: true
@@ -792,6 +793,11 @@ paths:
                 uncovered:
                   - pointer: /pricing/tables/0/rows/2
                     message: 'Table RC_BASE, ligne 3 : aucun test ne l''atteint.'
+                properties:
+                  - code: PUISSANCE
+                    label: La prime ne diminue pas quand la puissance augmente
+                    passed: true
+                    findings: []
         '401':
           $ref: '#/components/responses/StudioUnauthorized'
         '403':
@@ -2102,8 +2108,8 @@ components:
       description: >-
         Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque
         garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement
-        facultatifs, et jeux de tests. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent
-        complet, compilable, testé et couvert avant la soumission.
+        facultatifs, jeux de tests et tests de propriétés. Facultatif à l'enregistrement ; les contrôles PRICING
+        et TESTS l'exigent complet, compilable, testé et couvert avant la soumission.
       additionalProperties: false
       properties:
         variables:
@@ -2130,6 +2136,41 @@ components:
           $ref: '#/components/schemas/PricingTerm'
         instalments:
           $ref: '#/components/schemas/InstalmentPlan'
+        properties:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/PricingProperty'
+    PricingProperty:
+      type: object
+      description: >-
+        Test de propriété (§4.3) : le jeu de test « test » est tarifé pour chaque valeur de « values » (au moins
+        deux, strictement croissantes), la variable numérique « variable » remplacée ; la prime de « target »
+        (TOTAL ou le code d'une garantie) doit évoluer dans le sens « direction » : NON_DECREASING (elle ne
+        diminue pas quand la variable augmente) ou NON_INCREASING (elle n'augmente pas). Une description fausse
+        ou un sens non respecté fait échouer le contrôle TESTS, sans empêcher de tarifer.
+      required: [code, test, variable, values, target, direction]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingCode'
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+        test:
+          $ref: '#/components/schemas/PricingCode'
+        variable:
+          type: string
+          pattern: '^[a-z][A-Za-z0-9]{0,39}$'
+        values:
+          type: array
+          maxItems: 50
+          items:
+            type: number
+        target:
+          $ref: '#/components/schemas/PricingCode'
+        direction:
+          type: string
+          enum: [NON_DECREASING, NON_INCREASING]
     PricingTerm:
       type: object
       description: >-
@@ -2635,7 +2676,7 @@ components:
           description: Prime TTC de la quittance, quand elle est attendue (expected) ou calculée (actual).
     TestResults:
       type: object
-      required: [status, outcomes, findings, uncovered]
+      required: [status, outcomes, findings, uncovered, properties]
       properties:
         status:
           type: string
@@ -2675,6 +2716,23 @@ components:
           description: Lignes de table et facteurs qu'aucun test n'atteint.
           items:
             $ref: '#/components/schemas/PricingFinding'
+        properties:
+          type: array
+          description: Un résultat par test de propriété, dans l'ordre du modèle ; vide si rien n'a pu être joué.
+          items:
+            type: object
+            required: [code, passed, findings]
+            properties:
+              code:
+                type: string
+              label:
+                type: string
+              passed:
+                type: boolean
+              findings:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PricingFinding'
     RegressionReport:
       type: object
       description: Non-régression entre deux versions d'un produit.

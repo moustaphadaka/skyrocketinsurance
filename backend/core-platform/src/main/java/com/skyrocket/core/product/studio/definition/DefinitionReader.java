@@ -46,6 +46,8 @@ public final class DefinitionReader {
     static final int MAX_STEPS = 20;
     static final int MAX_FACTORS = 50;
     static final int MAX_TESTS = 200;
+    static final int MAX_PROPERTIES = 20;
+    static final int MAX_PROPERTY_VALUES = 50;
     static final int MAX_EXPRESSION = 1000;
 
     static final Pattern CODE = Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
@@ -64,7 +66,9 @@ public final class DefinitionReader {
     private static final Set<String> TEXT_FIELDS = Set.of("fr", "en");
     private static final Set<String> MONEY_FIELDS = Set.of("amount", "currency");
     private static final Set<String> PRICING_FIELDS =
-            Set.of("variables", "tables", "coverages", "tests", "term", "instalments");
+            Set.of("variables", "tables", "coverages", "tests", "term", "instalments", "properties");
+    private static final Set<String> PROPERTY_FIELDS =
+            Set.of("code", "label", "test", "variable", "values", "target", "direction");
     private static final Set<String> TERM_FIELDS = Set.of("variable");
     private static final Set<String> INSTALMENTS_FIELDS = Set.of("variable", "options");
     private static final Set<String> INSTALMENT_OPTION_FIELDS = Set.of("value", "months", "loading");
@@ -229,6 +233,22 @@ public final class DefinitionReader {
                 node.put("tolerance", test.tolerance().toPlainString());
             }
         }
+        if (!model.properties().isEmpty()) {
+            ArrayNode properties = root.putArray("properties");
+            for (PricingProperty property : model.properties()) {
+                ObjectNode node = properties.addObject();
+                node.put("code", property.code());
+                if (property.label() != null) {
+                    node.set("label", text(property.label()));
+                }
+                node.put("test", property.test());
+                node.put("variable", property.variable());
+                ArrayNode values = node.putArray("values");
+                property.values().forEach(values::add);
+                node.put("target", property.target());
+                node.put("direction", property.direction().name());
+            }
+        }
         if (model.term() != null) {
             root.putObject("term").put("variable", model.term().variable());
         }
@@ -314,7 +334,8 @@ public final class DefinitionReader {
                     list(node, "coverages", pointer, MAX_COVERAGES, this::coveragePricing),
                     list(node, "tests", pointer, MAX_TESTS, this::test),
                     term(node.get("term"), child(pointer, "term")),
-                    instalments(node.get("instalments"), child(pointer, "instalments")));
+                    instalments(node.get("instalments"), child(pointer, "instalments")),
+                    list(node, "properties", pointer, MAX_PROPERTIES, this::property));
         }
 
         PricingTerm term(JsonNode json, String pointer) {
@@ -506,6 +527,32 @@ public final class DefinitionReader {
                     expectedTotal,
                     tolerance == null ? BigDecimal.ZERO : tolerance,
                     expectedInvoiceTotal);
+        }
+
+        /** Test de propriété : codes, variable, valeurs (nombres JSON), cible et sens ; le sens se vérifie à la compilation. */
+        PricingProperty property(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, PROPERTY_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String code = code(node, "code", pointer);
+            LocalizedText label = text(node, "label", pointer, MAX_LABEL, false);
+            String test = code(node, "test", pointer);
+            String variable = identifier(node, "variable", pointer, true);
+            List<BigDecimal> values = list(node, "values", pointer, MAX_PROPERTY_VALUES, (value, at) -> {
+                if (!value.isNumber()) {
+                    violation(at, "INVALID_TYPE", "Nombre JSON attendu.", "JSON number expected.");
+                    return null;
+                }
+                BigDecimal number = value.decimalValue().stripTrailingZeros();
+                return new BigDecimal(number.toPlainString());
+            });
+            String target = code(node, "target", pointer);
+            PropertyDirection direction = enumeration(node, "direction", pointer, PropertyDirection.class);
+            if (code == null || test == null || variable == null || target == null || direction == null) {
+                return null;
+            }
+            return new PricingProperty(code, label, test, variable, values, target, direction);
         }
 
         /** Entrées d'un test : objet dont chaque valeur est un nombre, un texte ou un booléen. */

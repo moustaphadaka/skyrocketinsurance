@@ -90,6 +90,7 @@ const PASSED: TestResults = {
   ],
   findings: [],
   uncovered: [],
+  properties: [],
 };
 
 const RESULT: SimulationResult = {
@@ -179,6 +180,7 @@ describe('atelier : tarification, tests et simulateur', () => {
       ],
       findings: [],
       uncovered: [{ pointer: '/pricing/tables/0/rows/1', message: 'Table RC_BASE, ligne 2 : aucun test ne l’atteint.' }],
+      properties: [],
     };
     server.use(
       versionHandler(),
@@ -467,6 +469,7 @@ describe('atelier : quittance et pack juridictionnel', () => {
       ],
       findings: [],
       uncovered: [],
+      properties: [],
     };
     server.use(
       packVersionHandler(),

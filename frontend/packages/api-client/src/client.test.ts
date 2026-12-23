@@ -230,7 +230,7 @@ describe('createApiClient', () => {
   });
 
   it('lit les résultats des jeux de tests', async () => {
-    const results: TestResults = { status: 'PASSED', outcomes: [], findings: [], uncovered: [] };
+    const results: TestResults = { status: 'PASSED', outcomes: [], findings: [], uncovered: [], properties: [] };
     server.use(
       http.get(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1/test-results`, () =>
         HttpResponse.json(results),

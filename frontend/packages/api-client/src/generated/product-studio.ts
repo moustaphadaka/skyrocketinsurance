@@ -221,7 +221,7 @@ export interface paths {
         };
         /**
          * Lire les résultats des jeux de tests d'une version
-         * @description Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque test, les primes attendues et obtenues par garantie, au total et TTC (quittance du pack juridictionnel en vigueur à la date de référence de la version, rappelé dans pack), et les écarts au-delà de la tolérance ; puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+         * @description Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque test, les primes attendues et obtenues par garantie, au total et TTC (quittance du pack juridictionnel en vigueur à la date de référence de la version, rappelé dans pack), et les écarts au-delà de la tolérance ; puis les lignes de table et les facteurs qu'aucun test n'atteint ; puis le résultat de chaque test de propriété (la prime évolue dans le sens attendu quand une variable augmente). Statut PASSED (au moins un test, tous au vert, couverture complète, propriétés respectées), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
          */
         get: operations["getProductVersionTestResults"];
         put?: never;
@@ -562,7 +562,7 @@ export interface components {
         /** @description Nom utilisable dans une expression CEL (minuscule initiale, lettres et chiffres). */
         PricingIdentifier: string;
         PricingCode: string;
-        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement facultatifs, et jeux de tests. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
+        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement facultatifs, jeux de tests et tests de propriétés. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
         PricingModel: {
             variables?: components["schemas"]["PricingVariable"][];
             tables?: components["schemas"]["DecisionTable"][];
@@ -570,6 +570,18 @@ export interface components {
             tests?: components["schemas"]["PricingTest"][];
             term?: components["schemas"]["PricingTerm"];
             instalments?: components["schemas"]["InstalmentPlan"];
+            properties?: components["schemas"]["PricingProperty"][];
+        };
+        /** @description Test de propriété (§4.3) : le jeu de test « test » est tarifé pour chaque valeur de « values » (au moins deux, strictement croissantes), la variable numérique « variable » remplacée ; la prime de « target » (TOTAL ou le code d'une garantie) doit évoluer dans le sens « direction » : NON_DECREASING (elle ne diminue pas quand la variable augmente) ou NON_INCREASING (elle n'augmente pas). Une description fausse ou un sens non respecté fait échouer le contrôle TESTS, sans empêcher de tarifer. */
+        PricingProperty: {
+            code: components["schemas"]["PricingCode"];
+            label?: components["schemas"]["LocalizedText"];
+            test: components["schemas"]["PricingCode"];
+            variable: string;
+            values: number[];
+            target: components["schemas"]["PricingCode"];
+            /** @enum {string} */
+            direction: "NON_DECREASING" | "NON_INCREASING";
         };
         /** @description Durée du contrat : variable NUMBER, bornée entre 1 et 12, qui donne le nombre entier de mois à la simulation. Sans durée, le contrat dure 12 mois. */
         PricingTerm: {
@@ -828,6 +840,13 @@ export interface components {
             findings: components["schemas"]["PricingFinding"][];
             /** @description Lignes de table et facteurs qu'aucun test n'atteint. */
             uncovered: components["schemas"]["PricingFinding"][];
+            /** @description Un résultat par test de propriété, dans l'ordre du modèle ; vide si rien n'a pu être joué. */
+            properties: {
+                code: string;
+                label?: string;
+                passed: boolean;
+                findings: components["schemas"]["PricingFinding"][];
+            }[];
         };
         /** @description Non-régression entre deux versions d'un produit. */
         RegressionReport: {
@@ -2428,6 +2447,14 @@ export interface operations {
                      *         {
                      *           "pointer": "/pricing/tables/0/rows/2",
                      *           "message": "Table RC_BASE, ligne 3 : aucun test ne l'atteint."
+                     *         }
+                     *       ],
+                     *       "properties": [
+                     *         {
+                     *           "code": "PUISSANCE",
+                     *           "label": "La prime ne diminue pas quand la puissance augmente",
+                     *           "passed": true,
+                     *           "findings": []
                      *         }
                      *       ]
                      *     }

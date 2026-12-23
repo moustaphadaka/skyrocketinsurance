@@ -408,4 +408,28 @@ class ProductPricingApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.outcomes[1].expected.invoiceTotal").doesNotExist())
                 .andExpect(jsonPath("$.outcomes[1].actual.invoiceTotal").value("261300"));
     }
+
+    @Test
+    void les_resultats_de_tests_exposent_les_proprietes() throws Exception {
+        ObjectNode definition = autoTestDefinition();
+        ObjectNode property = ((ObjectNode) definition.get("pricing")).putArray("properties").addObject();
+        property.put("code", "PUISSANCE").put("test", "TIERS_CONAKRY").put("variable", "puissanceFiscale");
+        property.putObject("label").put("fr", "La prime n'augmente pas").put("en", "The premium does not increase");
+        property.putArray("values").add(5).add(8);
+        property.put("target", "TOTAL").put("direction", "NON_INCREASING");
+        draftWith(definition);
+
+        mvc.perform(get(TEST_VERSION + "/test-results").header("Accept-Language", "en").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.outcomes[0].passed").value(true))
+                .andExpect(jsonPath("$.properties[0].code").value("PUISSANCE"))
+                .andExpect(jsonPath("$.properties[0].label").value("The premium does not increase"))
+                .andExpect(jsonPath("$.properties[0].passed").value(false))
+                .andExpect(jsonPath("$.properties[0].findings[0].pointer").value("/pricing/properties/0"))
+                .andExpect(jsonPath("$.properties[0].findings[0].message").value(containsString("must not increase")));
+        mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
+                .andExpect(jsonPath("$.checks[8].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[8].status").value("FAILED"));
+    }
 }
