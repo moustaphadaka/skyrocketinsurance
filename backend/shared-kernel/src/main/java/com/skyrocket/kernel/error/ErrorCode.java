@@ -32,7 +32,8 @@ public enum ErrorCode {
     APPROVAL_FINGERPRINT_MISMATCH(
             409, false, "Définition modifiée depuis le visa", "Definition changed since approval"),
     INTERNAL_ERROR(500, true, "Erreur interne", "Internal error"),
-    IDENTITY_PROVIDER_UNAVAILABLE(503, true, "Annuaire des identités indisponible", "Identity provider unavailable");
+    IDENTITY_PROVIDER_UNAVAILABLE(503, true, "Annuaire des identités indisponible", "Identity provider unavailable"),
+    PARTY_DUPLICATE_SUSPECTED(409, false, "Doublon possible", "Possible duplicate");
 
     private final int status;
     private final boolean retryable;

@@ -42,6 +42,9 @@ class ErrorCodeTest {
         assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.status()).isEqualTo(503);
         assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.retryable()).isTrue();
         assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.slug()).isEqualTo("identity-provider-unavailable");
+        assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.status()).isEqualTo(409);
+        assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.retryable()).isFalse();
+        assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.slug()).isEqualTo("party-duplicate-suspected");
     }
 
     @Test
