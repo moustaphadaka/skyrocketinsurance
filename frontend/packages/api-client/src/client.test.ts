@@ -10,6 +10,7 @@ import {
   type DelegationAgreement,
   type Me,
   type Organization,
+  type Party,
   type PermissionDecision,
   type JurisdictionPack,
   type Problem,
@@ -23,7 +24,7 @@ import {
   type TestResults,
   XLSX_MEDIA_TYPE,
 } from './index';
-import { studioVersion } from './testing';
+import { party as partyFixture, studioVersion } from './testing';
 
 const BASE = 'http://api.test';
 const server = setupServer();
@@ -780,5 +781,89 @@ describe('tâches', () => {
     expect(calls[4]?.body).toEqual({});
     expect(calls.every((call) => call.key !== null && call.key.length > 0)).toBe(true);
     expect(new Set(calls.map((call) => call.key)).size).toBe(calls.length);
+  });
+
+  it('cherche, crée, lit et modifie un client sous If-Match', async () => {
+    const party: Party = partyFixture();
+    const calls: { method: string; path: string; body: unknown; key: string | null; ifMatch: string | null }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      calls.push({
+        method: request.method,
+        path: new URL(request.url).pathname,
+        body: request.method === 'GET' ? undefined : await request.json(),
+        key: request.headers.get('Idempotency-Key'),
+        ifMatch: request.headers.get('If-Match'),
+      });
+    };
+    const summary = {
+      id: party.id, kind: party.kind, displayName: party.displayName, primaryPhone: '+224622123456',
+      kycLevel: party.kycLevel, score: 0.8, matchedOn: ['NAME', 'PHONETIC'] as const,
+      _links: { self: { href: `/api/v1/parties/${party.id}` } },
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/parties/search`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [summary], _links: { self: { href: '/api/v1/parties/search' } } });
+      }),
+      http.post(`${BASE}/api/v1/parties/duplicate-checks`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [], _links: { self: { href: '/api/v1/parties/duplicate-checks' } } });
+      }),
+      http.post(`${BASE}/api/v1/parties`, async (info) => {
+        await record(info);
+        return HttpResponse.json(party, { status: 201, headers: { ETag: '"0"', Location: `/api/v1/parties/${party.id}` } });
+      }),
+      http.get(`${BASE}/api/v1/parties/:id`, async (info) => {
+        await record(info);
+        return HttpResponse.json(party, { headers: { ETag: '"0"' } });
+      }),
+      http.put(`${BASE}/api/v1/parties/:id`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ ...party, preferredLanguage: 'en' }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/parties/:id/consents`, async (info) => {
+        await record(info);
+        return HttpResponse.json(party, { headers: { ETag: '"2"' } });
+      }),
+    );
+    const input = {
+      kind: 'PERSON' as const,
+      person: { firstName: 'Mamadou', lastName: 'Diallo' },
+      contacts: [{ kind: 'PHONE' as const, value: '622 12 34 56' }],
+    };
+
+    const found = await client().searchParties({ text: 'Mamadou Dialo' });
+    const duplicates = await client().checkPartyDuplicates(input);
+    const created = await client().createParty({
+      ...input,
+      consents: [{ purpose: 'DATA_PROCESSING', granted: true, channel: 'ASSISTED' }],
+      acknowledgedDuplicates: [],
+    });
+    const read = await client().getParty(party.id);
+    const updated = await client().updateParty(party.id, { ...input, preferredLanguage: 'en' }, read.etag);
+    const consented = await client().addPartyConsent(
+      party.id,
+      { purpose: 'MARKETING', granted: false, channel: 'PAPER' },
+      updated.etag,
+    );
+
+    expect(found.items[0]?.matchedOn).toEqual(['NAME', 'PHONETIC']);
+    expect(duplicates.items).toEqual([]);
+    expect(created).toEqual({ party, etag: '"0"' });
+    expect(read.etag).toBe('"0"');
+    expect(updated).toEqual({ party: { ...party, preferredLanguage: 'en' }, etag: '"1"' });
+    expect(consented.etag).toBe('"2"');
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'POST /api/v1/parties/search',
+      'POST /api/v1/parties/duplicate-checks',
+      'POST /api/v1/parties',
+      `GET /api/v1/parties/${party.id}`,
+      `PUT /api/v1/parties/${party.id}`,
+      `POST /api/v1/parties/${party.id}/consents`,
+    ]);
+    expect(calls[0]?.body).toEqual({ text: 'Mamadou Dialo' });
+    expect(calls[4]?.ifMatch).toBe('"0"');
+    expect(calls[5]?.ifMatch).toBe('"1"');
+    expect(calls.filter((call) => call.method === 'POST').every((call) => (call.key ?? '').length > 0)).toBe(true);
   });
 });

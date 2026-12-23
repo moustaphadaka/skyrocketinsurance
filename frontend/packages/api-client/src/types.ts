@@ -1,5 +1,6 @@
 import type { components as catalog } from './generated/catalog';
 import type { components as organization } from './generated/organization';
+import type { components as party } from './generated/party';
 import type { components as platform } from './generated/platform';
 import type { components as studio } from './generated/product-studio';
 import type { components as task } from './generated/task';
@@ -151,4 +152,31 @@ export interface VersionWithEtag {
 export interface PageRequest {
   cursor?: string;
   limit?: number;
+}
+
+export type PartyKind = party['schemas']['PartyKind'];
+export type KycLevel = party['schemas']['KycLevel'];
+export type MatchReason = party['schemas']['MatchReason'];
+export type ConsentPurpose = party['schemas']['ConsentPurpose'];
+export type ConsentChannel = party['schemas']['ConsentChannel'];
+export type IdentifierType = party['schemas']['IdentifierType'];
+export type PartyPerson = party['schemas']['PartyPerson'];
+export type PartyOrganization = party['schemas']['PartyOrganization'];
+export type PartyAddress = party['schemas']['PartyAddress'];
+export type PartyIdentifier = party['schemas']['PartyIdentifier'];
+export type PartyContact = party['schemas']['PartyContact'];
+export type PartyContactInput = party['schemas']['PartyContactInput'];
+export type PartyConsent = party['schemas']['PartyConsent'];
+export type PartyConsentInput = party['schemas']['PartyConsentInput'];
+export type PartyInput = party['schemas']['PartyInput'];
+export type CreatePartyRequest = party['schemas']['CreatePartyRequest'];
+export type SearchPartiesRequest = party['schemas']['SearchPartiesRequest'];
+export type PartySummary = party['schemas']['PartySummary'];
+export type PartySummaryList = party['schemas']['PartySummaryList'];
+export type Party = party['schemas']['Party'];
+
+/** Fiche d'un client et son ETag, à renvoyer dans If-Match. */
+export interface PartyWithEtag {
+  party: Party;
+  etag: string;
 }

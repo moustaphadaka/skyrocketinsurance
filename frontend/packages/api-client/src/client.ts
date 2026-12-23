@@ -21,6 +21,12 @@ import type {
   Organization,
   OrganizationPage,
   OrganizationWithEtag,
+  CreatePartyRequest,
+  PartyConsentInput,
+  PartyInput,
+  PartySummaryList,
+  PartyWithEtag,
+  SearchPartiesRequest,
   PermissionDecision,
   PermissionQuery,
   SubmitDelegationRequest,
@@ -159,6 +165,15 @@ export interface ApiClient {
   releaseTask(id: string, idempotencyKey?: string): Promise<Task>;
   /** Termine une tâche libre, avec un commentaire facultatif. */
   completeTask(id: string, comment?: string, idempotencyKey?: string): Promise<Task>;
+  /** Clients du locataire : téléphone ou pièce exacts d'abord, puis noms approchés ou phonétiques. */
+  searchParties(request: SearchPartiesRequest): Promise<PartySummaryList>;
+  /** Clients qui ressemblent à la fiche qu'on va créer. */
+  checkPartyDuplicates(request: PartyInput): Promise<PartySummaryList>;
+  createParty(request: CreatePartyRequest, idempotencyKey?: string): Promise<PartyWithEtag>;
+  getParty(id: string): Promise<PartyWithEtag>;
+  updateParty(id: string, request: PartyInput, etag: string): Promise<PartyWithEtag>;
+  /** Consentement accordé ou refusé, ajouté à l'historique. */
+  addPartyConsent(id: string, request: PartyConsentInput, etag: string, idempotencyKey?: string): Promise<PartyWithEtag>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -230,6 +245,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { organization: (await response.json()) as Organization, etag: response.headers.get('ETag') ?? '' };
   }
 
+  async function partyOf(response: Response): Promise<PartyWithEtag> {
+    return { party: (await response.json()) as PartyWithEtag['party'], etag: response.headers.get('ETag') ?? '' };
+  }
+
   async function brandOf(response: Response): Promise<BrandWithEtag> {
     return { brand: (await response.json()) as Brand, etag: response.headers.get('ETag') ?? '' };
   }
@@ -242,6 +261,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const filled = (query: Record<string, string | undefined>): Query =>
     Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== ''));
 
+  const partyPath = (id: string) => `/api/v1/parties/${encodeURIComponent(id)}`;
   const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
   const delegationPath = (id: string) => `/api/v1/delegations/${encodeURIComponent(id)}`;
   const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
@@ -408,5 +428,20 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     releaseTask: (id, idempotencyKey) => post<Task>(`${taskPath(id)}/release`, {}, idempotencyKey),
     completeTask: (id, comment, idempotencyKey) =>
       post<Task>(`${taskPath(id)}/complete`, comment ? { comment } : {}, idempotencyKey),
+    searchParties: (request) => post<PartySummaryList>('/api/v1/parties/search', request),
+    checkPartyDuplicates: (request) => post<PartySummaryList>('/api/v1/parties/duplicate-checks', request),
+    createParty: async (request, idempotencyKey = newIdempotencyKey()) =>
+      partyOf(await send('/api/v1/parties', { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } })),
+    getParty: async (id) => partyOf(await send(partyPath(id), {})),
+    updateParty: async (id, request, etag) =>
+      partyOf(await send(partyPath(id), { method: 'PUT', body: request, headers: { 'If-Match': etag } })),
+    addPartyConsent: async (id, request, etag, idempotencyKey = newIdempotencyKey()) =>
+      partyOf(
+        await send(`${partyPath(id)}/consents`, {
+          method: 'POST',
+          body: request,
+          headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
   };
 }

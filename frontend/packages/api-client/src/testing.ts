@@ -1,4 +1,4 @@
-import type { StudioVersion } from './types';
+import type { Party, StudioVersion } from './types';
 
 /** Version d'atelier de test : brouillon AUTO-TEST-GN 1.0, sans gabarit, à compléter par `overrides`. */
 export function studioVersion(overrides: Partial<StudioVersion> = {}): StudioVersion {
@@ -29,6 +29,37 @@ export function studioVersion(overrides: Partial<StudioVersion> = {}): StudioVer
       'product-versions': { href: '/api/v1/product-studio/versions?product=AUTO-TEST-GN' },
     },
     _templates: {},
+    ...overrides,
+  };
+}
+
+/** Client de test : Mamadou DIALLO, personne identifiée (CNI guinéenne valide), à compléter par `overrides`. */
+export function party(overrides: Partial<Party> = {}): Party {
+  const id = '0194a1b2-0000-7000-8000-0000000000c1';
+  const recorded = { channel: 'ASSISTED' as const, recordedAt: '2026-12-24T09:00:00Z', recordedBy: 'agent' };
+  return {
+    id,
+    kind: 'PERSON',
+    displayName: 'Mamadou DIALLO',
+    person: { firstName: 'Mamadou', lastName: 'Diallo', birthDate: '1985-03-12', gender: 'M' },
+    address: { divisionCode: 'GN-C-KAL', line: 'Quartier Almamya' },
+    identifiers: [{ type: 'NATIONAL_ID', country: 'GN', value: 'GN19850312', validUntil: '2030-03-12' }],
+    contacts: [{ kind: 'PHONE', value: '+224622123456', primary: true, whatsapp: true }],
+    consents: {
+      current: [
+        { purpose: 'DATA_PROCESSING', granted: true, ...recorded },
+        { purpose: 'MARKETING', granted: true, ...recorded },
+      ],
+      history: [
+        { purpose: 'DATA_PROCESSING', granted: true, ...recorded },
+        { purpose: 'MARKETING', granted: true, ...recorded },
+      ],
+    },
+    kycLevel: 'IDENTIFIED',
+    preferredLanguage: 'fr',
+    createdAt: '2026-12-24T09:00:00Z',
+    createdBy: 'agent',
+    _links: { self: { href: `/api/v1/parties/${id}` }, consents: { href: `/api/v1/parties/${id}/consents` } },
     ...overrides,
   };
 }
