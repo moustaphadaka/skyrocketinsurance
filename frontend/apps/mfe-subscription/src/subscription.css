@@ -8,7 +8,8 @@
 .subscription-search .subscription-field {
   flex: 1 1 24rem;
 }
-.subscription-field {
+.subscription-field,
+.subscription-field > label {
   display: grid;
   gap: var(--sr-space-1);
   font-size: var(--sr-font-size-sm);
@@ -105,4 +106,64 @@
   background: var(--sr-color-surface);
   padding: var(--sr-space-2) var(--sr-space-3);
   margin: 0 0 var(--sr-space-3);
+}
+.subscription-form {
+  display: grid;
+  gap: var(--sr-space-4);
+  max-width: 60rem;
+}
+.subscription-group,
+.subscription-choices {
+  display: grid;
+  gap: var(--sr-space-2);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-md);
+  padding: var(--sr-space-3) var(--sr-space-4);
+  margin: 0;
+}
+.subscription-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sr-space-4);
+}
+.subscription-group legend,
+.subscription-choices legend {
+  font-weight: 600;
+  padding: 0 var(--sr-space-1);
+}
+.subscription-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--sr-space-3);
+}
+.subscription-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--sr-space-2);
+}
+.subscription-grow {
+  flex: 1 1 12rem;
+}
+.subscription-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sr-space-1);
+}
+.subscription-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sr-space-3);
+}
+.subscription-duplicates {
+  border-left: 4px solid var(--sr-color-warning);
+  background: var(--sr-color-surface);
+  padding: var(--sr-space-3) var(--sr-space-4);
+}
+.subscription-duplicates h2 {
+  margin: 0 0 var(--sr-space-2);
+  font-size: var(--sr-font-size-lg, 1.125rem);
+}
+.subscription-duplicates li {
+  margin-bottom: var(--sr-space-2);
 }

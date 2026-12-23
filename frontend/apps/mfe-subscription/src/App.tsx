@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import './subscription.css';
 import { ApiContext } from './api';
+import { CreatePartyPage, EditPartyPage } from './clients/PartyForm';
 import { PartyPage } from './clients/PartyPage';
 import { SearchPage } from './clients/SearchPage';
 import { createSubscriptionI18n } from './i18n';
@@ -44,7 +45,9 @@ export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, ba
             <Routes>
               <Route index element={<Navigate to="/clients" replace />} />
               <Route path="clients" element={<SearchPage />} />
+              <Route path="clients/nouveau" element={<CreatePartyPage />} />
               <Route path="clients/:id" element={<PartyPage />} />
+              <Route path="clients/:id/modifier" element={<EditPartyPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
