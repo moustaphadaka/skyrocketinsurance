@@ -128,6 +128,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/product-studio/products/{code}/versions/{version}/pricing/tests/workbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exporter les jeux de tests en Excel
+         * @description Rend le classeur Excel (.xlsx) des jeux de tests d'une version (§4.3, devis de référence), à remplir par l'actuaire à partir de sa note technique puis à réimporter avec importPricingTests. Feuille 1 (« Devis », « Quotes » en anglais), une ligne par jeu de tests : Code, Libellé (fr), Libellé (en), Formule, Options (codes séparés par « ; »), une colonne par variable tarifaire, Prime <GARANTIE> par garantie, Total, TTC et Tolérance. Feuille 2 : type, valeurs admises et bornes de chaque variable. En-têtes dans la langue demandée. Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+         */
+        get: operations["exportPricingTests"];
+        /**
+         * Importer les devis de référence depuis Excel
+         * @description Remplace tous les jeux de tests d'une version en brouillon (DRAFT) ou à corriger (CHANGES_REQUESTED) par les devis de référence d'un classeur au format d'exportPricingTests (1 Mio au plus). Les en-têtes se lisent en français ou en anglais, sans tenir compte de la casse ni des accents ; Code, Formule, Total et une colonne par variable sont obligatoires ; une prime de garantie vide n'est pas attendue. Une cellule refusée (type, valeur admise, borne, formule ou garantie inconnue) donne 400 avec un pointeur /workbook/0/{cellule} par erreur ; une colonne manquante, le pointeur /workbook/0 ; une version sans modèle tarifaire, le pointeur /pricing. Les jeux de tests importés sont enregistrés même s'ils échouent : les résultats se lisent sur getProductVersionTestResults. If-Match est obligatoire (428 sans, 412 si la version a changé). Réservé aux rôles PRODUCT_DESIGNER et TENANT_ADMIN. Journalisé (DEFINITION_UPDATED, source XLSX et nombre de jeux de tests).
+         */
+        put: operations["importPricingTests"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/product-studio/products/{code}/versions/{version}/checks": {
         parameters: {
             query?: never;
@@ -1909,6 +1933,183 @@ export interface operations {
             409: components["responses"]["StudioConflict"];
             412: components["responses"]["StudioPreconditionFailed"];
             415: components["responses"]["StudioUnsupportedMediaType"];
+            428: components["responses"]["StudioPreconditionRequired"];
+        };
+    };
+    exportPricingTests: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Classeur des jeux de tests (pièce jointe nommée {code}-{version}-tests.xlsx). */
+            200: {
+                headers: {
+                    /**
+                     * @description Pièce jointe et nom du fichier proposé.
+                     * @example attachment; filename="AUTO-PART-GN-1.0-tests.xlsx"
+                     */
+                    "Content-Disposition"?: string;
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example (classeur Excel des jeux de tests) */
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
+            /** @description Définition enregistrée illisible ; à corriger dans l'éditeur. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/product-checks-failed",
+                     *       "title": "Contrôles du produit non satisfaits",
+                     *       "status": 422,
+                     *       "detail": "La définition de la version 1.0 du produit AUTO-PART-GN est illisible : corrigez-la dans l'éditeur.",
+                     *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook",
+                     *       "code": "PRODUCT_CHECKS_FAILED",
+                     *       "retryable": false,
+                     *       "errors": [],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importPricingTests: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue (en-tête ETag de getProductVersion), par exemple "3".
+                 * @example "3"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            /** @description Jeux de tests remplacés ; nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioVersion"];
+                };
+            };
+            /** @description Classeur illisible ou trop volumineux, cellule refusée, colonne manquante, ou pas de modèle tarifaire. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/validation-failed",
+                     *       "title": "Requête invalide",
+                     *       "status": 400,
+                     *       "detail": "Classeur illisible (1 erreur(s)) : voir errors.",
+                     *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "retryable": false,
+                     *       "errors": [
+                     *         {
+                     *           "pointer": "/workbook/0/F2",
+                     *           "code": "INVALID_TYPE",
+                     *           "message": "Feuille « Devis », cellule F2 : puissanceFiscale : nombre attendu."
+                     *         }
+                     *       ],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
+            409: components["responses"]["StudioConflict"];
+            412: components["responses"]["StudioPreconditionFailed"];
+            415: components["responses"]["StudioUnsupportedMediaType"];
+            /** @description Définition enregistrée illisible ; à corriger dans l'éditeur. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/product-checks-failed",
+                     *       "title": "Contrôles du produit non satisfaits",
+                     *       "status": 422,
+                     *       "detail": "La définition de la version 1.0 du produit AUTO-PART-GN est illisible : corrigez-la dans l'éditeur.",
+                     *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook",
+                     *       "code": "PRODUCT_CHECKS_FAILED",
+                     *       "retryable": false,
+                     *       "errors": [],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             428: components["responses"]["StudioPreconditionRequired"];
         };
     };

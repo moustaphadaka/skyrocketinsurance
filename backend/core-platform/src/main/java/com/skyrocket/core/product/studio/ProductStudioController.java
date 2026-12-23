@@ -13,6 +13,7 @@ import com.skyrocket.core.product.studio.StudioRepository.Position;
 import com.skyrocket.core.product.studio.StudioRepository.VersionRow;
 import com.skyrocket.core.product.studio.checks.CheckResult;
 import com.skyrocket.core.product.studio.definition.DecisionTableWorkbook;
+import com.skyrocket.core.product.studio.definition.PricingTestWorkbook;
 import com.skyrocket.core.product.studio.lifecycle.ActionTemplates;
 import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
 import com.skyrocket.core.product.studio.lifecycle.StudioAction;
@@ -163,6 +164,37 @@ class ProductStudioController {
         String self = StudioLinks.version(code, version);
         StudioSnapshot updated = studio.importTable(
                 actor, code, version, table, workbook, current -> EntityTags.requireMatch(request, current, self));
+        return versionResponse(updated, actor, Languages.resolve(request));
+    }
+
+    @GetMapping(path = StudioLinks.TESTS_WORKBOOK, produces = PricingTestWorkbook.MEDIA_TYPE)
+    ResponseEntity<byte[]> exportPricingTests(
+            @PathVariable String code, @PathVariable String version, HttpServletRequest request) {
+        String language = Languages.resolve(request);
+        byte[] workbook = PricingTestWorkbook.write(studio.definitionForTests(Actor.current(), code, version), language);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(PricingTestWorkbook.MEDIA_TYPE))
+                .header(HttpHeaders.CONTENT_LANGUAGE, language)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(code + "-" + version + "-tests.xlsx")
+                        .build()
+                        .toString())
+                .body(workbook);
+    }
+
+    @PutMapping(
+            path = StudioLinks.TESTS_WORKBOOK,
+            consumes = PricingTestWorkbook.MEDIA_TYPE,
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<StudioVersion> importPricingTests(
+            @PathVariable String code,
+            @PathVariable String version,
+            @RequestBody byte[] workbook,
+            HttpServletRequest request) {
+        Actor actor = Actor.current();
+        String self = StudioLinks.version(code, version);
+        StudioSnapshot updated = studio.importTests(
+                actor, code, version, workbook, current -> EntityTags.requireMatch(request, current, self));
         return versionResponse(updated, actor, Languages.resolve(request));
     }
 

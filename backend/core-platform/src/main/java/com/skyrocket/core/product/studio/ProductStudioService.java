@@ -21,6 +21,7 @@ import com.skyrocket.core.product.studio.checks.ProductChecks;
 import com.skyrocket.core.product.studio.checks.ProductHeader;
 import com.skyrocket.core.product.studio.definition.DecisionTable;
 import com.skyrocket.core.product.studio.definition.DecisionTableWorkbook;
+import com.skyrocket.core.product.studio.definition.PricingTestWorkbook;
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
 import com.skyrocket.core.product.studio.definition.TableRow;
@@ -375,6 +376,64 @@ class ProductStudioService {
             }
         }
         return store(tenant, current, actor, definition, precondition, Map.of("table", table, "source", "XLSX"));
+    }
+
+    /**
+     * Définition d'une version, pour l'export de ses jeux de tests (classeur des devis de référence), à tout
+     * statut ; 422 si la définition enregistrée est illisible.
+     */
+    ProductDefinition definitionForTests(Actor actor, String code, String number) {
+        actor.requireAnyRole(READERS);
+        ProductDefinition definition = priced(find(TenantContext.require(), code, number)).definition();
+        if (definition == null) {
+            throw unreadable(code, number);
+        }
+        return definition;
+    }
+
+    /**
+     * Remplace les jeux de tests d'un brouillon par les devis de référence d'un classeur Excel (§4.3). Mêmes
+     * règles que {@link #updateDefinition} : politique, puis ETag, puis lecture du classeur, qui exige un modèle
+     * tarifaire ; journalisé avec la source XLSX et le nombre de jeux de tests.
+     */
+    @Transactional
+    StudioSnapshot importTests(Actor actor, String code, String number, byte[] workbook, LongConsumer precondition) {
+        actor.requireAnyRole(READERS);
+        UUID tenant = TenantContext.require();
+        StudioSnapshot current = snapshot(find(tenant, code, number));
+        requireAllowed(LifecyclePolicy.decide(StudioAction.UPDATE_DEFINITION, current.state(), actor));
+        precondition.accept(current.row().version());
+        ProductDefinition read = priced(current.row()).definition();
+        if (read == null) {
+            throw unreadable(code, number);
+        }
+        if (read.pricing() == null || !current.definition().path("pricing").isObject()) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(
+                            "Cette version n'a pas encore de modèle tarifaire : voir errors.",
+                            "This version has no pricing model yet: see errors."),
+                    List.of(new FieldViolation("/pricing", "REQUIRED", LocalizedMessage.of(
+                            "Saisissez d'abord les variables et le calcul du modèle tarifaire, puis importez les"
+                                    + " devis de référence.",
+                            "Enter the pricing model's variables and calculation first, then import the reference"
+                                    + " quotes."))),
+                    List.of());
+        }
+        ArrayNode tests = PricingTestWorkbook.read(workbook, read);
+        ObjectNode definition = (ObjectNode) current.definition().deepCopy();
+        ((ObjectNode) definition.get("pricing")).set("tests", tests);
+        return store(tenant, current, actor, definition, precondition, Map.of("source", "XLSX", "tests", tests.size()));
+    }
+
+    private static BusinessException unreadable(String code, String number) {
+        return new BusinessException(
+                ErrorCode.PRODUCT_CHECKS_FAILED,
+                LocalizedMessage.of(
+                        "La définition de la version " + number + " du produit " + code + " est illisible : corrigez-la"
+                                + " dans l'éditeur.",
+                        "The definition of version " + number + " of product " + code + " is unreadable: fix it in"
+                                + " the editor."));
     }
 
     /**

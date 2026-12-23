@@ -312,6 +312,32 @@ describe('createApiClient', () => {
     expect((error as ApiProblemError).problem.errors?.[0]?.pointer).toBe('/workbook/0/B3');
   });
 
+  it('exporte et importe les jeux de tests sous If-Match', async () => {
+    let exported: Request | undefined;
+    let imported: Request | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0/pricing/tests/workbook`, (info) => {
+        exported = info.request;
+        return new HttpResponse(new Uint8Array([80, 75, 3, 4]), { headers: { 'Content-Type': XLSX_MEDIA_TYPE } });
+      }),
+      http.put(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0/pricing/tests/workbook`, (info) => {
+        imported = info.request;
+        return HttpResponse.json(studioVersion(), { headers: { ETag: '"3"' } });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    const workbook = await client.exportPricingTests('AUTO-TEST-GN', '1.0');
+    const { etag } = await client.importPricingTests('AUTO-TEST-GN', '1.0', workbook, '"2"');
+
+    expect(exported?.headers.get('accept')).toBe(XLSX_MEDIA_TYPE);
+    expect(workbook.size).toBe(4);
+    expect(imported?.method).toBe('PUT');
+    expect(imported?.headers.get('content-type')).toBe(XLSX_MEDIA_TYPE);
+    expect(imported?.headers.get('if-match')).toBe('"2"');
+    expect(etag).toBe('"3"');
+  });
+
   it('compare deux versions d’un produit', async () => {
     const report: RegressionReport = {
       version: '0.2',

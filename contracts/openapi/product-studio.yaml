@@ -449,6 +449,161 @@ paths:
           $ref: '#/components/responses/StudioUnsupportedMediaType'
         '428':
           $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/pricing/tests/workbook:
+    get:
+      operationId: exportPricingTests
+      summary: Exporter les jeux de tests en Excel
+      description: >-
+        Rend le classeur Excel (.xlsx) des jeux de tests d'une version (§4.3, devis de référence), à remplir par
+        l'actuaire à partir de sa note technique puis à réimporter avec importPricingTests. Feuille 1 (« Devis »,
+        « Quotes » en anglais), une ligne par jeu de tests : Code, Libellé (fr), Libellé (en), Formule, Options
+        (codes séparés par « ; »), une colonne par variable tarifaire, Prime <GARANTIE> par garantie, Total, TTC
+        et Tolérance. Feuille 2 : type, valeurs admises et bornes de chaque variable. En-têtes dans la langue
+        demandée. Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Classeur des jeux de tests (pièce jointe nommée {code}-{version}-tests.xlsx).
+          headers:
+            Content-Disposition:
+              description: Pièce jointe et nom du fichier proposé.
+              schema:
+                type: string
+              example: attachment; filename="AUTO-PART-GN-1.0-tests.xlsx"
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+              example: (classeur Excel des jeux de tests)
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '422':
+          description: Définition enregistrée illisible ; à corriger dans l'éditeur.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/product-checks-failed
+                title: Contrôles du produit non satisfaits
+                status: 422
+                detail: 'La définition de la version 1.0 du produit AUTO-PART-GN est illisible : corrigez-la dans l''éditeur.'
+                instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook
+                code: PRODUCT_CHECKS_FAILED
+                retryable: false
+                errors: []
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    put:
+      operationId: importPricingTests
+      summary: Importer les devis de référence depuis Excel
+      description: >-
+        Remplace tous les jeux de tests d'une version en brouillon (DRAFT) ou à corriger (CHANGES_REQUESTED) par
+        les devis de référence d'un classeur au format d'exportPricingTests (1 Mio au plus). Les en-têtes se
+        lisent en français ou en anglais, sans tenir compte de la casse ni des accents ; Code, Formule, Total et
+        une colonne par variable sont obligatoires ; une prime de garantie vide n'est pas attendue. Une cellule
+        refusée (type, valeur admise, borne, formule ou garantie inconnue) donne 400 avec un pointeur
+        /workbook/0/{cellule} par erreur ; une colonne manquante, le pointeur /workbook/0 ; une version sans
+        modèle tarifaire, le pointeur /pricing. Les jeux de tests importés sont enregistrés même s'ils échouent :
+        les résultats se lisent sur getProductVersionTestResults. If-Match est obligatoire (428 sans, 412 si la
+        version a changé). Réservé aux rôles PRODUCT_DESIGNER et TENANT_ADMIN. Journalisé (DEFINITION_UPDATED,
+        source XLSX et nombre de jeux de tests).
+      tags: [product-studio]
+      x-agent-risk: low
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+            schema:
+              type: string
+              format: binary
+              maxLength: 1048576
+      responses:
+        '200':
+          description: Jeux de tests remplacés ; nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          description: Classeur illisible ou trop volumineux, cellule refusée, colonne manquante, ou pas de modèle tarifaire.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/validation-failed
+                title: Requête invalide
+                status: 400
+                detail: 'Classeur illisible (1 erreur(s)) : voir errors.'
+                instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook
+                code: VALIDATION_FAILED
+                retryable: false
+                errors:
+                  - pointer: /workbook/0/F2
+                    code: INVALID_TYPE
+                    message: 'Feuille « Devis », cellule F2 : puissanceFiscale : nombre attendu.'
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '415':
+          $ref: '#/components/responses/StudioUnsupportedMediaType'
+        '422':
+          description: Définition enregistrée illisible ; à corriger dans l'éditeur.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/product-checks-failed
+                title: Contrôles du produit non satisfaits
+                status: 422
+                detail: 'La définition de la version 1.0 du produit AUTO-PART-GN est illisible : corrigez-la dans l''éditeur.'
+                instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook
+                code: PRODUCT_CHECKS_FAILED
+                retryable: false
+                errors: []
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
   /api/v1/product-studio/products/{code}/versions/{version}/checks:
     get:
       operationId: getProductVersionChecks

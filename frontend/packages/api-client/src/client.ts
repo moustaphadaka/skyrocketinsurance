@@ -109,6 +109,10 @@ export interface ApiClient {
   exportDecisionTable(code: string, version: string, table: string): Promise<Blob>;
   /** Remplace une table de décision d'un brouillon par celle d'un classeur Excel (If-Match obligatoire). */
   importDecisionTable(code: string, version: string, table: string, workbook: Blob, etag: string): Promise<VersionWithEtag>;
+  /** Classeur Excel des jeux de tests de la version (devis de référence), à tout statut. */
+  exportPricingTests(code: string, version: string): Promise<Blob>;
+  /** Remplace les jeux de tests d'un brouillon par les devis de référence d'un classeur (If-Match obligatoire). */
+  importPricingTests(code: string, version: string, workbook: Blob, etag: string): Promise<VersionWithEtag>;
   /** Non-régression de la version contre la version de référence {@code against} du même produit. */
   compareProductVersions(code: string, version: string, against: string): Promise<RegressionReport>;
   createProductVersion(code: string, request: CreateVersionRequest, idempotencyKey: string): Promise<VersionWithEtag>;
@@ -315,6 +319,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     importDecisionTable: async (code, version, table, workbook, etag) =>
       versionOf(
         await send(`${versionPath(code, version)}/pricing/tables/${encodeURIComponent(table)}`, {
+          method: 'PUT',
+          body: workbook,
+          contentType: XLSX_MEDIA_TYPE,
+          headers: { 'If-Match': etag },
+        }),
+      ),
+    exportPricingTests: async (code, version) =>
+      (await send(`${versionPath(code, version)}/pricing/tests/workbook`, { accept: XLSX_MEDIA_TYPE })).blob(),
+    importPricingTests: async (code, version, workbook, etag) =>
+      versionOf(
+        await send(`${versionPath(code, version)}/pricing/tests/workbook`, {
           method: 'PUT',
           body: workbook,
           contentType: XLSX_MEDIA_TYPE,
