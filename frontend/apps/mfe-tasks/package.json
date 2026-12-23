@@ -2,7 +2,7 @@
   "name": "@skyrocket/mfe-tasks",
   "version": "0.1.0",
   "private": true,
-  "description": "Microfrontend de la corbeille de tâches : tâches attribuées, à prendre et terminées (§5.15).",
+  "description": "Microfrontend de la corbeille de tâches : tâches attribuées, à prendre et terminées (§8.2).",
   "type": "module",
   "scripts": {
     "dev": "rsbuild dev",

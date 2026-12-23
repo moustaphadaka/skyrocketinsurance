@@ -3,9 +3,9 @@
 - **Statut** : acceptée
 - **Date** : 2026-12-23
 - **Décideurs** : Direction Technique, Direction Juridique, architecte
-- **Plan directeur** : §4.5 (circuit de visas d'un produit), §3.4 (double validation des délégations), §5.15
-  (module `task`), §7 (séparation des tâches), §8.3 (« pas de moteur BPMN au P0 »), §17.2 n°7 (calendrier des
-  délais), ADR-0024 (journal d'audit), ADR-0028 (délégations)
+- **Plan directeur** : §4.4 (cycle de vie d'une version de produit : circuit de visas), §3.5 (délégations
+  chiffrées), §3.6 (séparation des tâches), §8.2 (module `task`), §8.3 (« pas de moteur BPMN au P0 »), §17.2
+  n°7 (décompte des délais), ADR-0024 (journal d'audit), ADR-0028 (délégations)
 
 ## Contexte
 

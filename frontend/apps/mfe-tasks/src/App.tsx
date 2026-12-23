@@ -23,7 +23,7 @@ function shouldRetry(failureCount: number, error: Error): boolean {
 }
 
 /**
- * Corbeille de tâches (§5.15), exposée au shell sous « ./App » : tâches attribuées et à prendre, terminées,
+ * Corbeille de tâches (module `task`, §8.2), exposée au shell sous « ./App » : tâches attribuées et à prendre, terminées,
  * et toutes les tâches ouvertes pour l'administrateur du locataire. Elle possède son routeur, limité au
  * chemin de montage choisi par le shell (basePath).
  */
