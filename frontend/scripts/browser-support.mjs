@@ -11,6 +11,7 @@ export const dists = {
   shell: join(root, 'apps/shell/dist'),
   productStudio: join(root, 'apps/mfe-product-studio/dist'),
   admin: join(root, 'apps/mfe-admin/dist'),
+  tasks: join(root, 'apps/mfe-tasks/dist'),
 };
 
 /** Arrête le script si un build manque. */
@@ -42,6 +43,11 @@ export function productStudioOrigin() {
 /** Origine du distant mfe_admin (administration). */
 export function adminOrigin() {
   return remoteOrigin('mfe_admin');
+}
+
+/** Origine du distant mfe_tasks (corbeille de tâches). */
+export function tasksOrigin() {
+  return remoteOrigin('mfe_tasks');
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
@@ -76,7 +82,7 @@ export function stop(server) {
 
 /**
  * Session factice d'un concepteur de produits qui administre aussi la plateforme (exécutée dans la page) :
- * le shell ouvre alors l'usine à produits et l'administration.
+ * le shell ouvre alors la corbeille, l'usine à produits et l'administration.
  */
 function fakeSession() {
   const encode = (value) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');

@@ -1,6 +1,6 @@
 /** Modules du back-office montés par le shell, et rôles qui y donnent accès (§7). */
 export interface ShellModule {
-  key: 'productStudio' | 'admin';
+  key: 'tasks' | 'productStudio' | 'admin';
   /** Clé de traduction du libellé. */
   labelKey: string;
   /** Chemin de montage ; le microfrontend gère ses routes en dessous. */
@@ -12,7 +12,26 @@ export interface ShellModule {
   roles: readonly string[];
 }
 
+/** Rôles métier du back-office (§3.1, §3.2) : chacun a une corbeille de tâches. */
+const BUSINESS_ROLES = [
+  'PRODUCT_DESIGNER',
+  'LEGAL_REVIEWER',
+  'TENANT_ADMIN',
+  'UNDERWRITER',
+  'BROKER',
+  'CLAIMS_HANDLER',
+  'RISK_CARRIER',
+  'PLATFORM_ADMIN',
+] as const;
+
 export const MODULES: readonly ShellModule[] = [
+  {
+    key: 'tasks',
+    labelKey: 'shell.modules.tasks',
+    basePath: '/taches',
+    entryPath: '/taches',
+    roles: BUSINESS_ROLES,
+  },
   {
     key: 'productStudio',
     labelKey: 'shell.modules.productStudio',

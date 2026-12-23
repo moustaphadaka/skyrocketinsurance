@@ -3,30 +3,42 @@
 //
 // La mesure est faite dans Chromium sur les builds de production (apps/*/dist) : on additionne la
 // taille gzip de chaque fichier JavaScript réellement chargé, d'abord pour l'accueil du shell, puis pour
-// l'ouverture du catalogue (microfrontend de l'usine à produits), enfin pour celle des référentiels
-// (microfrontend d'administration). Prérequis : `pnpm nx run-many -t build`.
+// l'ouverture du catalogue (microfrontend de l'usine à produits), pour celle des référentiels
+// (microfrontend d'administration), enfin pour celle de la corbeille (microfrontend des tâches).
+// Prérequis : `pnpm nx run-many -t build`.
 //
 //   node scripts/check-bundle-budget.mjs
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium node scripts/check-bundle-budget.mjs
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { adminOrigin, dists, openBrowser, originOf, productStudioOrigin, requireBuilds, serve, stop } from './browser-support.mjs';
+import {
+  adminOrigin,
+  dists,
+  openBrowser,
+  originOf,
+  productStudioOrigin,
+  requireBuilds,
+  serve,
+  stop,
+  tasksOrigin,
+} from './browser-support.mjs';
 
 const KB = 1024;
-const BUDGETS = { shell: 150 * KB, productStudio: 250 * KB, admin: 250 * KB };
+const BUDGETS = { shell: 150 * KB, productStudio: 250 * KB, admin: 250 * KB, tasks: 250 * KB };
 
 requireBuilds();
-const origins = { productStudio: productStudioOrigin(), admin: adminOrigin() };
+const origins = { productStudio: productStudioOrigin(), admin: adminOrigin(), tasks: tasksOrigin() };
 const shellServer = await serve(dists.shell, 0);
 const shellOrigin = originOf(shellServer);
 const remoteServers = [
   await serve(dists.productStudio, Number(new URL(origins.productStudio).port)),
   await serve(dists.admin, Number(new URL(origins.admin).port)),
+  await serve(dists.tasks, Number(new URL(origins.tasks).port)),
 ];
 
 const { browser, page } = await openBrowser();
-const loaded = { shell: new Map(), productStudio: new Map(), admin: new Map() };
+const loaded = { shell: new Map(), productStudio: new Map(), admin: new Map(), tasks: new Map() };
 let phase = 'shell';
 try {
   page.on('response', (response) => {
@@ -55,6 +67,12 @@ try {
   phase = 'admin';
   await page.getByRole('link', { name: 'Administration' }).click();
   await page.getByRole('heading', { name: 'Référentiels' }).waitFor();
+  await page.waitForLoadState('networkidle');
+
+  // Sans API, la corbeille s'affiche avec son erreur de chargement : seul le poids du code compte ici.
+  phase = 'tasks';
+  await page.getByRole('link', { name: /^Tâches/ }).click();
+  await page.getByRole('heading', { name: 'Tâches', level: 1 }).waitFor();
   await page.waitForLoadState('networkidle');
 } finally {
   await browser.close();

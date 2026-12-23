@@ -40,7 +40,7 @@ export function ShellApp({ auth, config, remotes }: { auth: Auth; config: ShellC
       <AuthProvider auth={auth}>
         <LocaleProvider>
           <ThemeProvider theme={DEFAULT_THEME}>
-            <Layout>
+            <Layout apiBaseUrl={config.apiBaseUrl}>
               <Page auth={auth} config={config} remotes={remotes} />
             </Layout>
           </ThemeProvider>
