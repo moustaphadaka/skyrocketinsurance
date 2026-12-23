@@ -201,4 +201,23 @@ describe('atelier : devis de référence et propriétés', () => {
       },
     ]);
   });
+
+  it('retirer une propriété montre les valeurs de celle qui prend sa place', async () => {
+    const definition = structuredClone(DEFINITION);
+    definition.pricing!.properties = [
+      { code: 'A', test: 'T7CV', variable: 'puissanceFiscale', values: [1, 2], target: 'TOTAL', direction: 'NON_DECREASING' },
+      { code: 'B', test: 'T7CV', variable: 'puissanceFiscale', values: [5, 10.5], target: 'TOTAL', direction: 'NON_DECREASING' },
+    ];
+    server.use(...draftApi(() => draft(definition)).handlers);
+    renderStudio('fr', PAGE);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Tarification' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier la tarification' }));
+    const form = await screen.findByRole('form', { name: 'Modèle tarifaire' });
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Retirer la propriété 1' }));
+
+    const remaining = within(form).getByRole('group', { name: 'Propriété 1' });
+    expect(within(remaining).getByRole('textbox', { name: 'Code' })).toHaveValue('B');
+    expect(within(remaining).getByRole('textbox', { name: 'Valeurs (séparées par « ; »)' })).toHaveValue('5 ; 10,5');
+  });
 });

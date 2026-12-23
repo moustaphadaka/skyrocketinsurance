@@ -40,8 +40,12 @@ interface PropertyEditorProps {
  */
 function PropertyEditor({ property, index, definition, tests, variables, locale, errors, dispatch }: PropertyEditorProps) {
   const { t } = useTranslation();
-  const [text, setText] = useState(() => valuesText(property.values, locale));
-  const [invalid, setInvalid] = useState(false);
+  // Texte saisi, avec la liste de valeurs du modèle qu'il accompagne : dès que la liste change ailleurs
+  // (rechargement, retrait d'une propriété qui décale les suivantes), le texte est relu dans le modèle.
+  const [draft, setDraft] = useState<{ text: string; values: readonly number[] } | null>(null);
+  const current = draft?.values === property.values ? draft : null;
+  const text = current ? current.text : valuesText(property.values, locale);
+  const invalid = current !== null && propertyValues(current.text) === undefined;
   const at = (path: string) => errors.get(`/pricing/properties/${index}/${path}`);
   const update = (changes: Partial<PricingProperty>) => dispatch({ type: 'updateProperty', index, changes });
   const general = errors.get(`/pricing/properties/${index}`);
@@ -58,9 +62,8 @@ function PropertyEditor({ property, index, definition, tests, variables, locale,
   ];
 
   function changeValues(entry: string) {
-    setText(entry);
     const values = propertyValues(entry);
-    setInvalid(values === undefined);
+    setDraft({ text: entry, values: values ?? property.values });
     if (values !== undefined) {
       update({ values });
     }
