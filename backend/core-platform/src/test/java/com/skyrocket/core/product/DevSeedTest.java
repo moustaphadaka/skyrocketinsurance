@@ -1,5 +1,6 @@
 package com.skyrocket.core.product;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -89,5 +90,43 @@ class DevSeedTest {
                     .andExpect(jsonPath("$.definition.plans[*].code").value(contains(product.getValue().toArray(String[]::new))))
                     .andExpect(jsonPath("$.approvals.legal").doesNotExist());
         }
+    }
+
+    @Test
+    void le_profil_dev_amorce_l_organisation_de_skyrocket_guinee() throws Exception {
+        try (Connection owner = connectDev();
+                ResultSet entities = owner.createStatement().executeQuery(
+                        "select string_agg(code || ':' || role, ',' order by code) from org.legal_entity where tenant_id = '"
+                                + DEV_TENANT + "'")) {
+            entities.next();
+            assertThat(entities.getString(1)).isEqualTo("PORTEUR-GN:CARRIER,SKYROCKET-GN:DISTRIBUTOR");
+        }
+        try (Connection owner = connectDev();
+                ResultSet organizations = owner.createStatement().executeQuery(
+                        "select count(*) from org.organization where tenant_id = '" + DEV_TENANT + "'")) {
+            organizations.next();
+            assertThat(organizations.getInt(1)).isEqualTo(8);
+        }
+        try (Connection owner = connectDev();
+                ResultSet agent = owner.createStatement().executeQuery("""
+                        select o.code from org.user_account u join org.organization o on o.id = u.organization_id
+                        where u.username = 'agent'
+                        """)) {
+            agent.next();
+            assertThat(agent.getString(1)).isEqualTo("AG-KALOUM");
+        }
+        try (Connection owner = connectDev();
+                ResultSet delegations = owner.createStatement().executeQuery(
+                        "select count(*) from org.delegation where status = 'APPROVED'")) {
+            delegations.next();
+            assertThat(delegations.getInt(1)).isEqualTo(4);
+        }
+    }
+
+    private static Connection connectDev() throws SQLException {
+        var postgres = IntegrationTest.POSTGRES;
+        return java.sql.DriverManager.getConnection(
+                "jdbc:postgresql://%s:%d/%s".formatted(postgres.getHost(), postgres.getMappedPort(5432), DATABASE),
+                postgres.getUsername(), postgres.getPassword());
     }
 }
