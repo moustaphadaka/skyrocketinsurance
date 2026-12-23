@@ -43,6 +43,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0027](0027-duree-fractionnement-echeancier.md) | Remises bornées, court terme, fractionnement et échéancier dans le modèle tarifaire | Acceptée |
 | [ADR-0028](0028-organisation-identites-delegations.md) | Organisation, identités (Keycloak) et délégations de souscription à double validation | Acceptée |
 | [ADR-0029](0029-devis-de-reference-et-proprietes.md) | Devis de référence en Excel et tests de propriétés | Acceptée |
+| [ADR-0030](0030-clients-recherche-doublons-kyc.md) | Clients : recherche tolérante, doublons reconnus, consentements en ajout seul et KYC calculé | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.

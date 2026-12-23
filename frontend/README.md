@@ -9,6 +9,7 @@ pnpm piloté par Nx.
 | `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; catalogue publié (`/produits/catalogue`) et atelier (`/produits/atelier`) : création de produit, éditeurs de la définition et du modèle tarifaire (variables, tables de décision, étapes dont le tarif minimum RC du pack, l'ajustement en pourcentage et le court terme, durée et options de fractionnement, jeux de tests avec prime TTC facultative, tests de propriétés), bilan des tests et des propriétés, export et import Excel des jeux de tests (devis de référence), simulateur avec trace (coefficients compris), quittance du pack juridictionnel (coût de police, taxes, arrondi, total TTC) et échéancier, pack en vigueur dans l'onglet Tarification, export et import Excel de chaque table de décision, onglet Comparaison (non-régression entre deux versions, cas par cas), contrôles, circuit de visas en HAL-FORMS, historique |
 | `apps/mfe-admin` | Administration (port 3002, rôles `TENANT_ADMIN` et `PLATFORM_ADMIN`) : expose `./App` ; référentiels communs (`/administration/referentiels`) : listes, éléments d'une juridiction avec recherche et navigation dans la hiérarchie, statut « à valider », export Excel et, pour `PLATFORM_ADMIN` seulement, import d'un classeur qui remplace la liste |
 | `apps/mfe-tasks` | Corbeille de tâches (port 3003, tous les rôles métier) : expose `./App` ; `/taches` : onglets « À traiter » (tâches attribuées et à prendre dans mes files, par échéance, pastille « En retard »), « Terminées » (issue et commentaire) et, pour `TENANT_ADMIN`, « Toutes » ; actions Prendre, Rendre et Terminer selon les liens de l'API ; lien vers l'objet (version de produit, délégation) ; création d'une tâche libre pour une file ou une personne. Le shell affiche « Tâches (n) », relu toutes les 60 s, à chaque navigation et quand la corbeille signale un changement |
+| `apps/mfe-subscription` | Souscription (port 3004, `UNDERWRITER`, `BROKER`, `TENANT_ADMIN`) : expose `./App` ; `/souscription/clients` : recherche d'un client par nom (même mal orthographié), téléphone ou numéro de pièce, gardée dans l'adresse (`?q=`), avec les raisons de chaque correspondance ; fiche (identité, contacts, pièces, adresse, KYC expliqué, consentements en vigueur à accorder ou retirer sous `If-Match`, historique) ; création avec vérification des doublons (« Ce client existe peut-être déjà », « Ouvrir la fiche », « Créer quand même ») et modification sous `If-Match` ; erreurs 400 sous leur champ |
 | `packages/api-client` | Types générés depuis `contracts/openapi`, client `fetch`, erreurs RFC 9457, exécution des gabarits HAL-FORMS (`If-Match`, `Idempotency-Key`) ; fixtures de test sous `@skyrocket/api-client/testing` |
 | `packages/auth` | Session OIDC (oidc-client-ts, code + PKCE), rôles métier |
 | `packages/design-system` | Variables CSS, thème par locataire, composants (`Button`, `MoneyText`, `StatusBadge`…) |
@@ -46,16 +47,21 @@ pnpm --filter @skyrocket/mfe-tasks dev
 ```
 
 ```bash
+pnpm --filter @skyrocket/mfe-subscription dev
+```
+
+```bash
 pnpm --filter @skyrocket/shell dev
 ```
 
 Puis ouvrir http://localhost:3000. Un microfrontend peut aussi s'ouvrir seul, sur http://localhost:3001,
-http://localhost:3002 ou http://localhost:3003 (sans session : les appels protégés de l'API répondent 401).
+http://localhost:3002, http://localhost:3003 ou http://localhost:3004 (sans session : les appels protégés de l'API répondent 401).
 
 Variables de build (préfixe `PUBLIC_`) : `PUBLIC_API_BASE_URL` (défaut `http://localhost:8080`),
 `PUBLIC_OIDC_AUTHORITY` (défaut `http://localhost:8180/realms/skyrocket`), `PUBLIC_OIDC_CLIENT_ID`,
-`PUBLIC_APP_URL`, `PUBLIC_PRODUCT_STUDIO_URL`, `PUBLIC_ADMIN_URL` et `PUBLIC_TASKS_URL` (adresses des
-distants, défauts `http://localhost:3001`, `http://localhost:3002` et `http://localhost:3003`) et, pour un distant, `PUBLIC_SHELL_URL` (seule origine autorisée par son serveur de développement).
+`PUBLIC_APP_URL`, `PUBLIC_PRODUCT_STUDIO_URL`, `PUBLIC_ADMIN_URL`, `PUBLIC_TASKS_URL` et `PUBLIC_SUBSCRIPTION_URL`
+(adresses des distants, défauts `http://localhost:3001`, `http://localhost:3002`, `http://localhost:3003` et
+`http://localhost:3004`) et, pour un distant, `PUBLIC_SHELL_URL` (seule origine autorisée par son serveur de développement).
 
 ## Vérifier
 
@@ -80,7 +86,7 @@ pnpm budget
 ```
 
 Budgets de poids : JavaScript chargé à l'ouverture du shell ≤ 150 Ko gzip, à l'ouverture de chaque microfrontend
-(usine à produits, administration, puis corbeille de tâches) ≤ 250 Ko.
+(usine à produits, administration, corbeille de tâches, puis souscription) ≤ 250 Ko.
 
 ```bash
 pnpm check:recovery
@@ -135,3 +141,16 @@ agent.matoto », dont le lien ouvre ses délégations, l'approuve, puis vérifie
 (la convention la borne à 15 %) et qu'une émission de 350 000 000 est autorisée (limite 400 000 000, délégation
 de l'utilisateur) ; la tâche n'est alors plus à traiter. Le script sert lui-même le shell, l'administration et
 la corbeille, sauf si `E2E_SHELL_URL` désigne un shell déjà servi.
+
+```bash
+pnpm e2e:subscription
+```
+
+Clients sur la même pile, remise à zéro, avec le vrai Keycloak : `agent` (souscripteur) ouvre Souscription,
+crée Mamadou DIALLO (+224 622 12 34 56, né le 12 mars 1985, carte d'identité guinéenne valide, traitement des
+données et communications commerciales accordés) dont la fiche montre KYC « Identifié », puis le retrouve en
+cherchant « Mamadou Dialo » (nom approché) et « 622 12 34 56 » (téléphone) ; `courtier` saisit le même client,
+reçoit l'alerte « Ce client existe peut-être déjà » qui cite la fiche existante, l'ouvre et y retire le
+consentement aux communications commerciales : l'historique montre l'accord de `agent` puis le retrait. Le
+script sert lui-même le shell et la souscription (port 3004), sauf si `E2E_SHELL_URL` désigne un shell déjà
+servi.

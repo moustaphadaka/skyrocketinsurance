@@ -1,0 +1,185 @@
+// Parcours des clients (§5.1) sur la pile locale réelle, dans Chromium et avec le vrai Keycloak : un agent
+// (souscripteur) crée Mamadou DIALLO avec une pièce d'identité valide et le retrouve par un nom mal orthographié
+// puis par son téléphone ; un courtier qui saisit le même client reçoit l'alerte de doublon, ouvre la fiche
+// existante et y retire le consentement à la prospection, que l'historique garde après l'accord initial.
+//
+// Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
+// (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
+// (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000) et la souscription (port 3004),
+// sauf si E2E_SHELL_URL désigne un shell déjà servi.
+//
+//   pnpm e2e:subscription
+//   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:subscription
+//
+// Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
+import { chromium } from 'playwright';
+import { dists, requireBuilds, serve, stop, subscriptionOrigin } from './browser-support.mjs';
+
+const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
+const TIMEOUT = Number(process.env.E2E_TIMEOUT ?? 20000);
+const CLIENT = 'Mamadou DIALLO';
+const MARKETING = 'Communications commerciales';
+
+const servers = [];
+let shellUrl = process.env.E2E_SHELL_URL;
+if (!shellUrl) {
+  requireBuilds();
+  servers.push(await serve(dists.shell, 3000));
+  servers.push(await serve(dists.subscription, Number(new URL(subscriptionOrigin()).port)));
+  shellUrl = 'http://localhost:3000';
+}
+
+const browser = await chromium.launch(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {});
+const errors = [];
+let failed = false;
+
+/** Exécute une étape et affiche son résultat ; après un échec, les étapes suivantes sont sautées. */
+async function step(label, action) {
+  if (failed) {
+    console.log(`- ${label} (non exécutée)`);
+    return;
+  }
+  try {
+    await action();
+    console.log(`✔ ${label}`);
+  } catch (error) {
+    failed = true;
+    console.log(`✘ ${label}`);
+    console.log(`    ${String(error?.message ?? error).split('\n')[0]}`);
+  }
+}
+
+/** Nouvelle session (contexte vierge) : connexion par la page de Keycloak, retour sur `path`. */
+async function signIn(username, path) {
+  const context = await browser.newContext({ locale: 'fr-FR' });
+  context.setDefaultTimeout(TIMEOUT);
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(`${username} : ${error.message}`));
+  await page.goto(`${shellUrl}${path}`);
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+  await page.locator('#username').fill(username);
+  await page.locator('#password').fill(PASSWORD);
+  await page.locator('#kc-login').click();
+  await page.getByRole('button', { name: 'Se déconnecter' }).waitFor();
+  await page.waitForURL((url) => url.pathname === path);
+  return { context, page };
+}
+
+async function expectText(locator, expected, what) {
+  const text = ((await locator.textContent()) ?? '').replace(/\s/g, ' ');
+  for (const fragment of expected) {
+    if (!text.includes(fragment)) {
+      throw new Error(`${what} : « ${fragment} » absent de « ${text.trim().slice(0, 200)} »`);
+    }
+  }
+}
+
+/** Saisit l'identité et le téléphone principal de Mamadou Diallo, avec le consentement au traitement des données. */
+async function fillDiallo(page) {
+  await page.getByRole('heading', { level: 1, name: 'Nouveau client' }).waitFor();
+  await page.getByLabel('Prénom', { exact: true }).fill('Mamadou');
+  await page.getByLabel('Nom', { exact: true }).fill('Diallo');
+  await page.getByLabel('Téléphone 1', { exact: true }).fill('622 12 34 56');
+  await page.getByLabel('Traitement des données personnelles (obligatoire)').check();
+}
+
+/** Cherche un texte depuis la recherche des clients et rend la ligne du client attendu. */
+async function search(page, text) {
+  await page.getByLabel('Rechercher un client (nom, téléphone, pièce)').fill(text);
+  await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+  const row = page.getByRole('table', { name: 'Clients trouvés' }).getByRole('row').filter({ hasText: CLIENT });
+  await row.waitFor();
+  return row;
+}
+
+const sessions = [];
+let page;
+try {
+  await step('agent ouvre Souscription depuis le shell et arrive sur la recherche des clients', async () => {
+    const session = await signIn('agent', '/');
+    sessions.push(session);
+    page = session.page;
+    await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Souscription' }).click();
+    await page.waitForURL((url) => url.pathname === '/souscription/clients');
+    await page.getByRole('heading', { level: 1, name: 'Clients' }).waitFor();
+  });
+
+  await step(`agent crée ${CLIENT} avec une CNI guinéenne valide : la fiche montre KYC « Identifié »`, async () => {
+    await page.getByRole('link', { name: 'Nouveau client' }).click();
+    await fillDiallo(page);
+    await page.getByLabel('Date de naissance (facultative)').fill('1985-03-12');
+    await page.getByLabel('Sexe (facultatif)').selectOption('M');
+    await page.getByLabel('Joignable par WhatsApp (téléphone 1)').check();
+    await page.getByRole('button', { name: 'Ajouter une pièce' }).click();
+    await page.getByLabel('Numéro (pièce 1)').fill('GN-1985-0312');
+    await page.getByLabel('Valable jusqu’au (pièce 1)').fill('2030-03-12');
+    await page.getByLabel('Division administrative').fill('GN-C-KAL');
+    await page.getByLabel('Adresse (quartier, repère)').fill('Quartier Almamya');
+    await page.getByLabel(MARKETING).check();
+    await page.getByRole('button', { name: 'Créer le client' }).click();
+    await page.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await expectText(page.getByRole('region', { name: 'Connaissance du client' }), ['Identifié'], 'KYC');
+    await expectText(page.getByRole('region', { name: 'Contacts' }), ['+224 622 12 34 56', 'WhatsApp'], 'contacts');
+    await expectText(page.getByRole('region', { name: 'Pièces d’identité' }), ['Carte d’identité', 'GN19850312'], 'pièces');
+  });
+
+  await step('agent cherche « Mamadou Dialo » : le client sort par nom approché', async () => {
+    await page.getByRole('link', { name: 'Retour à la recherche' }).click();
+    const row = await search(page, 'Mamadou Dialo');
+    await expectText(row, ['+224 622 12 34 56', '12 mars 1985', 'Identifié', 'nom approché'], 'résultat');
+  });
+
+  await step('agent cherche « 622 12 34 56 » : le client sort par son téléphone', async () => {
+    const row = await search(page, '622 12 34 56');
+    await expectText(row, ['téléphone'], 'résultat');
+  });
+
+  await step('courtier saisit le même client : l’alerte de doublon cite la fiche existante', async () => {
+    const session = await signIn('courtier', '/souscription/clients/nouveau');
+    sessions.push(session);
+    page = session.page;
+    await fillDiallo(page);
+    await page.getByRole('button', { name: 'Créer le client' }).click();
+    const alert = page.getByRole('alert').filter({ hasText: 'Ce client existe peut-être déjà' });
+    await alert.waitFor();
+    await expectText(alert, [CLIENT, '+224 622 12 34 56', 'téléphone'], 'alerte de doublon');
+  });
+
+  await step('courtier ouvre la fiche existante depuis l’alerte', async () => {
+    await page.getByRole('link', { name: `Ouvrir la fiche de ${CLIENT}` }).click();
+    await page.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await page.waitForURL((url) => /^\/souscription\/clients\/[0-9a-f-]{36}$/.test(url.pathname));
+  });
+
+  await step('courtier retire le consentement à la prospection : l’historique montre l’accord puis le retrait', async () => {
+    const current = page.getByRole('table', { name: 'Consentements en vigueur' }).getByRole('row').filter({ hasText: MARKETING });
+    await expectText(current, ['Accordé'], 'consentement en vigueur');
+    await current.getByRole('button', { name: 'Retirer' }).click();
+    await page.getByRole('status').filter({ hasText: 'Consentement enregistré.' }).waitFor();
+    await expectText(current, ['Refusé'], 'consentement en vigueur');
+    const history = page.getByRole('table', { name: 'Historique des consentements' }).getByRole('row').filter({ hasText: MARKETING });
+    if ((await history.count()) !== 2) {
+      throw new Error(`historique : ${await history.count()} ligne(s) « ${MARKETING} » au lieu de 2`);
+    }
+    await expectText(history.nth(0), ['Accordé', 'agent'], 'historique, accord');
+    await expectText(history.nth(1), ['Refusé', 'courtier'], 'historique, retrait');
+  });
+} finally {
+  for (const session of sessions) {
+    await session.context.close();
+  }
+  await browser.close();
+  for (const server of servers) {
+    await stop(server);
+  }
+}
+
+if (!failed) {
+  const clean = errors.length === 0;
+  failed = !clean;
+  console.log(`${clean ? '✔' : '✘'} aucune erreur JavaScript non capturée`);
+  for (const error of errors) {
+    console.log(`    ${error}`);
+  }
+}
+process.exit(failed ? 1 : 0);
