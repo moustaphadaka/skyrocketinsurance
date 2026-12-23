@@ -2,24 +2,26 @@
 // avec le vrai Keycloak : l'administrateur du locataire (adm) crée une agence et un souscripteur, propose sa
 // délégation sans pouvoir l'approuver ; un second administrateur (adm2) l'approuve puis vérifie ce que
 // l'API répond à « puis-je ? » : la convention borne la remise, la délégation de l'utilisateur borne la
-// valeur assurée.
+// valeur assurée. La proposition crée une tâche « Approuver la délégation » : adm ne la voit pas, adm2 la
+// trouve dans sa corbeille et son lien ouvre la délégation ; l'approbation la termine.
 //
 // Prérequis : pile remise à zéro (l'agence et l'utilisateur sont créés une seule fois), PostgreSQL et
 // Keycloak (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
-// (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000) et l'administration (port
-// 3002), sauf si E2E_SHELL_URL désigne un shell déjà servi.
+// (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000), l'administration (port
+// 3002) et la corbeille (port 3003), sauf si E2E_SHELL_URL désigne un shell déjà servi.
 //
 //   pnpm e2e:organization
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:organization
 //
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
 import { chromium } from 'playwright';
-import { adminOrigin, dists, requireBuilds, serve, stop } from './browser-support.mjs';
+import { absent, adminOrigin, dists, openInbox, requireBuilds, serve, stop, tasksOrigin } from './browser-support.mjs';
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
 const TIMEOUT = Number(process.env.E2E_TIMEOUT ?? 20000);
 const AGENT = 'agent.matoto';
 const PRODUCT = 'Auto Particulier Guinée';
+const APPROVAL = `Approuver la délégation de ${AGENT}`;
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -27,6 +29,7 @@ if (!shellUrl) {
   requireBuilds();
   servers.push(await serve(dists.shell, 3000));
   servers.push(await serve(dists.admin, Number(new URL(adminOrigin()).port)));
+  servers.push(await serve(dists.tasks, Number(new URL(tasksOrigin()).port)));
   shellUrl = 'http://localhost:3000';
 }
 
@@ -182,10 +185,22 @@ try {
     }
   });
 
-  await step('adm2 approuve la délégation, qui entre en vigueur', async () => {
-    const session = await signIn('adm2', '/administration/delegations');
+  await step(`adm ne voit pas « ${APPROVAL} » dans sa corbeille : il l’a proposée`, async () => {
+    await absent(await openInbox(page), APPROVAL);
+  });
+
+  await step(`adm2 trouve « ${APPROVAL} » dans sa corbeille ; le lien ouvre ses délégations`, async () => {
+    const session = await signIn('adm2', '/taches');
     sessions.push(session);
     page = session.page;
+    const row = (await openInbox(page)).getByRole('row').filter({ hasText: APPROVAL });
+    await row.waitFor();
+    await row.getByRole('link', { name: APPROVAL }).click();
+    await page.waitForURL((url) => url.pathname === '/administration/delegations' && url.searchParams.get('holder') === AGENT);
+    await page.getByRole('table', { name: 'Historique' }).waitFor();
+  });
+
+  await step('adm2 approuve la délégation, qui entre en vigueur', async () => {
     await chooseAgent(page);
     const pending = page.getByRole('table', { name: 'Historique' }).getByRole('row').filter({ hasText: 'En attente' });
     await pending.getByRole('button', { name: /^Approuver la délégation du/ }).click();
@@ -203,6 +218,10 @@ try {
   await step('adm2 vérifie l’émission de 350 000 000 : autorisée, limite 400 000 000 de sa délégation', async () => {
     const decision = await check(page, 'ISSUE', '350000000');
     await expectText(decision, ['Autorisé', '400 000 000', 'Délégation de l’utilisateur'], 'décision');
+  });
+
+  await step(`l’approbation a terminé la tâche : « ${APPROVAL} » n’est plus à traiter chez adm2`, async () => {
+    await absent(await openInbox(page), APPROVAL);
   });
 } finally {
   for (const session of sessions) {

@@ -29,7 +29,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | ADR-0013 | Abstraction du fournisseur de modèles et politique de données | Décidée au plan, à rédiger |
 | [ADR-0014](0014-microfrontends.md) | Microfrontends avec Module Federation 2 et design system partagé | Acceptée |
 | ADR-0015 | Messagerie RabbitMQ, CloudEvents et boîte d'envoi transactionnelle | Décidée au plan, à rédiger |
-| ADR-0016 | Moteur de tâches interne plutôt qu'un moteur BPMN au P0 | Décidée au plan, à rédiger |
+| [ADR-0016](0016-moteur-de-taches-interne.md) | Moteur de tâches interne plutôt qu'un moteur BPMN au P0 | Acceptée |
 | ADR-0017 | Génération des documents en PDF/A et dossier de preuve | Décidée au plan, à rédiger |
 | ADR-0018 | Hébergement local et réplication continue dans un cloud international | Décidée au plan, à rédiger |
 | ADR-0019 | Distribution déléguée : convention, visa de l'assureur porteur, bordereaux et reversements | Décidée au plan, à rédiger |

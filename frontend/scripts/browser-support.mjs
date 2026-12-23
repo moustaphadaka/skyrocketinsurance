@@ -104,3 +104,33 @@ export async function openBrowser() {
   await page.route(/localhost:(8080|8180)\//, (route) => route.abort());
   return { browser, page };
 }
+
+// Corbeille de tâches, commune aux parcours de bout en bout (pile réelle).
+
+/**
+ * Ouvre la corbeille par l'entrée « Tâches » du shell, sur l'onglet voulu, et attend la liste complète
+ * (toutes les pages). Rend le panneau de l'onglet.
+ */
+export async function openInbox(page, tab = 'À traiter') {
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /^Tâches/ }).click();
+  await page.getByRole('heading', { level: 1, name: 'Tâches' }).waitFor();
+  await page.getByRole('tab', { name: tab }).click();
+  await page.getByRole('tab', { name: tab, selected: true }).waitFor();
+  const panel = page.getByRole('tabpanel');
+  await panel.getByRole('status').filter({ hasText: 'Chargement…' }).waitFor({ state: 'hidden' });
+  await panel.getByRole('table').or(panel.getByText(/^Aucune tâche/)).waitFor();
+  const more = panel.getByRole('button', { name: 'Afficher plus' });
+  for (let attempt = 0; attempt < 20 && (await more.isVisible()); attempt += 1) {
+    await more.click();
+    await page.waitForTimeout(300);
+  }
+  return panel;
+}
+
+/** Échoue si une ligne de la corbeille contient ce texte. */
+export async function absent(panel, text) {
+  const count = await panel.getByRole('row').filter({ hasText: text }).count();
+  if (count > 0) {
+    throw new Error(`${count} ligne(s) « ${text} » encore présente(s)`);
+  }
+}

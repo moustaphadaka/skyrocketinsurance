@@ -3,13 +3,16 @@
 // étape de calcul, tarif minimum RC du pack juridictionnel, deux jeux de tests dont un attend la prime
 // TTC) qui passent les neuf contrôles, vérifie le bilan des tests, le simulateur et la quittance du
 // pack, exporte la table RC en Excel et la réimporte telle quelle, et soumet la version ; la direction
-// juridique (dj) vise ; l'assureur porteur (porteur) vise ; l'administration (adm) publie. Le catalogue
-// doit alors afficher le produit, et l'historique de la version lister chaque étape. Enfin dt crée la
-// version suivante, dont la comparaison avec la version publiée ne montre aucun écart.
+// juridique (dj) trouve la revue dans sa corbeille de tâches, l'ouvre et vise ; l'assureur porteur
+// (porteur) vise ; l'administration (adm) publie. dt ne voit jamais la revue de sa propre version ;
+// après la publication, plus aucune tâche de la version n'est ouverte. Le catalogue doit alors afficher
+// le produit, et l'historique de la version lister chaque étape. Enfin dt crée la version suivante,
+// dont la comparaison avec la version publiée ne montre aucun écart.
 //
 // Prérequis : PostgreSQL et Keycloak (infra/docker-compose), backend en profil dev sur le port 8080,
-// builds de production (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000) et
-// l'usine à produits (port 3001), sauf si E2E_SHELL_URL désigne un shell déjà servi.
+// builds de production (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000),
+// l'usine à produits (port 3001) et la corbeille (port 3003), sauf si E2E_SHELL_URL désigne un shell
+// déjà servi.
 //
 //   pnpm e2e:circuit
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:circuit
@@ -17,7 +20,7 @@
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { dists, productStudioOrigin, requireBuilds, serve, stop } from './browser-support.mjs';
+import { absent, dists, openInbox, productStudioOrigin, requireBuilds, serve, stop, tasksOrigin } from './browser-support.mjs';
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -26,6 +29,7 @@ const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 const code = `E2E-${stamp}`;
 const productName = `Auto E2E ${stamp}`;
 const versionPath = `/produits/atelier/${code}/1.0`;
+const reviewTitle = `Revue juridique de ${code} 1.0`;
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -33,6 +37,7 @@ if (!shellUrl) {
   requireBuilds();
   servers.push(await serve(dists.shell, 3000));
   servers.push(await serve(dists.productStudio, Number(new URL(productStudioOrigin()).port)));
+  servers.push(await serve(dists.tasks, Number(new URL(tasksOrigin()).port)));
   shellUrl = 'http://localhost:3000';
 }
 
@@ -317,12 +322,40 @@ try {
 
   await step('dt soumet la version au juridique', () => act(page, 'Soumettre au juridique', 'Soumise'));
 
-  await step('dj donne le visa juridique', async () => {
-    const session = await signIn('dj', versionPath);
+  await step('dt ne voit pas la revue juridique de sa version dans sa corbeille', async () => {
+    await absent(await openInbox(page), reviewTitle);
+  });
+
+  let legal;
+  await step(`dj trouve « ${reviewTitle} » dans sa corbeille, avec son échéance ; le lien ouvre la version`, async () => {
+    const session = await signIn('dj', '/taches');
     sessions.push(session);
-    await act(session.page, 'Donner le visa juridique', 'Visa juridique donné', (dialog) =>
+    legal = session.page;
+    const row = (await openInbox(legal)).getByRole('row').filter({ hasText: reviewTitle });
+    await row.waitFor();
+    const text = (await row.innerText()).replace(/\s+/g, ' ');
+    if (!text.includes('Juriste') || !text.includes('À prendre') || !/\d{4}/.test(text)) {
+      throw new Error(`ligne inattendue : ${text}`);
+    }
+    await row.getByRole('link', { name: reviewTitle }).click();
+    await legal.waitForURL((url) => url.pathname === versionPath);
+    await legal.getByRole('heading', { level: 1, name: productName }).waitFor();
+  });
+
+  await step('dj donne le visa juridique', () =>
+    act(legal, 'Donner le visa juridique', 'Visa juridique donné', (dialog) =>
       dialog.getByRole('textbox', { name: 'Commentaire' }).fill('Conforme au Code CIMA.'),
-    );
+    ),
+  );
+
+  await step('après son visa, la revue n’est plus « À traiter » chez dj et figure dans « Terminées » (Approuvée)', async () => {
+    await absent(await openInbox(legal), reviewTitle);
+    const row = (await openInbox(legal, 'Terminées')).getByRole('row').filter({ hasText: reviewTitle });
+    await row.waitFor();
+    const text = (await row.innerText()).replace(/\s+/g, ' ');
+    if (!text.includes('Approuvée') || !text.includes('dj')) {
+      throw new Error(`ligne inattendue : ${text}`);
+    }
   });
 
   await step('porteur donne le visa du porteur', async () => {
@@ -382,6 +415,10 @@ try {
     if (position !== expected.length) {
       throw new Error(`étapes lues : ${actions.join(' → ')}`);
     }
+  });
+
+  await step('après la publication, plus aucune tâche de la version n’est ouverte (vue « Toutes » de adm)', async () => {
+    await absent(await openInbox(page, 'Toutes'), `${code} 1.0`);
   });
 
   await step('dt crée la version suivante ; la comparaison avec la version publiée montre 2 cas inchangés', async () => {
