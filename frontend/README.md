@@ -110,3 +110,15 @@ administratif de la Guinée (46 éléments, à valider), descend dans Conakry (5
 et la réimporte telle quelle ; `adm` consulte et exporte la liste sans pouvoir l'importer. Le script sert
 lui-même le shell (port 3000) et l'administration (port 3002), sauf si `E2E_SHELL_URL` désigne un shell déjà
 servi.
+
+```bash
+pnpm e2e:organization
+```
+
+Organisation et délégations sur la même pile, remise à zéro, avec le vrai Keycloak : `adm` arrive sur
+Administration → Organisation (7 organisations pour SkyRocket Guinée), crée l'agence `AG-MATOTO` sous le siège,
+puis l'utilisateur `agent.matoto` (souscripteur, mot de passe temporaire montré une fois) ; il lui propose une
+délégation (Auto Particulier Guinée, 400 000 000, remise 20 %, renvoi 1, émission) sans pouvoir l'approuver ;
+`adm2` l'approuve, puis vérifie qu'une remise de 18 % est refusée (la convention la borne à 15 %) et qu'une
+émission de 350 000 000 est autorisée (limite 400 000 000, délégation de l'utilisateur). Le script sert lui-même
+le shell et l'administration, sauf si `E2E_SHELL_URL` désigne un shell déjà servi.

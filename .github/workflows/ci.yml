@@ -166,6 +166,11 @@ jobs:
         working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
 
+      # Sur la pile fraîche : l'agence et l'utilisateur créés n'existent pas encore.
+      - name: adm crée une agence, un souscripteur et sa délégation ; adm2 l'approuve et la vérifie
+        working-directory: frontend
+        run: pnpm e2e:organization
+
       - name: dt crée et soumet, dj et le porteur visent, adm publie
         working-directory: frontend
         run: pnpm e2e:circuit

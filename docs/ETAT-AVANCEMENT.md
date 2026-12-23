@@ -1,8 +1,8 @@
 # État d'avancement de l'implémentation
 
-- **Date** : 20 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.10, feuille de route du §15.2
-- **Dernier incrément** : 1F, sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas encore
+- **Date** : 23 décembre 2026
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.11, feuille de route du §15.2
+- **Dernier incrément** : 1G, sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas encore
   ouverte)
 
 ## En bref
@@ -10,20 +10,22 @@
 - **Phase 0, partie technique** : terminée à environ 85 %.
   - Il manque le déploiement en recette : aucun environnement n'existe encore.
   - Il manque aussi quelques briques reportées (voir plus bas).
-- **Phase 1, usine à produits** : environ 72 %.
+- **Phase 1, usine à produits** : environ 80 %.
   - Le cœur de l'usine à produits fonctionne de bout en bout : définition, tarification CEL, tables de décision
     avec Excel, jeux de tests, simulation, prime TTC, non-régression, circuit de visas, audit chaîné.
   - Le modèle tarifaire couvre toutes les étapes du §4.3 hors frais Carte Brune : remises bornées, court terme,
     fractionnement, avec un échéancier dont la somme est exactement la prime TTC.
   - Les référentiels communs (découpage administratif, usages, genres et marques de véhicules, pièces, fêtes)
     sont servis par API et tenus par classeur Excel dans un nouveau microfrontend d'administration.
-  - Il reste environ **3 incréments** : organisations et délégations, corbeille de tâches, configuration des
-    trois produits réels.
+  - L'organisation du locataire est en place : entités légales, arbre d'organisations, marque, utilisateurs
+    gérés dans Keycloak, délégations datées à double validation, convention de délégation et vérification
+    « puis-je ? » au plus restrictif.
+  - Il reste environ **2 incréments** : corbeille de tâches, configuration des trois produits réels.
 - **Phases 2 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **20 % du lot 1** du P0 ;
-  - environ **15 % du P0 complet** (lots 1 et 2) ;
-  - environ **9 %** du programme jusqu'à la phase 6.
+  - environ **23 % du lot 1** du P0 ;
+  - environ **18 % du P0 complet** (lots 1 et 2) ;
+  - environ **10 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -42,6 +44,7 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 1D — Excel et non-régression | branche `claude/phase-1d-excel-non-regression` | Export et import Excel d'une table de décision ; comparaison de deux versions cas par cas ; onglet Comparaison ; ADR-0025 | Poussée, à fusionner |
 | 1E — référentiels communs | branche `claude/suite-plan-directeur` | Listes de codes par juridiction (schéma `referential`), contenu initial « à valider » ; API publique de lecture ; export et import Excel réservés à l'administration de la plateforme ; microfrontend `mfe-admin` ; ADR-0026 | Poussée, à fusionner |
 | 1F — remises, court terme et fractionnement | branche `claude/suite-plan-directeur` | Étapes `ADJUSTMENT` et `DURATION` (table de court terme ou prorata), durée en mois, options de fractionnement avec majoration, échéancier de la simulation ; écrans et éditeur de l'atelier ; ADR-0027 | Poussée, à fusionner |
+| 1G — organisation et délégations | branche `claude/suite-plan-directeur` | Entités légales, arbre d'organisations et marque (schéma `org`) ; utilisateurs, rôles et mot de passe temporaire par l'API d'administration de Keycloak ; délégations datées par utilisateur, organisation ou convention, à double validation ; convention de délégation ; « puis-je ? » au plus restrictif ; écrans d'administration ; ADR-0028 | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
@@ -59,7 +62,7 @@ Chaque incrément est vérifié par :
 |---|---|
 | Monorepo, intégration continue, environnements locaux, Keycloak | ✅ Livré |
 | Squelette de bout en bout (shell → microfrontend → API → base) | ✅ Livré |
-| Premières ADR, règles d'API et Spectral | ✅ Livré (16 ADR rédigées sur 27 à ce jour) |
+| Premières ADR, règles d'API et Spectral | ✅ Livré (16 ADR rédigées sur 28 à ce jour) |
 | Amorce du design system | ✅ Livré |
 | Squelette déployé en recette | ❌ Pas d'environnement de recette |
 
@@ -76,14 +79,14 @@ Briques techniques reportées :
 | Livrable | État | Ce qui reste |
 |---|---|---|
 | Méta-modèle produit | ✅ Livré (1A) | — |
-| Moteur de tarification CEL et tables de décision, import et export Excel | ✅ Livré (1B, 1D, 1F) | Frais Carte Brune (phase 5) ; borne des remises par délégation (1G) |
+| Moteur de tarification CEL et tables de décision, import et export Excel | ✅ Livré (1B, 1D, 1F) | Frais Carte Brune (phase 5) ; borne des remises par délégation appliquée au devis (phase 2) |
 | Tests et simulations | ✅ Livré (1B, 1C, 1D) | Simulation d'impact sur un portefeuille (attend les contrats de la phase 2) ; tests de propriétés ; commentaire de la DT au-delà d'un seuil d'écart |
 | Circuit DT → DJ → assureur porteur → Administration | ✅ Livré (1A) | — |
 | Product Studio | ✅ Livré (1A à 1D, 1F) | — |
 | Audit chaîné | ✅ Livré (1A) | Points de contrôle signés |
 | Découverte des APIs (`api-catalog`, `llms.txt`, OpenAPI) | ✅ Livré (phase 0) | — |
 | Pack Guinée v0 | 🟡 Structure livrée (1C) | Valeurs réelles (taxes, coût de police, tarif minimum RC) à collecter et à faire valider par la DJ |
-| Locataires, marques, organisations, utilisateurs, rôles, délégations, convention de délégation | 🟡 Partiel | Locataires (sécurité au niveau des lignes) et rôles Keycloak seulement. Manquent : marques, organisations, gestion des utilisateurs, délégations et convention |
+| Locataires, marques, organisations, utilisateurs, rôles, délégations, convention de délégation | ✅ Livré (1G) | Notifications des propositions (1H) ; délégations de sinistres par garantie, comptes d'encaissement, reversements et bordereaux de la convention (phase 3) ; thème de la marque appliqué au shell |
 | Référentiels | ✅ Livré (1E) | Contenu officiel à faire valider par la DJ ; modèles de véhicules et zones de tarification à saisir ; référentiels du Sénégal et de la Côte d'Ivoire (phase 5) ; lien des variables de produit aux référentiels (phase 2) |
 | Corbeille de tâches | ❌ Non commencé | Moteur de tâches interne (ADR-0016 à rédiger) |
 
@@ -97,11 +100,8 @@ Critères de sortie de la phase 1 :
 
 **Reste pour clore la phase 1, en incréments de la taille des précédents :**
 
-1. **1G — Organisation**
-   - marques, organisations, utilisateurs, rôles et délégations ;
-   - convention de délégation avec l'assureur porteur.
-2. **1H — Corbeille de tâches** : moteur de tâches interne, files par rôle, échéances.
-3. **1I — Produits réels**
+1. **1H — Corbeille de tâches** : moteur de tâches interne, files par rôle, échéances.
+2. **1I — Produits réels**
    - les trois produits configurés selon leurs notes techniques ;
    - jeux de tests issus des devis de référence ;
    - publication en recette.
@@ -173,16 +173,16 @@ Elle se termine par la **mise en production du lot 1**.
 | Phase | Durée au plan (§15.3) | Avancement estimé | Équivalent livré |
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
-| 1 — Socle et usine à produits | 10 semaines | ≈ 72 % | 7,2 semaines |
+| 1 — Socle et usine à produits | 10 semaines | ≈ 80 % | 8,0 semaines |
 | 2 — Souscription | 14 semaines | 0 % | 0 |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 21 %** | **10,6 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 23 %** | **11,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 16 %** | **10,6 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 18 %** | **11,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 10 %** | **10,6 semaines** |
+| **Programme** | **109 semaines** | **≈ 10 %** | **11,4 semaines** |
 
 **Méthode et limites**
 
@@ -191,7 +191,7 @@ Elle se termine par la **mise en production du lot 1**.
 - L'avancement d'une phase compte ses livrables techniques : livré pour 1, partiel pour ½.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
-- En incréments de la taille de 1A à 1F, il reste environ 3 incréments pour la phase 1, puis 25 à 30 pour les
+- En incréments de la taille de 1A à 1G, il reste environ 2 incréments pour la phase 1, puis 25 à 30 pour les
   phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
