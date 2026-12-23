@@ -12,6 +12,7 @@ export const dists = {
   productStudio: join(root, 'apps/mfe-product-studio/dist'),
   admin: join(root, 'apps/mfe-admin/dist'),
   tasks: join(root, 'apps/mfe-tasks/dist'),
+  subscription: join(root, 'apps/mfe-subscription/dist'),
 };
 
 /** Arrête le script si un build manque. */
@@ -50,6 +51,11 @@ export function tasksOrigin() {
   return remoteOrigin('mfe_tasks');
 }
 
+/** Origine du distant mfe_subscription (souscription). */
+export function subscriptionOrigin() {
+  return remoteOrigin('mfe_subscription');
+}
+
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 
 /** Serveur statique minimal : fichiers du build, repli sur index.html (routes de l'application). */
@@ -81,14 +87,14 @@ export function stop(server) {
 }
 
 /**
- * Session factice d'un concepteur de produits qui administre aussi la plateforme (exécutée dans la page) :
- * le shell ouvre alors la corbeille, l'usine à produits et l'administration.
+ * Session factice d'un concepteur de produits, souscripteur, qui administre aussi la plateforme (exécutée dans
+ * la page) : le shell ouvre alors la corbeille, la souscription, l'usine à produits et l'administration.
  */
 function fakeSession() {
   const encode = (value) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
   const now = Math.floor(Date.now() / 1000);
   const user = {
-    access_token: `${encode({ alg: 'none' })}.${encode({ realm_access: { roles: ['PRODUCT_DESIGNER', 'PLATFORM_ADMIN'] } })}.x`,
+    access_token: `${encode({ alg: 'none' })}.${encode({ realm_access: { roles: ['PRODUCT_DESIGNER', 'PLATFORM_ADMIN', 'UNDERWRITER'] } })}.x`,
     token_type: 'Bearer',
     profile: { sub: 'verification', preferred_username: 'verification' },
     expires_at: now + 3600,

@@ -1,6 +1,6 @@
 /** Modules du back-office montés par le shell, et rôles qui y donnent accès (§7). */
 export interface ShellModule {
-  key: 'tasks' | 'productStudio' | 'admin';
+  key: 'tasks' | 'subscription' | 'productStudio' | 'admin';
   /** Clé de traduction du libellé. */
   labelKey: string;
   /** Chemin de montage ; le microfrontend gère ses routes en dessous. */
@@ -31,6 +31,13 @@ export const MODULES: readonly ShellModule[] = [
     basePath: '/taches',
     entryPath: '/taches',
     roles: BUSINESS_ROLES,
+  },
+  {
+    key: 'subscription',
+    labelKey: 'shell.modules.subscription',
+    basePath: '/souscription',
+    entryPath: '/souscription/clients',
+    roles: ['UNDERWRITER', 'BROKER', 'TENANT_ADMIN'],
   },
   {
     key: 'productStudio',

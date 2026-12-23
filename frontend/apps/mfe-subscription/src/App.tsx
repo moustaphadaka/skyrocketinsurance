@@ -1,0 +1,55 @@
+import { ApiProblemError, createApiClient } from '@skyrocket/api-client';
+import { I18nProvider, useTranslation } from '@skyrocket/i18n/react';
+import type { MicrofrontendProps } from '@skyrocket/mfe-runtime';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import './subscription.css';
+import { ApiContext } from './api';
+import { PartyPage } from './clients/PartyPage';
+import { SearchPage } from './clients/SearchPage';
+import { createSubscriptionI18n } from './i18n';
+
+function NotFound() {
+  const { t } = useTranslation();
+  return <p>{t('subscription.notFound')}</p>;
+}
+
+/** Une erreur est retentée seulement si l'API la déclare transitoire (retryable), deux fois au plus. */
+function shouldRetry(failureCount: number, error: Error): boolean {
+  const retryable = error instanceof ApiProblemError ? error.problem.retryable : true;
+  return retryable && failureCount < 2;
+}
+
+/**
+ * Souscription (§5.1), exposée au shell sous « ./App » : recherche, fiche et création des clients, avec leur
+ * niveau de KYC et leurs consentements. Elle possède son routeur, limité au chemin de montage choisi par le
+ * shell (basePath).
+ */
+export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, basePath }: MicrofrontendProps) {
+  const [queryClient] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: shouldRetry, staleTime: 15_000 } } }),
+  );
+  const api = useMemo(
+    () => createApiClient({ baseUrl: apiBaseUrl, getAccessToken, locale }),
+    [apiBaseUrl, getAccessToken, locale],
+  );
+  const i18n = useMemo(() => createSubscriptionI18n(locale), [locale]);
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider i18n={i18n}>
+        <ApiContext value={api}>
+          <BrowserRouter basename={basePath}>
+            <Routes>
+              <Route index element={<Navigate to="/clients" replace />} />
+              <Route path="clients" element={<SearchPage />} />
+              <Route path="clients/:id" element={<PartyPage />} />
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </BrowserRouter>
+        </ApiContext>
+      </I18nProvider>
+    </QueryClientProvider>
+  );
+}

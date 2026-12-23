@@ -21,6 +21,7 @@ export function remotesFrom(load: LoadRemote): Remotes {
     productStudio: module('mfe_product_studio/App'),
     admin: module('mfe_admin/App'),
     tasks: module('mfe_tasks/App'),
+    subscription: module('mfe_subscription/App'),
   };
 }
 

@@ -4,7 +4,8 @@
 // La mesure est faite dans Chromium sur les builds de production (apps/*/dist) : on additionne la
 // taille gzip de chaque fichier JavaScript réellement chargé, d'abord pour l'accueil du shell, puis pour
 // l'ouverture du catalogue (microfrontend de l'usine à produits), pour celle des référentiels
-// (microfrontend d'administration), enfin pour celle de la corbeille (microfrontend des tâches).
+// (microfrontend d'administration), pour celle de la corbeille (microfrontend des tâches), enfin pour celle de
+// la recherche des clients (microfrontend de la souscription).
 // Prérequis : `pnpm nx run-many -t build`.
 //
 //   node scripts/check-bundle-budget.mjs
@@ -21,24 +22,31 @@ import {
   requireBuilds,
   serve,
   stop,
+  subscriptionOrigin,
   tasksOrigin,
 } from './browser-support.mjs';
 
 const KB = 1024;
-const BUDGETS = { shell: 150 * KB, productStudio: 250 * KB, admin: 250 * KB, tasks: 250 * KB };
+const BUDGETS = { shell: 150 * KB, productStudio: 250 * KB, admin: 250 * KB, tasks: 250 * KB, subscription: 250 * KB };
 
 requireBuilds();
-const origins = { productStudio: productStudioOrigin(), admin: adminOrigin(), tasks: tasksOrigin() };
+const origins = {
+  productStudio: productStudioOrigin(),
+  admin: adminOrigin(),
+  tasks: tasksOrigin(),
+  subscription: subscriptionOrigin(),
+};
 const shellServer = await serve(dists.shell, 0);
 const shellOrigin = originOf(shellServer);
 const remoteServers = [
   await serve(dists.productStudio, Number(new URL(origins.productStudio).port)),
   await serve(dists.admin, Number(new URL(origins.admin).port)),
   await serve(dists.tasks, Number(new URL(origins.tasks).port)),
+  await serve(dists.subscription, Number(new URL(origins.subscription).port)),
 ];
 
 const { browser, page } = await openBrowser();
-const loaded = { shell: new Map(), productStudio: new Map(), admin: new Map(), tasks: new Map() };
+const loaded = { shell: new Map(), productStudio: new Map(), admin: new Map(), tasks: new Map(), subscription: new Map() };
 let phase = 'shell';
 try {
   page.on('response', (response) => {
@@ -73,6 +81,12 @@ try {
   phase = 'tasks';
   await page.getByRole('link', { name: /^Tâches/ }).click();
   await page.getByRole('heading', { name: 'Tâches', level: 1 }).waitFor();
+  await page.waitForLoadState('networkidle');
+
+  // La recherche des clients ne charge rien avant la première recherche.
+  phase = 'subscription';
+  await page.getByRole('link', { name: 'Souscription' }).click();
+  await page.getByRole('heading', { name: 'Clients', level: 1 }).waitFor();
   await page.waitForLoadState('networkidle');
 } finally {
   await browser.close();

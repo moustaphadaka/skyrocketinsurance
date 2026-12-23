@@ -51,10 +51,16 @@ function FakeTasks(props: MicrofrontendProps) {
   return <p>tâches base={props.basePath}</p>;
 }
 
+/** Souscription factice. */
+function FakeSubscription(props: MicrofrontendProps) {
+  return <p>souscription base={props.basePath}</p>;
+}
+
 const workingRemotes: Remotes = {
   productStudio: async () => ({ default: FakeStudio }),
   admin: async () => ({ default: FakeAdmin }),
   tasks: async () => ({ default: FakeTasks }),
+  subscription: async () => ({ default: FakeSubscription }),
 };
 
 const SUMMARY = `${config.apiBaseUrl}/api/v1/tasks/summary`;
@@ -141,6 +147,7 @@ describe('microfrontends', () => {
       },
       admin: async () => ({ default: FakeAdmin }),
       tasks: async () => ({ default: FakeTasks }),
+      subscription: async () => ({ default: FakeSubscription }),
     };
     await renderShell({ roles: ['PRODUCT_DESIGNER'], path: '/produits/catalogue', remotes });
 
@@ -150,6 +157,23 @@ describe('microfrontends', () => {
     available = true;
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(await screen.findByText(/^studio/)).toBeInTheDocument();
+  });
+});
+
+describe('souscription', () => {
+  it('un courtier l’ouvre depuis le menu, à la recherche des clients', async () => {
+    await renderShell({ roles: ['BROKER'] });
+    const nav = screen.getByRole('navigation', { name: 'Modules' });
+    await userEvent.click(within(nav).getByRole('link', { name: 'Souscription' }));
+
+    expect(await screen.findByText('souscription base=/souscription')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/souscription/clients');
+  });
+
+  it('un concepteur de produits ne la voit pas', async () => {
+    await renderShell({ roles: ['PRODUCT_DESIGNER'], path: '/souscription/clients' });
+    expect(screen.queryByRole('link', { name: 'Souscription' })).not.toBeInTheDocument();
+    expect(screen.getByText('Vous n’avez pas accès à ce module.')).toBeInTheDocument();
   });
 });
 

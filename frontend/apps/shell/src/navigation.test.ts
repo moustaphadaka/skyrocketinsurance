@@ -9,9 +9,8 @@ describe('modulesFor', () => {
   });
 
   it('ouvre aussi l’administration aux administrateurs', () => {
-    for (const role of ['TENANT_ADMIN', 'PLATFORM_ADMIN']) {
-      expect(modulesFor([role]).map((module) => module.key)).toEqual(['tasks', 'productStudio', 'admin']);
-    }
+    expect(modulesFor(['PLATFORM_ADMIN']).map((module) => module.key)).toEqual(['tasks', 'productStudio', 'admin']);
+    expect(modulesFor(['TENANT_ADMIN']).map((module) => module.key)).toEqual(['tasks', 'subscription', 'productStudio', 'admin']);
     expect(MODULES.find((module) => module.key === 'admin')?.entryPath).toBe('/administration/referentiels');
   });
 
@@ -28,6 +27,17 @@ describe('modulesFor', () => {
       expect(modulesFor([role]).find((module) => module.key === 'tasks')?.entryPath).toBe('/taches');
     }
     expect(modulesFor(['CLAIMS_HANDLER']).map((module) => module.key)).toEqual(['tasks']);
+  });
+
+  it('le_menu_souscription_n_apparait_que_pour_les_roles_de_souscription', () => {
+    for (const role of ['UNDERWRITER', 'BROKER', 'TENANT_ADMIN']) {
+      expect(modulesFor([role]).find((module) => module.key === 'subscription')?.entryPath).toBe('/souscription/clients');
+    }
+    for (const role of ['PRODUCT_DESIGNER', 'LEGAL_REVIEWER', 'RISK_CARRIER', 'CLAIMS_HANDLER', 'PLATFORM_ADMIN']) {
+      expect(canOpen('subscription', [role])).toBe(false);
+    }
+    expect(modulesFor(['BROKER']).map((module) => module.key)).toEqual(['tasks', 'subscription']);
+    expect(MODULES.find((module) => module.key === 'subscription')?.basePath).toBe('/souscription');
   });
 
   it('ne propose rien sans rôle métier', () => {
