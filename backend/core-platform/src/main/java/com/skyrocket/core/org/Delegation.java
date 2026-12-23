@@ -1,0 +1,28 @@
+package com.skyrocket.core.org;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.UUID;
+
+/**
+ * Délégation chiffrée et datée (§3.5), immuable : la suivante la remplace à sa date d'effet. En vigueur à une date
+ * D : la dernière approuvée dont {@code validFrom <= D}.
+ */
+public record Delegation(
+        UUID id,
+        HolderType holderType,
+        String holder,
+        LocalDate validFrom,
+        Powers powers,
+        DelegationStatus status,
+        String proposedBy,
+        Instant proposedAt,
+        String decidedBy,
+        Instant decidedAt,
+        String reason) {
+
+    /** Libellé du titulaire au journal : {@code USER agent}. */
+    String label() {
+        return holderType + " " + holder;
+    }
+}

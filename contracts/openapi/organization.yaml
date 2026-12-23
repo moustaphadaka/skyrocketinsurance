@@ -22,6 +22,10 @@ security:
 tags:
   - name: organization
     description: Entités légales, arbre des organisations et marque du locataire (§3.3).
+  - name: delegations
+    description: >-
+      Délégations chiffrées et datées à double validation (§3.5) et conventions de délégation entre porteur et
+      distributeur (§3.3).
   - name: users
     description: >-
       Utilisateurs du locataire : identité et rôles dans l'annuaire des identités (Keycloak), rattachement à une
@@ -529,6 +533,364 @@ paths:
           $ref: '#/components/responses/OrgUnauthorized'
         '403':
           $ref: '#/components/responses/OrgForbidden'
+  /api/v1/delegation-agreements:
+    get:
+      operationId: listDelegationAgreements
+      summary: Lister les conventions de délégation
+      description: >-
+        Conventions de délégation du locataire (§3.3), par code : porteur et distributeur (codes d'entités
+        légales), date de signature, commission, délai de reversement des primes et fréquence des bordereaux.
+        Les plafonds de chaque convention sont portés par ses délégations (titulaire AGREEMENT). Réservé au rôle
+        TENANT_ADMIN.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrgLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Conventions du locataire.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DelegationAgreementPage'
+              example:
+                items:
+                  - code: CONV-PORTEUR-GN
+                    reference: Convention de délégation de souscription et de gestion (fictive)
+                    carrier: PORTEUR-GN
+                    distributor: SKYROCKET-GN
+                    signedOn: '2026-12-01'
+                    commissionPercent: '15.00'
+                    remittanceDays: 30
+                    bordereauFrequency: MONTHLY
+                    _links:
+                      self: { href: /api/v1/delegation-agreements/CONV-PORTEUR-GN }
+                      delegations: { href: '/api/v1/delegations?holderType=AGREEMENT&holder=CONV-PORTEUR-GN' }
+                _links:
+                  self: { href: /api/v1/delegation-agreements }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+  /api/v1/delegation-agreements/{code}:
+    get:
+      operationId: getDelegationAgreement
+      summary: Lire une convention de délégation
+      description: >-
+        Une convention de délégation avec la délégation en vigueur aujourd'hui (ses plafonds : produits, capital,
+        remise, niveau de renvoi, émission, résiliation, règlement de sinistre) et les propositions en attente de
+        validation. Les plafonds de la convention bornent ceux de tout utilisateur du distributeur. Réservé au
+        rôle TENANT_ADMIN.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/OrganizationCode'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La convention, ses plafonds en vigueur et ses propositions en attente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DelegationAgreement'
+              example:
+                code: CONV-PORTEUR-GN
+                reference: Convention de délégation de souscription et de gestion (fictive)
+                carrier: PORTEUR-GN
+                distributor: SKYROCKET-GN
+                signedOn: '2026-12-01'
+                commissionPercent: '15.00'
+                remittanceDays: 30
+                bordereauFrequency: MONTHLY
+                effective:
+                  id: 0194a1b2-0000-7000-8000-0000000000a1
+                  holderType: AGREEMENT
+                  holder: CONV-PORTEUR-GN
+                  validFrom: '2026-12-01'
+                  powers: { products: [AUTO-PART-GN, DEUX-TROIS-ROUES-GN, MRH-GN], maxSumInsured: '500000000', maxDiscountPercent: '15', referralLevel: 2, canIssue: true, canCancel: true, maxClaimPayment: '50000000' }
+                  status: APPROVED
+                  proposedBy: adm
+                  proposedAt: '2026-12-01T09:00:00Z'
+                  decidedBy: adm2
+                  decidedAt: '2026-12-01T10:00:00Z'
+                  _links:
+                    self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000a1 }
+                pending: []
+                _links:
+                  self: { href: /api/v1/delegation-agreements/CONV-PORTEUR-GN }
+                  delegations: { href: '/api/v1/delegations?holderType=AGREEMENT&holder=CONV-PORTEUR-GN' }
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+  /api/v1/delegations:
+    get:
+      operationId: listDelegations
+      summary: Lister les délégations
+      description: >-
+        Délégations du locataire, les plus récentes d'abord (date d'effet, puis date de proposition) ; avec
+        holderType et holder, l'historique d'un titulaire. Une délégation ne se modifie jamais : la suivante la
+        remplace à sa date d'effet. En vigueur à une date D : la dernière approuvée dont validFrom <= D. Réservé
+        au rôle TENANT_ADMIN.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - name: holderType
+          in: query
+          required: false
+          description: Type du titulaire ; avec holder, restreint la liste à son historique.
+          schema:
+            $ref: '#/components/schemas/HolderType'
+        - name: holder
+          in: query
+          required: false
+          description: Titulaire (identifiant d'utilisateur, code d'organisation ou de convention).
+          schema:
+            type: string
+          example: AG-KALOUM
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrgLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Délégations, les plus récentes d'abord.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DelegationPage'
+              example:
+                items:
+                  - id: 0194a1b2-0000-7000-8000-0000000000d1
+                    holderType: USER
+                    holder: agent.matoto
+                    validFrom: '2026-12-23'
+                    powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                    status: PENDING
+                    proposedBy: adm
+                    proposedAt: '2026-12-23T09:00:00Z'
+                    _links:
+                      self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+                      approve: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/approve }
+                      reject: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/reject }
+                _links:
+                  self: { href: /api/v1/delegations }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+    post:
+      operationId: submitDelegation
+      summary: Proposer une délégation
+      description: >-
+        Propose une délégation chiffrée et datée pour un utilisateur rattaché, une organisation ou une convention :
+        produits, capital maximal, remise maximale (0 à 100 %), niveau de renvoi (0 à 3), émission, résiliation,
+        règlement de sinistre maximal ; un plafond absent vaut « sans limite ». La date d'effet est aujourd'hui ou
+        plus tard. La proposition (PENDING) ne compte qu'une fois approuvée par un autre administrateur. Réservé au
+        rôle TENANT_ADMIN. Journalisé (delegation.proposed).
+      tags: [delegations]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitDelegationRequest'
+            example:
+              holderType: USER
+              holder: agent.matoto
+              validFrom: '2026-12-23'
+              powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+      responses:
+        '201':
+          description: Proposition enregistrée, en attente de validation.
+          headers:
+            Location:
+              $ref: '#/components/headers/OrgLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000d1
+                holderType: USER
+                holder: agent.matoto
+                validFrom: '2026-12-23'
+                powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                status: PENDING
+                proposedBy: adm
+                proposedAt: '2026-12-23T09:00:00Z'
+                _links:
+                  self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+                  approve: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/approve }
+                  reject: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/reject }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
+  /api/v1/delegations/{id}:
+    get:
+      operationId: getDelegation
+      summary: Lire une délégation
+      description: >-
+        Une délégation : titulaire, date d'effet, pouvoirs, statut, qui l'a proposée et quand, qui l'a approuvée ou
+        rejetée, quand et pourquoi. Les liens approve et reject sont présents tant qu'elle est en attente. Réservé
+        au rôle TENANT_ADMIN.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DelegationId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La délégation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000d1
+                holderType: USER
+                holder: agent.matoto
+                validFrom: '2026-12-23'
+                powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                status: PENDING
+                proposedBy: adm
+                proposedAt: '2026-12-23T09:00:00Z'
+                _links:
+                  self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+                  approve: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/approve }
+                  reject: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/reject }
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+  /api/v1/delegations/{id}/approve:
+    post:
+      operationId: approveDelegation
+      summary: Approuver une délégation
+      description: >-
+        Approuve une délégation en attente : elle s'applique dès sa date d'effet. Celui qui l'a proposée ne peut
+        pas l'approuver (403 SEPARATION_OF_DUTIES) ; une délégation déjà décidée ne se décide plus (409
+        INVALID_STATE_TRANSITION). Commentaire facultatif. Réservé au rôle TENANT_ADMIN. Journalisé
+        (delegation.approved).
+      tags: [delegations]
+      x-agent-risk: critical
+      parameters:
+        - $ref: '#/components/parameters/DelegationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionRequest'
+            example: {}
+      responses:
+        '200':
+          description: Délégation approuvée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000d1
+                holderType: USER
+                holder: agent.matoto
+                validFrom: '2026-12-23'
+                powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                status: APPROVED
+                proposedBy: adm
+                proposedAt: '2026-12-23T09:00:00Z'
+                decidedBy: adm2
+                decidedAt: '2026-12-23T09:30:00Z'
+                _links:
+                  self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
+  /api/v1/delegations/{id}/reject:
+    post:
+      operationId: rejectDelegation
+      summary: Rejeter une délégation
+      description: >-
+        Rejette une délégation en attente, avec un motif obligatoire (500 caractères au plus) : elle ne s'appliquera
+        jamais. Celui qui l'a proposée ne peut pas la rejeter (403 SEPARATION_OF_DUTIES) ; une délégation déjà
+        décidée ne se décide plus (409 INVALID_STATE_TRANSITION). Réservé au rôle TENANT_ADMIN. Journalisé
+        (delegation.rejected).
+      tags: [delegations]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/DelegationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionRequest'
+            example:
+              reason: Remise maximale supérieure à celle de la convention.
+      responses:
+        '200':
+          description: Délégation rejetée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000d1
+                holderType: USER
+                holder: agent.matoto
+                validFrom: '2026-12-23'
+                powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                status: REJECTED
+                proposedBy: adm
+                proposedAt: '2026-12-23T09:00:00Z'
+                decidedBy: adm2
+                decidedAt: '2026-12-23T09:30:00Z'
+                reason: Remise maximale supérieure à celle de la convention.
+                _links:
+                  self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
 components:
   securitySchemes:
     bearerAuth:
@@ -583,6 +945,15 @@ components:
       schema:
         type: string
       example: '"3"'
+    DelegationId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de la délégation.
+      schema:
+        type: string
+        format: uuid
+      example: 0194a1b2-0000-7000-8000-0000000000d1
     Username:
       name: username
       in: path
@@ -948,6 +1319,153 @@ components:
         primaryColor:
           type: string
           pattern: '^#[0-9A-F]{6}$'
+    HolderType:
+      type: string
+      enum: [USER, ORGANIZATION, AGREEMENT]
+      description: Titulaire d'une délégation — un utilisateur, une organisation ou une convention de délégation.
+    Amount:
+      type: string
+      pattern: '^\d{1,15}(\.\d{1,2})?$'
+      description: Montant ou pourcentage positif ou nul, en texte décimal (jamais en flottant).
+    Powers:
+      type: object
+      description: >-
+        Pouvoirs d'une délégation. Un plafond absent vaut « sans limite » ; maxDiscountPercent est compris entre 0
+        et 100, referralLevel entre 0 (aucun arbitrage) et 3.
+      required: [products, referralLevel, canIssue, canCancel]
+      properties:
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrgCode'
+        maxSumInsured:
+          $ref: '#/components/schemas/Amount'
+        maxDiscountPercent:
+          $ref: '#/components/schemas/Amount'
+        referralLevel:
+          type: integer
+          minimum: 0
+          maximum: 3
+        canIssue:
+          type: boolean
+        canCancel:
+          type: boolean
+        maxClaimPayment:
+          $ref: '#/components/schemas/Amount'
+    Delegation:
+      type: object
+      description: Délégation chiffrée et datée, proposée puis approuvée ou rejetée par un second administrateur.
+      required: [id, holderType, holder, validFrom, powers, status, proposedBy, proposedAt, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        holderType:
+          $ref: '#/components/schemas/HolderType'
+        holder:
+          type: string
+        validFrom:
+          type: string
+          format: date
+        powers:
+          $ref: '#/components/schemas/Powers'
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+        proposedBy:
+          type: string
+        proposedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    DelegationPage:
+      type: object
+      description: Page de délégations.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delegation'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    SubmitDelegationRequest:
+      type: object
+      description: Proposition de délégation.
+      required: [holderType, holder, validFrom, powers]
+      properties:
+        holderType:
+          $ref: '#/components/schemas/HolderType'
+        holder:
+          type: string
+        validFrom:
+          type: string
+          format: date
+        powers:
+          $ref: '#/components/schemas/Powers'
+    DecisionRequest:
+      type: object
+      description: Motif d'une décision (obligatoire pour un rejet).
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+    DelegationAgreement:
+      type: object
+      description: >-
+        Convention de délégation ; effective (délégation en vigueur aujourd'hui) et pending (propositions en
+        attente) ne figurent qu'à la lecture d'une convention.
+      required: [code, reference, carrier, distributor, signedOn, commissionPercent, remittanceDays, bordereauFrequency, _links]
+      properties:
+        code:
+          $ref: '#/components/schemas/OrgCode'
+        reference:
+          type: string
+        carrier:
+          $ref: '#/components/schemas/OrgCode'
+        distributor:
+          $ref: '#/components/schemas/OrgCode'
+        signedOn:
+          type: string
+          format: date
+        commissionPercent:
+          $ref: '#/components/schemas/Amount'
+        remittanceDays:
+          type: integer
+        bordereauFrequency:
+          type: string
+          enum: [MONTHLY, QUARTERLY]
+        effective:
+          $ref: '#/components/schemas/Delegation'
+        pending:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delegation'
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    DelegationAgreementPage:
+      type: object
+      description: Page de conventions de délégation.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DelegationAgreement'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
     Role:
       type: string
       enum: [PRODUCT_DESIGNER, LEGAL_REVIEWER, TENANT_ADMIN, UNDERWRITER, BROKER, CLAIMS_HANDLER, RISK_CARRIER, PLATFORM_ADMIN]
