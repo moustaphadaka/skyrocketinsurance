@@ -93,6 +93,11 @@ class OrgRepository {
         return organization(organization.code()).orElseThrow();
     }
 
+    /** Nom du locataire courant. */
+    String tenantName() {
+        return jdbc.sql("select name from org.tenant").query(String.class).single();
+    }
+
     Optional<Brand> brand() {
         return jdbc.sql("select display_name, primary_color, version from org.brand")
                 .query((rs, row) -> new Brand(rs.getString(1), rs.getString(2), rs.getLong(3)))
