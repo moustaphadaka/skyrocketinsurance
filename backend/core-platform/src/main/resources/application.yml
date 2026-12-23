@@ -58,6 +58,9 @@ skyrocket:
     client-id: skyrocket-admin-api
     client-secret: ${SKYROCKET_IDENTITY_CLIENT_SECRET:}
   # Délais des tâches par type, en heures calendaires (ADR-0016 ; heures ouvrées : §17.2 n°7, non tranché).
+  quotes:
+    # Validité d'un devis émis, en jours calendaires (§5.2).
+    validity-days: 30
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120

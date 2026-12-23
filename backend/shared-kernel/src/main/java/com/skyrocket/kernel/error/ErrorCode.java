@@ -34,7 +34,8 @@ public enum ErrorCode {
     INTERNAL_ERROR(500, true, "Erreur interne", "Internal error"),
     IDENTITY_PROVIDER_UNAVAILABLE(503, true, "Annuaire des identités indisponible", "Identity provider unavailable"),
     PARTY_DUPLICATE_SUSPECTED(409, false, "Doublon possible", "Possible duplicate"),
-    PRODUCT_NOT_SELLABLE(409, false, "Produit non commercialisable", "Product not for sale");
+    PRODUCT_NOT_SELLABLE(409, false, "Produit non commercialisable", "Product not for sale"),
+    QUOTE_PRICE_CHANGED(409, false, "Prix modifié depuis la tarification", "Price changed since pricing");
 
     private final int status;
     private final boolean retryable;

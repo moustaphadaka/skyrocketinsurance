@@ -48,6 +48,9 @@ class ErrorCodeTest {
         assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.status()).isEqualTo(409);
         assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.retryable()).isFalse();
         assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.slug()).isEqualTo("product-not-sellable");
+        assertThat(ErrorCode.QUOTE_PRICE_CHANGED.status()).isEqualTo(409);
+        assertThat(ErrorCode.QUOTE_PRICE_CHANGED.retryable()).isFalse();
+        assertThat(ErrorCode.QUOTE_PRICE_CHANGED.slug()).isEqualTo("quote-price-changed");
     }
 
     @Test
