@@ -606,3 +606,222 @@ describe('atelier : quittance et pack juridictionnel', () => {
     expect(within(checks).getByRole('listitem', { name: 'Taxes and fees' })).toBeInTheDocument();
   });
 });
+
+/** DEFINITION avec remise, durée (table de court terme pour RC, prorata pour VOL) et fractionnement. */
+const WITH_TERM: ProductDefinition = {
+  ...DEFINITION,
+  pricing: {
+    ...DEFINITION.pricing!,
+    variables: [
+      ...DEFINITION.pricing!.variables!,
+      { code: 'remise', label: { fr: 'Remise commerciale', en: 'Commercial discount' }, type: 'NUMBER', minimum: '-20', maximum: '0' },
+      { code: 'dureeMois', label: { fr: 'Durée en mois', en: 'Term in months' }, type: 'NUMBER', minimum: '1', maximum: '12' },
+      {
+        code: 'fractionnement',
+        label: { fr: 'Fractionnement', en: 'Instalments' },
+        type: 'TEXT',
+        values: ['ANNUEL', 'SEMESTRIEL'],
+      },
+    ],
+    tables: [
+      ...DEFINITION.pricing!.tables!,
+      {
+        code: 'COURT_TERME',
+        hitPolicy: 'FIRST',
+        inputs: ['dureeMois'],
+        rows: [
+          { when: ['<= 3'], result: '0.35' },
+          { when: ['-'], result: '1' },
+        ],
+      },
+    ],
+    coverages: [
+      {
+        coverage: 'RC',
+        steps: [
+          { type: 'TABLE', table: 'RC_BASE', into: 'premium' },
+          { type: 'ADJUSTMENT', variable: 'remise' },
+          { type: 'FLOOR', minimum: '50000' },
+          { type: 'DURATION', table: 'COURT_TERME' },
+        ],
+      },
+      { coverage: 'VOL', steps: [{ type: 'FORMULA', into: 'premium', expression: '25000.0' }, { type: 'DURATION' }] },
+    ],
+    term: { variable: 'dureeMois' },
+    instalments: {
+      variable: 'fractionnement',
+      options: [
+        { value: 'ANNUEL', months: 12, loading: '0' },
+        { value: 'SEMESTRIEL', months: 6, loading: '3' },
+      ],
+    },
+  },
+};
+
+/** RC 150 000, remise −10 %, semestriel (+3 %) sur 12 mois, avec le pack de développement : deux échéances. */
+const SCHEDULED: SimulationResult = {
+  currency: 'GNF',
+  plan: 'TIERS',
+  coverages: [
+    {
+      coverage: 'RC',
+      premium: { amount: '139050', currency: 'GNF' },
+      trace: [
+        { index: 0, type: 'TABLE', table: 'RC_BASE', into: 'premium', value: '150000', rows: [1], factors: [] },
+        { index: 1, type: 'ADJUSTMENT', into: 'premium', value: '135000', rows: [], factors: ['remise'], coefficient: '0.9' },
+        { index: 2, type: 'FLOOR', into: 'premium', value: '135000', rows: [], factors: [] },
+        { index: 3, type: 'DURATION', table: 'COURT_TERME', into: 'premium', value: '135000', rows: [1], factors: [], coefficient: '1' },
+        { index: 4, type: 'INSTALMENT', into: 'premium', value: '139050', rows: [], factors: ['SEMESTRIEL'], coefficient: '1.03' },
+      ],
+    },
+  ],
+  total: { amount: '139050', currency: 'GNF' },
+  pack: { jurisdiction: 'GN', version: '2026.1', effectiveFrom: '2026-01-01' },
+  invoice: {
+    netPremium: { amount: '139050', currency: 'GNF' },
+    policyFee: { amount: '5000', currency: 'GNF' },
+    taxes: [
+      {
+        code: 'TAXE_CONTRATS',
+        label: { fr: 'Taxe sur les contrats d’assurance (fictive)', en: 'Insurance contract tax (fictitious)' },
+        rate: '0.1',
+        base: { amount: '144050', currency: 'GNF' },
+        amount: { amount: '14405', currency: 'GNF' },
+      },
+    ],
+    rounding: { amount: '45', currency: 'GNF' },
+    total: { amount: '158500', currency: 'GNF' },
+  },
+  termMonths: 12,
+  schedule: [
+    {
+      number: 1,
+      dueDate: '2026-12-19',
+      netPremium: { amount: '69525', currency: 'GNF' },
+      policyFee: { amount: '5000', currency: 'GNF' },
+      taxes: { amount: '7202', currency: 'GNF' },
+      rounding: { amount: '-27', currency: 'GNF' },
+      amount: { amount: '81700', currency: 'GNF' },
+    },
+    {
+      number: 2,
+      dueDate: '2027-06-19',
+      netPremium: { amount: '69525', currency: 'GNF' },
+      policyFee: { amount: '0', currency: 'GNF' },
+      taxes: { amount: '7203', currency: 'GNF' },
+      rounding: { amount: '72', currency: 'GNF' },
+      amount: { amount: '76800', currency: 'GNF' },
+    },
+  ],
+};
+
+function termVersionHandler() {
+  return http.get(`${API}${VERSION_PATH}`, () =>
+    HttpResponse.json(studioVersion({ definition: WITH_TERM }), { headers: { ETag: '"3"' } }),
+  );
+}
+
+describe('atelier : durée, fractionnement et échéancier', () => {
+  it('l’onglet Tarification montre la durée, les options de fractionnement et les étapes d’ajustement et de durée', async () => {
+    server.use(termVersionHandler());
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tarification');
+
+    expect(within(panel).getByText('Durée : variable dureeMois (mois)')).toBeInTheDocument();
+    const options = within(panel).getByRole('table', { name: 'Fractionnement : variable fractionnement' });
+    expect(within(options).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'Option',
+      'Période',
+      'Majoration',
+    ]);
+    expect(text(within(options).getByRole('row', { name: /^SEMESTRIEL/ }))).toBe('SEMESTRIEL6 mois3 %');
+    expect(text(within(options).getByRole('row', { name: /^ANNUEL/ }))).toBe('ANNUEL12 mois0 %');
+    const rc = within(panel).getByRole('list', { name: 'Responsabilité civile' });
+    expect(within(rc).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Table RC_BASE → premium',
+      'Ajustement en pourcentage : remise',
+      'Minimum 50000',
+      'Court terme : table COURT_TERME',
+    ]);
+    const vol = within(panel).getByRole('list', { name: 'Vol' });
+    expect(within(vol).getAllByRole('listitem')[1]).toHaveTextContent('Court terme : prorata de la durée');
+  });
+
+  it('sans durée ni fractionnement, l’onglet Tarification n’en parle pas', async () => {
+    server.use(versionHandler());
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tarification');
+
+    expect(within(panel).queryByText(/^Durée :/)).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('table', { name: /^Fractionnement/ })).not.toBeInTheDocument();
+  });
+
+  it('le simulateur montre les coefficients dans la trace et l’échéancier, dont le total est la prime TTC', async () => {
+    server.use(
+      termVersionHandler(),
+      http.post(`${API}${VERSION_PATH}/simulations`, () => HttpResponse.json(SCHEDULED)),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Simulateur');
+    await userEvent.type(within(panel).getByRole('textbox', { name: 'Puissance fiscale' }), '10');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Calculer' }));
+
+    const schedule = await within(panel).findByRole('table', { name: 'Échéancier' });
+    expect(within(panel).getByText('2 échéances pour une durée de 12 mois')).toBeInTheDocument();
+    expect(within(schedule).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual([
+      'N°',
+      'Échéance',
+      'Prime nette',
+      'Coût de police',
+      'Taxes',
+      'Arrondi',
+      'Montant',
+    ]);
+    const first = text(within(schedule).getByRole('row', { name: /^1 / }));
+    expect(first).toContain('19 déc. 2026');
+    expect(first).toContain('5 000');
+    expect(first).toContain('81 700');
+    const second = text(within(schedule).getByRole('row', { name: /^2 / }));
+    expect(second).toContain('19 juin 2027');
+    expect(second).toContain('76 800');
+    expect(text(within(schedule).getByRole('row', { name: /^Total/ }))).toContain('158 500');
+
+    await userEvent.click(within(panel).getByText('Détail du calcul'));
+    expect(within(panel).getByText('Ajustement remise × 0.9 → premium = 135000')).toBeInTheDocument();
+    expect(within(panel).getByText('Court terme COURT_TERME (ligne 2) × 1 → premium = 135000')).toBeInTheDocument();
+    expect(within(panel).getByText('Fractionnement SEMESTRIEL × 1.03 → premium = 139050')).toBeInTheDocument();
+  });
+
+  it('une durée au prorata et l’échéancier sont traduits en anglais', async () => {
+    const prorata: SimulationResult = {
+      ...SCHEDULED,
+      coverages: [
+        {
+          coverage: 'VOL',
+          premium: { amount: '12500', currency: 'GNF' },
+          trace: [
+            { index: 0, type: 'FORMULA', into: 'premium', value: '25000', rows: [], factors: [] },
+            { index: 1, type: 'DURATION', into: 'premium', value: '12500', rows: [], factors: [], source: 'PRORATA', coefficient: '0.5' },
+          ],
+        },
+      ],
+    };
+    server.use(
+      termVersionHandler(),
+      http.post(`${API}${VERSION_PATH}/simulations`, () => HttpResponse.json(prorata)),
+    );
+    renderStudio('en', PAGE);
+
+    const panel = await openTab('Simulator');
+    await userEvent.type(within(panel).getByRole('textbox', { name: 'Fiscal horsepower' }), '10');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Calculate' }));
+
+    const schedule = await within(panel).findByRole('table', { name: 'Payment schedule' });
+    expect(within(schedule).getAllByRole('columnheader')[1]).toHaveTextContent('Due date');
+    await userEvent.click(within(panel).getByText('Calculation details'));
+    expect(within(panel).getByText('Short term pro rata × 0.5 → premium = 12500')).toBeInTheDocument();
+  });
+});

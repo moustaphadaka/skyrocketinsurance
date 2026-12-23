@@ -16,6 +16,7 @@ import { useState, type FormEvent } from 'react';
 import { useApi } from '../api';
 import { CheckboxField, fieldErrors, SelectField, TextField } from './fields';
 import { InvoiceTable, PackLegend } from './InvoiceTable';
+import { ScheduleTable } from './ScheduleTable';
 import { coverageName, localized } from './labels';
 import { testInputValue } from './pricing-state';
 
@@ -43,6 +44,31 @@ function traceText(step: TraceStep, t: TFunction): string {
   }
   if (step.type === 'FLOOR' && step.source === 'JURISDICTION_PACK') {
     return t('studio.simulator.traceStep.FLOOR_PACK', { table: step.table, value: step.value });
+  }
+  if (step.type === 'DURATION') {
+    if (step.source === 'PRORATA') {
+      return t('studio.simulator.traceStep.DURATION_PRORATA', { coefficient: step.coefficient, value: step.value });
+    }
+    return step.rows.length === 0
+      ? t('studio.simulator.traceStep.DURATION_DEFAULT', {
+          table: step.table,
+          coefficient: step.coefficient,
+          value: step.value,
+        })
+      : t('studio.simulator.traceStep.DURATION', {
+          table: step.table,
+          rows: step.rows.map((row) => row + 1).join(', '),
+          count: step.rows.length,
+          coefficient: step.coefficient,
+          value: step.value,
+        });
+  }
+  if (step.type === 'ADJUSTMENT' || step.type === 'INSTALMENT') {
+    return t(`studio.simulator.traceStep.${step.type}`, {
+      factors: step.factors.join(', '),
+      coefficient: step.coefficient,
+      value: step.value,
+    });
   }
   if (step.type === 'COEFFICIENTS') {
     return t('studio.simulator.traceStep.COEFFICIENTS', {
@@ -259,6 +285,14 @@ export function SimulatorPanel({
       ) : null}
       {simulate.data?.invoice && simulate.data.pack ? (
         <InvoiceTable invoice={simulate.data.invoice} pack={simulate.data.pack} locale={locale} />
+      ) : null}
+      {simulate.data?.invoice && definition.pricing?.instalments && simulate.data.schedule.length > 0 ? (
+        <ScheduleTable
+          schedule={simulate.data.schedule}
+          termMonths={simulate.data.termMonths}
+          total={simulate.data.invoice.total}
+          locale={locale}
+        />
       ) : null}
       {simulate.data && !simulate.data.invoice ? (
         simulate.data.pack ? (

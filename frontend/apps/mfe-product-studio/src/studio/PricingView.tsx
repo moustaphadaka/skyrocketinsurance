@@ -1,9 +1,9 @@
-import type { LocalizedText, PricingStep, PricingVariable, ProductDefinition } from '@skyrocket/api-client';
+import type { InstalmentPlan, LocalizedText, PricingStep, PricingVariable, ProductDefinition } from '@skyrocket/api-client';
 import type { Locale } from '@skyrocket/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { Fragment, useId, type ReactNode } from 'react';
-import { coverageName, localized } from './labels';
+import { coverageName, formatRate, localized } from './labels';
 
 function Domain({ variable }: { variable: PricingVariable }) {
   const { t } = useTranslation();
@@ -26,6 +26,9 @@ function stepText(step: PricingStep, t: TFunction): string {
   if (step.type === 'FLOOR' && step.source === 'JURISDICTION_PACK') {
     return t('studio.pricing.step.FLOOR_PACK');
   }
+  if (step.type === 'DURATION' && !step.table) {
+    return t('studio.pricing.step.DURATION_PRORATA');
+  }
   const factors = (step.factors ?? [])
     .map((factor) => t('studio.pricing.factor', { code: factor.code, factor: factor.factor, when: factor.when }))
     .join(' ; ');
@@ -34,8 +37,43 @@ function stepText(step: PricingStep, t: TFunction): string {
     into: step.into ?? '',
     expression: step.expression ?? '',
     minimum: step.minimum ?? '',
+    variable: step.variable ?? '',
     factors,
   });
+}
+
+/** Majoration en pourcentage (« 3 ») écrite dans la langue de l'interface (« 3 % », « 3% »). */
+function loadingText(loading: string, locale: Locale): string {
+  return formatRate(String(Number(loading) / 100), locale);
+}
+
+/** Options de fractionnement : valeur de la variable, période en mois et majoration. */
+function InstalmentOptions({ plan, locale }: { plan: InstalmentPlan; locale: Locale }) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <>
+      <h4 id={id}>{t('studio.pricing.instalments', { variable: plan.variable })}</h4>
+      <table className="studio-table" aria-labelledby={id}>
+        <thead>
+          <tr>
+            <th scope="col">{t('studio.pricing.instalmentColumns.option')}</th>
+            <th scope="col">{t('studio.pricing.instalmentColumns.period')}</th>
+            <th scope="col">{t('studio.pricing.instalmentColumns.loading')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {plan.options.map((option) => (
+            <tr key={option.value}>
+              <th scope="row">{option.value}</th>
+              <td>{t('studio.pricing.months', { count: option.months })}</td>
+              <td>{loadingText(option.loading, locale)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
 }
 
 function CoverageSteps({
@@ -114,7 +152,7 @@ export function DecisionGrid({ table, locale, note }: { table: DecisionTable; lo
 
 /**
  * Modèle tarifaire en lecture : variables, grille de chaque table de décision (suivie de {@code tableActions},
- * l'export et l'import Excel par exemple), étapes par garantie.
+ * l'export et l'import Excel par exemple), étapes par garantie, puis durée et options de fractionnement.
  */
 export function PricingView({
   definition,
@@ -175,6 +213,13 @@ export function PricingView({
           locale={locale}
         />
       ))}
+      {pricing.term || pricing.instalments ? (
+        <>
+          <h3>{t('studio.pricing.termTitle')}</h3>
+          {pricing.term ? <p>{t('studio.pricing.term', { variable: pricing.term.variable })}</p> : null}
+          {pricing.instalments ? <InstalmentOptions plan={pricing.instalments} locale={locale} /> : null}
+        </>
+      ) : null}
     </>
   );
 }
