@@ -3,6 +3,9 @@ package com.skyrocket.core.org;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.task.OpenTask;
+import com.skyrocket.core.task.TaskKind;
+import com.skyrocket.core.task.Tasks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.LocalizedMessage;
@@ -52,12 +55,14 @@ class DelegationService {
     private final DelegationRepository delegations;
     private final OrgRepository org;
     private final AuditTrail audit;
+    private final Tasks tasks;
     private final Clock clock = Clock.systemUTC();
 
-    DelegationService(DelegationRepository delegations, OrgRepository org, AuditTrail audit) {
+    DelegationService(DelegationRepository delegations, OrgRepository org, AuditTrail audit, Tasks tasks) {
         this.delegations = delegations;
         this.org = org;
         this.audit = audit;
+        this.tasks = tasks;
     }
 
     List<Delegation> list(Actor actor, String holderType, String holder) {
@@ -93,6 +98,18 @@ class DelegationService {
         details.put("validFrom", validFrom.toString());
         details.put("powers", DelegationRepository.write(powers));
         audit.record(new AuditRecord("delegation.proposed", "DELEGATION", proposed.id(), proposed.label(), actor, details));
+        // Double validation (§3.6 n°4) : l'approbation revient à un autre administrateur que le proposant.
+        tasks.open(new OpenTask(
+                TaskKind.DELEGATION_APPROVAL,
+                LocalizedMessage.of("Approuver la délégation de " + proposed.holder(),
+                        "Approve the delegation of " + proposed.holder()),
+                "DELEGATION",
+                proposed.id(),
+                proposed.label(),
+                "/administration/delegations?type=" + proposed.holderType() + "&holder=" + proposed.holder(),
+                OrganizationService.TENANT_ADMIN,
+                Set.of(),
+                Set.of(actor.username())), actor);
         return proposed;
     }
 
@@ -127,6 +144,7 @@ class DelegationService {
         }
         String action = decision == DelegationStatus.APPROVED ? "delegation.approved" : "delegation.rejected";
         audit.record(new AuditRecord(action, "DELEGATION", decided.id(), decided.label(), actor, details));
+        tasks.closeFor("DELEGATION", decided.id(), Set.of(TaskKind.DELEGATION_APPROVAL), decision.name(), actor);
         return decided;
     }
 

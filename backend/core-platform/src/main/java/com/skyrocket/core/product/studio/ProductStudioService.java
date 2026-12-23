@@ -81,6 +81,7 @@ class ProductStudioService {
     private final ObjectMapper json;
     private final PricingCache pricing;
     private final JurisdictionPacks packs;
+    private final StudioTasks tasks;
     private final Clock clock = Clock.systemUTC();
 
     ProductStudioService(
@@ -88,12 +89,14 @@ class ProductStudioService {
             AuditTrail audit,
             ObjectMapper json,
             PricingCache pricing,
-            JurisdictionPacks packs) {
+            JurisdictionPacks packs,
+            StudioTasks tasks) {
         this.repository = repository;
         this.audit = audit;
         this.json = json;
         this.pricing = pricing;
         this.packs = packs;
+        this.tasks = tasks;
     }
 
     static boolean canCreate(Actor actor) {
@@ -411,7 +414,8 @@ class ProductStudioService {
     /**
      * Fait passer une version à l'étape suivante du circuit. La politique décide d'abord ; puis
      * {@code precondition} vérifie l'ETag, puis le corps est validé ; la mise à jour ne passe que si la
-     * version n'a pas changé depuis la lecture (sinon 412). Journalisé dans la même transaction.
+     * version n'a pas changé depuis la lecture (sinon 412). Journalisé dans la même transaction, qui ferme et
+     * ouvre aussi les tâches de la corbeille ({@link StudioTasks}).
      */
     @Transactional
     StudioSnapshot transition(
@@ -449,6 +453,7 @@ class ProductStudioService {
             details.put("commercialStart", commercialStart.toString());
         }
         record(StudioEvent.of(action), current.row().id(), current.row().label(), actor, details);
+        tasks.after(action, current.row(), actor);
         return snapshot(find(tenant, code, number));
     }
 
