@@ -538,12 +538,29 @@ export interface components {
         /** @description Nom utilisable dans une expression CEL (minuscule initiale, lettres et chiffres). */
         PricingIdentifier: string;
         PricingCode: string;
-        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, FLOOR) et jeux de tests. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
+        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement facultatifs, et jeux de tests. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
         PricingModel: {
             variables?: components["schemas"]["PricingVariable"][];
             tables?: components["schemas"]["DecisionTable"][];
             coverages?: components["schemas"]["CoveragePricing"][];
             tests?: components["schemas"]["PricingTest"][];
+            term?: components["schemas"]["PricingTerm"];
+            instalments?: components["schemas"]["InstalmentPlan"];
+        };
+        /** @description Durée du contrat : variable NUMBER, bornée entre 1 et 12, qui donne le nombre entier de mois à la simulation. Sans durée, le contrat dure 12 mois. */
+        PricingTerm: {
+            variable: components["schemas"]["PricingIdentifier"];
+        };
+        /** @description Fractionnement du paiement : variable TEXT dont chaque valeur proposée est une option (période en mois, diviseur de 12, et majoration en pourcentage appliquée à la prime de chaque garantie). Une période au moins égale à la durée donne une seule échéance ; une période plus courte doit diviser la durée. */
+        InstalmentPlan: {
+            variable: components["schemas"]["PricingIdentifier"];
+            options: {
+                value: string;
+                /** @enum {integer} */
+                months: 1 | 2 | 3 | 4 | 6 | 12;
+                /** @description Majoration en pourcentage, entre 0 et 100, en chaîne décimale. */
+                loading: string;
+            }[];
         };
         /** @description Variable de tarification, saisie à chaque simulation : nombre (bornes facultatives), texte (liste de valeurs facultative, sans virgule) ou booléen. */
         PricingVariable: {
@@ -573,11 +590,12 @@ export interface components {
             coverage: components["schemas"]["PricingCode"];
             steps: components["schemas"]["PricingStep"][];
         };
-        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime : un montant fixe `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur pour la branche du produit). */
+        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie), ADJUSTMENT (remise ou majoration en pourcentage lue dans la variable NUMBER `variable`, avant les planchers), FLOOR (minimum de la prime : un montant fixe `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur pour la branche du produit) ou DURATION (court terme, après les planchers : coefficient de la table `table` lue avec la durée, ou prorata durée / 12 sans table). */
         PricingStep: {
             /** @enum {string} */
-            type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
+            type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "ADJUSTMENT" | "FLOOR" | "DURATION";
             table?: components["schemas"]["PricingCode"];
+            variable?: components["schemas"]["PricingIdentifier"];
             into?: components["schemas"]["PricingIdentifier"];
             expression?: string;
             factors?: {
@@ -860,10 +878,13 @@ export interface components {
                 premium: components["schemas"]["Money"];
                 trace: {
                     index: number;
-                    /** @enum {string} */
-                    type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
+                    /**
+                     * @description INSTALMENT, après les étapes du modèle, est la majoration de fractionnement de l'option choisie (factors porte la valeur de l'option).
+                     * @enum {string}
+                     */
+                    type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "ADJUSTMENT" | "FLOOR" | "DURATION" | "INSTALMENT";
                     table?: string;
-                    /** @description Nom qui reçoit la valeur (premium pour COEFFICIENTS et FLOOR). */
+                    /** @description Nom qui reçoit la valeur (premium pour COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION et INSTALMENT). */
                     into: string;
                     /** @description Valeur obtenue, six décimales au plus. */
                     value: string;
@@ -872,15 +893,36 @@ export interface components {
                     /** @description Facteurs appliqués. */
                     factors: string[];
                     /**
-                     * @description Plancher lu dans le pack juridictionnel (table est alors la table de tarif minimum RC du pack).
+                     * @description JURISDICTION_PACK : plancher lu dans le pack juridictionnel (table est alors la table de tarif minimum RC du pack) ; PRORATA : durée sans table, coefficient durée / 12.
                      * @enum {string}
                      */
-                    source?: "JURISDICTION_PACK";
+                    source?: "JURISDICTION_PACK" | "PRORATA";
+                    /** @description Coefficient appliqué à la prime (ADJUSTMENT, DURATION, INSTALMENT), six décimales au plus. */
+                    coefficient?: string;
                 }[];
             }[];
             total: components["schemas"]["Money"];
             pack?: components["schemas"]["PackReference"];
             invoice?: components["schemas"]["Invoice"];
+            /** @description Durée du contrat en mois (12 sans variable de durée). */
+            termMonths: number;
+            /** @description Échéancier de la quittance (vide sans quittance) : une échéance sans fractionnement ; la première porte le coût de police et les restes d'arrondi, la somme des montants est la prime TTC. */
+            schedule: components["schemas"]["ScheduleInstalment"][];
+        };
+        /** @description Échéance : rang, date d'exigibilité (date d'effet plus la période fois le rang moins un), part de prime nette, coût de police, taxes, arrondi signé et montant à payer. */
+        ScheduleInstalment: {
+            number: number;
+            /** Format: date */
+            dueDate: string;
+            netPremium: components["schemas"]["Money"];
+            policyFee: components["schemas"]["Money"];
+            taxes: components["schemas"]["Money"];
+            /** @description Arrondi de l'échéance, signé. */
+            rounding: {
+                amount: components["schemas"]["SignedDecimal"];
+                currency: components["schemas"]["Currency"];
+            };
+            amount: components["schemas"]["Money"];
         };
         /** @description Pack juridictionnel appliqué (lisible en entier par getJurisdictionPack du contrat platform). */
         PackReference: {
@@ -2393,7 +2435,34 @@ export interface operations {
                      *           "amount": "157000",
                      *           "currency": "GNF"
                      *         }
-                     *       }
+                     *       },
+                     *       "termMonths": 12,
+                     *       "schedule": [
+                     *         {
+                     *           "number": 1,
+                     *           "dueDate": "2026-12-19",
+                     *           "netPremium": {
+                     *             "amount": "135000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "policyFee": {
+                     *             "amount": "5000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "taxes": {
+                     *             "amount": "17000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "rounding": {
+                     *             "amount": "0",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "amount": {
+                     *             "amount": "157000",
+                     *             "currency": "GNF"
+                     *           }
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["SimulationResult"];

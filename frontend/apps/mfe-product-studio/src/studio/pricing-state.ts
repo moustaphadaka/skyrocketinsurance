@@ -53,8 +53,12 @@ export function emptyStep(type: StepType): PricingStep {
       return { type, expression: '', into: 'premium' };
     case 'COEFFICIENTS':
       return { type, factors: [] };
+    case 'ADJUSTMENT':
+      return { type, variable: '' };
     case 'FLOOR':
       return { type, minimum: '' };
+    case 'DURATION':
+      return { type };
   }
 }
 

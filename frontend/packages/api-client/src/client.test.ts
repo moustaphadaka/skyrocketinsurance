@@ -11,6 +11,7 @@ import {
   type ReferentialPage,
   type ReferentialScope,
   type RegressionReport,
+  type ScheduleInstalment,
   type SimulationResult,
   type TestResults,
   XLSX_MEDIA_TYPE,
@@ -183,6 +184,18 @@ describe('createApiClient', () => {
       plan: 'TIERS',
       coverages: [{ coverage: 'RC', premium: { amount: '120000', currency: 'GNF' }, trace: [] }],
       total: { amount: '120000', currency: 'GNF' },
+      termMonths: 12,
+      schedule: [
+        {
+          number: 1,
+          dueDate: '2026-12-19',
+          netPremium: { amount: '120000', currency: 'GNF' },
+          policyFee: { amount: '5000', currency: 'GNF' },
+          taxes: { amount: '12500', currency: 'GNF' },
+          rounding: { amount: '0', currency: 'GNF' },
+          amount: { amount: '137500', currency: 'GNF' },
+        },
+      ],
     };
     server.use(
       http.post(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1/simulations`, async (info) => {
@@ -201,6 +214,9 @@ describe('createApiClient', () => {
     );
 
     expect(simulated.total.amount).toBe('120000');
+    const instalment: ScheduleInstalment | undefined = simulated.schedule[0];
+    expect(simulated.termMonths).toBe(12);
+    expect(instalment?.dueDate).toBe('2026-12-19');
     expect(request?.headers.get('idempotency-key')).toBe('cle-1');
     expect(request?.headers.get('content-type')).toBe('application/json');
     expect(body).toEqual({ plan: 'TIERS', options: [], inputs: { puissanceFiscale: 7, antivol: false } });

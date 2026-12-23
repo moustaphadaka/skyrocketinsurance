@@ -721,6 +721,15 @@ paths:
                       amount: { amount: '3000', currency: GNF }
                   rounding: { amount: '0', currency: GNF }
                   total: { amount: '157000', currency: GNF }
+                termMonths: 12
+                schedule:
+                  - number: 1
+                    dueDate: '2026-12-19'
+                    netPremium: { amount: '135000', currency: GNF }
+                    policyFee: { amount: '5000', currency: GNF }
+                    taxes: { amount: '17000', currency: GNF }
+                    rounding: { amount: '0', currency: GNF }
+                    amount: { amount: '157000', currency: GNF }
         '400':
           $ref: '#/components/responses/StudioBadRequest'
         '401':
@@ -1937,8 +1946,9 @@ components:
       type: object
       description: >-
         Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque
-        garantie (étapes TABLE, FORMULA, COEFFICIENTS, FLOOR) et jeux de tests. Facultatif à l'enregistrement ;
-        les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission.
+        garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement
+        facultatifs, et jeux de tests. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent
+        complet, compilable, testé et couvert avant la soumission.
       additionalProperties: false
       properties:
         variables:
@@ -1961,6 +1971,50 @@ components:
           maxItems: 200
           items:
             $ref: '#/components/schemas/PricingTest'
+        term:
+          $ref: '#/components/schemas/PricingTerm'
+        instalments:
+          $ref: '#/components/schemas/InstalmentPlan'
+    PricingTerm:
+      type: object
+      description: >-
+        Durée du contrat : variable NUMBER, bornée entre 1 et 12, qui donne le nombre entier de mois à la
+        simulation. Sans durée, le contrat dure 12 mois.
+      required: [variable]
+      additionalProperties: false
+      properties:
+        variable:
+          $ref: '#/components/schemas/PricingIdentifier'
+    InstalmentPlan:
+      type: object
+      description: >-
+        Fractionnement du paiement : variable TEXT dont chaque valeur proposée est une option (période en mois,
+        diviseur de 12, et majoration en pourcentage appliquée à la prime de chaque garantie). Une période au
+        moins égale à la durée donne une seule échéance ; une période plus courte doit diviser la durée.
+      required: [variable, options]
+      additionalProperties: false
+      properties:
+        variable:
+          $ref: '#/components/schemas/PricingIdentifier'
+        options:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            required: [value, months, loading]
+            additionalProperties: false
+            properties:
+              value:
+                type: string
+                maxLength: 200
+              months:
+                type: integer
+                enum: [1, 2, 3, 4, 6, 12]
+              loading:
+                type: string
+                description: Majoration en pourcentage, entre 0 et 100, en chaîne décimale.
+                pattern: '^[0-9]{1,3}(\.[0-9]{1,6})?$'
     PricingVariable:
       type: object
       description: >-
@@ -2042,17 +2096,21 @@ components:
       type: object
       description: >-
         Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui
-        multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime : un montant fixe
-        `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur
-        pour la branche du produit).
+        multiplient la prime quand leur condition est vraie), ADJUSTMENT (remise ou majoration en pourcentage
+        lue dans la variable NUMBER `variable`, avant les planchers), FLOOR (minimum de la prime : un montant
+        fixe `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en
+        vigueur pour la branche du produit) ou DURATION (court terme, après les planchers : coefficient de la
+        table `table` lue avec la durée, ou prorata durée / 12 sans table).
       required: [type]
       additionalProperties: false
       properties:
         type:
           type: string
-          enum: [TABLE, FORMULA, COEFFICIENTS, FLOOR]
+          enum: [TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION]
         table:
           $ref: '#/components/schemas/PricingCode'
+        variable:
+          $ref: '#/components/schemas/PricingIdentifier'
         into:
           $ref: '#/components/schemas/PricingIdentifier'
         expression:
@@ -2579,7 +2637,7 @@ components:
             la version, sinon la date du jour.
     SimulationResult:
       type: object
-      required: [currency, plan, coverages, total]
+      required: [currency, plan, coverages, total, termMonths, schedule]
       properties:
         currency:
           $ref: '#/components/schemas/Currency'
@@ -2605,12 +2663,17 @@ components:
                       type: integer
                     type:
                       type: string
-                      enum: [TABLE, FORMULA, COEFFICIENTS, FLOOR]
+                      enum: [TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION, INSTALMENT]
+                      description: >-
+                        INSTALMENT, après les étapes du modèle, est la majoration de fractionnement de l'option
+                        choisie (factors porte la valeur de l'option).
                     table:
                       type: string
                     into:
                       type: string
-                      description: Nom qui reçoit la valeur (premium pour COEFFICIENTS et FLOOR).
+                      description: >-
+                        Nom qui reçoit la valeur (premium pour COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION et
+                        INSTALMENT).
                     value:
                       type: string
                       description: Valeur obtenue, six décimales au plus.
@@ -2626,16 +2689,63 @@ components:
                         type: string
                     source:
                       type: string
-                      enum: [JURISDICTION_PACK]
+                      enum: [JURISDICTION_PACK, PRORATA]
                       description: >-
-                        Plancher lu dans le pack juridictionnel (table est alors la table de tarif minimum RC du
-                        pack).
+                        JURISDICTION_PACK : plancher lu dans le pack juridictionnel (table est alors la table de
+                        tarif minimum RC du pack) ; PRORATA : durée sans table, coefficient durée / 12.
+                    coefficient:
+                      type: string
+                      description: >-
+                        Coefficient appliqué à la prime (ADJUSTMENT, DURATION, INSTALMENT), six décimales au
+                        plus.
         total:
           $ref: '#/components/schemas/Money'
         pack:
           $ref: '#/components/schemas/PackReference'
         invoice:
           $ref: '#/components/schemas/Invoice'
+        termMonths:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: Durée du contrat en mois (12 sans variable de durée).
+        schedule:
+          type: array
+          description: >-
+            Échéancier de la quittance (vide sans quittance) : une échéance sans fractionnement ; la première
+            porte le coût de police et les restes d'arrondi, la somme des montants est la prime TTC.
+          items:
+            $ref: '#/components/schemas/ScheduleInstalment'
+    ScheduleInstalment:
+      type: object
+      description: >-
+        Échéance : rang, date d'exigibilité (date d'effet plus la période fois le rang moins un), part de prime
+        nette, coût de police, taxes, arrondi signé et montant à payer.
+      required: [number, dueDate, netPremium, policyFee, taxes, rounding, amount]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        dueDate:
+          type: string
+          format: date
+        netPremium:
+          $ref: '#/components/schemas/Money'
+        policyFee:
+          $ref: '#/components/schemas/Money'
+        taxes:
+          $ref: '#/components/schemas/Money'
+        rounding:
+          type: object
+          description: Arrondi de l'échéance, signé.
+          required: [amount, currency]
+          properties:
+            amount:
+              $ref: '#/components/schemas/SignedDecimal'
+            currency:
+              $ref: '#/components/schemas/Currency'
+        amount:
+          $ref: '#/components/schemas/Money'
     PackReference:
       type: object
       description: Pack juridictionnel appliqué (lisible en entier par getJurisdictionPack du contrat platform).

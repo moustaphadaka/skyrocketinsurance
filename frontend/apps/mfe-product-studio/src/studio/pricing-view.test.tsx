@@ -111,6 +111,8 @@ const RESULT: SimulationResult = {
     },
   ],
   total: { amount: '145000', currency: 'GNF' },
+  termMonths: 12,
+  schedule: [],
 };
 
 function versionHandler() {
@@ -349,6 +351,18 @@ const INVOICED: SimulationResult = {
     rounding: { amount: '50', currency: 'GNF' },
     total: { amount: '174300', currency: 'GNF' },
   },
+  termMonths: 12,
+  schedule: [
+    {
+      number: 1,
+      dueDate: '2026-12-19',
+      netPremium: { amount: '150000', currency: 'GNF' },
+      policyFee: { amount: '5000', currency: 'GNF' },
+      taxes: { amount: '19250', currency: 'GNF' },
+      rounding: { amount: '50', currency: 'GNF' },
+      amount: { amount: '174300', currency: 'GNF' },
+    },
+  ],
 };
 
 /** Définition dont la RC finit par le plancher du pack juridictionnel. */
