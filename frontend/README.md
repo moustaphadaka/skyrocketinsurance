@@ -6,7 +6,7 @@ pnpm piloté par Nx.
 | Dossier | Contenu |
 |---|---|
 | `apps/shell` | Hôte Module Federation (port 3000) : connexion OIDC, navigation selon le rôle, langue, thème, chargement des microfrontends |
-| `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; catalogue publié (`/produits/catalogue`) et atelier (`/produits/atelier`) : création de produit, éditeurs de la définition et du modèle tarifaire (variables, tables de décision, étapes dont le tarif minimum RC du pack, jeux de tests avec prime TTC facultative), bilan des tests, simulateur avec trace et quittance du pack juridictionnel (coût de police, taxes, arrondi, total TTC), pack en vigueur dans l'onglet Tarification, export et import Excel de chaque table de décision, onglet Comparaison (non-régression entre deux versions, cas par cas), contrôles, circuit de visas en HAL-FORMS, historique |
+| `apps/mfe-product-studio` | Usine à produits (port 3001) : expose `./App` ; catalogue publié (`/produits/catalogue`) et atelier (`/produits/atelier`) : création de produit, éditeurs de la définition et du modèle tarifaire (variables, tables de décision, étapes dont le tarif minimum RC du pack, l'ajustement en pourcentage et le court terme, durée et options de fractionnement, jeux de tests avec prime TTC facultative), bilan des tests, simulateur avec trace (coefficients compris), quittance du pack juridictionnel (coût de police, taxes, arrondi, total TTC) et échéancier, pack en vigueur dans l'onglet Tarification, export et import Excel de chaque table de décision, onglet Comparaison (non-régression entre deux versions, cas par cas), contrôles, circuit de visas en HAL-FORMS, historique |
 | `apps/mfe-admin` | Administration (port 3002, rôles `TENANT_ADMIN` et `PLATFORM_ADMIN`) : expose `./App` ; référentiels communs (`/administration/referentiels`) : listes, éléments d'une juridiction avec recherche et navigation dans la hiérarchie, statut « à valider », export Excel et, pour `PLATFORM_ADMIN` seulement, import d'un classeur qui remplace la liste |
 | `packages/api-client` | Types générés depuis `contracts/openapi`, client `fetch`, erreurs RFC 9457, exécution des gabarits HAL-FORMS (`If-Match`, `Idempotency-Key`) ; fixtures de test sous `@skyrocket/api-client/testing` |
 | `packages/auth` | Session OIDC (oidc-client-ts, code + PKCE), rôles métier |
@@ -94,7 +94,8 @@ une définition (RC de catégorie fiscale `AUTO_RC`) puis un modèle tarifaire (
 `RC_BASE`, étape de la garantie RC terminée par le tarif minimum RC du pack, deux jeux de tests dont l'un attend la
 prime TTC) qui passent les neuf contrôles, vérifie « 2 tests sur 2 réussis », le simulateur (150 000 FG pour
 10 CV) et la quittance du pack GN 2026.1 de développement (174 300 FG TTC), exporte la table `RC_BASE` en Excel et
-la réimporte telle quelle, puis soumet ; `dj` donne le visa juridique ; `porteur` le visa de l'assureur porteur ;
+la réimporte telle quelle, ajoute le fractionnement (annuel, ou semestriel majoré de 5 %) et vérifie qu'en
+semestriel l'échéancier compte deux échéances dont la somme est la prime TTC, puis soumet ; `dj` donne le visa juridique ; `porteur` le visa de l'assureur porteur ;
 `adm` publie. Le catalogue doit afficher le produit et l'historique chaque étape ; enfin `dt` crée la version
 suivante, dont la comparaison avec la version publiée montre deux cas inchangés. Le script
 sert lui-même le shell (port 3000) et l'usine à produits (port 3001), sauf si `E2E_SHELL_URL` désigne un shell

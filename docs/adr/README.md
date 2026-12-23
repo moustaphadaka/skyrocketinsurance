@@ -40,6 +40,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0024](0024-journal-audit-chaine.md) | Journal d'audit chaîné par locataire | Acceptée |
 | [ADR-0025](0025-tables-excel-et-non-regression.md) | Tables de décision en Excel et non-régression entre versions | Acceptée |
 | [ADR-0026](0026-referentiels-listes-de-codes.md) | Référentiels communs en listes de codes, tenus par classeur Excel | Acceptée |
+| [ADR-0027](0027-duree-fractionnement-echeancier.md) | Remises bornées, court terme, fractionnement et échéancier dans le modèle tarifaire | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.

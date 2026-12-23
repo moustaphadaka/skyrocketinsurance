@@ -172,6 +172,48 @@ async function enterPricing(page) {
   await form.getByText('Tous les contrôles sont satisfaits.').waitFor();
 }
 
+/** Montant affiché (« 93 900 FG ») en nombre entier de francs guinéens. */
+function amount(text) {
+  return Number(text.replace(/[^0-9-]/g, ''));
+}
+
+/**
+ * Fractionnement : variable TEXT fractionnement (ANNUEL, SEMESTRIEL), option annuelle sans majoration et
+ * semestrielle à 5 % ; les deux jeux de tests sont joués en annuel, leurs primes attendues ne changent pas.
+ */
+async function enterInstalments(page) {
+  await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
+  await page.getByRole('button', { name: 'Modifier la tarification' }).click();
+  const form = page.getByRole('form', { name: 'Modèle tarifaire' });
+  await form.getByRole('button', { name: 'Ajouter une variable' }).click();
+  const variable = form.getByRole('group', { name: 'Variable 2', exact: true });
+  await variable.getByRole('textbox', { name: 'Code', exact: true }).fill('fractionnement');
+  await variable.getByRole('textbox', { name: 'Libellé (français)' }).fill('Fractionnement');
+  await variable.getByRole('textbox', { name: 'Libellé (anglais)' }).fill('Instalments');
+  await variable.getByRole('combobox', { name: 'Type', exact: true }).selectOption('TEXT');
+  await variable.getByRole('textbox', { name: 'Valeurs (séparées par des virgules)' }).fill('ANNUEL, SEMESTRIEL');
+
+  const term = form.getByRole('group', { name: 'Durée et fractionnement', exact: true });
+  await term.getByRole('combobox', { name: 'Variable de fractionnement' }).selectOption('fractionnement');
+  await term.getByRole('button', { name: 'Ajouter une option' }).click();
+  await term.getByRole('button', { name: 'Ajouter une option' }).click();
+  await term.getByRole('combobox', { name: 'Valeur de l’option 1' }).selectOption('ANNUEL');
+  await term.getByRole('combobox', { name: 'Valeur de l’option 2' }).selectOption('SEMESTRIEL');
+  await term.getByRole('combobox', { name: 'Période de l’option 2' }).selectOption('6');
+  await term.getByRole('textbox', { name: 'Majoration de l’option 2 (%)' }).fill('5');
+
+  for (const n of [1, 2]) {
+    await form
+      .getByRole('group', { name: `Jeu de test ${n}`, exact: true })
+      .getByRole('combobox', { name: 'Fractionnement', exact: true })
+      .selectOption('ANNUEL');
+  }
+  await form.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('status').filter({ hasText: 'Modèle tarifaire enregistré.' }).waitFor();
+  await form.getByText('Tous les contrôles sont satisfaits.').waitFor();
+  await page.getByRole('tabpanel', { name: 'Tarification', exact: true }).getByRole('button', { name: 'Fermer l’éditeur' }).click();
+}
+
 const sessions = [];
 try {
   let page;
@@ -241,6 +283,36 @@ try {
     const buffer = await readFile(await download.path());
     await excel.getByLabel('Classeur Excel de la table RC_BASE').setInputFiles({ name, mimeType: XLSX, buffer });
     await excel.getByRole('status').filter({ hasText: 'Table RC_BASE importée : 2 lignes.' }).waitFor();
+  });
+
+  await step('dt ajoute le fractionnement annuel ou semestriel (+5 %) ; les contrôles passent toujours', () =>
+    enterInstalments(page),
+  );
+
+  await step('en semestriel, le simulateur donne un échéancier de 2 échéances dont la somme est la prime TTC', async () => {
+    await page.getByRole('tab', { name: 'Simulateur', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Simulateur', exact: true });
+    await panel.getByRole('textbox', { name: 'Puissance fiscale', exact: true }).fill('10');
+    await panel.getByRole('combobox', { name: 'Fractionnement', exact: true }).selectOption('SEMESTRIEL');
+    await panel.getByRole('button', { name: 'Calculer' }).click();
+    const schedule = panel.getByRole('table', { name: 'Échéancier' });
+    await schedule.waitFor();
+    await panel.getByText('2 échéances pour une durée de 12 mois').waitFor();
+    const rows = schedule.locator('tbody tr');
+    const count = await rows.count();
+    if (count !== 3) {
+      throw new Error(`échéancier inattendu : ${count - 1} échéance(s)`);
+    }
+    let sum = 0;
+    for (let row = 0; row < 2; row += 1) {
+      sum += amount(await rows.nth(row).locator('td').last().innerText());
+    }
+    const ttc = amount(
+      await panel.getByRole('table', { name: 'Quittance' }).getByRole('row').filter({ hasText: 'Total TTC' }).locator('td').last().innerText(),
+    );
+    if (sum !== ttc) {
+      throw new Error(`somme des échéances ${sum} différente de la prime TTC ${ttc}`);
+    }
   });
 
   await step('dt soumet la version au juridique', () => act(page, 'Soumettre au juridique', 'Soumise'));
