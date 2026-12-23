@@ -2,6 +2,7 @@ import type { components as catalog } from './generated/catalog';
 import type { components as organization } from './generated/organization';
 import type { components as platform } from './generated/platform';
 import type { components as studio } from './generated/product-studio';
+import type { components as task } from './generated/task';
 
 export type Problem = catalog['schemas']['Problem'];
 export type Link = catalog['schemas']['Link'];
@@ -102,6 +103,17 @@ export type DelegationAgreement = organization['schemas']['DelegationAgreement']
 export type DelegationAgreementPage = organization['schemas']['DelegationAgreementPage'];
 export type PermissionDecision = organization['schemas']['PermissionCheck'];
 export type PermissionAction = PermissionDecision['action'];
+export type Task = task['schemas']['Task'];
+export type TaskPage = task['schemas']['TaskPage'];
+export type TaskKind = task['schemas']['TaskKind'];
+export type TaskSummary = task['schemas']['TaskSummary'];
+export type CreateTaskRequest = task['schemas']['CreateTaskRequest'];
+
+/** Portée de la corbeille : absente (attribuées et à prendre), me, claimable ou all (TENANT_ADMIN). */
+export interface TaskQuery {
+  assignee?: 'me' | 'claimable' | 'all' | undefined;
+  status?: 'OPEN' | 'COMPLETED' | undefined;
+}
 
 /** Organisation et son ETag, à renvoyer en If-Match pour la modifier. */
 export interface OrganizationWithEtag {

@@ -24,6 +24,11 @@ import type {
   PermissionDecision,
   PermissionQuery,
   SubmitDelegationRequest,
+  CreateTaskRequest,
+  Task,
+  TaskPage,
+  TaskQuery,
+  TaskSummary,
   UpdateOrganizationRequest,
   UserAccessRequest,
   CatalogProductPage,
@@ -139,6 +144,17 @@ export interface ApiClient {
   rejectDelegation(id: string, reason: string, idempotencyKey?: string): Promise<Delegation>;
   /** « Puis-je ? » : décision, contrainte déterminante et plafond. */
   checkPermission(query: PermissionQuery): Promise<PermissionDecision>;
+  /** Corbeille : par défaut les tâches attribuées et celles à prendre, par échéance. */
+  listTasks(query?: TaskQuery, page?: PageRequest): Promise<TaskPage>;
+  /** Compteur de la corbeille : ouvertes, en retard, attribuées. */
+  getTaskSummary(): Promise<TaskSummary>;
+  getTask(id: string): Promise<Task>;
+  /** Tâche libre (TENANT_ADMIN) pour une file ou une personne. */
+  createTask(request: CreateTaskRequest, idempotencyKey?: string): Promise<Task>;
+  claimTask(id: string, idempotencyKey?: string): Promise<Task>;
+  releaseTask(id: string, idempotencyKey?: string): Promise<Task>;
+  /** Termine une tâche libre, avec un commentaire facultatif. */
+  completeTask(id: string, comment?: string, idempotencyKey?: string): Promise<Task>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -224,6 +240,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
   const delegationPath = (id: string) => `/api/v1/delegations/${encodeURIComponent(id)}`;
+  const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
   const referentialPath = (code: string) => `/api/v1/referentials/${encodeURIComponent(code)}`;
 
@@ -367,5 +384,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         '/api/v1/permissions/check',
         filled({ action: query.action, product: query.product, value: query.value, date: query.date, user: query.user }),
       ),
+    listTasks: (query = {}, page = {}) =>
+      get<TaskPage>('/api/v1/tasks', { assignee: query.assignee, status: query.status, cursor: page.cursor, limit: page.limit }),
+    getTaskSummary: () => get<TaskSummary>('/api/v1/tasks/summary'),
+    getTask: (id) => get<Task>(taskPath(id)),
+    createTask: (request, idempotencyKey) => post<Task>('/api/v1/tasks', request, idempotencyKey),
+    claimTask: (id, idempotencyKey) => post<Task>(`${taskPath(id)}/claim`, {}, idempotencyKey),
+    releaseTask: (id, idempotencyKey) => post<Task>(`${taskPath(id)}/release`, {}, idempotencyKey),
+    completeTask: (id, comment, idempotencyKey) =>
+      post<Task>(`${taskPath(id)}/complete`, comment ? { comment } : {}, idempotencyKey),
   };
 }

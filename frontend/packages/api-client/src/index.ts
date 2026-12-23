@@ -29,6 +29,12 @@ export type {
   PermissionQuery,
   Role,
   SubmitDelegationRequest,
+  CreateTaskRequest,
+  Task,
+  TaskKind,
+  TaskPage,
+  TaskQuery,
+  TaskSummary,
   UpdateOrganizationRequest,
   UserAccessRequest,
 } from './types';

@@ -19,6 +19,7 @@ import {
   type RegressionReport,
   type ScheduleInstalment,
   type SimulationResult,
+  type Task,
   type TestResults,
   XLSX_MEDIA_TYPE,
 } from './index';
@@ -676,5 +677,82 @@ describe('organisation, utilisateurs et délégations', () => {
     expect(agreement.code).toBe('CONV-1');
     expect(me.username).toBe('agent');
     expect(brand.etag).toBe('"0"');
+  });
+});
+
+describe('tâches', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+  const task: Task = {
+    id: '0194a1b2-0000-7000-8000-0000000000f1',
+    kind: 'MANUAL',
+    title: 'Vérifier la notice',
+    queue: 'LEGAL_REVIEWER',
+    status: 'OPEN',
+    createdAt: '2026-12-23T10:00:00Z',
+    createdBy: 'adm',
+    dueAt: '2026-12-26T10:00:00Z',
+    overdue: false,
+    _links: { self: { href: '/api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1' } },
+  };
+
+  it('liste la corbeille avec sa portée, son statut et sa page, et lit le compteur', async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${BASE}/api/v1/tasks`, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.json({ items: [task], nextCursor: null, _links: { self: { href: '/api/v1/tasks' } } });
+      }),
+      http.get(`${BASE}/api/v1/tasks/summary`, () =>
+        HttpResponse.json({ open: 3, overdue: 1, assignedToMe: 1, _links: { self: { href: '/api/v1/tasks/summary' }, inbox: { href: '/api/v1/tasks' } } }),
+      ),
+      http.get(`${BASE}/api/v1/tasks/:id`, () => HttpResponse.json(task)),
+    );
+
+    const inbox = await client().listTasks();
+    await client().listTasks({ assignee: 'all', status: 'COMPLETED' }, { cursor: 'Mg', limit: 20 });
+    const summary = await client().getTaskSummary();
+    const read = await client().getTask(task.id);
+
+    expect(inbox.items).toEqual([task]);
+    expect(queries).toEqual(['', '?assignee=all&status=COMPLETED&cursor=Mg&limit=20']);
+    expect(summary.open).toBe(3);
+    expect(read.title).toBe('Vérifier la notice');
+  });
+
+  it('prend, rend, termine et crée une tâche avec une clé d’idempotence par POST', async () => {
+    const calls: { path: string; key: string | null; body: unknown }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      const text = await request.text();
+      calls.push({ path: new URL(request.url).pathname, key: request.headers.get('Idempotency-Key'), body: text ? JSON.parse(text) : null });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/tasks`, async (info) => {
+        await record(info);
+        return HttpResponse.json(task, { status: 201 });
+      }),
+      http.post(`${BASE}/api/v1/tasks/:id/:action`, async (info) => {
+        await record(info);
+        return HttpResponse.json(task);
+      }),
+    );
+
+    await client().createTask({ title: 'Vérifier la notice', queue: 'LEGAL_REVIEWER', dueDate: '2026-12-30' });
+    await client().claimTask(task.id);
+    await client().releaseTask(task.id);
+    await client().completeTask(task.id, 'Conforme.');
+    await client().completeTask(task.id);
+
+    expect(calls.map((call) => call.path)).toEqual([
+      '/api/v1/tasks',
+      `/api/v1/tasks/${task.id}/claim`,
+      `/api/v1/tasks/${task.id}/release`,
+      `/api/v1/tasks/${task.id}/complete`,
+      `/api/v1/tasks/${task.id}/complete`,
+    ]);
+    expect(calls[0]?.body).toEqual({ title: 'Vérifier la notice', queue: 'LEGAL_REVIEWER', dueDate: '2026-12-30' });
+    expect(calls[3]?.body).toEqual({ comment: 'Conforme.' });
+    expect(calls[4]?.body).toEqual({});
+    expect(calls.every((call) => call.key !== null && call.key.length > 0)).toBe(true);
+    expect(new Set(calls.map((call) => call.key)).size).toBe(calls.length);
   });
 });
