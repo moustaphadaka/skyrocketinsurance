@@ -22,6 +22,8 @@ interface WorkbookActionsProps {
   importedMessage: (result: VersionWithEtag) => string;
   /** Vrai si l'utilisateur peut modifier la définition (gabarit updateDefinition proposé par le serveur). */
   canImport: boolean;
+  /** Raison affichée à la place de l'import quand il est momentanément indisponible. */
+  importBlocked?: string | undefined;
   onImported: (result: VersionWithEtag) => void;
   /** La version a changé depuis sa lecture (412) : la page propose de la recharger. */
   onStale: () => void;
@@ -40,6 +42,7 @@ export function WorkbookActions({
   importWorkbook,
   importedMessage,
   canImport,
+  importBlocked,
   onImported,
   onStale,
 }: WorkbookActionsProps) {
@@ -95,7 +98,8 @@ export function WorkbookActions({
       <Button variant="secondary" disabled={busy} onClick={() => void download()}>
         {labels.export}
       </Button>
-      {canImport ? (
+      {canImport && importBlocked ? <p>{importBlocked}</p> : null}
+      {canImport && !importBlocked ? (
         <label className="studio-excel-import">
           <span>{labels.import}</span>
           <input

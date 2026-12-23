@@ -1,8 +1,8 @@
 # État d'avancement de l'implémentation
 
-- **Date** : 23 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.12, feuille de route du §15.2
-- **Dernier incrément** : 1H, sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas encore
+- **Date** : 24 décembre 2026
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.13, feuille de route du §15.2
+- **Dernier incrément** : 1I (outillage), sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas encore
   ouverte)
 
 ## En bref
@@ -23,8 +23,10 @@
   - La corbeille de tâches relie les circuits humains : la revue juridique, le visa du porteur, la publication,
     les corrections et l'approbation d'une délégation y apparaissent pour la bonne file, avec leur échéance,
     sans jamais être proposées à l'auteur de ce qu'il faut viser.
-  - Il reste **1 incrément** : la configuration des trois produits réels (1I), qui attend les notes techniques
-    et les devis de référence de l'actuariat.
+  - L'outillage des devis de référence est livré (1I) : les jeux de tests s'échangent avec l'actuaire par
+    classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
+  - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
+    référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
 - **Phases 2 à 6** : non commencées.
 - **Ordre de grandeur global** :
   - environ **25 % du lot 1** du P0 ;
@@ -50,13 +52,14 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 1F — remises, court terme et fractionnement | branche `claude/suite-plan-directeur` | Étapes `ADJUSTMENT` et `DURATION` (table de court terme ou prorata), durée en mois, options de fractionnement avec majoration, échéancier de la simulation ; écrans et éditeur de l'atelier ; ADR-0027 | Poussée, à fusionner |
 | 1G — organisation et délégations | branche `claude/suite-plan-directeur` | Entités légales, arbre d'organisations et marque (schéma `org`) ; utilisateurs, rôles et mot de passe temporaire par l'API d'administration de Keycloak ; délégations datées par utilisateur, organisation ou convention, à double validation ; convention de délégation ; « puis-je ? » au plus restrictif ; écrans d'administration ; ADR-0028 | Poussée, à fusionner |
 | 1H — corbeille de tâches | branche `claude/suite-plan-directeur` | Module `task` (schéma `task`) : tâches du circuit de visas et des délégations ouvertes et fermées dans la transaction de la décision, files par rôle, exclusions de l'auteur (403 `SEPARATION_OF_DUTIES`), prise concurrente (409), délais configurables et retard calculé à la lecture, tâches libres ; contrat `task` ; microfrontend `mfe-tasks` et compteur « Tâches (n) » du shell ; ADR-0016 | Poussée, à fusionner |
+| 1I — devis de référence (outillage) | branche `claude/suite-plan-directeur` | Export et import Excel des jeux de tests (remplacement complet, erreurs par cellule) ; tests de propriétés monotones dans le contrôle `TESTS` ; onglet Tests et éditeur des propriétés ; ADR-0029. Les trois produits réels restent à configurer : outillage livré, produits réels bloqués par l'actuariat | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
 - les tests du backend (Testcontainers sur PostgreSQL 18) ;
 - les tests du frontend et les budgets de taille ;
-- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 1H, le parcours du produit compte
-  20 étapes, de la création du produit à la comparaison de sa version suivante, corbeilles de `dt`, `dj` et
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 1I, le parcours du produit compte
+  22 étapes, de la création du produit à la comparaison de sa version suivante, corbeilles de `dt`, `dj` et
   `adm` comprises ; celui de l'organisation en compte 10.
 
 ## Phase par phase (§15.2)
@@ -67,7 +70,7 @@ Chaque incrément est vérifié par :
 |---|---|
 | Monorepo, intégration continue, environnements locaux, Keycloak | ✅ Livré |
 | Squelette de bout en bout (shell → microfrontend → API → base) | ✅ Livré |
-| Premières ADR, règles d'API et Spectral | ✅ Livré (18 ADR rédigées sur 28 à ce jour) |
+| Premières ADR, règles d'API et Spectral | ✅ Livré (19 ADR rédigées sur 29 à ce jour) |
 | Amorce du design system | ✅ Livré |
 | Squelette déployé en recette | ❌ Pas d'environnement de recette |
 
@@ -85,7 +88,7 @@ Briques techniques reportées :
 |---|---|---|
 | Méta-modèle produit | ✅ Livré (1A) | — |
 | Moteur de tarification CEL et tables de décision, import et export Excel | ✅ Livré (1B, 1D, 1F) | Frais Carte Brune (phase 5) ; borne des remises par délégation appliquée au devis (phase 2) |
-| Tests et simulations | ✅ Livré (1B, 1C, 1D) | Simulation d'impact sur un portefeuille (attend les contrats de la phase 2) ; tests de propriétés ; commentaire de la DT au-delà d'un seuil d'écart |
+| Tests et simulations | ✅ Livré (1B, 1C, 1D, 1I) | Simulation d'impact sur un portefeuille (attend les contrats de la phase 2) ; propriétés d'autres formes que la monotonie ; commentaire de la DT au-delà d'un seuil d'écart |
 | Circuit DT → DJ → assureur porteur → Administration | ✅ Livré (1A) | — |
 | Product Studio | ✅ Livré (1A à 1D, 1F) | — |
 | Audit chaîné | ✅ Livré (1A) | Points de contrôle signés |
@@ -105,11 +108,11 @@ Critères de sortie de la phase 1 :
 
 **Reste pour clore la phase 1, en incréments de la taille des précédents :**
 
-1. **1I — Produits réels**
-   - les trois produits configurés selon leurs notes techniques ;
-   - jeux de tests issus des devis de référence ;
-   - publication en recette.
-   - Il dépend de l'actuariat, de la DJ (valeurs du pack) et d'un environnement de recette.
+1. **1I — Produits réels** : outillage livré, produits réels bloqués par l'actuariat.
+   - Livré : import des devis de référence par classeur Excel, tests de propriétés.
+   - Reste : les trois produits configurés selon leurs notes techniques, leurs devis importés et 100 % au vert,
+     puis la publication en recette.
+   - Ce reste dépend de l'actuariat, de la DJ (valeurs du pack) et d'un environnement de recette.
 
 ### Phase 2 — Souscription de bout en bout
 
@@ -195,8 +198,8 @@ Elle se termine par la **mise en production du lot 1**.
 - L'avancement d'une phase compte ses livrables techniques : livré pour 1, partiel pour ½.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
-- En incréments de la taille de 1A à 1H, il reste 1 incrément pour la phase 1 (bloqué par l'actuariat), puis 25
-  à 30 pour les phases 2 et 3.
+- En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
+  produits réels attend l'actuariat. Il en reste 25 à 30 pour les phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
 

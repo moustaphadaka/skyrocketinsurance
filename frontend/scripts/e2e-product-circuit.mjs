@@ -1,8 +1,10 @@
 // Parcours complet du circuit produit (§4.5) sur la pile locale réelle, dans Chromium : le concepteur
 // (dt) crée un produit, saisit une définition puis un modèle tarifaire (variable, table de décision,
 // étape de calcul, tarif minimum RC du pack juridictionnel, deux jeux de tests dont un attend la prime
-// TTC) qui passent les neuf contrôles, vérifie le bilan des tests, le simulateur et la quittance du
-// pack, exporte la table RC en Excel et la réimporte telle quelle, et soumet la version ; la direction
+// TTC) qui passent les neuf contrôles, vérifie le bilan des tests, exporte les jeux de tests en Excel et
+// les réimporte tels quels, ajoute une propriété (la prime ne diminue pas quand la puissance augmente),
+// vérifie le simulateur et la quittance du pack, exporte la table RC en Excel et la réimporte telle
+// quelle, et soumet la version ; la direction
 // juridique (dj) trouve la revue dans sa corbeille de tâches, l'ouvre et vise ; l'assureur porteur
 // (porteur) vise ; l'administration (adm) publie. dt ne voit jamais la revue de sa propre version ;
 // après la publication, plus aucune tâche de la version n'est ouverte. Le catalogue doit alors afficher
@@ -246,6 +248,47 @@ try {
   await step('l’onglet Tests montre « 2 tests sur 2 réussis »', async () => {
     await page.getByRole('tab', { name: 'Tests', exact: true }).click();
     await page.getByRole('tabpanel', { name: 'Tests', exact: true }).getByText('2 tests sur 2 réussis').waitFor();
+  });
+
+  await step('dt exporte les jeux de tests en Excel et les réimporte tels quels ; les deux tests restent au vert', async () => {
+    await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
+    await page.getByRole('tabpanel', { name: 'Tarification', exact: true }).getByRole('button', { name: 'Fermer l’éditeur' }).click();
+    await page.getByRole('tab', { name: 'Tests', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Tests', exact: true });
+    const excel = panel.getByRole('group', { name: 'Excel — jeux de tests', exact: true });
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      excel.getByRole('button', { name: 'Exporter les jeux de tests (Excel)' }).click(),
+    ]);
+    const name = download.suggestedFilename();
+    if (name !== `${code}-1.0-tests.xlsx`) {
+      throw new Error(`nom de fichier inattendu : ${name}`);
+    }
+    const buffer = await readFile(await download.path());
+    await excel.getByLabel('Classeur des devis de référence').setInputFiles({ name, mimeType: XLSX, buffer });
+    await excel.getByRole('status').filter({ hasText: 'Import réussi : 2 jeux de tests.' }).waitFor();
+    await panel.getByText('2 tests sur 2 réussis').waitFor();
+  });
+
+  await step('dt ajoute la propriété « la prime ne diminue pas quand la puissance augmente » (5 ; 10 ; 15) ; elle est respectée et les contrôles passent', async () => {
+    await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
+    await page.getByRole('button', { name: 'Modifier la tarification' }).click();
+    const form = page.getByRole('form', { name: 'Modèle tarifaire' });
+    await form.getByRole('button', { name: 'Ajouter une propriété' }).click();
+    const property = form.getByRole('group', { name: 'Propriété 1', exact: true });
+    await property.getByRole('textbox', { name: 'Code', exact: true }).fill('PUISSANCE_CROISSANTE');
+    await property
+      .getByRole('textbox', { name: 'Libellé (français)' })
+      .fill('La prime ne diminue pas quand la puissance augmente');
+    await property.getByRole('combobox', { name: 'Jeu de test de base' }).selectOption('TIERS_7CV');
+    await property.getByRole('combobox', { name: 'Variable qui augmente' }).selectOption('puissanceFiscale');
+    await property.getByRole('textbox', { name: 'Valeurs (séparées par « ; »)' }).fill('5 ; 10 ; 15');
+    await form.getByRole('button', { name: 'Enregistrer' }).click();
+    await page.getByRole('status').filter({ hasText: 'Modèle tarifaire enregistré.' }).waitFor();
+    await form.getByText('Tous les contrôles sont satisfaits.').waitFor();
+    await page.getByRole('tab', { name: 'Tests', exact: true }).click();
+    const properties = page.getByRole('tabpanel', { name: 'Tests', exact: true }).getByRole('region', { name: 'Propriétés' });
+    await properties.getByText('1 propriété sur 1 respectée').waitFor();
   });
 
   await step('le simulateur calcule 150 000 FG pour une puissance de 10', async () => {

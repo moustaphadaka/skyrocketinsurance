@@ -231,6 +231,7 @@ export function VersionPage({ locale }: { locale: Locale }) {
                 number={number}
                 etag={etag}
                 canImport={Boolean(editTemplate)}
+                editing={editingPricing}
                 onImported={changed}
                 onStale={() => setStale(true)}
               />

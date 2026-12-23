@@ -9,6 +9,8 @@ interface TestsExcelActionsProps {
   etag: string;
   /** Vrai si l'utilisateur peut modifier la définition (gabarit updateDefinition proposé par le serveur). */
   canImport: boolean;
+  /** L'éditeur de tarification est ouvert : son enregistrement réécrirait les jeux importés, l'import attend. */
+  editing: boolean;
   onImported: (result: VersionWithEtag) => void;
   /** La version a changé depuis sa lecture (412) : la page propose de la recharger. */
   onStale: () => void;
@@ -18,7 +20,7 @@ interface TestsExcelActionsProps {
  * Devis de référence (§4.3) : export des jeux de tests vers Excel, à tout statut, et, pour qui peut modifier la
  * définition, import d'un classeur qui remplace tous les jeux de tests.
  */
-export function TestsExcelActions({ code, number, etag, canImport, onImported, onStale }: TestsExcelActionsProps) {
+export function TestsExcelActions({ code, number, etag, canImport, editing, onImported, onStale }: TestsExcelActionsProps) {
   const { t } = useTranslation();
   const api = useApi();
   return (
@@ -36,6 +38,7 @@ export function TestsExcelActions({ code, number, etag, canImport, onImported, o
         t('studio.excel.tests.imported', { count: result.version.definition.pricing?.tests?.length ?? 0 })
       }
       canImport={canImport}
+      importBlocked={editing ? t('studio.excel.tests.closeEditor') : undefined}
       onImported={onImported}
       onStale={onStale}
     />

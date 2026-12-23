@@ -284,6 +284,7 @@ const studioResources = {
           file: 'Classeur des devis de référence',
           imported_one: 'Import réussi : {{count}} jeu de tests.',
           imported_other: 'Import réussi : {{count}} jeux de tests.',
+          closeEditor: 'Fermez l’éditeur de tarification pour importer des devis de référence.',
         },
       },
       pack: {
@@ -773,6 +774,7 @@ const studioResources = {
           file: 'Reference quotes workbook',
           imported_one: 'Import done: {{count}} test case.',
           imported_other: 'Import done: {{count}} test cases.',
+          closeEditor: 'Close the pricing editor to import reference quotes.',
         },
       },
       pack: {

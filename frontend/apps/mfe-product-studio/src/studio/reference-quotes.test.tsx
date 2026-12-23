@@ -90,6 +90,22 @@ describe('atelier : devis de référence et propriétés', () => {
     expect(ifMatch).toBe('"3"');
   });
 
+  it('l’import des devis n’est pas proposé pendant l’édition de la tarification', async () => {
+    server.use(
+      ...draftApi(() => draft(DEFINITION)).handlers,
+      http.get(RESULTS_PATH, () => HttpResponse.json(results())),
+    );
+    renderStudio('fr', PAGE);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Tarification' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Modifier la tarification' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Tests' }));
+
+    const group = await screen.findByRole('group', { name: 'Excel — jeux de tests' });
+    expect(within(group).getByRole('button', { name: 'Exporter les jeux de tests (Excel)' })).toBeInTheDocument();
+    expect(within(group).queryByLabelText('Classeur des devis de référence')).not.toBeInTheDocument();
+    expect(within(group).getByText('Fermez l’éditeur de tarification pour importer des devis de référence.')).toBeInTheDocument();
+  });
+
   it('un classeur refusé liste les cellules en cause', async () => {
     const refused: Problem = {
       type: 'https://api.skyrocket.example/problems/validation-failed',
