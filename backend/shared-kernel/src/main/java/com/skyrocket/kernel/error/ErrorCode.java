@@ -31,7 +31,8 @@ public enum ErrorCode {
     PRICING_FAILED(422, false, "Tarification impossible", "Pricing failed"),
     APPROVAL_FINGERPRINT_MISMATCH(
             409, false, "Définition modifiée depuis le visa", "Definition changed since approval"),
-    INTERNAL_ERROR(500, true, "Erreur interne", "Internal error");
+    INTERNAL_ERROR(500, true, "Erreur interne", "Internal error"),
+    IDENTITY_PROVIDER_UNAVAILABLE(503, true, "Annuaire des identités indisponible", "Identity provider unavailable");
 
     private final int status;
     private final boolean retryable;

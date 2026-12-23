@@ -7,7 +7,8 @@ info:
     Organisation d'un locataire (§3.3 du plan directeur) : entités légales (distributeur, porteur), arbre des
     organisations (directions, agences, points de vente, intermédiaires), marque des écrans. Les données d'un
     locataire ne sont jamais visibles d'un autre. La lecture est ouverte à tout utilisateur authentifié du
-    locataire ; l'écriture est réservée au rôle TENANT_ADMIN et journalisée.
+    locataire ; l'écriture est réservée au rôle TENANT_ADMIN et journalisée. Les utilisateurs et leurs rôles
+    vivent dans l'annuaire des identités (Keycloak) ; la plateforme tient leur rattachement à une organisation.
   contact:
     name: Équipe Socle — SkyRocket Insurance
     url: https://api.skyrocket.example/llms.txt
@@ -21,6 +22,10 @@ security:
 tags:
   - name: organization
     description: Entités légales, arbre des organisations et marque du locataire (§3.3).
+  - name: users
+    description: >-
+      Utilisateurs du locataire : identité et rôles dans l'annuaire des identités (Keycloak), rattachement à une
+      organisation dans la plateforme (ADR-0028).
 paths:
   /api/v1/legal-entities:
     get:
@@ -347,6 +352,183 @@ paths:
           $ref: '#/components/responses/OrgPreconditionFailed'
         '428':
           $ref: '#/components/responses/OrgPreconditionRequired'
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: Lister les utilisateurs du locataire
+      description: >-
+        Utilisateurs du locataire tels que l'annuaire des identités (Keycloak) les connaît — identité, état et
+        rôles métier — avec leur organisation de rattachement, par identifiant. Réservé au rôle TENANT_ADMIN.
+        503 IDENTITY_PROVIDER_UNAVAILABLE, à retenter, si l'annuaire ne répond pas.
+      tags: [users]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrgLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Utilisateurs du locataire.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectoryUserPage'
+              example:
+                items:
+                  - username: agent
+                    firstName: Alpha
+                    lastName: Agent
+                    email: agent@skyrocket.example
+                    enabled: true
+                    roles: [UNDERWRITER]
+                    organization: AG-KALOUM
+                _links:
+                  self: { href: /api/v1/users }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '503':
+          $ref: '#/components/responses/OrgIdentityProviderUnavailable'
+    post:
+      operationId: createUser
+      summary: Créer un utilisateur
+      description: >-
+        Crée l'utilisateur dans l'annuaire des identités, actif, avec ses rôles et l'attribut du locataire, et le
+        rattache à une organisation ouverte. Un mot de passe temporaire, à changer à la première connexion, est
+        rendu une seule fois (Cache-Control: no-store) : transmettez-le à l'utilisateur hors bande. PLATFORM_ADMIN
+        n'est pas attribuable (400 NOT_ASSIGNABLE). Réservé au rôle TENANT_ADMIN. Journalisé (user.created).
+      tags: [users]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+            example:
+              username: agent.matoto
+              firstName: Mariama
+              lastName: Camara
+              email: mariama.camara@skyrocket.example
+              organization: AG-MATOTO
+              roles: [UNDERWRITER]
+      responses:
+        '201':
+          description: Utilisateur créé ; le mot de passe temporaire n'est rendu qu'ici.
+          headers:
+            Location:
+              $ref: '#/components/headers/OrgLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedUser'
+              example:
+                user:
+                  username: agent.matoto
+                  firstName: Mariama
+                  lastName: Camara
+                  email: mariama.camara@skyrocket.example
+                  enabled: true
+                  roles: [UNDERWRITER]
+                  organization: AG-MATOTO
+                temporaryPassword: Xk7pQ2mNa9vRt4Lc
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
+        '503':
+          $ref: '#/components/responses/OrgIdentityProviderUnavailable'
+  /api/v1/users/{username}/access:
+    put:
+      operationId: updateUserAccess
+      summary: Modifier l'accès d'un utilisateur
+      description: >-
+        Remplace l'organisation de rattachement, les rôles attribuables et l'état (actif ou non) d'un utilisateur
+        du locataire ; les rôles réservés à l'opérateur restent tels quels. Un administrateur ne peut ni se
+        retirer le rôle TENANT_ADMIN ni se désactiver (409 INVALID_STATE_TRANSITION). Un utilisateur d'un autre
+        locataire est introuvable (404). Réservé au rôle TENANT_ADMIN. Journalisé (user.access_updated).
+      tags: [users]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserAccessRequest'
+            example:
+              organization: AG-KALOUM
+              roles: [UNDERWRITER]
+              enabled: true
+      responses:
+        '200':
+          description: Accès modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectoryUser'
+              example:
+                username: agent
+                firstName: Alpha
+                lastName: Agent
+                email: agent@skyrocket.example
+                enabled: true
+                roles: [UNDERWRITER]
+                organization: AG-KALOUM
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '503':
+          $ref: '#/components/responses/OrgIdentityProviderUnavailable'
+  /api/v1/me:
+    get:
+      operationId: getMe
+      summary: Lire le profil de l'utilisateur connecté
+      description: >-
+        Profil de l'appelant : identifiant, rôles métier de son jeton, organisation de rattachement et entité
+        légale (absentes s'il n'est rattaché à aucune organisation). Sert aux écrans pour adapter la navigation
+        et aux agents IA pour connaître l'humain pour lequel ils agissent. Ouvert à tout utilisateur authentifié.
+      tags: [users]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Le profil.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              example:
+                username: agent
+                roles: [UNDERWRITER]
+                organization: { code: AG-KALOUM, name: Agence générale de Kaloum, kind: GENERAL_AGENT }
+                legalEntity: { code: SKYROCKET-GN, name: SkyRocket Guinée, country: GN, currency: GNF, role: DISTRIBUTOR }
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
 components:
   securitySchemes:
     bearerAuth:
@@ -401,6 +583,15 @@ components:
       schema:
         type: string
       example: '"3"'
+    Username:
+      name: username
+      in: path
+      required: true
+      description: Identifiant de l'utilisateur dans l'annuaire (minuscules, chiffres, point, tiret, souligné).
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9._-]{1,62}$'
+      example: agent
     OrganizationCode:
       name: code
       in: path
@@ -584,6 +775,23 @@ components:
                 message: En-tête obligatoire.
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgIdentityProviderUnavailable:
+      description: L'annuaire des identités (Keycloak) ne répond pas ; la même requête peut réussir plus tard.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/identity-provider-unavailable
+            title: Annuaire des identités indisponible
+            status: 503
+            detail: "L'annuaire des identités est indisponible ; réessayez dans un instant."
+            instance: /api/v1/users
+            code: IDENTITY_PROVIDER_UNAVAILABLE
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
   schemas:
     Link:
       type: object
@@ -740,6 +948,130 @@ components:
         primaryColor:
           type: string
           pattern: '^#[0-9A-F]{6}$'
+    Role:
+      type: string
+      enum: [PRODUCT_DESIGNER, LEGAL_REVIEWER, TENANT_ADMIN, UNDERWRITER, BROKER, CLAIMS_HANDLER, RISK_CARRIER, PLATFORM_ADMIN]
+      description: >-
+        Rôle métier (§3.1, §3.2). PLATFORM_ADMIN est réservé à l'opérateur de la plateforme et n'est pas
+        attribuable par l'administrateur du locataire.
+    DirectoryUser:
+      type: object
+      description: Utilisateur du locataire, identité de l'annuaire et organisation de rattachement.
+      required: [username, enabled, roles]
+      properties:
+        username:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+        enabled:
+          type: boolean
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        organization:
+          $ref: '#/components/schemas/OrgCode'
+    DirectoryUserPage:
+      type: object
+      description: Page d'utilisateurs.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DirectoryUser'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    CreateUserRequest:
+      type: object
+      description: Nouvel utilisateur, son organisation et ses rôles.
+      required: [username, firstName, lastName, email, organization, roles]
+      properties:
+        username:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{1,62}$'
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type: string
+          format: email
+        organization:
+          $ref: '#/components/schemas/OrgCode'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+    CreatedUser:
+      type: object
+      description: Utilisateur créé et son mot de passe temporaire, rendu une seule fois.
+      required: [user, temporaryPassword]
+      properties:
+        user:
+          $ref: '#/components/schemas/DirectoryUser'
+        temporaryPassword:
+          type: string
+          minLength: 16
+    UserAccessRequest:
+      type: object
+      description: Organisation de rattachement, rôles attribuables et état d'un utilisateur.
+      required: [organization, roles, enabled]
+      properties:
+        organization:
+          $ref: '#/components/schemas/OrgCode'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        enabled:
+          type: boolean
+    Me:
+      type: object
+      description: Profil de l'utilisateur connecté.
+      required: [username, roles]
+      properties:
+        username:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        organization:
+          type: object
+          required: [code, name, kind]
+          properties:
+            code:
+              $ref: '#/components/schemas/OrgCode'
+            name:
+              type: string
+            kind:
+              $ref: '#/components/schemas/OrganizationKind'
+        legalEntity:
+          type: object
+          required: [code, name, country, currency, role]
+          properties:
+            code:
+              $ref: '#/components/schemas/OrgCode'
+            name:
+              type: string
+            country:
+              type: string
+            currency:
+              type: string
+            role:
+              type: string
+              enum: [DISTRIBUTOR, CARRIER, INSURER]
     Problem:
       type: object
       description: >-

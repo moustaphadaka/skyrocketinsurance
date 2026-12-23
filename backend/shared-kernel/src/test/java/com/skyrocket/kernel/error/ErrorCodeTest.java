@@ -39,6 +39,9 @@ class ErrorCodeTest {
         assertThat(ErrorCode.PRECONDITION_FAILED.retryable()).isFalse();
         assertThat(ErrorCode.RESOURCE_IN_USE.status()).isEqualTo(409);
         assertThat(ErrorCode.RESOURCE_IN_USE.slug()).isEqualTo("resource-in-use");
+        assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.status()).isEqualTo(503);
+        assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.retryable()).isTrue();
+        assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.slug()).isEqualTo("identity-provider-unavailable");
     }
 
     @Test

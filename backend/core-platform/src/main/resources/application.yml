@@ -50,6 +50,10 @@ skyrocket:
       - http://localhost:3001
   security:
     issuer-uri: http://localhost:8180/realms/skyrocket
+  # Annuaire des identités (ADR-0028) : compte de service Keycloak qui gère les utilisateurs du domaine.
+  identity:
+    client-id: skyrocket-admin-api
+    client-secret: ${SKYROCKET_IDENTITY_CLIENT_SECRET:}
 
 management:
   endpoints:

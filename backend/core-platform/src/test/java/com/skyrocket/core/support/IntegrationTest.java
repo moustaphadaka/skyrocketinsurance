@@ -1,6 +1,10 @@
 package com.skyrocket.core.support;
 
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -12,11 +16,25 @@ import org.testcontainers.utility.DockerImageName;
  * les tests. Flyway migre avec le rôle propriétaire ; l'application se connecte avec le rôle applicatif,
  * soumis à l'isolation des locataires (RLS), comme en production.
  *
+ * <p>L'annuaire des identités est en mémoire ({@link InMemoryIdentityDirectory}) : aucun test ne dépend de Keycloak.
+ *
  * <p>L'image se change par la variable d'environnement {@code SKYROCKET_POSTGRES_IMAGE} (miroir).
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+@Import(IntegrationTest.IdentityDirectoryConfiguration.class)
 public abstract class IntegrationTest {
+
+    /** Annuaire des identités en mémoire à la place de Keycloak. */
+    @TestConfiguration
+    public static class IdentityDirectoryConfiguration {
+
+        @Bean
+        @Primary
+        InMemoryIdentityDirectory inMemoryIdentityDirectory() {
+            return new InMemoryIdentityDirectory();
+        }
+    }
 
     public static final String APP_USER = "skyrocket_app";
     public static final String APP_PASSWORD = "skyrocket_app_test";
