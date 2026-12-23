@@ -355,4 +355,136 @@ describe('atelier : éditeur du modèle tarifaire', () => {
     expect(await screen.findByRole('table', { name: /RC_BASE/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Modifier la tarification' })).not.toBeInTheDocument();
   });
+
+  it('enregistre un ajustement, une durée par table, la variable de durée et deux options de fractionnement', async () => {
+    const withTermVariables: ProductDefinition = {
+      ...WITH_TABLE,
+      pricing: {
+        ...WITH_TABLE.pricing!,
+        variables: [
+          ...WITH_TABLE.pricing!.variables!,
+          { code: 'remise', label: { fr: 'Remise' }, type: 'NUMBER', minimum: '-20', maximum: '0' },
+          { code: 'dureeMois', label: { fr: 'Durée' }, type: 'NUMBER', minimum: '1', maximum: '12' },
+          { code: 'fractionnement', label: { fr: 'Fractionnement' }, type: 'TEXT', values: ['ANNUEL', 'MENSUEL'] },
+        ],
+        tables: [
+          ...WITH_TABLE.pricing!.tables!,
+          { code: 'COURT_TERME', hitPolicy: 'FIRST', inputs: ['dureeMois'], rows: [{ when: ['-'], result: '1' }] },
+        ],
+      },
+    };
+    let sent: ProductDefinition | undefined;
+    server.use(
+      ...draftApi(() => draft(withTermVariables)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        sent = (await request.json()) as ProductDefinition;
+        return HttpResponse.json(draft(sent), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    const rc = within(form).getByRole('group', { name: 'Étapes : Responsabilité civile' });
+    await userEvent.selectOptions(within(rc).getByRole('combobox', { name: 'Nouvelle étape' }), 'ADJUSTMENT');
+    await userEvent.click(within(rc).getByRole('button', { name: 'Ajouter l’étape' }));
+    const adjustment = within(rc).getByRole('group', { name: 'Étape 1 — Ajustement en pourcentage' });
+    expect(
+      within(within(adjustment).getByRole('combobox', { name: 'Variable du pourcentage' }))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['—', 'puissanceFiscale', 'remise', 'dureeMois']);
+    await userEvent.selectOptions(within(adjustment).getByRole('combobox', { name: 'Variable du pourcentage' }), 'remise');
+    await userEvent.selectOptions(within(rc).getByRole('combobox', { name: 'Nouvelle étape' }), 'DURATION');
+    await userEvent.click(within(rc).getByRole('button', { name: 'Ajouter l’étape' }));
+    const duration = within(rc).getByRole('group', { name: 'Étape 2 — Court terme' });
+    expect(within(duration).getByRole('combobox', { name: 'Table de court terme' })).toHaveDisplayValue(
+      'Prorata de la durée',
+    );
+    await userEvent.selectOptions(within(duration).getByRole('combobox', { name: 'Table de court terme' }), 'COURT_TERME');
+
+    const term = within(form).getByRole('group', { name: 'Durée et fractionnement' });
+    await userEvent.selectOptions(within(term).getByRole('combobox', { name: 'Variable de durée' }), 'dureeMois');
+    await userEvent.selectOptions(within(term).getByRole('combobox', { name: 'Variable de fractionnement' }), 'fractionnement');
+    await userEvent.click(within(term).getByRole('button', { name: 'Ajouter une option' }));
+    await userEvent.click(within(term).getByRole('button', { name: 'Ajouter une option' }));
+    await userEvent.selectOptions(within(term).getByRole('combobox', { name: 'Valeur de l’option 1' }), 'ANNUEL');
+    await userEvent.selectOptions(within(term).getByRole('combobox', { name: 'Valeur de l’option 2' }), 'MENSUEL');
+    await userEvent.selectOptions(within(term).getByRole('combobox', { name: 'Période de l’option 2' }), '1');
+    const loading = within(term).getByRole('textbox', { name: 'Majoration de l’option 2 (%)' });
+    await userEvent.clear(loading);
+    await userEvent.type(loading, '8');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await within(form).findByRole('status')).toHaveTextContent('Modèle tarifaire enregistré');
+    expect(sent?.pricing?.coverages).toEqual([
+      {
+        coverage: 'RC',
+        steps: [
+          { type: 'ADJUSTMENT', variable: 'remise' },
+          { type: 'DURATION', table: 'COURT_TERME' },
+        ],
+      },
+    ]);
+    expect(sent?.pricing?.term).toEqual({ variable: 'dureeMois' });
+    expect(sent?.pricing?.instalments).toEqual({
+      variable: 'fractionnement',
+      options: [
+        { value: 'ANNUEL', months: 12, loading: '0' },
+        { value: 'MENSUEL', months: 1, loading: '8' },
+      ],
+    });
+  });
+
+  it('retire le fractionnement et la durée ; leurs erreurs s’affichent sous leur champ', async () => {
+    const withInstalments: ProductDefinition = {
+      ...WITH_TABLE,
+      pricing: {
+        ...WITH_TABLE.pricing!,
+        variables: [
+          ...WITH_TABLE.pricing!.variables!,
+          { code: 'fractionnement', label: { fr: 'Fractionnement' }, type: 'TEXT', values: ['ANNUEL'] },
+        ],
+        term: { variable: 'puissanceFiscale' },
+        instalments: { variable: 'fractionnement', options: [{ value: 'ANNUEL', months: 12, loading: '0' }] },
+      },
+    };
+    const bodies: ProductDefinition[] = [];
+    server.use(
+      ...draftApi(() => draft(withInstalments)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        bodies.push((await request.json()) as ProductDefinition);
+        if (bodies.length === 1) {
+          return HttpResponse.json(
+            problem(400, 'Requête invalide', [
+              { pointer: '/pricing/term/variable', code: 'INVALID_VALUE', message: 'Durée entre 1 et 12 mois.' },
+              { pointer: '/pricing/instalments/options/0/months', code: 'INVALID_VALUE', message: 'Période invalide.' },
+            ]),
+            { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return HttpResponse.json(draft(bodies.at(-1)!), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+    const term = within(form).getByRole('group', { name: 'Durée et fractionnement' });
+    expect(await within(term).findByRole('combobox', { name: 'Variable de durée' })).toHaveAccessibleDescription(
+      'Durée entre 1 et 12 mois.',
+    );
+    expect(within(term).getByRole('combobox', { name: 'Période de l’option 1' })).toHaveAccessibleDescription(
+      'Période invalide.',
+    );
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Période invalide.');
+
+    await userEvent.selectOptions(within(term).getByRole('combobox', { name: 'Variable de durée' }), '');
+    await userEvent.selectOptions(within(term).getByRole('combobox', { name: 'Variable de fractionnement' }), '');
+    expect(within(term).queryByRole('button', { name: 'Ajouter une option' })).not.toBeInTheDocument();
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await within(form).findByRole('status')).toHaveTextContent('Modèle tarifaire enregistré');
+    expect(bodies[1]?.pricing).not.toHaveProperty('term');
+    expect(bodies[1]?.pricing).not.toHaveProperty('instalments');
+  });
 });

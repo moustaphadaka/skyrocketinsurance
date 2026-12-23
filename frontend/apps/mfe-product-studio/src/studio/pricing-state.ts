@@ -1,4 +1,12 @@
-import type { CoveragePricing, DecisionTable, PricingModel, PricingStep, PricingTest, PricingVariable } from '@skyrocket/api-client';
+import type {
+  CoveragePricing,
+  DecisionTable,
+  InstalmentOption,
+  PricingModel,
+  PricingStep,
+  PricingTest,
+  PricingVariable,
+} from '@skyrocket/api-client';
 
 export type StepType = PricingStep['type'];
 export type Factor = NonNullable<PricingStep['factors']>[number];
@@ -27,7 +35,15 @@ export type PricingAction =
   | { type: 'updateTest'; index: number; changes: Partial<PricingTest> }
   | { type: 'setTestInput'; index: number; variable: PricingVariable; value: string | boolean }
   | { type: 'setExpected'; index: number; coverage: string | 'total' | 'invoiceTotal'; amount: string }
-  | { type: 'removeTest'; index: number };
+  | { type: 'removeTest'; index: number }
+  | { type: 'setTerm'; variable: string }
+  | { type: 'setInstalmentVariable'; variable: string }
+  | { type: 'addInstalmentOption' }
+  | { type: 'updateInstalmentOption'; index: number; changes: Partial<InstalmentOption> }
+  | { type: 'removeInstalmentOption'; index: number };
+
+/** Périodes de fractionnement admises, en mois : les diviseurs de 12. */
+export const INSTALMENT_PERIODS = [1, 2, 3, 4, 6, 12] as const;
 
 /** Condition qui accepte toute valeur, celle d'une cellule ajoutée. */
 export const ANY = '-';
@@ -180,9 +196,15 @@ function withStep(state: PricingModel, coverage: string, index: number, update: 
   });
 }
 
-/** Un plancher a soit un montant fixe, soit la source JURISDICTION_PACK : choisir l'un retire l'autre. */
+/**
+ * Un plancher a soit un montant fixe, soit la source JURISDICTION_PACK : choisir l'un retire l'autre. Une durée
+ * sans table est au prorata.
+ */
 function mergeStep(step: PricingStep, changes: Partial<PricingStep>): PricingStep {
   const merged: PricingStep = { ...step, ...changes };
+  if (merged.type === 'DURATION' && !merged.table) {
+    delete merged.table;
+  }
   if (changes.source !== undefined) {
     delete merged.minimum;
   } else if (changes.minimum !== undefined) {
@@ -240,6 +262,16 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
           inputs: (table.inputs ?? []).map((input) => (input === previous.code ? next.code : input)),
         })),
         tests: (state.tests ?? []).map((test) => renameTestInput(test, previous.code, next.code)),
+        coverages: (state.coverages ?? []).map((component) => ({
+          ...component,
+          steps: component.steps.map((step) =>
+            step.variable === previous.code ? { ...step, variable: next.code } : step,
+          ),
+        })),
+        ...(state.term?.variable === previous.code ? { term: { variable: next.code } } : {}),
+        ...(state.instalments?.variable === previous.code
+          ? { instalments: { ...state.instalments, variable: next.code } }
+          : {}),
       };
     }
     case 'removeVariable':
@@ -360,6 +392,42 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
           },
         };
       });
+    case 'setTerm': {
+      const { term: _term, ...rest } = state;
+      return action.variable === '' ? rest : { ...state, term: { variable: action.variable } };
+    }
+    case 'setInstalmentVariable': {
+      const { instalments, ...rest } = state;
+      return action.variable === ''
+        ? rest
+        : { ...state, instalments: { variable: action.variable, options: instalments?.options ?? [] } };
+    }
+    case 'addInstalmentOption':
+      return state.instalments
+        ? {
+            ...state,
+            instalments: {
+              ...state.instalments,
+              options: [...state.instalments.options, { value: '', months: 12, loading: '0' }],
+            },
+          }
+        : state;
+    case 'updateInstalmentOption': {
+      const option = state.instalments?.options[action.index];
+      return state.instalments && option
+        ? {
+            ...state,
+            instalments: {
+              ...state.instalments,
+              options: replaceAt(state.instalments.options, action.index, { ...option, ...action.changes }),
+            },
+          }
+        : state;
+    }
+    case 'removeInstalmentOption':
+      return state.instalments
+        ? { ...state, instalments: { ...state.instalments, options: removeAt(state.instalments.options, action.index) } }
+        : state;
     case 'removeTest':
       return { ...state, tests: removeAt(state.tests ?? [], action.index) };
   }

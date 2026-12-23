@@ -1,12 +1,12 @@
-import type { CoveragePricing, PricingStep } from '@skyrocket/api-client';
+import type { CoveragePricing, PricingStep, PricingVariable } from '@skyrocket/api-client';
 import { Button } from '@skyrocket/design-system';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useState, type Dispatch } from 'react';
 import { SelectField, TextField } from './fields';
 import type { PricingAction, StepType } from './pricing-state';
 
-const STEP_TYPES = ['TABLE', 'FORMULA', 'COEFFICIENTS', 'FLOOR'] as const;
-const STEP_FIELDS = ['type', 'table', 'into', 'expression', 'minimum', 'source', 'factors'];
+const STEP_TYPES = ['TABLE', 'FORMULA', 'COEFFICIENTS', 'ADJUSTMENT', 'FLOOR', 'DURATION'] as const;
+const STEP_FIELDS = ['type', 'table', 'into', 'expression', 'minimum', 'source', 'factors', 'variable'];
 const FLOOR_SOURCES = ['FIXED', 'JURISDICTION_PACK'] as const;
 
 /** Pointeurs affichés par l'éditeur des étapes du composant `index` (les autres vont dans l'alerte). */
@@ -29,11 +29,12 @@ interface StepEditorProps {
   index: number;
   count: number;
   tables: readonly string[];
+  variables: readonly PricingVariable[];
   at: (path: string) => string | undefined;
   dispatch: Dispatch<PricingAction>;
 }
 
-function StepEditor({ coverage, step, index, count, tables, at, dispatch }: StepEditorProps) {
+function StepEditor({ coverage, step, index, count, tables, variables, at, dispatch }: StepEditorProps) {
   const { t } = useTranslation();
   const n = index + 1;
   const error = (field: string) => at(field === '' ? `steps/${index}` : `steps/${index}/${field}`);
@@ -43,6 +44,13 @@ function StepEditor({ coverage, step, index, count, tables, at, dispatch }: Step
     label: code === '' ? t('studio.pricingEditor.none') : code,
   }));
   const factors = step.factors ?? [];
+  const numberOptions = [
+    ...new Set([
+      '',
+      ...variables.filter((variable) => variable.type === 'NUMBER' && variable.code !== '').map((variable) => variable.code),
+      step.variable ?? '',
+    ]),
+  ].map((code) => ({ value: code, label: code === '' ? t('studio.pricingEditor.none') : code }));
 
   return (
     <fieldset className="studio-fieldset">
@@ -72,6 +80,26 @@ function StepEditor({ coverage, step, index, count, tables, at, dispatch }: Step
             value={step.into ?? ''}
             error={error('into')}
             onChange={(into) => update({ into })}
+          />
+        ) : null}
+        {step.type === 'ADJUSTMENT' ? (
+          <SelectField
+            label={t('studio.pricingEditor.adjustmentVariable')}
+            value={step.variable ?? ''}
+            error={error('variable')}
+            options={numberOptions}
+            onChange={(variable) => update({ variable })}
+          />
+        ) : null}
+        {step.type === 'DURATION' ? (
+          <SelectField
+            label={t('studio.pricingEditor.durationTable')}
+            value={step.table ?? ''}
+            error={error('table')}
+            options={tableOptions.map((option) =>
+              option.value === '' ? { value: '', label: t('studio.pricingEditor.prorata') } : option,
+            )}
+            onChange={(table) => update({ table })}
           />
         ) : null}
         {step.type === 'FLOOR' ? (
@@ -163,12 +191,22 @@ interface StepsEditorProps {
   componentIndex: number;
   steps: readonly PricingStep[];
   tables: readonly string[];
+  variables: readonly PricingVariable[];
   errors: Map<string, string>;
   dispatch: Dispatch<PricingAction>;
 }
 
 /** Étapes de calcul d'une garantie, dans l'ordre d'exécution, et ajout d'une étape d'un type choisi. */
-export function StepsEditor({ coverage, name, componentIndex, steps, tables, errors, dispatch }: StepsEditorProps) {
+export function StepsEditor({
+  coverage,
+  name,
+  componentIndex,
+  steps,
+  tables,
+  variables,
+  errors,
+  dispatch,
+}: StepsEditorProps) {
   const { t } = useTranslation();
   const [next, setNext] = useState<StepType>('TABLE');
   const base = `/pricing/coverages/${componentIndex}`;
@@ -188,6 +226,7 @@ export function StepsEditor({ coverage, name, componentIndex, steps, tables, err
           index={index}
           count={steps.length}
           tables={tables}
+          variables={variables}
           at={at}
           dispatch={dispatch}
         />

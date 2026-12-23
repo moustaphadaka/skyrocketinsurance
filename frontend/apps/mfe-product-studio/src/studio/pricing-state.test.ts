@@ -220,5 +220,54 @@ describe('pricingReducer', () => {
     next = pricingReducer(next, { type: 'removeTest', index: 0 });
     expect(next.tests?.map((test) => test.plan)).toEqual(['TOUS_RISQUES']);
   });
-});
 
+  it('fixe puis retire la variable de durée', () => {
+    let next = pricingReducer(MODEL, { type: 'setTerm', variable: 'puissanceFiscale' });
+    expect(next.term).toEqual({ variable: 'puissanceFiscale' });
+
+    next = pricingReducer(next, { type: 'setTerm', variable: '' });
+    expect(next).not.toHaveProperty('term');
+  });
+
+  it('déclare le fractionnement, ajoute deux options, en modifie une, en retire une puis le retire', () => {
+    let next = pricingReducer(MODEL, { type: 'setInstalmentVariable', variable: 'energie' });
+    expect(next.instalments).toEqual({ variable: 'energie', options: [] });
+
+    next = pricingReducer(next, { type: 'addInstalmentOption' });
+    next = pricingReducer(next, { type: 'addInstalmentOption' });
+    next = pricingReducer(next, { type: 'updateInstalmentOption', index: 1, changes: { value: 'DIESEL', months: 6, loading: '3' } });
+    expect(next.instalments?.options).toEqual([
+      { value: '', months: 12, loading: '0' },
+      { value: 'DIESEL', months: 6, loading: '3' },
+    ]);
+
+    next = pricingReducer(next, { type: 'removeInstalmentOption', index: 0 });
+    expect(next.instalments?.options).toEqual([{ value: 'DIESEL', months: 6, loading: '3' }]);
+
+    next = pricingReducer(next, { type: 'setInstalmentVariable', variable: '' });
+    expect(next).not.toHaveProperty('instalments');
+  });
+
+  it('renommer une variable renomme la durée, le fractionnement et les ajustements qui la lisent', () => {
+    let next = pricingReducer(MODEL, { type: 'setTerm', variable: 'puissanceFiscale' });
+    next = pricingReducer(next, { type: 'setInstalmentVariable', variable: 'energie' });
+    next = pricingReducer(next, { type: 'addStep', coverage: 'RC', step: 'ADJUSTMENT' });
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { variable: 'puissanceFiscale' } });
+
+    next = pricingReducer(next, { type: 'updateVariable', index: 0, changes: { code: 'cv' } });
+    next = pricingReducer(next, { type: 'updateVariable', index: 1, changes: { code: 'carburant' } });
+
+    expect(next.term).toEqual({ variable: 'cv' });
+    expect(next.instalments?.variable).toBe('carburant');
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'ADJUSTMENT', variable: 'cv' });
+  });
+
+  it('une durée sans table est au prorata', () => {
+    let next = pricingReducer(MODEL, { type: 'addStep', coverage: 'RC', step: 'DURATION' });
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { table: 'RC_BASE' } });
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'DURATION', table: 'RC_BASE' });
+
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { table: '' } });
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'DURATION' });
+  });
+});

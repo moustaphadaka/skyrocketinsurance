@@ -17,6 +17,7 @@ import { localized } from './labels';
 import { emptyPricing, emptyTable, emptyTest, emptyVariable, pricingReducer } from './pricing-state';
 import { StepsEditor, stepsPointers } from './StepsEditor';
 import { TableEditor, tablePointers } from './TableEditor';
+import { TermEditor, termPointers } from './TermEditor';
 import { TestEditor, testPointers } from './TestsEditor';
 import { VariableEditor, variablePointers } from './VariableEditor';
 
@@ -41,12 +42,13 @@ function shownPointers(pricing: PricingModel, definition: ProductDefinition): Se
   (pricing.tables ?? []).forEach((table, index) => pointers.push(...tablePointers(table, index)));
   (pricing.coverages ?? []).forEach((component, index) => pointers.push(...stepsPointers(component, index)));
   (pricing.tests ?? []).forEach((test, index) => pointers.push(...testPointers(test, index, variables, definition)));
+  pointers.push(...termPointers(pricing));
   return new Set(pointers);
 }
 
 /**
  * Éditeur du modèle tarifaire d'un brouillon : variables, tables de décision, étapes de calcul de
- * chaque garantie et jeux de tests. « Enregistrer »
+ * chaque garantie, durée et fractionnement, et jeux de tests. « Enregistrer »
  * envoie la définition lue avec le modèle édité et l'ETag ; une erreur 400 s'affiche à côté du
  * champ que désigne son pointeur ; une version modifiée ailleurs (412) n'est rechargée qu'à la demande.
  */
@@ -149,11 +151,14 @@ export function PricingEditor({ version, etag, locale, onSaved, onReload, onClos
             componentIndex={componentIndex}
             steps={components[componentIndex]?.steps ?? []}
             tables={tableCodes}
+            variables={variables}
             errors={errors}
             dispatch={dispatch}
           />
         );
       })}
+
+      <TermEditor pricing={pricing} errors={errors} dispatch={dispatch} />
 
       <h3>{t('studio.pricingEditor.tests')}</h3>
       {tests.map((test, index) => (
