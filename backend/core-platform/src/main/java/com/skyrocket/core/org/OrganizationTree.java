@@ -70,6 +70,14 @@ final class OrganizationTree {
     }
 
     /** Ancêtres de {@code code}, du parent à la racine. */
+    /** L'organisation puis ses ancêtres, jusqu'à la racine, par code. */
+    List<String> selfAndAncestors(String code) {
+        List<String> codes = new ArrayList<>();
+        codes.add(code);
+        ancestors(code).forEach(organization -> codes.add(organization.code()));
+        return codes;
+    }
+
     List<Organization> ancestors(String code) {
         List<Organization> ancestors = new ArrayList<>();
         Organization current = byCode.get(code);

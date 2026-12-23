@@ -529,6 +529,11 @@ paths:
                 roles: [UNDERWRITER]
                 organization: { code: AG-KALOUM, name: Agence générale de Kaloum, kind: GENERAL_AGENT }
                 legalEntity: { code: SKYROCKET-GN, name: SkyRocket Guinée, country: GN, currency: GNF, role: DISTRIBUTOR }
+                delegation:
+                  source: ORGANIZATION
+                  holder: AG-KALOUM
+                  validFrom: '2026-12-01'
+                  powers: { products: [AUTO-PART-GN, DEUX-TROIS-ROUES-GN, MRH-GN], maxSumInsured: '300000000', maxDiscountPercent: '10', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
         '401':
           $ref: '#/components/responses/OrgUnauthorized'
         '403':
@@ -891,6 +896,85 @@ paths:
           $ref: '#/components/responses/OrgConflict'
         '422':
           $ref: '#/components/responses/OrgIdempotencyKeyReused'
+  /api/v1/permissions/check:
+    get:
+      operationId: checkPermission
+      summary: Vérifier un pouvoir (puis-je ?)
+      description: >-
+        Dit si l'appelant peut faire une action sur un produit, pour une valeur et à une date (aujourd'hui par
+        défaut) : rôle requis, puis sa délégation propre ou celle de l'organisation la plus proche, puis la
+        convention de délégation de son entité. La réponse nomme la contrainte déterminante (source) et son plafond
+        (limit), avec une explication. La valeur est le capital assuré (ISSUE), le pourcentage de remise
+        (GRANT_DISCOUNT), le niveau de renvoi (ARBITRATE_REFERRAL) ou le montant réglé (SETTLE_CLAIM). Un
+        TENANT_ADMIN peut vérifier pour un autre utilisateur (user), dont les rôles sont lus dans l'annuaire.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - name: action
+          in: query
+          required: true
+          description: Action à vérifier.
+          schema:
+            type: string
+            enum: [QUOTE, ISSUE, GRANT_DISCOUNT, ARBITRATE_REFERRAL, CANCEL, SETTLE_CLAIM]
+          example: GRANT_DISCOUNT
+        - name: product
+          in: query
+          required: true
+          description: Code du produit.
+          schema:
+            $ref: '#/components/schemas/OrgCode'
+          example: AUTO-PART-GN
+        - name: value
+          in: query
+          required: false
+          description: Valeur comparée au plafond ; obligatoire pour ISSUE, GRANT_DISCOUNT, ARBITRATE_REFERRAL et SETTLE_CLAIM.
+          schema:
+            $ref: '#/components/schemas/Amount'
+          example: '18'
+        - name: date
+          in: query
+          required: false
+          description: Date à laquelle vérifier (délégations en vigueur à cette date) ; aujourd'hui par défaut.
+          schema:
+            type: string
+            format: date
+          example: '2026-12-23'
+        - name: user
+          in: query
+          required: false
+          description: Autre utilisateur du locataire à vérifier (TENANT_ADMIN seulement).
+          schema:
+            type: string
+          example: agent.matoto
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La décision, sa source et son plafond.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionCheck'
+              example:
+                action: GRANT_DISCOUNT
+                allowed: false
+                source: AGREEMENT
+                limit: '15'
+                reason: Remise de 18 % au-delà de votre délégation (15 %, convention CONV-PORTEUR-GN).
+                user: agent.matoto
+                product: AUTO-PART-GN
+                value: '18'
+                date: '2026-12-23'
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '503':
+          $ref: '#/components/responses/OrgIdentityProviderUnavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -1466,6 +1550,34 @@ components:
           type: [string, 'null']
         _links:
           $ref: '#/components/schemas/OrgLinks'
+    PermissionCheck:
+      type: object
+      description: >-
+        Réponse à « puis-je ? ». source vaut ROLE (rôle manquant), USER ou ORGANIZATION (délégation propre),
+        AGREEMENT (convention) ou NONE (aucune délégation) ; en cas d'accord, c'est la contrainte la plus serrée.
+      required: [action, allowed, source, reason, user, product, date]
+      properties:
+        action:
+          type: string
+          enum: [QUOTE, ISSUE, GRANT_DISCOUNT, ARBITRATE_REFERRAL, CANCEL, SETTLE_CLAIM]
+        allowed:
+          type: boolean
+        source:
+          type: string
+          enum: [ROLE, USER, ORGANIZATION, AGREEMENT, NONE]
+        limit:
+          $ref: '#/components/schemas/Amount'
+        reason:
+          type: string
+        user:
+          type: string
+        product:
+          $ref: '#/components/schemas/OrgCode'
+        value:
+          $ref: '#/components/schemas/Amount'
+        date:
+          type: string
+          format: date
     Role:
       type: string
       enum: [PRODUCT_DESIGNER, LEGAL_REVIEWER, TENANT_ADMIN, UNDERWRITER, BROKER, CLAIMS_HANDLER, RISK_CARRIER, PLATFORM_ADMIN]
@@ -1590,6 +1702,23 @@ components:
             role:
               type: string
               enum: [DISTRIBUTOR, CARRIER, INSURER]
+        delegation:
+          type: object
+          description: >-
+            Délégation propre en vigueur aujourd'hui : la sienne (USER) ou celle de l'organisation la plus proche
+            (ORGANIZATION) ; absente s'il n'en a aucune. La convention de son entité peut encore la borner.
+          required: [source, holder, validFrom, powers]
+          properties:
+            source:
+              type: string
+              enum: [USER, ORGANIZATION]
+            holder:
+              type: string
+            validFrom:
+              type: string
+              format: date
+            powers:
+              $ref: '#/components/schemas/Powers'
     Problem:
       type: object
       description: >-
