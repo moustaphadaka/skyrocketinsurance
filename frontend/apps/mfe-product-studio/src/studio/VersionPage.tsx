@@ -19,11 +19,14 @@ import { NewVersionDialog } from './NewVersionDialog';
 import { PricingEditor } from './PricingEditor';
 import { PricingView } from './PricingView';
 import { QueryError } from './QueryError';
+import { QuestionnaireEditor } from './QuestionnaireEditor';
+import { QuestionnaireView } from './QuestionnaireView';
 import { SimulatorPanel } from './SimulatorPanel';
 import { TableExcelActions } from './TableExcelActions';
+import { TestsExcelActions } from './TestsExcelActions';
 import { TestResultsPanel } from './TestResultsPanel';
 
-const TABS = ['definition', 'pricing', 'tests', 'simulator', 'comparison', 'checks', 'history'] as const;
+const TABS = ['definition', 'pricing', 'questionnaire', 'tests', 'simulator', 'comparison', 'checks', 'history'] as const;
 type Tab = (typeof TABS)[number];
 
 function Approvals({ version, locale }: { version: StudioVersion; locale: Locale }) {
@@ -56,7 +59,7 @@ function Approvals({ version, locale }: { version: StudioVersion; locale: Locale
 
 /**
  * Page d'une version : en-tête, actions proposées par le serveur (gabarits HAL-FORMS) et onglets
- * Définition, Tarification, Tests, Simulateur, Comparaison, Contrôles et Historique.
+ * Définition, Tarification, Questionnaire, Tests, Simulateur, Comparaison, Contrôles et Historique.
  */
 export function VersionPage({ locale }: { locale: Locale }) {
   const { t } = useTranslation();
@@ -70,6 +73,7 @@ export function VersionPage({ locale }: { locale: Locale }) {
   const [stale, setStale] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editingPricing, setEditingPricing] = useState(false);
+  const [editingQuestionnaire, setEditingQuestionnaire] = useState(false);
   const [newVersion, setNewVersion] = useState(false);
   const ids = useId();
 
@@ -218,8 +222,51 @@ export function VersionPage({ locale }: { locale: Locale }) {
             />
           </>
         ) : null}
+        {tab === 'questionnaire' && editingQuestionnaire && editTemplate ? (
+          <QuestionnaireEditor
+            version={version}
+            etag={etag}
+            locale={locale}
+            onSaved={changed}
+            onReload={async () => (await query.refetch()).data}
+            onClose={() => setEditingQuestionnaire(false)}
+          />
+        ) : null}
+        {tab === 'questionnaire' && !(editingQuestionnaire && editTemplate) ? (
+          <>
+            {editTemplate ? (
+              <div className="studio-actions">
+                <Button variant="secondary" onClick={() => setEditingQuestionnaire(true)}>
+                  {t(version.definition.questionnaire ? 'studio.questionnaire.edit' : 'studio.questionnaire.create')}
+                </Button>
+              </div>
+            ) : null}
+            <QuestionnaireView
+              key={etag}
+              definition={version.definition}
+              currency={version.currency}
+              locale={locale}
+            />
+          </>
+        ) : null}
         {tab === 'tests' ? (
-          <TestResultsPanel code={code} number={number} currency={version.currency} locale={locale} />
+          <TestResultsPanel
+            code={code}
+            number={number}
+            currency={version.currency}
+            locale={locale}
+            actions={
+              <TestsExcelActions
+                code={code}
+                number={number}
+                etag={etag}
+                canImport={Boolean(editTemplate)}
+                editing={editingPricing}
+                onImported={changed}
+                onStale={() => setStale(true)}
+              />
+            }
+          />
         ) : null}
         {tab === 'simulator' ? (
           <SimulatorPanel

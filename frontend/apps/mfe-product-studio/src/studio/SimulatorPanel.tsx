@@ -5,6 +5,7 @@ import {
   type PricingVariable,
   type ProductDefinition,
   type SimulationRequest,
+  type SimulationRule,
   type TraceStep,
 } from '@skyrocket/api-client';
 import { Button, MoneyText } from '@skyrocket/design-system';
@@ -16,8 +17,39 @@ import { useState, type FormEvent } from 'react';
 import { useApi } from '../api';
 import { CheckboxField, fieldErrors, SelectField, TextField } from './fields';
 import { InvoiceTable, PackLegend } from './InvoiceTable';
+import { ScheduleTable } from './ScheduleTable';
 import { coverageName, localized } from './labels';
 import { testInputValue } from './pricing-state';
+
+/** Règles de souscription déclenchées par la simulation ; rien si le modèle n'en a aucune. */
+function TriggeredRules({ rules, modelHasRules }: { rules: readonly SimulationRule[]; modelHasRules: boolean }) {
+  const { t } = useTranslation();
+  if (rules.length === 0) {
+    return modelHasRules ? <p>{t('studio.simulator.noRule')}</p> : null;
+  }
+  return (
+    <table className="studio-table" aria-label={t('studio.simulator.rules')}>
+      <thead>
+        <tr>
+          <th scope="col">{t('studio.pricing.rules.columns.code')}</th>
+          <th scope="col">{t('studio.pricing.rules.columns.effect')}</th>
+          <th scope="col">{t('studio.pricing.rules.columns.message')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rules.map((rule) => (
+          <tr key={rule.code}>
+            <td>
+              <code>{rule.code}</code>
+            </td>
+            <td>{t(`studio.pricing.rules.triggered.${rule.effect}`, { level: rule.level })}</td>
+            <td>{rule.message}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 type Entry = string | boolean;
 
@@ -43,6 +75,31 @@ function traceText(step: TraceStep, t: TFunction): string {
   }
   if (step.type === 'FLOOR' && step.source === 'JURISDICTION_PACK') {
     return t('studio.simulator.traceStep.FLOOR_PACK', { table: step.table, value: step.value });
+  }
+  if (step.type === 'DURATION') {
+    if (step.source === 'PRORATA') {
+      return t('studio.simulator.traceStep.DURATION_PRORATA', { coefficient: step.coefficient, value: step.value });
+    }
+    return step.rows.length === 0
+      ? t('studio.simulator.traceStep.DURATION_DEFAULT', {
+          table: step.table,
+          coefficient: step.coefficient,
+          value: step.value,
+        })
+      : t('studio.simulator.traceStep.DURATION', {
+          table: step.table,
+          rows: step.rows.map((row) => row + 1).join(', '),
+          count: step.rows.length,
+          coefficient: step.coefficient,
+          value: step.value,
+        });
+  }
+  if (step.type === 'ADJUSTMENT' || step.type === 'INSTALMENT') {
+    return t(`studio.simulator.traceStep.${step.type}`, {
+      factors: step.factors.join(', '),
+      coefficient: step.coefficient,
+      value: step.value,
+    });
   }
   if (step.type === 'COEFFICIENTS') {
     return t('studio.simulator.traceStep.COEFFICIENTS', {
@@ -257,8 +314,17 @@ export function SimulatorPanel({
           </tbody>
         </table>
       ) : null}
+      {simulate.data ? <TriggeredRules rules={simulate.data.rules} modelHasRules={(definition.pricing?.rules ?? []).length > 0} /> : null}
       {simulate.data?.invoice && simulate.data.pack ? (
         <InvoiceTable invoice={simulate.data.invoice} pack={simulate.data.pack} locale={locale} />
+      ) : null}
+      {simulate.data?.invoice && definition.pricing?.instalments && simulate.data.schedule.length > 0 ? (
+        <ScheduleTable
+          schedule={simulate.data.schedule}
+          termMonths={simulate.data.termMonths}
+          total={simulate.data.invoice.total}
+          locale={locale}
+        />
       ) : null}
       {simulate.data && !simulate.data.invoice ? (
         simulate.data.pack ? (

@@ -243,8 +243,35 @@ class ProductStudioApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.passed").value(true))
                 .andExpect(jsonPath("$.checks[*].code").value(contains(
                         "STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS",
-                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "PRICING", "TESTS")))
+                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "QUESTIONNAIRE", "PRICING", "TESTS")))
                 .andExpect(jsonPath("$.checks[*].status", everyItem(is("PASSED"))));
+    }
+
+    @Test
+    void un_questionnaire_s_enregistre_et_se_controle() throws Exception {
+        createTestProduct();
+        ObjectNode definition = Fixtures.withQuestionnaire(autoTestDefinition());
+
+        putDefinition(TEST_VERSION, definition, "\"0\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checksPassed").value(true))
+                .andExpect(jsonPath("$.definition.questionnaire.steps[*].code")
+                        .value(contains("BESOIN", "VEHICULE", "CIRCULATION")))
+                .andExpect(jsonPath("$.definition.questionnaire.questions[5].showIf[0].values[0]").value(true));
+
+        ((ArrayNode) definition.get("questionnaire").get("questions")).remove(7);
+        putDefinition(TEST_VERSION, definition, "\"1\"")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.checksPassed").value(false));
+        mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
+                .andExpect(jsonPath("$.checks[7].code").value("QUESTIONNAIRE"))
+                .andExpect(jsonPath("$.checks[7].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[7].findings[0].pointer").value("/pricing/variables/2"));
+
+        Fixtures.question(definition, 0).put("type", "PHOTO");
+        putDefinition(TEST_VERSION, definition, "\"2\"")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/questionnaire/questions/0/type"));
     }
 
     @Test
@@ -310,13 +337,13 @@ class ProductStudioApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.definition.pricing.coverages[0].steps[1].expression").value("base *"));
 
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
-                .andExpect(jsonPath("$.checks[7].code").value("PRICING"))
-                .andExpect(jsonPath("$.checks[7].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[7].findings[0].pointer").value("/pricing/coverages/0/steps/1/expression"))
-                .andExpect(jsonPath("$.checks[7].findings[0].message").value(containsString("Expression invalide")))
-                .andExpect(jsonPath("$.checks[8].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[8].code").value("PRICING"))
                 .andExpect(jsonPath("$.checks[8].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[8].findings[0].pointer").value("/pricing"));
+                .andExpect(jsonPath("$.checks[8].findings[0].pointer").value("/pricing/coverages/0/steps/1/expression"))
+                .andExpect(jsonPath("$.checks[8].findings[0].message").value(containsString("Expression invalide")))
+                .andExpect(jsonPath("$.checks[9].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[9].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[9].findings[0].pointer").value("/pricing"));
     }
 
     @Test

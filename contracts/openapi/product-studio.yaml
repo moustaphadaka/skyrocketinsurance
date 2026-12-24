@@ -449,6 +449,161 @@ paths:
           $ref: '#/components/responses/StudioUnsupportedMediaType'
         '428':
           $ref: '#/components/responses/StudioPreconditionRequired'
+  /api/v1/product-studio/products/{code}/versions/{version}/pricing/tests/workbook:
+    get:
+      operationId: exportPricingTests
+      summary: Exporter les jeux de tests en Excel
+      description: >-
+        Rend le classeur Excel (.xlsx) des jeux de tests d'une version (§4.3, devis de référence), à remplir par
+        l'actuaire à partir de sa note technique puis à réimporter avec importPricingTests. Feuille 1 (« Devis »,
+        « Quotes » en anglais), une ligne par jeu de tests : Code, Libellé (fr), Libellé (en), Formule, Options
+        (codes séparés par « ; »), une colonne par variable tarifaire, Prime <GARANTIE> par garantie, Total, TTC
+        et Tolérance. Feuille 2 : type, valeurs admises et bornes de chaque variable. En-têtes dans la langue
+        demandée. Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+      tags: [product-studio]
+      x-agent-risk: read
+      x-idempotent: true
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Classeur des jeux de tests (pièce jointe nommée {code}-{version}-tests.xlsx).
+          headers:
+            Content-Disposition:
+              description: Pièce jointe et nom du fichier proposé.
+              schema:
+                type: string
+              example: attachment; filename="AUTO-PART-GN-1.0-tests.xlsx"
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+              example: (classeur Excel des jeux de tests)
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '422':
+          description: Définition enregistrée illisible ; à corriger dans l'éditeur.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/product-checks-failed
+                title: Contrôles du produit non satisfaits
+                status: 422
+                detail: 'La définition de la version 1.0 du produit AUTO-PART-GN est illisible : corrigez-la dans l''éditeur.'
+                instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook
+                code: PRODUCT_CHECKS_FAILED
+                retryable: false
+                errors: []
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    put:
+      operationId: importPricingTests
+      summary: Importer les devis de référence depuis Excel
+      description: >-
+        Remplace tous les jeux de tests d'une version en brouillon (DRAFT) ou à corriger (CHANGES_REQUESTED) par
+        les devis de référence d'un classeur au format d'exportPricingTests (1 Mio au plus). Les en-têtes se
+        lisent en français ou en anglais, sans tenir compte de la casse ni des accents ; Code, Formule, Total et
+        une colonne par variable sont obligatoires ; une prime de garantie vide n'est pas attendue. Une cellule
+        refusée (type, valeur admise, borne, formule ou garantie inconnue) donne 400 avec un pointeur
+        /workbook/0/{cellule} par erreur ; une colonne manquante, le pointeur /workbook/0 ; une version sans
+        modèle tarifaire, le pointeur /pricing. Les jeux de tests importés sont enregistrés même s'ils échouent :
+        les résultats se lisent sur getProductVersionTestResults. If-Match est obligatoire (428 sans, 412 si la
+        version a changé). Réservé aux rôles PRODUCT_DESIGNER et TENANT_ADMIN. Journalisé (DEFINITION_UPDATED,
+        source XLSX et nombre de jeux de tests).
+      tags: [product-studio]
+      x-agent-risk: low
+      x-required-scopes: []
+      parameters:
+        - $ref: '#/components/parameters/ProductCode'
+        - $ref: '#/components/parameters/VersionNumber'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+            schema:
+              type: string
+              format: binary
+              maxLength: 1048576
+      responses:
+        '200':
+          description: Jeux de tests remplacés ; nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVersion'
+              examples:
+                draft:
+                  $ref: '#/components/examples/NewDraft'
+        '400':
+          description: Classeur illisible ou trop volumineux, cellule refusée, colonne manquante, ou pas de modèle tarifaire.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/validation-failed
+                title: Requête invalide
+                status: 400
+                detail: 'Classeur illisible (1 erreur(s)) : voir errors.'
+                instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook
+                code: VALIDATION_FAILED
+                retryable: false
+                errors:
+                  - pointer: /workbook/0/F2
+                    code: INVALID_TYPE
+                    message: 'Feuille « Devis », cellule F2 : puissanceFiscale : nombre attendu.'
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '401':
+          $ref: '#/components/responses/StudioUnauthorized'
+        '403':
+          $ref: '#/components/responses/StudioForbidden'
+        '404':
+          $ref: '#/components/responses/StudioNotFound'
+        '409':
+          $ref: '#/components/responses/StudioConflict'
+        '412':
+          $ref: '#/components/responses/StudioPreconditionFailed'
+        '415':
+          $ref: '#/components/responses/StudioUnsupportedMediaType'
+        '422':
+          description: Définition enregistrée illisible ; à corriger dans l'éditeur.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/product-checks-failed
+                title: Contrôles du produit non satisfaits
+                status: 422
+                detail: 'La définition de la version 1.0 du produit AUTO-PART-GN est illisible : corrigez-la dans l''éditeur.'
+                instance: /api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook
+                code: PRODUCT_CHECKS_FAILED
+                retryable: false
+                errors: []
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '428':
+          $ref: '#/components/responses/StudioPreconditionRequired'
   /api/v1/product-studio/products/{code}/versions/{version}/checks:
     get:
       operationId: getProductVersionChecks
@@ -458,7 +613,9 @@ paths:
         ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS,
         REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack
         juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus
-        par le pack), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et
+        par le pack), QUESTIONNAIRE (n°8 : le questionnaire, s'il y en a un, demande chaque variable tarifaire par
+        une question liée, obligatoire, sans condition et de type compatible ; chaque condition porte sur une
+        question posée avant), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et
         couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date
         du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand
         il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
@@ -494,6 +651,7 @@ paths:
                   - { code: TRANSLATIONS, status: PASSED, findings: [] }
                   - { code: REGULATORY_FLOOR, status: PASSED, findings: [] }
                   - { code: TAXES_AND_FEES, status: PASSED, findings: [] }
+                  - { code: QUESTIONNAIRE, status: PASSED, findings: [] }
                   - { code: PRICING, status: PASSED, findings: [] }
                   - { code: TESTS, status: PASSED, findings: [] }
         '401':
@@ -600,9 +758,10 @@ paths:
         test, les primes attendues et obtenues par garantie, au total et TTC (quittance du pack juridictionnel
         en vigueur à la date de référence de la version, rappelé dans pack), et les écarts au-delà de la
         tolérance ;
-        puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous
-        au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du
-        contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+        puis les lignes de table et les facteurs qu'aucun test n'atteint ; puis le résultat de chaque test de
+        propriété (la prime évolue dans le sens attendu quand une variable augmente). Statut PASSED (au moins un
+        test, tous au vert, couverture complète, propriétés respectées), FAILED, ou NOT_RUNNABLE quand le modèle
+        ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
       tags: [product-studio]
       x-agent-risk: read
       x-idempotent: true
@@ -637,6 +796,11 @@ paths:
                 uncovered:
                   - pointer: /pricing/tables/0/rows/2
                     message: 'Table RC_BASE, ligne 3 : aucun test ne l''atteint.'
+                properties:
+                  - code: PUISSANCE
+                    label: La prime ne diminue pas quand la puissance augmente
+                    passed: true
+                    findings: []
         '401':
           $ref: '#/components/responses/StudioUnauthorized'
         '403':
@@ -721,6 +885,16 @@ paths:
                       amount: { amount: '3000', currency: GNF }
                   rounding: { amount: '0', currency: GNF }
                   total: { amount: '157000', currency: GNF }
+                termMonths: 12
+                schedule:
+                  - number: 1
+                    dueDate: '2026-12-19'
+                    netPremium: { amount: '135000', currency: GNF }
+                    policyFee: { amount: '5000', currency: GNF }
+                    taxes: { amount: '17000', currency: GNF }
+                    rounding: { amount: '0', currency: GNF }
+                    amount: { amount: '157000', currency: GNF }
+                rules: []
         '400':
           $ref: '#/components/responses/StudioBadRequest'
         '401':
@@ -1901,8 +2075,9 @@ components:
     ProductDefinition:
       type: object
       description: >-
-        Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus) et
-        modèle tarifaire (§4.3, facultatif à l'enregistrement). Tout champ inconnu est refusé.
+        Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus), modèle
+        tarifaire (§4.3, facultatif à l'enregistrement) et questionnaire (facultatif : sans lui, la vente demande
+        chaque variable tarifaire). Tout champ inconnu est refusé.
       required: [name, coverages, plans]
       additionalProperties: false
       properties:
@@ -1922,6 +2097,125 @@ components:
             $ref: '#/components/schemas/Plan'
         pricing:
           $ref: '#/components/schemas/PricingModel'
+        questionnaire:
+          $ref: '#/components/schemas/Questionnaire'
+    Questionnaire:
+      type: object
+      description: >-
+        Questionnaire de la version (§4.2) : étapes (20 au plus) dans l'ordre d'affichage et questions (100 au plus),
+        affichées étape par étape puis dans l'ordre de la liste. Le contrôle QUESTIONNAIRE (n°8) en vérifie le sens.
+      required: [steps, questions]
+      additionalProperties: false
+      properties:
+        steps:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/QuestionnaireStep'
+        questions:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Question'
+    QuestionnaireStep:
+      type: object
+      description: >-
+        Étape du questionnaire. Nature : NEED (questions de besoin, devoir de conseil), RISK (déclaration du
+        risque), SALE (conditions de vente : remise, durée, fractionnement).
+      required: [code, title, purpose]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingCode'
+        title:
+          $ref: '#/components/schemas/LocalizedText'
+        purpose:
+          type: string
+          enum: [NEED, RISK, SALE]
+    Question:
+      type: object
+      description: >-
+        Question du questionnaire. « code » est la clé de la réponse ; « variable » lie la question à une variable
+        tarifaire (la réponse devient la valeur de la variable) : une question liée est obligatoire, sans condition,
+        et de type compatible (NUMBER ou AMOUNT pour une variable NUMBER, dont elle reprend les bornes ; LIST pour
+        une variable TEXT à valeurs admises, dont les options reprennent exactement les valeurs ; TEXT ; BOOLEAN).
+        « contractual » marque une question dont le libellé exact et la réponse sont archivés avec le devis et le
+        contrat. « showIf » : conditions d'affichage, toutes requises. « required » et « contractual » valent false
+        par défaut.
+      required: [code, step, type, label]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingIdentifier'
+        step:
+          $ref: '#/components/schemas/PricingCode'
+        type:
+          type: string
+          enum: [TEXT, NUMBER, AMOUNT, DATE, LIST, BOOLEAN]
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+        help:
+          $ref: '#/components/schemas/LocalizedText'
+        required:
+          type: boolean
+        contractual:
+          type: boolean
+        variable:
+          $ref: '#/components/schemas/PricingIdentifier'
+        options:
+          type: array
+          maxItems: 50
+          description: Options d'une question LIST.
+          items:
+            $ref: '#/components/schemas/QuestionOption'
+        minimum:
+          $ref: '#/components/schemas/SignedDecimal'
+        maximum:
+          $ref: '#/components/schemas/SignedDecimal'
+        maxLength:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: Longueur maximale d'une réponse TEXT (200 par défaut).
+        showIf:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/QuestionCondition'
+    QuestionOption:
+      type: object
+      required: [value, label]
+      additionalProperties: false
+      properties:
+        value:
+          type: string
+          minLength: 1
+          maxLength: 100
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+    QuestionCondition:
+      type: object
+      description: >-
+        Condition d'affichage : la question « question », posée avant, a pour réponse l'une des « values » (oui ou
+        non, option, texte), ou une réponse numérique entre « minimum » et « maximum » (bornes incluses). Une
+        condition sur une question masquée ou sans réponse est fausse.
+      required: [question]
+      additionalProperties: false
+      properties:
+        question:
+          $ref: '#/components/schemas/PricingIdentifier'
+        values:
+          type: array
+          maxItems: 50
+          items:
+            oneOf:
+              - type: boolean
+              - type: string
+                maxLength: 100
+        minimum:
+          $ref: '#/components/schemas/SignedDecimal'
+        maximum:
+          $ref: '#/components/schemas/SignedDecimal'
     SignedDecimal:
       type: string
       description: Nombre décimal signé en chaîne, six décimales au plus.
@@ -1937,8 +2231,10 @@ components:
       type: object
       description: >-
         Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque
-        garantie (étapes TABLE, FORMULA, COEFFICIENTS, FLOOR) et jeux de tests. Facultatif à l'enregistrement ;
-        les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission.
+        garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement
+        facultatifs, jeux de tests, tests de propriétés et règles de souscription. Facultatif à l'enregistrement ;
+        les contrôles PRICING
+        et TESTS l'exigent complet, compilable, testé et couvert avant la soumission.
       additionalProperties: false
       properties:
         variables:
@@ -1961,6 +2257,116 @@ components:
           maxItems: 200
           items:
             $ref: '#/components/schemas/PricingTest'
+        term:
+          $ref: '#/components/schemas/PricingTerm'
+        instalments:
+          $ref: '#/components/schemas/InstalmentPlan'
+        properties:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/PricingProperty'
+        rules:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PricingRule'
+    PricingRule:
+      type: object
+      description: >-
+        Règle de souscription (§4.2) évaluée à chaque tarification. « condition » est une expression CEL booléenne
+        sur les variables tarifaires et « plan » (code de la formule demandée). Effets : EXCLUSION (le devis est
+        refusé), REFERRAL (le devis attend l'arbitrage d'un souscripteur dont le niveau de renvoi atteint « level »,
+        de 1 à 3), WARNING (message sans blocage). Le contrôle PRICING signale un code en double, une condition
+        invalide ou non booléenne et un niveau absent ou superflu.
+      required: [code, effect, condition, message]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingCode'
+        effect:
+          type: string
+          enum: [EXCLUSION, REFERRAL, WARNING]
+        condition:
+          type: string
+          maxLength: 1000
+          example: valeurVenale > 150000000.0
+        message:
+          $ref: '#/components/schemas/LocalizedText'
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
+    PricingProperty:
+      type: object
+      description: >-
+        Test de propriété (§4.3) : le jeu de test « test » est tarifé pour chaque valeur de « values » (au moins
+        deux, strictement croissantes), la variable numérique « variable » remplacée ; la prime de « target »
+        (TOTAL ou le code d'une garantie) doit évoluer dans le sens « direction » : NON_DECREASING (elle ne
+        diminue pas quand la variable augmente) ou NON_INCREASING (elle n'augmente pas). Une description fausse
+        ou un sens non respecté fait échouer le contrôle TESTS, sans empêcher de tarifer.
+      required: [code, test, variable, values, target, direction]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingCode'
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+        test:
+          $ref: '#/components/schemas/PricingCode'
+        variable:
+          type: string
+          pattern: '^[a-z][A-Za-z0-9]{0,39}$'
+        values:
+          type: array
+          maxItems: 50
+          items:
+            type: number
+        target:
+          $ref: '#/components/schemas/PricingCode'
+        direction:
+          type: string
+          enum: [NON_DECREASING, NON_INCREASING]
+    PricingTerm:
+      type: object
+      description: >-
+        Durée du contrat : variable NUMBER, bornée entre 1 et 12, qui donne le nombre entier de mois à la
+        simulation. Sans durée, le contrat dure 12 mois.
+      required: [variable]
+      additionalProperties: false
+      properties:
+        variable:
+          $ref: '#/components/schemas/PricingIdentifier'
+    InstalmentPlan:
+      type: object
+      description: >-
+        Fractionnement du paiement : variable TEXT dont chaque valeur proposée est une option (période en mois,
+        diviseur de 12, et majoration en pourcentage appliquée à la prime de chaque garantie). Une période au
+        moins égale à la durée donne une seule échéance ; une période plus courte doit diviser la durée.
+      required: [variable, options]
+      additionalProperties: false
+      properties:
+        variable:
+          $ref: '#/components/schemas/PricingIdentifier'
+        options:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: object
+            required: [value, months, loading]
+            additionalProperties: false
+            properties:
+              value:
+                type: string
+                maxLength: 200
+              months:
+                type: integer
+                enum: [1, 2, 3, 4, 6, 12]
+              loading:
+                type: string
+                description: Majoration en pourcentage, entre 0 et 100, en chaîne décimale.
+                pattern: '^[0-9]{1,3}(\.[0-9]{1,6})?$'
     PricingVariable:
       type: object
       description: >-
@@ -2042,17 +2448,21 @@ components:
       type: object
       description: >-
         Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui
-        multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime : un montant fixe
-        `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur
-        pour la branche du produit).
+        multiplient la prime quand leur condition est vraie), ADJUSTMENT (remise ou majoration en pourcentage
+        lue dans la variable NUMBER `variable`, avant les planchers), FLOOR (minimum de la prime : un montant
+        fixe `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en
+        vigueur pour la branche du produit) ou DURATION (court terme, après les planchers : coefficient de la
+        table `table` lue avec la durée, ou prorata durée / 12 sans table).
       required: [type]
       additionalProperties: false
       properties:
         type:
           type: string
-          enum: [TABLE, FORMULA, COEFFICIENTS, FLOOR]
+          enum: [TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION]
         table:
           $ref: '#/components/schemas/PricingCode'
+        variable:
+          $ref: '#/components/schemas/PricingIdentifier'
         into:
           $ref: '#/components/schemas/PricingIdentifier'
         expression:
@@ -2381,6 +2791,7 @@ components:
                   - TRANSLATIONS
                   - REGULATORY_FLOOR
                   - TAXES_AND_FEES
+                  - QUESTIONNAIRE
                   - PRICING
                   - TESTS
               status:
@@ -2422,7 +2833,7 @@ components:
           description: Prime TTC de la quittance, quand elle est attendue (expected) ou calculée (actual).
     TestResults:
       type: object
-      required: [status, outcomes, findings, uncovered]
+      required: [status, outcomes, findings, uncovered, properties]
       properties:
         status:
           type: string
@@ -2462,6 +2873,23 @@ components:
           description: Lignes de table et facteurs qu'aucun test n'atteint.
           items:
             $ref: '#/components/schemas/PricingFinding'
+        properties:
+          type: array
+          description: Un résultat par test de propriété, dans l'ordre du modèle ; vide si rien n'a pu être joué.
+          items:
+            type: object
+            required: [code, passed, findings]
+            properties:
+              code:
+                type: string
+              label:
+                type: string
+              passed:
+                type: boolean
+              findings:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PricingFinding'
     RegressionReport:
       type: object
       description: Non-régression entre deux versions d'un produit.
@@ -2579,8 +3007,26 @@ components:
             la version, sinon la date du jour.
     SimulationResult:
       type: object
-      required: [currency, plan, coverages, total]
+      required: [currency, plan, coverages, total, termMonths, schedule, rules]
       properties:
+        rules:
+          type: array
+          description: Règles de souscription déclenchées par la saisie, dans l'ordre de la définition.
+          items:
+            type: object
+            required: [code, effect, message]
+            properties:
+              code:
+                type: string
+              effect:
+                type: string
+                enum: [EXCLUSION, REFERRAL, WARNING]
+              message:
+                type: string
+                description: Message dans la langue de la réponse.
+              level:
+                type: integer
+                description: Niveau de délégation requis, pour un renvoi.
         currency:
           $ref: '#/components/schemas/Currency'
         plan:
@@ -2605,12 +3051,17 @@ components:
                       type: integer
                     type:
                       type: string
-                      enum: [TABLE, FORMULA, COEFFICIENTS, FLOOR]
+                      enum: [TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION, INSTALMENT]
+                      description: >-
+                        INSTALMENT, après les étapes du modèle, est la majoration de fractionnement de l'option
+                        choisie (factors porte la valeur de l'option).
                     table:
                       type: string
                     into:
                       type: string
-                      description: Nom qui reçoit la valeur (premium pour COEFFICIENTS et FLOOR).
+                      description: >-
+                        Nom qui reçoit la valeur (premium pour COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION et
+                        INSTALMENT).
                     value:
                       type: string
                       description: Valeur obtenue, six décimales au plus.
@@ -2626,16 +3077,63 @@ components:
                         type: string
                     source:
                       type: string
-                      enum: [JURISDICTION_PACK]
+                      enum: [JURISDICTION_PACK, PRORATA]
                       description: >-
-                        Plancher lu dans le pack juridictionnel (table est alors la table de tarif minimum RC du
-                        pack).
+                        JURISDICTION_PACK : plancher lu dans le pack juridictionnel (table est alors la table de
+                        tarif minimum RC du pack) ; PRORATA : durée sans table, coefficient durée / 12.
+                    coefficient:
+                      type: string
+                      description: >-
+                        Coefficient appliqué à la prime (ADJUSTMENT, DURATION, INSTALMENT), six décimales au
+                        plus.
         total:
           $ref: '#/components/schemas/Money'
         pack:
           $ref: '#/components/schemas/PackReference'
         invoice:
           $ref: '#/components/schemas/Invoice'
+        termMonths:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: Durée du contrat en mois (12 sans variable de durée).
+        schedule:
+          type: array
+          description: >-
+            Échéancier de la quittance (vide sans quittance) : une échéance sans fractionnement ; la première
+            porte le coût de police et les restes d'arrondi, la somme des montants est la prime TTC.
+          items:
+            $ref: '#/components/schemas/ScheduleInstalment'
+    ScheduleInstalment:
+      type: object
+      description: >-
+        Échéance : rang, date d'exigibilité (date d'effet plus la période fois le rang moins un), part de prime
+        nette, coût de police, taxes, arrondi signé et montant à payer.
+      required: [number, dueDate, netPremium, policyFee, taxes, rounding, amount]
+      properties:
+        number:
+          type: integer
+          minimum: 1
+        dueDate:
+          type: string
+          format: date
+        netPremium:
+          $ref: '#/components/schemas/Money'
+        policyFee:
+          $ref: '#/components/schemas/Money'
+        taxes:
+          $ref: '#/components/schemas/Money'
+        rounding:
+          type: object
+          description: Arrondi de l'échéance, signé.
+          required: [amount, currency]
+          properties:
+            amount:
+              $ref: '#/components/schemas/SignedDecimal'
+            currency:
+              $ref: '#/components/schemas/Currency'
+        amount:
+          $ref: '#/components/schemas/Money'
     PackReference:
       type: object
       description: Pack juridictionnel appliqué (lisible en entier par getJurisdictionPack du contrat platform).

@@ -1,10 +1,13 @@
 import { createAuth } from '@skyrocket/auth';
 import type { MicrofrontendProps } from '@skyrocket/mfe-runtime';
-import { render, screen, within } from '@testing-library/react';
+import { notifyTasksChanged } from '@skyrocket/mfe-runtime';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
 import { User } from 'oidc-client-ts';
 import { useEffect, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ShellConfig } from './config';
 import type { Remotes } from './remotes';
 import { ShellApp } from './ShellApp';
@@ -43,10 +46,34 @@ function FakeAdmin(props: MicrofrontendProps) {
   );
 }
 
+/** Corbeille factice. */
+function FakeTasks(props: MicrofrontendProps) {
+  return <p>tâches base={props.basePath}</p>;
+}
+
+/** Souscription factice. */
+function FakeSubscription(props: MicrofrontendProps) {
+  return <p>souscription base={props.basePath}</p>;
+}
+
 const workingRemotes: Remotes = {
   productStudio: async () => ({ default: FakeStudio }),
   admin: async () => ({ default: FakeAdmin }),
+  tasks: async () => ({ default: FakeTasks }),
+  subscription: async () => ({ default: FakeSubscription }),
 };
+
+const SUMMARY = `${config.apiBaseUrl}/api/v1/tasks/summary`;
+
+function summary(open: number) {
+  return { open, overdue: 0, assignedToMe: 0, _links: { self: { href: '/api/v1/tasks/summary' }, inbox: { href: '/api/v1/tasks' } } };
+}
+
+// Le cadre relit le compteur de la corbeille pour tout utilisateur connecté : réponse par défaut.
+const server = setupServer(http.get(SUMMARY, () => HttpResponse.json(summary(0))));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
 
 async function renderShell(options: { roles?: string[]; path?: string; remotes?: Remotes } = {}) {
   const auth = createAuth({
@@ -119,6 +146,8 @@ describe('microfrontends', () => {
         return { default: FakeStudio };
       },
       admin: async () => ({ default: FakeAdmin }),
+      tasks: async () => ({ default: FakeTasks }),
+      subscription: async () => ({ default: FakeSubscription }),
     };
     await renderShell({ roles: ['PRODUCT_DESIGNER'], path: '/produits/catalogue', remotes });
 
@@ -128,6 +157,23 @@ describe('microfrontends', () => {
     available = true;
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(await screen.findByText(/^studio/)).toBeInTheDocument();
+  });
+});
+
+describe('souscription', () => {
+  it('un courtier l’ouvre depuis le menu, à la recherche des clients', async () => {
+    await renderShell({ roles: ['BROKER'] });
+    const nav = screen.getByRole('navigation', { name: 'Modules' });
+    await userEvent.click(within(nav).getByRole('link', { name: 'Souscription' }));
+
+    expect(await screen.findByText('souscription base=/souscription')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/souscription/clients');
+  });
+
+  it('un concepteur de produits ne la voit pas', async () => {
+    await renderShell({ roles: ['PRODUCT_DESIGNER'], path: '/souscription/clients' });
+    expect(screen.queryByRole('link', { name: 'Souscription' })).not.toBeInTheDocument();
+    expect(screen.getByText('Vous n’avez pas accès à ce module.')).toBeInTheDocument();
   });
 });
 
@@ -145,6 +191,79 @@ describe('administration', () => {
     await renderShell({ roles: ['PRODUCT_DESIGNER'], path: '/administration/referentiels' });
     expect(screen.queryByRole('link', { name: 'Administration' })).not.toBeInTheDocument();
     expect(screen.getByText('Vous n’avez pas accès à ce module.')).toBeInTheDocument();
+  });
+});
+
+describe('tâches', () => {
+  it('l_entree_taches_affiche_le_nombre_de_taches_ouvertes', async () => {
+    let authorization: string | null = null;
+    server.use(
+      http.get(SUMMARY, ({ request }) => {
+        authorization = request.headers.get('Authorization');
+        return HttpResponse.json(summary(3));
+      }),
+    );
+
+    await renderShell({ roles: ['LEGAL_REVIEWER'] });
+
+    const nav = screen.getByRole('navigation', { name: 'Modules' });
+    expect(await within(nav).findByRole('link', { name: 'Tâches (3)' })).toHaveAttribute('href', '/taches');
+    expect(authorization).toMatch(/^Bearer /);
+    await userEvent.click(within(nav).getByRole('link', { name: 'Tâches (3)' }));
+    expect(await screen.findByText('tâches base=/taches')).toBeInTheDocument();
+  });
+
+  it('le_compteur_en_echec_laisse_l_entree_sans_nombre', async () => {
+    let requested = false;
+    server.use(
+      http.get(SUMMARY, () => {
+        requested = true;
+        return HttpResponse.json({ status: 503 }, { status: 503 });
+      }),
+    );
+
+    await renderShell({ roles: ['UNDERWRITER'] });
+
+    await waitFor(() => expect(requested).toBe(true));
+    const nav = screen.getByRole('navigation', { name: 'Modules' });
+    expect(within(nav).getByRole('link', { name: 'Tâches' })).toHaveAttribute('href', '/taches');
+  });
+
+  it('le_compteur_est_relu_quand_la_corbeille_change', async () => {
+    let open = 2;
+    server.use(http.get(SUMMARY, () => HttpResponse.json(summary(open))));
+
+    await renderShell({ roles: ['LEGAL_REVIEWER'] });
+    const nav = screen.getByRole('navigation', { name: 'Modules' });
+    await within(nav).findByRole('link', { name: 'Tâches (2)' });
+
+    open = 1;
+    notifyTasksChanged();
+
+    expect(await within(nav).findByRole('link', { name: 'Tâches (1)' })).toBeInTheDocument();
+  });
+
+  it('le_compteur_est_relu_a_chaque_navigation', async () => {
+    let calls = 0;
+    server.use(
+      http.get(SUMMARY, () => {
+        calls += 1;
+        return HttpResponse.json(summary(calls));
+      }),
+    );
+
+    await renderShell({ roles: ['PRODUCT_DESIGNER'] });
+    const nav = screen.getByRole('navigation', { name: 'Modules' });
+    await within(nav).findByRole('link', { name: 'Tâches (1)' });
+
+    await userEvent.click(within(nav).getByRole('link', { name: 'Usine à produits' }));
+
+    expect(await within(nav).findByRole('link', { name: 'Tâches (2)' })).toBeInTheDocument();
+  });
+
+  it('sans session, aucun compteur n’est demandé', async () => {
+    await renderShell();
+    expect(screen.queryByRole('link', { name: /^Tâches/ })).not.toBeInTheDocument();
   });
 });
 

@@ -1,0 +1,51 @@
+package com.skyrocket.core.task;
+
+import com.skyrocket.kernel.error.LocalizedMessage;
+
+/**
+ * Types de tâches : délai par défaut en heures calendaires (surchargé par {@code skyrocket.tasks.due-hours}) et
+ * action qui ferme la tâche. Seule la tâche libre ({@code MANUAL}) se termine à la main ; les autres se ferment
+ * quand l'action attendue est faite dans l'atelier ou l'administration.
+ */
+public enum TaskKind {
+    PRODUCT_LEGAL_REVIEW(120, LocalizedMessage.of(
+            "viser, demander des corrections ou rejeter la version dans l'atelier",
+            "approve, request changes to or reject the version in the studio")),
+    PRODUCT_CARRIER_REVIEW(120, LocalizedMessage.of(
+            "viser la version ou y demander des corrections dans l'atelier",
+            "approve the version or request changes in the studio")),
+    PRODUCT_PUBLICATION(48, LocalizedMessage.of(
+            "publier la version dans l'atelier", "publish the version in the studio")),
+    PRODUCT_REWORK(120, LocalizedMessage.of(
+            "corriger la version puis la soumettre à nouveau dans l'atelier",
+            "fix the version then submit it again in the studio")),
+    DELEGATION_APPROVAL(48, LocalizedMessage.of(
+            "approuver ou rejeter la délégation dans l'administration",
+            "approve or reject the delegation in the administration")),
+    QUOTE_REFERRAL(24, LocalizedMessage.of(
+            "accorder ou refuser le renvoi du devis dans la souscription",
+            "approve or reject the quote referral in subscription")),
+    MANUAL(72, null);
+
+    private final int defaultDueHours;
+    private final LocalizedMessage closingAction;
+
+    TaskKind(int defaultDueHours, LocalizedMessage closingAction) {
+        this.defaultDueHours = defaultDueHours;
+        this.closingAction = closingAction;
+    }
+
+    /** Vrai pour la tâche libre, qui se termine à la main. */
+    public boolean manual() {
+        return this == MANUAL;
+    }
+
+    int defaultDueHours() {
+        return defaultDueHours;
+    }
+
+    /** Action qui ferme la tâche ; {@code null} pour la tâche libre. */
+    LocalizedMessage closingAction() {
+        return closingAction;
+    }
+}

@@ -1,0 +1,1777 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Organisation, utilisateurs et délégations
+  version: 1.0.0
+  summary: Entités légales, organisations, marque, utilisateurs, délégations chiffrées et service « puis-je ? ».
+  description: >-
+    Organisation d'un locataire (§3.3 du plan directeur) : entités légales (distributeur, porteur), arbre des
+    organisations (directions, agences, points de vente, intermédiaires), marque des écrans. Les données d'un
+    locataire ne sont jamais visibles d'un autre. La lecture est ouverte à tout utilisateur authentifié du
+    locataire ; l'écriture est réservée au rôle TENANT_ADMIN et journalisée. Les utilisateurs et leurs rôles
+    vivent dans l'annuaire des identités (Keycloak) ; la plateforme tient leur rattachement à une organisation.
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: organization
+    description: Entités légales, arbre des organisations et marque du locataire (§3.3).
+  - name: delegations
+    description: >-
+      Délégations chiffrées et datées à double validation (§3.5) et conventions de délégation entre porteur et
+      distributeur (§3.3).
+  - name: users
+    description: >-
+      Utilisateurs du locataire : identité et rôles dans l'annuaire des identités (Keycloak), rattachement à une
+      organisation dans la plateforme (ADR-0028).
+paths:
+  /api/v1/legal-entities:
+    get:
+      operationId: listLegalEntities
+      summary: Lister les entités légales
+      description: >-
+        Entités légales du locataire de l'appelant, par code : SkyRocket Guinée (distributeur délégataire),
+        l'assureur porteur, plus tard les entités du Sénégal et de la Côte d'Ivoire. Chacune a un pays, une
+        devise et un rôle (DISTRIBUTOR, CARRIER ou INSURER). Ouvert à tout utilisateur authentifié.
+      tags: [organization]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrgLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Entités légales du locataire.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalEntityPage'
+              example:
+                items:
+                  - code: PORTEUR-GN
+                    name: Assureur porteur Guinée (fictif)
+                    country: GN
+                    currency: GNF
+                    role: CARRIER
+                  - code: SKYROCKET-GN
+                    name: SkyRocket Guinée
+                    country: GN
+                    currency: GNF
+                    role: DISTRIBUTOR
+                _links:
+                  self: { href: /api/v1/legal-entities }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+  /api/v1/organizations:
+    get:
+      operationId: listOrganizations
+      summary: Lister les organisations
+      description: >-
+        Organisations du locataire dans l'ordre de leur arbre : chaque racine (une par entité légale en général)
+        suivie de ses descendants en profondeur, les frères triés par code ; depth donne le niveau (0 pour une
+        racine). Ouvert à tout utilisateur authentifié du locataire.
+      tags: [organization]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrgLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Organisations, dans l'ordre de l'arbre.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationPage'
+              example:
+                items:
+                  - code: SIEGE
+                    name: Siège de SkyRocket Guinée
+                    kind: HEAD_OFFICE
+                    legalEntity: SKYROCKET-GN
+                    status: ACTIVE
+                    depth: 0
+                    version: 0
+                    _links:
+                      self: { href: /api/v1/organizations/SIEGE }
+                  - code: AG-KALOUM
+                    name: Agence générale de Kaloum
+                    kind: GENERAL_AGENT
+                    legalEntity: SKYROCKET-GN
+                    parent: SIEGE
+                    status: ACTIVE
+                    depth: 1
+                    version: 0
+                    _links:
+                      self: { href: /api/v1/organizations/AG-KALOUM }
+                _links:
+                  self: { href: /api/v1/organizations }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+    post:
+      operationId: createOrganization
+      summary: Créer une organisation
+      description: >-
+        Crée une organisation dans une entité légale, sous un parent de la même entité (sauf pour une racine).
+        Le code est unique dans le locataire ; un parent inconnu, d'une autre entité ou fermé est refusé (400,
+        pointeur /parent). Réservé au rôle TENANT_ADMIN. Journalisé (organization.created). Renvoie
+        l'organisation, son adresse (Location) et son ETag.
+      tags: [organization]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrganizationRequest'
+            example:
+              code: AG-MATOTO
+              name: Agence de Matoto
+              kind: AGENCY
+              legalEntity: SKYROCKET-GN
+              parent: SIEGE
+      responses:
+        '201':
+          description: Organisation créée.
+          headers:
+            Location:
+              $ref: '#/components/headers/OrgLocation'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+              example:
+                code: AG-MATOTO
+                name: Agence de Matoto
+                kind: AGENCY
+                legalEntity: SKYROCKET-GN
+                parent: SIEGE
+                status: ACTIVE
+                depth: 1
+                version: 0
+                _links:
+                  self: { href: /api/v1/organizations/AG-MATOTO }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
+  /api/v1/organizations/{code}:
+    get:
+      operationId: getOrganization
+      summary: Lire une organisation
+      description: >-
+        Une organisation du locataire, avec son entité légale, son parent, son statut et son niveau dans
+        l'arbre ; l'ETag porte sa version, à renvoyer dans If-Match pour la modifier. Ouvert à tout utilisateur
+        authentifié du locataire.
+      tags: [organization]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/OrganizationCode'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: L'organisation.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+              example:
+                code: AG-KALOUM
+                name: Agence générale de Kaloum
+                kind: GENERAL_AGENT
+                legalEntity: SKYROCKET-GN
+                parent: SIEGE
+                status: ACTIVE
+                depth: 1
+                version: 0
+                _links:
+                  self: { href: /api/v1/organizations/AG-KALOUM }
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+    put:
+      operationId: updateOrganization
+      summary: Modifier une organisation
+      description: >-
+        Remplace le nom, le parent et le statut d'une organisation. Le parent reste dans la même entité légale
+        et ne peut être ni l'organisation elle-même ni l'un de ses descendants (400 CYCLE, pointeur /parent).
+        Fermer une organisation qui a des enfants ouverts donne 409 RESOURCE_IN_USE. If-Match porte la version
+        lue (428 sans, 412 si elle a changé). Réservé au rôle TENANT_ADMIN. Journalisé (organization.updated).
+      tags: [organization]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/OrganizationCode'
+        - $ref: '#/components/parameters/OrgIfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateOrganizationRequest'
+            example:
+              name: Agence générale de Kaloum
+              parent: SIEGE
+              status: ACTIVE
+      responses:
+        '200':
+          description: Organisation modifiée ; nouvelle version dans l'ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Organization'
+              example:
+                code: AG-KALOUM
+                name: Agence générale de Kaloum
+                kind: GENERAL_AGENT
+                legalEntity: SKYROCKET-GN
+                parent: SIEGE
+                status: ACTIVE
+                depth: 1
+                version: 1
+                _links:
+                  self: { href: /api/v1/organizations/AG-KALOUM }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '412':
+          $ref: '#/components/responses/OrgPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/OrgPreconditionRequired'
+  /api/v1/brand:
+    get:
+      operationId: getBrand
+      summary: Lire la marque du locataire
+      description: >-
+        Marque affichée dans les écrans du locataire (décision n°16) : nom et couleur principale. Tant
+        qu'aucune marque n'est enregistrée, renvoie le nom du locataire et la couleur de SkyRocket, version 0.
+        Ouvert à tout utilisateur authentifié du locataire.
+      tags: [organization]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La marque.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+              example:
+                displayName: SkyRocket Insurance
+                primaryColor: '#0B3D91'
+                version: 0
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+    put:
+      operationId: updateBrand
+      summary: Modifier la marque du locataire
+      description: >-
+        Remplace le nom affiché (1 à 80 caractères) et la couleur principale (#RRGGBB en majuscules) de la
+        marque du locataire. If-Match porte la version lue, "0" pour la première fois (428 sans, 412 si elle a
+        changé). Réservé au rôle TENANT_ADMIN. Journalisé (brand.updated).
+      tags: [organization]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/OrgIfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BrandRequest'
+            example:
+              displayName: SkyRocket Guinée
+              primaryColor: '#0B3D91'
+      responses:
+        '200':
+          description: Marque enregistrée ; nouvelle version dans l'ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Brand'
+              example:
+                displayName: SkyRocket Guinée
+                primaryColor: '#0B3D91'
+                version: 1
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '412':
+          $ref: '#/components/responses/OrgPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/OrgPreconditionRequired'
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      summary: Lister les utilisateurs du locataire
+      description: >-
+        Utilisateurs du locataire tels que l'annuaire des identités (Keycloak) les connaît — identité, état et
+        rôles métier — avec leur organisation de rattachement, par identifiant. Réservé au rôle TENANT_ADMIN.
+        503 IDENTITY_PROVIDER_UNAVAILABLE, à retenter, si l'annuaire ne répond pas.
+      tags: [users]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrgLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Utilisateurs du locataire.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectoryUserPage'
+              example:
+                items:
+                  - username: agent
+                    firstName: Alpha
+                    lastName: Agent
+                    email: agent@skyrocket.example
+                    enabled: true
+                    roles: [UNDERWRITER]
+                    organization: AG-KALOUM
+                _links:
+                  self: { href: /api/v1/users }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '503':
+          $ref: '#/components/responses/OrgIdentityProviderUnavailable'
+    post:
+      operationId: createUser
+      summary: Créer un utilisateur
+      description: >-
+        Crée l'utilisateur dans l'annuaire des identités, actif, avec ses rôles et l'attribut du locataire, et le
+        rattache à une organisation ouverte. Un mot de passe temporaire, à changer à la première connexion, est
+        rendu une seule fois (Cache-Control: no-store) : transmettez-le à l'utilisateur hors bande. PLATFORM_ADMIN
+        n'est pas attribuable (400 NOT_ASSIGNABLE). Réservé au rôle TENANT_ADMIN. Journalisé (user.created).
+      tags: [users]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+            example:
+              username: agent.matoto
+              firstName: Mariama
+              lastName: Camara
+              email: mariama.camara@skyrocket.example
+              organization: AG-MATOTO
+              roles: [UNDERWRITER]
+      responses:
+        '201':
+          description: Utilisateur créé ; le mot de passe temporaire n'est rendu qu'ici.
+          headers:
+            Location:
+              $ref: '#/components/headers/OrgLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedUser'
+              example:
+                user:
+                  username: agent.matoto
+                  firstName: Mariama
+                  lastName: Camara
+                  email: mariama.camara@skyrocket.example
+                  enabled: true
+                  roles: [UNDERWRITER]
+                  organization: AG-MATOTO
+                temporaryPassword: Xk7pQ2mNa9vRt4Lc
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
+        '503':
+          $ref: '#/components/responses/OrgIdentityProviderUnavailable'
+  /api/v1/users/{username}/access:
+    put:
+      operationId: updateUserAccess
+      summary: Modifier l'accès d'un utilisateur
+      description: >-
+        Remplace l'organisation de rattachement, les rôles attribuables et l'état (actif ou non) d'un utilisateur
+        du locataire ; les rôles réservés à l'opérateur restent tels quels. Un administrateur ne peut ni se
+        retirer le rôle TENANT_ADMIN ni se désactiver (409 INVALID_STATE_TRANSITION). Un utilisateur d'un autre
+        locataire est introuvable (404). Réservé au rôle TENANT_ADMIN. Journalisé (user.access_updated).
+      tags: [users]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserAccessRequest'
+            example:
+              organization: AG-KALOUM
+              roles: [UNDERWRITER]
+              enabled: true
+      responses:
+        '200':
+          description: Accès modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DirectoryUser'
+              example:
+                username: agent
+                firstName: Alpha
+                lastName: Agent
+                email: agent@skyrocket.example
+                enabled: true
+                roles: [UNDERWRITER]
+                organization: AG-KALOUM
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '503':
+          $ref: '#/components/responses/OrgIdentityProviderUnavailable'
+  /api/v1/me:
+    get:
+      operationId: getMe
+      summary: Lire le profil de l'utilisateur connecté
+      description: >-
+        Profil de l'appelant : identifiant, rôles métier de son jeton, organisation de rattachement et entité
+        légale (absentes s'il n'est rattaché à aucune organisation). Sert aux écrans pour adapter la navigation
+        et aux agents IA pour connaître l'humain pour lequel ils agissent. Ouvert à tout utilisateur authentifié.
+      tags: [users]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Le profil.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              example:
+                username: agent
+                roles: [UNDERWRITER]
+                organization: { code: AG-KALOUM, name: Agence générale de Kaloum, kind: GENERAL_AGENT }
+                legalEntity: { code: SKYROCKET-GN, name: SkyRocket Guinée, country: GN, currency: GNF, role: DISTRIBUTOR }
+                delegation:
+                  source: ORGANIZATION
+                  holder: AG-KALOUM
+                  validFrom: '2026-12-01'
+                  powers: { products: [AUTO-PART-GN, DEUX-TROIS-ROUES-GN, MRH-GN], maxSumInsured: '300000000', maxDiscountPercent: '10', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+  /api/v1/delegation-agreements:
+    get:
+      operationId: listDelegationAgreements
+      summary: Lister les conventions de délégation
+      description: >-
+        Conventions de délégation du locataire (§3.3), par code : porteur et distributeur (codes d'entités
+        légales), date de signature, commission, délai de reversement des primes et fréquence des bordereaux.
+        Les plafonds de chaque convention sont portés par ses délégations (titulaire AGREEMENT). Réservé au rôle
+        TENANT_ADMIN.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrgLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Conventions du locataire.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DelegationAgreementPage'
+              example:
+                items:
+                  - code: CONV-PORTEUR-GN
+                    reference: Convention de délégation de souscription et de gestion (fictive)
+                    carrier: PORTEUR-GN
+                    distributor: SKYROCKET-GN
+                    signedOn: '2026-12-01'
+                    commissionPercent: '15.00'
+                    remittanceDays: 30
+                    bordereauFrequency: MONTHLY
+                    _links:
+                      self: { href: /api/v1/delegation-agreements/CONV-PORTEUR-GN }
+                      delegations: { href: '/api/v1/delegations?holderType=AGREEMENT&holder=CONV-PORTEUR-GN' }
+                _links:
+                  self: { href: /api/v1/delegation-agreements }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+  /api/v1/delegation-agreements/{code}:
+    get:
+      operationId: getDelegationAgreement
+      summary: Lire une convention de délégation
+      description: >-
+        Une convention de délégation avec la délégation en vigueur aujourd'hui (ses plafonds : produits, capital,
+        remise, niveau de renvoi, émission, résiliation, règlement de sinistre) et les propositions en attente de
+        validation. Les plafonds de la convention bornent ceux de tout utilisateur du distributeur. Réservé au
+        rôle TENANT_ADMIN.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/OrganizationCode'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La convention, ses plafonds en vigueur et ses propositions en attente.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DelegationAgreement'
+              example:
+                code: CONV-PORTEUR-GN
+                reference: Convention de délégation de souscription et de gestion (fictive)
+                carrier: PORTEUR-GN
+                distributor: SKYROCKET-GN
+                signedOn: '2026-12-01'
+                commissionPercent: '15.00'
+                remittanceDays: 30
+                bordereauFrequency: MONTHLY
+                effective:
+                  id: 0194a1b2-0000-7000-8000-0000000000a1
+                  holderType: AGREEMENT
+                  holder: CONV-PORTEUR-GN
+                  validFrom: '2026-12-01'
+                  powers: { products: [AUTO-PART-GN, DEUX-TROIS-ROUES-GN, MRH-GN], maxSumInsured: '500000000', maxDiscountPercent: '15', referralLevel: 2, canIssue: true, canCancel: true, maxClaimPayment: '50000000' }
+                  status: APPROVED
+                  proposedBy: adm
+                  proposedAt: '2026-12-01T09:00:00Z'
+                  decidedBy: adm2
+                  decidedAt: '2026-12-01T10:00:00Z'
+                  _links:
+                    self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000a1 }
+                pending: []
+                _links:
+                  self: { href: /api/v1/delegation-agreements/CONV-PORTEUR-GN }
+                  delegations: { href: '/api/v1/delegations?holderType=AGREEMENT&holder=CONV-PORTEUR-GN' }
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+  /api/v1/delegations:
+    get:
+      operationId: listDelegations
+      summary: Lister les délégations
+      description: >-
+        Délégations du locataire, les plus récentes d'abord (date d'effet, puis date de proposition) ; avec
+        holderType et holder, l'historique d'un titulaire. Une délégation ne se modifie jamais : la suivante la
+        remplace à sa date d'effet. En vigueur à une date D : la dernière approuvée dont validFrom <= D. Réservé
+        au rôle TENANT_ADMIN.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - name: holderType
+          in: query
+          required: false
+          description: Type du titulaire ; avec holder, restreint la liste à son historique.
+          schema:
+            $ref: '#/components/schemas/HolderType'
+        - name: holder
+          in: query
+          required: false
+          description: Titulaire (identifiant d'utilisateur, code d'organisation ou de convention).
+          schema:
+            type: string
+          example: AG-KALOUM
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/OrgLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Délégations, les plus récentes d'abord.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DelegationPage'
+              example:
+                items:
+                  - id: 0194a1b2-0000-7000-8000-0000000000d1
+                    holderType: USER
+                    holder: agent.matoto
+                    validFrom: '2026-12-23'
+                    powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                    status: PENDING
+                    proposedBy: adm
+                    proposedAt: '2026-12-23T09:00:00Z'
+                    _links:
+                      self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+                      approve: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/approve }
+                      reject: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/reject }
+                _links:
+                  self: { href: /api/v1/delegations }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+    post:
+      operationId: submitDelegation
+      summary: Proposer une délégation
+      description: >-
+        Propose une délégation chiffrée et datée pour un utilisateur rattaché, une organisation ou une convention :
+        produits, capital maximal, remise maximale (0 à 100 %), niveau de renvoi (0 à 3), émission, résiliation,
+        règlement de sinistre maximal ; un plafond absent vaut « sans limite ». La date d'effet est aujourd'hui ou
+        plus tard. La proposition (PENDING) ne compte qu'une fois approuvée par un autre administrateur. Réservé au
+        rôle TENANT_ADMIN. Journalisé (delegation.proposed).
+      tags: [delegations]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitDelegationRequest'
+            example:
+              holderType: USER
+              holder: agent.matoto
+              validFrom: '2026-12-23'
+              powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+      responses:
+        '201':
+          description: Proposition enregistrée, en attente de validation.
+          headers:
+            Location:
+              $ref: '#/components/headers/OrgLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000d1
+                holderType: USER
+                holder: agent.matoto
+                validFrom: '2026-12-23'
+                powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                status: PENDING
+                proposedBy: adm
+                proposedAt: '2026-12-23T09:00:00Z'
+                _links:
+                  self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+                  approve: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/approve }
+                  reject: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/reject }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
+  /api/v1/delegations/{id}:
+    get:
+      operationId: getDelegation
+      summary: Lire une délégation
+      description: >-
+        Une délégation : titulaire, date d'effet, pouvoirs, statut, qui l'a proposée et quand, qui l'a approuvée ou
+        rejetée, quand et pourquoi. Les liens approve et reject sont présents tant qu'elle est en attente. Réservé
+        au rôle TENANT_ADMIN.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DelegationId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La délégation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000d1
+                holderType: USER
+                holder: agent.matoto
+                validFrom: '2026-12-23'
+                powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                status: PENDING
+                proposedBy: adm
+                proposedAt: '2026-12-23T09:00:00Z'
+                _links:
+                  self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+                  approve: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/approve }
+                  reject: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1/reject }
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+  /api/v1/delegations/{id}/approve:
+    post:
+      operationId: approveDelegation
+      summary: Approuver une délégation
+      description: >-
+        Approuve une délégation en attente : elle s'applique dès sa date d'effet. Celui qui l'a proposée ne peut
+        pas l'approuver (403 SEPARATION_OF_DUTIES) ; une délégation déjà décidée ne se décide plus (409
+        INVALID_STATE_TRANSITION). Commentaire facultatif. Réservé au rôle TENANT_ADMIN. Journalisé
+        (delegation.approved).
+      tags: [delegations]
+      x-agent-risk: critical
+      parameters:
+        - $ref: '#/components/parameters/DelegationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionRequest'
+            example: {}
+      responses:
+        '200':
+          description: Délégation approuvée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000d1
+                holderType: USER
+                holder: agent.matoto
+                validFrom: '2026-12-23'
+                powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                status: APPROVED
+                proposedBy: adm
+                proposedAt: '2026-12-23T09:00:00Z'
+                decidedBy: adm2
+                decidedAt: '2026-12-23T09:30:00Z'
+                _links:
+                  self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
+  /api/v1/delegations/{id}/reject:
+    post:
+      operationId: rejectDelegation
+      summary: Rejeter une délégation
+      description: >-
+        Rejette une délégation en attente, avec un motif obligatoire (500 caractères au plus) : elle ne s'appliquera
+        jamais. Celui qui l'a proposée ne peut pas la rejeter (403 SEPARATION_OF_DUTIES) ; une délégation déjà
+        décidée ne se décide plus (409 INVALID_STATE_TRANSITION). Réservé au rôle TENANT_ADMIN. Journalisé
+        (delegation.rejected).
+      tags: [delegations]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/DelegationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionRequest'
+            example:
+              reason: Remise maximale supérieure à celle de la convention.
+      responses:
+        '200':
+          description: Délégation rejetée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000d1
+                holderType: USER
+                holder: agent.matoto
+                validFrom: '2026-12-23'
+                powers: { products: [AUTO-PART-GN, MRH-GN], maxSumInsured: '400000000', maxDiscountPercent: '20', referralLevel: 1, canIssue: true, canCancel: false, maxClaimPayment: '0' }
+                status: REJECTED
+                proposedBy: adm
+                proposedAt: '2026-12-23T09:00:00Z'
+                decidedBy: adm2
+                decidedAt: '2026-12-23T09:30:00Z'
+                reason: Remise maximale supérieure à celle de la convention.
+                _links:
+                  self: { href: /api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1 }
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '409':
+          $ref: '#/components/responses/OrgConflict'
+        '422':
+          $ref: '#/components/responses/OrgIdempotencyKeyReused'
+  /api/v1/permissions/check:
+    get:
+      operationId: checkPermission
+      summary: Vérifier un pouvoir (puis-je ?)
+      description: >-
+        Dit si l'appelant peut faire une action sur un produit, pour une valeur et à une date (aujourd'hui par
+        défaut) : rôle requis, puis sa délégation propre ou celle de l'organisation la plus proche, puis la
+        convention de délégation de son entité. La réponse nomme la contrainte déterminante (source) et son plafond
+        (limit), avec une explication. La valeur est le capital assuré (ISSUE), le pourcentage de remise
+        (GRANT_DISCOUNT), le niveau de renvoi (ARBITRATE_REFERRAL) ou le montant réglé (SETTLE_CLAIM). Un
+        TENANT_ADMIN peut vérifier pour un autre utilisateur (user), dont les rôles sont lus dans l'annuaire.
+      tags: [delegations]
+      x-agent-risk: read
+      parameters:
+        - name: action
+          in: query
+          required: true
+          description: Action à vérifier.
+          schema:
+            type: string
+            enum: [QUOTE, ISSUE, GRANT_DISCOUNT, ARBITRATE_REFERRAL, CANCEL, SETTLE_CLAIM]
+          example: GRANT_DISCOUNT
+        - name: product
+          in: query
+          required: true
+          description: Code du produit.
+          schema:
+            $ref: '#/components/schemas/OrgCode'
+          example: AUTO-PART-GN
+        - name: value
+          in: query
+          required: false
+          description: Valeur comparée au plafond ; obligatoire pour ISSUE, GRANT_DISCOUNT, ARBITRATE_REFERRAL et SETTLE_CLAIM.
+          schema:
+            $ref: '#/components/schemas/Amount'
+          example: '18'
+        - name: date
+          in: query
+          required: false
+          description: Date à laquelle vérifier (délégations en vigueur à cette date) ; aujourd'hui par défaut.
+          schema:
+            type: string
+            format: date
+          example: '2026-12-23'
+        - name: user
+          in: query
+          required: false
+          description: Autre utilisateur du locataire à vérifier (TENANT_ADMIN seulement).
+          schema:
+            type: string
+          example: agent.matoto
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La décision, sa source et son plafond.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionCheck'
+              example:
+                action: GRANT_DISCOUNT
+                allowed: false
+                source: AGREEMENT
+                limit: '15'
+                reason: Remise de 18 % au-delà de votre délégation (15 %, convention CONV-PORTEUR-GN).
+                user: agent.matoto
+                product: AUTO-PART-GN
+                value: '18'
+                date: '2026-12-23'
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
+        '503':
+          $ref: '#/components/responses/OrgIdentityProviderUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: QVVUTy1QQVJULUdO
+    OrgLimit:
+      name: limit
+      in: query
+      description: Nombre maximal d'éléments renvoyés (1 à 500, 500 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 500
+      example: 500
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    OrgIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la ressource lue (en-tête ETag de sa lecture), par exemple "3".
+      schema:
+        type: string
+      example: '"3"'
+    DelegationId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de la délégation.
+      schema:
+        type: string
+        format: uuid
+      example: 0194a1b2-0000-7000-8000-0000000000d1
+    Username:
+      name: username
+      in: path
+      required: true
+      description: Identifiant de l'utilisateur dans l'annuaire (minuscules, chiffres, point, tiret, souligné).
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9._-]{1,62}$'
+      example: agent
+    OrganizationCode:
+      name: code
+      in: path
+      required: true
+      description: Code de l'organisation, unique dans le locataire.
+      schema:
+        type: string
+        pattern: '^[A-Z0-9][A-Z0-9-]{1,31}$'
+      example: AG-KALOUM
+  headers:
+    ContentLanguage:
+      description: Langue des libellés renvoyés (fr ou en).
+      schema:
+        type: string
+        enum: [fr, en]
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+    OrgLocation:
+      description: Adresse de la ressource créée.
+      schema:
+        type: string
+      example: /api/v1/organizations/AG-MATOTO
+  responses:
+    OrgBadRequest:
+      description: Requête invalide (champ mal formé, valeur inconnue, cycle dans l'arbre, curseur illisible…).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'La demande est invalide (1 erreur(s)) : voir errors.'
+            instance: /api/v1/organizations/AG-KALOUM
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /parent
+                code: CYCLE
+                message: "PV-MADINA est un descendant de AG-KALOUM : l'arbre deviendrait un cycle."
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/organizations
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgForbidden:
+      description: >-
+        Accès refusé : locataire absent du jeton (TENANT_CONTEXT_MISSING), action réservée au rôle
+        TENANT_ADMIN (ACCESS_DENIED) ou séparation des tâches (SEPARATION_OF_DUTIES).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : TENANT_ADMIN).'
+            instance: /api/v1/organizations
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgNotFound:
+      description: Ressource introuvable dans le locataire de l'appelant.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucune organisation AG-NULLE dans votre locataire.
+            instance: /api/v1/organizations/AG-NULLE
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgConflict:
+      description: >-
+        Conflit : code déjà pris (RESOURCE_ALREADY_EXISTS), organisation qui a encore des enfants ouverts
+        (RESOURCE_IN_USE), action impossible dans l'état courant (INVALID_STATE_TRANSITION) ou même clé
+        d'idempotence encore en cours de traitement (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-already-exists
+            title: Ressource déjà existante
+            status: 409
+            detail: Le code AG-KALOUM est déjà pris dans votre locataire.
+            instance: /api/v1/organizations
+            code: RESOURCE_ALREADY_EXISTS
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgIdempotencyKeyReused:
+      description: Clé d'idempotence déjà employée pour une requête différente.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/idempotency-key-reused
+            title: Clé d'idempotence réutilisée
+            status: 422
+            detail: Cette clé d'idempotence a déjà servi pour une requête différente.
+            instance: /api/v1/organizations
+            code: IDEMPOTENCY_KEY_REUSED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgPreconditionFailed:
+      description: La ressource a changé depuis la lecture (If-Match périmé).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Version périmée
+            status: 412
+            detail: 'La ressource a été modifiée depuis votre lecture (version actuelle : 2).'
+            instance: /api/v1/organizations/AG-KALOUM
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation:
+              - action: reloadResource
+                description: >-
+                  Relire la ressource pour obtenir sa version actuelle (en-tête ETag), puis refaire la
+                  modification.
+                method: GET
+                href: /api/v1/organizations/AG-KALOUM
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: If-Match requis
+            status: 428
+            detail: "L'en-tête If-Match est requis : renvoyez l'ETag de la version que vous modifiez."
+            instance: /api/v1/organizations/AG-KALOUM
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors:
+              - pointer: /headers/If-Match
+                code: REQUIRED
+                message: En-tête obligatoire.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgIdentityProviderUnavailable:
+      description: L'annuaire des identités (Keycloak) ne répond pas ; la même requête peut réussir plus tard.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/identity-provider-unavailable
+            title: Annuaire des identités indisponible
+            status: 503
+            detail: "L'annuaire des identités est indisponible ; réessayez dans un instant."
+            instance: /api/v1/users
+            code: IDENTITY_PROVIDER_UNAVAILABLE
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    OrgLinks:
+      type: object
+      description: Liens de la ressource ou de la page (self, next).
+      required: [self]
+      properties:
+        self:
+          $ref: '#/components/schemas/Link'
+        next:
+          $ref: '#/components/schemas/Link'
+    OrgCode:
+      type: string
+      description: Code unique dans le locataire (majuscules, chiffres et tirets).
+      pattern: '^[A-Z0-9][A-Z0-9-]{1,31}$'
+    LegalEntity:
+      type: object
+      description: Entité légale du locataire, avec son pays, sa devise et son rôle dans la distribution.
+      required: [code, name, country, currency, role]
+      properties:
+        code:
+          $ref: '#/components/schemas/OrgCode'
+        name:
+          type: string
+        country:
+          type: string
+          pattern: '^[A-Z]{2}$'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        role:
+          type: string
+          enum: [DISTRIBUTOR, CARRIER, INSURER]
+          description: >-
+            DISTRIBUTOR distribue pour un porteur dans les limites d'une convention de délégation ; CARRIER porte
+            le risque ; INSURER porte et distribue lui-même.
+    LegalEntityPage:
+      type: object
+      description: Page d'entités légales.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LegalEntity'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    OrganizationKind:
+      type: string
+      enum: [HEAD_OFFICE, DIRECTION, AGENCY, POINT_OF_SALE, GENERAL_AGENT, BROKER]
+      description: Nature de l'organisation (siège, direction, agence, point de vente, agent général, courtier).
+    Organization:
+      type: object
+      description: Organisation du locataire, nœud de l'arbre de son entité légale.
+      required: [code, name, kind, legalEntity, status, depth, version, _links]
+      properties:
+        code:
+          $ref: '#/components/schemas/OrgCode'
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/OrganizationKind'
+        legalEntity:
+          $ref: '#/components/schemas/OrgCode'
+        parent:
+          $ref: '#/components/schemas/OrgCode'
+        status:
+          type: string
+          enum: [ACTIVE, CLOSED]
+        depth:
+          type: integer
+          minimum: 0
+          description: Niveau dans l'arbre, 0 pour une racine.
+        version:
+          type: integer
+          minimum: 0
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    OrganizationPage:
+      type: object
+      description: Page d'organisations, dans l'ordre de l'arbre.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Organization'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    CreateOrganizationRequest:
+      type: object
+      description: Nouvelle organisation ; parent absent pour une racine.
+      required: [code, name, kind, legalEntity]
+      properties:
+        code:
+          $ref: '#/components/schemas/OrgCode'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        kind:
+          $ref: '#/components/schemas/OrganizationKind'
+        legalEntity:
+          $ref: '#/components/schemas/OrgCode'
+        parent:
+          $ref: '#/components/schemas/OrgCode'
+    UpdateOrganizationRequest:
+      type: object
+      description: Nom, parent (absent pour une racine) et statut d'une organisation.
+      required: [name, status]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        parent:
+          $ref: '#/components/schemas/OrgCode'
+        status:
+          type: string
+          enum: [ACTIVE, CLOSED]
+    Brand:
+      type: object
+      description: Marque du locataire.
+      required: [displayName, primaryColor, version]
+      properties:
+        displayName:
+          type: string
+        primaryColor:
+          type: string
+          pattern: '^#[0-9A-F]{6}$'
+        version:
+          type: integer
+          minimum: 0
+    BrandRequest:
+      type: object
+      description: Nom affiché et couleur principale de la marque.
+      required: [displayName, primaryColor]
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 80
+        primaryColor:
+          type: string
+          pattern: '^#[0-9A-F]{6}$'
+    HolderType:
+      type: string
+      enum: [USER, ORGANIZATION, AGREEMENT]
+      description: Titulaire d'une délégation — un utilisateur, une organisation ou une convention de délégation.
+    Amount:
+      type: string
+      pattern: '^\d{1,15}(\.\d{1,2})?$'
+      description: Montant ou pourcentage positif ou nul, en texte décimal (jamais en flottant).
+    Powers:
+      type: object
+      description: >-
+        Pouvoirs d'une délégation. Un plafond absent vaut « sans limite » ; maxDiscountPercent est compris entre 0
+        et 100, referralLevel entre 0 (aucun arbitrage) et 3.
+      required: [products, referralLevel, canIssue, canCancel]
+      properties:
+        products:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrgCode'
+        maxSumInsured:
+          $ref: '#/components/schemas/Amount'
+        maxDiscountPercent:
+          $ref: '#/components/schemas/Amount'
+        referralLevel:
+          type: integer
+          minimum: 0
+          maximum: 3
+        canIssue:
+          type: boolean
+        canCancel:
+          type: boolean
+        maxClaimPayment:
+          $ref: '#/components/schemas/Amount'
+    Delegation:
+      type: object
+      description: Délégation chiffrée et datée, proposée puis approuvée ou rejetée par un second administrateur.
+      required: [id, holderType, holder, validFrom, powers, status, proposedBy, proposedAt, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        holderType:
+          $ref: '#/components/schemas/HolderType'
+        holder:
+          type: string
+        validFrom:
+          type: string
+          format: date
+        powers:
+          $ref: '#/components/schemas/Powers'
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED]
+        proposedBy:
+          type: string
+        proposedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    DelegationPage:
+      type: object
+      description: Page de délégations.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delegation'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    SubmitDelegationRequest:
+      type: object
+      description: Proposition de délégation.
+      required: [holderType, holder, validFrom, powers]
+      properties:
+        holderType:
+          $ref: '#/components/schemas/HolderType'
+        holder:
+          type: string
+        validFrom:
+          type: string
+          format: date
+        powers:
+          $ref: '#/components/schemas/Powers'
+    DecisionRequest:
+      type: object
+      description: Motif d'une décision (obligatoire pour un rejet).
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+    DelegationAgreement:
+      type: object
+      description: >-
+        Convention de délégation ; effective (délégation en vigueur aujourd'hui) et pending (propositions en
+        attente) ne figurent qu'à la lecture d'une convention.
+      required: [code, reference, carrier, distributor, signedOn, commissionPercent, remittanceDays, bordereauFrequency, _links]
+      properties:
+        code:
+          $ref: '#/components/schemas/OrgCode'
+        reference:
+          type: string
+        carrier:
+          $ref: '#/components/schemas/OrgCode'
+        distributor:
+          $ref: '#/components/schemas/OrgCode'
+        signedOn:
+          type: string
+          format: date
+        commissionPercent:
+          $ref: '#/components/schemas/Amount'
+        remittanceDays:
+          type: integer
+        bordereauFrequency:
+          type: string
+          enum: [MONTHLY, QUARTERLY]
+        effective:
+          $ref: '#/components/schemas/Delegation'
+        pending:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delegation'
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    DelegationAgreementPage:
+      type: object
+      description: Page de conventions de délégation.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DelegationAgreement'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    PermissionCheck:
+      type: object
+      description: >-
+        Réponse à « puis-je ? ». source vaut ROLE (rôle manquant), USER ou ORGANIZATION (délégation propre),
+        AGREEMENT (convention) ou NONE (aucune délégation) ; en cas d'accord, c'est la contrainte la plus serrée.
+      required: [action, allowed, source, reason, user, product, date]
+      properties:
+        action:
+          type: string
+          enum: [QUOTE, ISSUE, GRANT_DISCOUNT, ARBITRATE_REFERRAL, CANCEL, SETTLE_CLAIM]
+        allowed:
+          type: boolean
+        source:
+          type: string
+          enum: [ROLE, USER, ORGANIZATION, AGREEMENT, NONE]
+        limit:
+          $ref: '#/components/schemas/Amount'
+        reason:
+          type: string
+        user:
+          type: string
+        product:
+          $ref: '#/components/schemas/OrgCode'
+        value:
+          $ref: '#/components/schemas/Amount'
+        date:
+          type: string
+          format: date
+    Role:
+      type: string
+      enum: [PRODUCT_DESIGNER, LEGAL_REVIEWER, TENANT_ADMIN, UNDERWRITER, BROKER, CLAIMS_HANDLER, RISK_CARRIER, PLATFORM_ADMIN]
+      description: >-
+        Rôle métier (§3.1, §3.2). PLATFORM_ADMIN est réservé à l'opérateur de la plateforme et n'est pas
+        attribuable par l'administrateur du locataire.
+    DirectoryUser:
+      type: object
+      description: Utilisateur du locataire, identité de l'annuaire et organisation de rattachement.
+      required: [username, enabled, roles]
+      properties:
+        username:
+          type: string
+        firstName:
+          type: string
+        lastName:
+          type: string
+        email:
+          type: string
+        enabled:
+          type: boolean
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        organization:
+          $ref: '#/components/schemas/OrgCode'
+    DirectoryUserPage:
+      type: object
+      description: Page d'utilisateurs.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DirectoryUser'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/OrgLinks'
+    CreateUserRequest:
+      type: object
+      description: Nouvel utilisateur, son organisation et ses rôles.
+      required: [username, firstName, lastName, email, organization, roles]
+      properties:
+        username:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{1,62}$'
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        email:
+          type: string
+          format: email
+        organization:
+          $ref: '#/components/schemas/OrgCode'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+    CreatedUser:
+      type: object
+      description: Utilisateur créé et son mot de passe temporaire, rendu une seule fois.
+      required: [user, temporaryPassword]
+      properties:
+        user:
+          $ref: '#/components/schemas/DirectoryUser'
+        temporaryPassword:
+          type: string
+          minLength: 16
+    UserAccessRequest:
+      type: object
+      description: Organisation de rattachement, rôles attribuables et état d'un utilisateur.
+      required: [organization, roles, enabled]
+      properties:
+        organization:
+          $ref: '#/components/schemas/OrgCode'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        enabled:
+          type: boolean
+    Me:
+      type: object
+      description: Profil de l'utilisateur connecté.
+      required: [username, roles]
+      properties:
+        username:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        organization:
+          type: object
+          required: [code, name, kind]
+          properties:
+            code:
+              $ref: '#/components/schemas/OrgCode'
+            name:
+              type: string
+            kind:
+              $ref: '#/components/schemas/OrganizationKind'
+        legalEntity:
+          type: object
+          required: [code, name, country, currency, role]
+          properties:
+            code:
+              $ref: '#/components/schemas/OrgCode'
+            name:
+              type: string
+            country:
+              type: string
+            currency:
+              type: string
+            role:
+              type: string
+              enum: [DISTRIBUTOR, CARRIER, INSURER]
+        delegation:
+          type: object
+          description: >-
+            Délégation propre en vigueur aujourd'hui : la sienne (USER) ou celle de l'organisation la plus proche
+            (ORGANIZATION) ; absente s'il n'en a aucune. La convention de son entité peut encore la borner.
+          required: [source, holder, validFrom, powers]
+          properties:
+            source:
+              type: string
+              enum: [USER, ORGANIZATION]
+            holder:
+              type: string
+            validFrom:
+              type: string
+              format: date
+            powers:
+              $ref: '#/components/schemas/Powers'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string

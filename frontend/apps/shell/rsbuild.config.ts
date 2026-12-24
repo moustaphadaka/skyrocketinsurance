@@ -6,6 +6,8 @@ import { shared, shareStrategy } from '../../module-federation.shared.ts';
 const port = Number(process.env.PORT ?? 3000);
 const productStudioUrl = process.env.PUBLIC_PRODUCT_STUDIO_URL ?? 'http://localhost:3001';
 const adminUrl = process.env.PUBLIC_ADMIN_URL ?? 'http://localhost:3002';
+const tasksUrl = process.env.PUBLIC_TASKS_URL ?? 'http://localhost:3003';
+const subscriptionUrl = process.env.PUBLIC_SUBSCRIPTION_URL ?? 'http://localhost:3004';
 
 /** Shell du back-office : hôte Module Federation 2 des microfrontends. */
 export default defineConfig({
@@ -16,6 +18,8 @@ export default defineConfig({
       remotes: {
         mfe_product_studio: `mfe_product_studio@${productStudioUrl}/mf-manifest.json`,
         mfe_admin: `mfe_admin@${adminUrl}/mf-manifest.json`,
+        mfe_tasks: `mfe_tasks@${tasksUrl}/mf-manifest.json`,
+        mfe_subscription: `mfe_subscription@${subscriptionUrl}/mf-manifest.json`,
       },
       shared,
       shareStrategy,

@@ -14,9 +14,12 @@ import { useApi } from '../api';
 import { ChecksPanel } from './ChecksPanel';
 import { fieldErrors } from './fields';
 import { localized } from './labels';
-import { emptyPricing, emptyTable, emptyTest, emptyVariable, pricingReducer } from './pricing-state';
+import { emptyPricing, emptyProperty, emptyTable, emptyTest, emptyVariable, pricingReducer } from './pricing-state';
 import { StepsEditor, stepsPointers } from './StepsEditor';
 import { TableEditor, tablePointers } from './TableEditor';
+import { PropertiesEditor, propertyPointers } from './PropertiesEditor';
+import { RulesEditor, rulePointers } from './RulesEditor';
+import { TermEditor, termPointers } from './TermEditor';
 import { TestEditor, testPointers } from './TestsEditor';
 import { VariableEditor, variablePointers } from './VariableEditor';
 
@@ -41,12 +44,15 @@ function shownPointers(pricing: PricingModel, definition: ProductDefinition): Se
   (pricing.tables ?? []).forEach((table, index) => pointers.push(...tablePointers(table, index)));
   (pricing.coverages ?? []).forEach((component, index) => pointers.push(...stepsPointers(component, index)));
   (pricing.tests ?? []).forEach((test, index) => pointers.push(...testPointers(test, index, variables, definition)));
+  (pricing.properties ?? []).forEach((property, index) => pointers.push(...propertyPointers(property, index)));
+  (pricing.rules ?? []).forEach((_, index) => pointers.push(...rulePointers(index)));
+  pointers.push(...termPointers(pricing));
   return new Set(pointers);
 }
 
 /**
  * Éditeur du modèle tarifaire d'un brouillon : variables, tables de décision, étapes de calcul de
- * chaque garantie et jeux de tests. « Enregistrer »
+ * chaque garantie, durée et fractionnement, règles de souscription, jeux de tests et tests de propriétés. « Enregistrer »
  * envoie la définition lue avec le modèle édité et l'ETag ; une erreur 400 s'affiche à côté du
  * champ que désigne son pointeur ; une version modifiée ailleurs (412) n'est rechargée qu'à la demande.
  */
@@ -149,11 +155,16 @@ export function PricingEditor({ version, etag, locale, onSaved, onReload, onClos
             componentIndex={componentIndex}
             steps={components[componentIndex]?.steps ?? []}
             tables={tableCodes}
+            variables={variables}
             errors={errors}
             dispatch={dispatch}
           />
         );
       })}
+
+      <TermEditor pricing={pricing} errors={errors} dispatch={dispatch} />
+
+      <RulesEditor rules={pricing.rules ?? []} errors={errors} dispatch={dispatch} />
 
       <h3>{t('studio.pricingEditor.tests')}</h3>
       {tests.map((test, index) => (
@@ -174,6 +185,25 @@ export function PricingEditor({ version, etag, locale, onSaved, onReload, onClos
       >
         {t('studio.pricingEditor.addTest')}
       </Button>
+
+      <PropertiesEditor
+        properties={pricing.properties ?? []}
+        definition={version.definition}
+        tests={tests}
+        variables={variables}
+        locale={locale}
+        errors={errors}
+        dispatch={dispatch}
+        onAdd={() =>
+          dispatch({
+            type: 'addProperty',
+            property: emptyProperty(
+              tests[0]?.code ?? '',
+              variables.find((variable) => variable.type === 'NUMBER')?.code ?? '',
+            ),
+          })
+        }
+      />
 
       <div className="studio-dialog-buttons">
         <Button type="submit" disabled={save.isPending}>

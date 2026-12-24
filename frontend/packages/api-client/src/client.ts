@@ -1,7 +1,42 @@
 import type { Locale } from '@skyrocket/i18n';
+import { newIdempotencyKey } from './hal-forms';
 import { ApiProblemError, problemOf } from './problem';
 import { XLSX_MEDIA_TYPE } from './types';
 import type {
+  Brand,
+  BrandRequest,
+  BrandWithEtag,
+  CreatedUser,
+  CreateOrganizationRequest,
+  CreateUserRequest,
+  Delegation,
+  DelegationAgreement,
+  DelegationAgreementPage,
+  DelegationPage,
+  DirectoryUser,
+  DirectoryUserPage,
+  HolderType,
+  LegalEntityPage,
+  Me,
+  Organization,
+  OrganizationPage,
+  OrganizationWithEtag,
+  CreatePartyRequest,
+  PartyConsentInput,
+  PartyInput,
+  PartySummaryList,
+  PartyWithEtag,
+  SearchPartiesRequest,
+  PermissionDecision,
+  PermissionQuery,
+  SubmitDelegationRequest,
+  CreateTaskRequest,
+  Task,
+  TaskPage,
+  TaskQuery,
+  TaskSummary,
+  UpdateOrganizationRequest,
+  UserAccessRequest,
   CatalogProductPage,
   CatalogProductVersion,
   ChecksReport,
@@ -25,6 +60,15 @@ import type {
   StudioVersionPage,
   TestResults,
   VersionWithEtag,
+  ProductOffer,
+  Quote,
+  QuoteHistory,
+  QuoteInput,
+  QuotePage,
+  QuotePlanComparisonList,
+  QuoteQuery,
+  QuoteSummaryList,
+  QuoteWithEtag,
 } from './types';
 
 export interface ApiClientOptions {
@@ -80,6 +124,10 @@ export interface ApiClient {
   exportDecisionTable(code: string, version: string, table: string): Promise<Blob>;
   /** Remplace une table de décision d'un brouillon par celle d'un classeur Excel (If-Match obligatoire). */
   importDecisionTable(code: string, version: string, table: string, workbook: Blob, etag: string): Promise<VersionWithEtag>;
+  /** Classeur Excel des jeux de tests de la version (devis de référence), à tout statut. */
+  exportPricingTests(code: string, version: string): Promise<Blob>;
+  /** Remplace les jeux de tests d'un brouillon par les devis de référence d'un classeur (If-Match obligatoire). */
+  importPricingTests(code: string, version: string, workbook: Blob, etag: string): Promise<VersionWithEtag>;
   /** Non-régression de la version contre la version de référence {@code against} du même produit. */
   compareProductVersions(code: string, version: string, against: string): Promise<RegressionReport>;
   createProductVersion(code: string, request: CreateVersionRequest, idempotencyKey: string): Promise<VersionWithEtag>;
@@ -92,6 +140,72 @@ export interface ApiClient {
     body: Record<string, unknown>,
     options: { etag: string; idempotencyKey: string },
   ): Promise<VersionWithEtag>;
+  listLegalEntities(page?: PageRequest): Promise<LegalEntityPage>;
+  /** Arbre des organisations, en profondeur d'abord (champ depth). */
+  listOrganizations(page?: PageRequest): Promise<OrganizationPage>;
+  createOrganization(request: CreateOrganizationRequest, idempotencyKey?: string): Promise<OrganizationWithEtag>;
+  getOrganization(code: string): Promise<OrganizationWithEtag>;
+  updateOrganization(code: string, request: UpdateOrganizationRequest, etag: string): Promise<OrganizationWithEtag>;
+  getBrand(): Promise<BrandWithEtag>;
+  updateBrand(request: BrandRequest, etag: string): Promise<BrandWithEtag>;
+  listUsers(page?: PageRequest): Promise<DirectoryUserPage>;
+  /** Crée un utilisateur ; le mot de passe temporaire n'est rendu qu'ici. */
+  createUser(request: CreateUserRequest, idempotencyKey?: string): Promise<CreatedUser>;
+  updateUserAccess(username: string, request: UserAccessRequest): Promise<DirectoryUser>;
+  getMe(): Promise<Me>;
+  listDelegationAgreements(page?: PageRequest): Promise<DelegationAgreementPage>;
+  /** Convention, délégation en vigueur et propositions en attente. */
+  getDelegationAgreement(code: string): Promise<DelegationAgreement>;
+  /** Délégations, les plus récentes d'abord ; avec un titulaire, son historique. */
+  listDelegations(holderType?: HolderType, holder?: string, page?: PageRequest): Promise<DelegationPage>;
+  submitDelegation(request: SubmitDelegationRequest, idempotencyKey?: string): Promise<Delegation>;
+  approveDelegation(id: string, reason?: string, idempotencyKey?: string): Promise<Delegation>;
+  rejectDelegation(id: string, reason: string, idempotencyKey?: string): Promise<Delegation>;
+  /** « Puis-je ? » : décision, contrainte déterminante et plafond. */
+  checkPermission(query: PermissionQuery): Promise<PermissionDecision>;
+  /** Corbeille : par défaut les tâches attribuées et celles à prendre, par échéance. */
+  listTasks(query?: TaskQuery, page?: PageRequest): Promise<TaskPage>;
+  /** Compteur de la corbeille : ouvertes, en retard, attribuées. */
+  getTaskSummary(): Promise<TaskSummary>;
+  getTask(id: string): Promise<Task>;
+  /** Tâche libre (TENANT_ADMIN) pour une file ou une personne. */
+  createTask(request: CreateTaskRequest, idempotencyKey?: string): Promise<Task>;
+  claimTask(id: string, idempotencyKey?: string): Promise<Task>;
+  releaseTask(id: string, idempotencyKey?: string): Promise<Task>;
+  /** Termine une tâche libre, avec un commentaire facultatif. */
+  completeTask(id: string, comment?: string, idempotencyKey?: string): Promise<Task>;
+  /** Clients du locataire : téléphone ou pièce exacts d'abord, puis noms approchés ou phonétiques. */
+  searchParties(request: SearchPartiesRequest): Promise<PartySummaryList>;
+  /** Clients qui ressemblent à la fiche qu'on va créer. */
+  checkPartyDuplicates(request: PartyInput): Promise<PartySummaryList>;
+  createParty(request: CreatePartyRequest, idempotencyKey?: string): Promise<PartyWithEtag>;
+  getParty(id: string): Promise<PartyWithEtag>;
+  updateParty(id: string, request: PartyInput, etag: string): Promise<PartyWithEtag>;
+  /** Consentement accordé ou refusé, ajouté à l'historique. */
+  addPartyConsent(id: string, request: PartyConsentInput, etag: string, idempotencyKey?: string): Promise<PartyWithEtag>;
+  /** Offre de vente d'une version publiée : formules, garanties, variables à saisir. */
+  getProductOffer(code: string, version: string): Promise<ProductOffer>;
+  /** Devis du locataire, les plus récents d'abord ; filtres client, états et « mes devis ». */
+  listQuotes(query?: QuoteQuery, page?: PageRequest): Promise<QuotePage>;
+  createQuote(request: QuoteInput, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  getQuote(id: string): Promise<QuoteWithEtag>;
+  /** Nouvelle saisie d'un devis en brouillon ou tarifé ; il repasse en brouillon. */
+  updateQuote(id: string, request: QuoteInput, etag: string): Promise<QuoteWithEtag>;
+  /** Tarifie et fige le prix (409 si la version ne se vend plus). */
+  priceQuote(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Tarif de chaque formule avec la saisie du devis, sans rien enregistrer. */
+  compareQuotePlans(id: string, idempotencyKey?: string): Promise<QuotePlanComparisonList>;
+  /** Émet le devis ; 409 QUOTE_PRICE_CHANGED si la prime TTC a changé (nouveau prix enregistré). */
+  issueQuote(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Révision suivante d'un devis émis ou expiré, en brouillon. */
+  createQuoteRevision(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  getQuoteRevisions(id: string): Promise<QuoteSummaryList>;
+  cancelQuote(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Accorde le renvoi d'un devis REFERRED (commentaire facultatif) ; 403 DELEGATION_EXCEEDED hors délégation. */
+  approveQuoteReferral(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Refuse le renvoi d'un devis REFERRED, motif obligatoire : le devis est refusé définitivement. */
+  rejectQuoteReferral(id: string, etag: string, comment: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  getQuoteHistory(id: string): Promise<QuoteHistory>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -158,6 +272,54 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   async function versionOf(response: Response): Promise<VersionWithEtag> {
     return { version: (await response.json()) as StudioVersion, etag: response.headers.get('ETag') ?? '' };
   }
+
+  async function organizationOf(response: Response): Promise<OrganizationWithEtag> {
+    return { organization: (await response.json()) as Organization, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function partyOf(response: Response): Promise<PartyWithEtag> {
+    return { party: (await response.json()) as PartyWithEtag['party'], etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function quoteOf(response: Response): Promise<QuoteWithEtag> {
+    return { quote: (await response.json()) as Quote, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  /** Action sur un devis : POST sans corps, sous If-Match, avec une clé d'idempotence. */
+  async function quoteAction(path: string, etag: string, idempotencyKey: string): Promise<QuoteWithEtag> {
+    return quoteOf(await send(path, { method: 'POST', headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }));
+  }
+
+  /** Décision d'arbitrage d'un renvoi : corps { comment } (vide sans commentaire), If-Match et clé d'idempotence. */
+  async function quoteDecision(
+    path: string,
+    etag: string,
+    comment: string | undefined,
+    idempotencyKey: string,
+  ): Promise<QuoteWithEtag> {
+    const body = comment === undefined ? {} : { comment };
+    return quoteOf(
+      await send(path, { method: 'POST', body, headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }),
+    );
+  }
+
+  async function brandOf(response: Response): Promise<BrandWithEtag> {
+    return { brand: (await response.json()) as Brand, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function post<T>(path: string, body: unknown, idempotencyKey = newIdempotencyKey()): Promise<T> {
+    return (await (await send(path, { method: 'POST', body, headers: { 'Idempotency-Key': idempotencyKey } })).json()) as T;
+  }
+
+  /** Paramètres vides ('' ou undefined) omis de la requête. */
+  const filled = (query: Record<string, string | undefined>): Query =>
+    Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== ''));
+
+  const partyPath = (id: string) => `/api/v1/parties/${encodeURIComponent(id)}`;
+  const quotePath = (id: string) => `/api/v1/quotes/${encodeURIComponent(id)}`;
+  const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
+  const delegationPath = (id: string) => `/api/v1/delegations/${encodeURIComponent(id)}`;
+  const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
   const referentialPath = (code: string) => `/api/v1/referentials/${encodeURIComponent(code)}`;
 
@@ -238,6 +400,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers: { 'If-Match': etag },
         }),
       ),
+    exportPricingTests: async (code, version) =>
+      (await send(`${versionPath(code, version)}/pricing/tests/workbook`, { accept: XLSX_MEDIA_TYPE })).blob(),
+    importPricingTests: async (code, version, workbook, etag) =>
+      versionOf(
+        await send(`${versionPath(code, version)}/pricing/tests/workbook`, {
+          method: 'PUT',
+          body: workbook,
+          contentType: XLSX_MEDIA_TYPE,
+          headers: { 'If-Match': etag },
+        }),
+      ),
     compareProductVersions: (code, version, against) =>
       get<RegressionReport>(`${versionPath(code, version)}/regression`, { against }),
     createProduct: async (request, idempotencyKey) =>
@@ -264,5 +437,99 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers: template.method === 'POST' ? { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } : { 'If-Match': etag },
         }),
       ),
+    listLegalEntities: (page = {}) =>
+      get<LegalEntityPage>('/api/v1/legal-entities', { cursor: page.cursor, limit: page.limit }),
+    listOrganizations: (page = {}) =>
+      get<OrganizationPage>('/api/v1/organizations', { cursor: page.cursor, limit: page.limit }),
+    createOrganization: async (request, idempotencyKey = newIdempotencyKey()) =>
+      organizationOf(
+        await send('/api/v1/organizations', { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } }),
+      ),
+    getOrganization: async (code) => organizationOf(await send(organizationPath(code), {})),
+    updateOrganization: async (code, request, etag) =>
+      organizationOf(await send(organizationPath(code), { method: 'PUT', body: request, headers: { 'If-Match': etag } })),
+    getBrand: async () => brandOf(await send('/api/v1/brand', {})),
+    updateBrand: async (request, etag) =>
+      brandOf(await send('/api/v1/brand', { method: 'PUT', body: request, headers: { 'If-Match': etag } })),
+    listUsers: (page = {}) => get<DirectoryUserPage>('/api/v1/users', { cursor: page.cursor, limit: page.limit }),
+    createUser: (request, idempotencyKey) => post<CreatedUser>('/api/v1/users', request, idempotencyKey),
+    updateUserAccess: async (username, request) =>
+      (await (
+        await send(`/api/v1/users/${encodeURIComponent(username)}/access`, { method: 'PUT', body: request })
+      ).json()) as DirectoryUser,
+    getMe: () => get<Me>('/api/v1/me'),
+    listDelegationAgreements: (page = {}) =>
+      get<DelegationAgreementPage>('/api/v1/delegation-agreements', { cursor: page.cursor, limit: page.limit }),
+    getDelegationAgreement: (code) =>
+      get<DelegationAgreement>(`/api/v1/delegation-agreements/${encodeURIComponent(code)}`),
+    listDelegations: (holderType, holder, page = {}) =>
+      get<DelegationPage>('/api/v1/delegations', { holderType, holder, cursor: page.cursor, limit: page.limit }),
+    submitDelegation: (request, idempotencyKey) => post<Delegation>('/api/v1/delegations', request, idempotencyKey),
+    approveDelegation: (id, reason, idempotencyKey) =>
+      post<Delegation>(`${delegationPath(id)}/approve`, reason ? { reason } : {}, idempotencyKey),
+    rejectDelegation: (id, reason, idempotencyKey) =>
+      post<Delegation>(`${delegationPath(id)}/reject`, { reason }, idempotencyKey),
+    checkPermission: (query) =>
+      get<PermissionDecision>(
+        '/api/v1/permissions/check',
+        filled({ action: query.action, product: query.product, value: query.value, date: query.date, user: query.user }),
+      ),
+    listTasks: (query = {}, page = {}) =>
+      get<TaskPage>('/api/v1/tasks', { assignee: query.assignee, status: query.status, cursor: page.cursor, limit: page.limit }),
+    getTaskSummary: () => get<TaskSummary>('/api/v1/tasks/summary'),
+    getTask: (id) => get<Task>(taskPath(id)),
+    createTask: (request, idempotencyKey) => post<Task>('/api/v1/tasks', request, idempotencyKey),
+    claimTask: (id, idempotencyKey) => post<Task>(`${taskPath(id)}/claim`, {}, idempotencyKey),
+    releaseTask: (id, idempotencyKey) => post<Task>(`${taskPath(id)}/release`, {}, idempotencyKey),
+    completeTask: (id, comment, idempotencyKey) =>
+      post<Task>(`${taskPath(id)}/complete`, comment ? { comment } : {}, idempotencyKey),
+    searchParties: (request) => post<PartySummaryList>('/api/v1/parties/search', request),
+    checkPartyDuplicates: (request) => post<PartySummaryList>('/api/v1/parties/duplicate-checks', request),
+    createParty: async (request, idempotencyKey = newIdempotencyKey()) =>
+      partyOf(await send('/api/v1/parties', { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } })),
+    getParty: async (id) => partyOf(await send(partyPath(id), {})),
+    updateParty: async (id, request, etag) =>
+      partyOf(await send(partyPath(id), { method: 'PUT', body: request, headers: { 'If-Match': etag } })),
+    addPartyConsent: async (id, request, etag, idempotencyKey = newIdempotencyKey()) =>
+      partyOf(
+        await send(`${partyPath(id)}/consents`, {
+          method: 'POST',
+          body: request,
+          headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    getProductOffer: (code, version) =>
+      get<ProductOffer>(
+        `/api/v1/catalog/products/${encodeURIComponent(code)}/versions/${encodeURIComponent(version)}/offer`,
+      ),
+    listQuotes: (query = {}, page = {}) =>
+      get<QuotePage>('/api/v1/quotes', {
+        party: query.party,
+        mine: query.mine === undefined ? undefined : String(query.mine),
+        status: query.status,
+        cursor: page.cursor,
+        limit: page.limit,
+      }),
+    createQuote: async (request, idempotencyKey = newIdempotencyKey()) =>
+      quoteOf(await send('/api/v1/quotes', { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } })),
+    getQuote: async (id) => quoteOf(await send(quotePath(id), {})),
+    updateQuote: async (id, request, etag) =>
+      quoteOf(await send(quotePath(id), { method: 'PUT', body: request, headers: { 'If-Match': etag } })),
+    priceQuote: (id, etag, idempotencyKey = newIdempotencyKey()) => quoteAction(`${quotePath(id)}/pricing`, etag, idempotencyKey),
+    compareQuotePlans: async (id, idempotencyKey = newIdempotencyKey()) =>
+      (await (
+        await send(`${quotePath(id)}/plan-comparisons`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } })
+      ).json()) as QuotePlanComparisonList,
+    issueQuote: (id, etag, idempotencyKey = newIdempotencyKey()) => quoteAction(`${quotePath(id)}/issue`, etag, idempotencyKey),
+    createQuoteRevision: (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      quoteAction(`${quotePath(id)}/revisions`, etag, idempotencyKey),
+    getQuoteRevisions: (id) => get<QuoteSummaryList>(`${quotePath(id)}/revisions`),
+    cancelQuote: (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      quoteAction(`${quotePath(id)}/cancellation`, etag, idempotencyKey),
+    getQuoteHistory: (id) => get<QuoteHistory>(`${quotePath(id)}/history`),
+    approveQuoteReferral: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+      quoteDecision(`${quotePath(id)}/referral-approval`, etag, comment, idempotencyKey),
+    rejectQuoteReferral: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+      quoteDecision(`${quotePath(id)}/referral-rejection`, etag, comment, idempotencyKey),
   };
 }

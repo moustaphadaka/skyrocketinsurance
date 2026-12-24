@@ -6,6 +6,9 @@ import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithPric
 import static com.skyrocket.core.product.studio.Fixtures.pricingStep;
 import static com.skyrocket.core.product.studio.Fixtures.pricingTable;
 import static com.skyrocket.core.product.studio.Fixtures.coverage;
+import static com.skyrocket.core.product.studio.Fixtures.question;
+import static com.skyrocket.core.product.studio.Fixtures.withQuestionnaire;
+import static com.skyrocket.core.product.studio.Fixtures.withRules;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.tuple;
@@ -24,6 +27,109 @@ class DefinitionReaderTest {
 
     static BusinessException invalid(ObjectNode json) {
         return catchThrowableOfType(BusinessException.class, () -> DefinitionReader.read(json));
+    }
+
+    @Test
+    void les_regles_se_lisent_et_s_ecrivent() {
+        ObjectNode json = withRules(autoParticulierWithPricing());
+
+        ProductDefinition definition = DefinitionReader.read(json);
+
+        assertThat(definition.pricing().rules())
+                .extracting(PricingRule::code, PricingRule::effect, PricingRule::level)
+                .containsExactly(
+                        tuple("VALEUR_ELEVEE", RuleEffect.REFERRAL, 2),
+                        tuple("PUISSANCE_HORS_CIBLE", RuleEffect.EXCLUSION, null),
+                        tuple("SANS_ANTIVOL", RuleEffect.WARNING, null));
+        assertThat(definition.pricing().rules().getFirst().condition()).isEqualTo("valeurVenale > 150000000.0");
+        assertThat(definition.pricing().rules().getFirst().message().fr()).startsWith("Valeur vénale supérieure");
+        assertThat(DefinitionReader.write(definition)).isEqualTo(json);
+        assertThat(DefinitionReader.read(autoParticulierWithPricing()).pricing().rules()).isEmpty();
+    }
+
+    @Test
+    void le_questionnaire_se_lit_et_s_ecrit() {
+        ObjectNode json = withQuestionnaire(autoParticulierWithPricing());
+
+        ProductDefinition definition = DefinitionReader.read(json);
+
+        Questionnaire questionnaire = definition.questionnaire();
+        assertThat(questionnaire.steps())
+                .extracting(QuestionnaireStep::code, QuestionnaireStep::purpose)
+                .containsExactly(
+                        tuple("BESOIN", StepPurpose.NEED),
+                        tuple("VEHICULE", StepPurpose.RISK),
+                        tuple("CIRCULATION", StepPurpose.RISK));
+        assertThat(questionnaire.questions()).hasSize(9);
+        Question energie = questionnaire.questions().get(2);
+        assertThat(energie.type()).isEqualTo(QuestionType.LIST);
+        assertThat(energie.variable()).isEqualTo("energie");
+        assertThat(energie.options())
+                .extracting(QuestionOption::value, option -> option.label().fr())
+                .containsExactly(tuple("ESSENCE", "Essence"), tuple("DIESEL", "Gazole"));
+        Question marque = questionnaire.questions().get(5);
+        assertThat(marque.required()).isTrue();
+        assertThat(marque.contractual()).isTrue();
+        assertThat(marque.maxLength()).isEqualTo(100);
+        assertThat(marque.showIf()).singleElement().satisfies(condition -> {
+            assertThat(condition.question()).isEqualTo("antivol");
+            assertThat(condition.values()).singleElement().satisfies(value -> assertThat(value.booleanValue()).isTrue());
+        });
+        assertThat(questionnaire.questions().get(6).showIf().getFirst().minimum()).isEqualByComparingTo("50000000");
+        assertThat(questionnaire.questions().get(4).help().en()).isEqualTo("Device approved by the insurer.");
+        assertThat(questionnaire.displayOrder()).extracting(Question::code).containsExactly(
+                "usage", "puissanceFiscale", "energie", "valeurVenale", "antivol", "antivolMarque", "dateAchat", "zone",
+                "transportRemunere");
+        assertThat(DefinitionReader.write(definition)).isEqualTo(json);
+        assertThat(DefinitionReader.read(autoParticulierWithPricing()).questionnaire()).isNull();
+    }
+
+    @Test
+    void un_questionnaire_mal_forme_est_refuse_sous_son_pointeur() {
+        ObjectNode json = withQuestionnaire(autoParticulierWithPricing());
+        ObjectNode questionnaire = (ObjectNode) json.get("questionnaire");
+        ((ObjectNode) questionnaire.get("steps").get(0)).put("purpose", "CONSEIL");
+        ((ObjectNode) questionnaire.get("steps").get(1)).put("code", "vehicule");
+        question(json, 0).put("type", "PHOTO");
+        question(json, 1).put("code", "Puissance");
+        ((ObjectNode) question(json, 2).get("options").get(0)).remove("label");
+        question(json, 3).put("required", "oui");
+        question(json, 5).put("maxLength", 0);
+        ((ObjectNode) question(json, 5).get("showIf").get(0)).put("question", 12);
+        question(json, 6).put("couleur", "bleu");
+        ((ObjectNode) question(json, 6).get("showIf").get(0)).put("minimum", "beaucoup");
+        questionnaire.putArray("pages");
+
+        BusinessException refused = invalid(json);
+
+        assertThat(refused.violations()).extracting(FieldViolation::pointer).containsExactlyInAnyOrder(
+                "/questionnaire/pages",
+                "/questionnaire/steps/0/purpose",
+                "/questionnaire/steps/1/code",
+                "/questionnaire/questions/0/type",
+                "/questionnaire/questions/1/code",
+                "/questionnaire/questions/2/options/0/label",
+                "/questionnaire/questions/3/required",
+                "/questionnaire/questions/5/maxLength",
+                "/questionnaire/questions/5/showIf/0/question",
+                "/questionnaire/questions/6/couleur",
+                "/questionnaire/questions/6/showIf/0/minimum");
+    }
+
+    @Test
+    void une_regle_mal_formee_est_refusee_sous_son_pointeur() {
+        ObjectNode json = withRules(autoParticulierWithPricing());
+        ArrayNode rules = (ArrayNode) json.get("pricing").get("rules");
+        ((ObjectNode) rules.get(0)).put("code", "valeur");
+        ((ObjectNode) rules.get(1)).put("effect", "REFUS");
+        ((ObjectNode) rules.get(2)).remove("condition");
+        ((ObjectNode) rules.get(2)).remove("message");
+
+        BusinessException refused = invalid(json);
+
+        assertThat(refused.violations()).extracting(FieldViolation::pointer).contains(
+                "/pricing/rules/0/code", "/pricing/rules/1/effect", "/pricing/rules/2/condition",
+                "/pricing/rules/2/message");
     }
 
     @Test

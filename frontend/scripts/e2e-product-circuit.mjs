@@ -1,15 +1,20 @@
 // Parcours complet du circuit produit (§4.5) sur la pile locale réelle, dans Chromium : le concepteur
 // (dt) crée un produit, saisit une définition puis un modèle tarifaire (variable, table de décision,
 // étape de calcul, tarif minimum RC du pack juridictionnel, deux jeux de tests dont un attend la prime
-// TTC) qui passent les neuf contrôles, vérifie le bilan des tests, le simulateur et la quittance du
-// pack, exporte la table RC en Excel et la réimporte telle quelle, et soumet la version ; la direction
-// juridique (dj) vise ; l'assureur porteur (porteur) vise ; l'administration (adm) publie. Le catalogue
-// doit alors afficher le produit, et l'historique de la version lister chaque étape. Enfin dt crée la
-// version suivante, dont la comparaison avec la version publiée ne montre aucun écart.
+// TTC) qui passent les dix contrôles, vérifie le bilan des tests, exporte les jeux de tests en Excel et
+// les réimporte tels quels, ajoute une propriété (la prime ne diminue pas quand la puissance augmente),
+// vérifie le simulateur et la quittance du pack, exporte la table RC en Excel et la réimporte telle
+// quelle, crée le questionnaire depuis les variables (aperçu mobile, contrôle n°8) et soumet la version ; la direction
+// juridique (dj) trouve la revue dans sa corbeille de tâches, l'ouvre et vise ; l'assureur porteur
+// (porteur) vise ; l'administration (adm) publie. dt ne voit jamais la revue de sa propre version ;
+// après la publication, plus aucune tâche de la version n'est ouverte. Le catalogue doit alors afficher
+// le produit, et l'historique de la version lister chaque étape. Enfin dt crée la version suivante,
+// dont la comparaison avec la version publiée ne montre aucun écart.
 //
 // Prérequis : PostgreSQL et Keycloak (infra/docker-compose), backend en profil dev sur le port 8080,
-// builds de production (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000) et
-// l'usine à produits (port 3001), sauf si E2E_SHELL_URL désigne un shell déjà servi.
+// builds de production (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000),
+// l'usine à produits (port 3001) et la corbeille (port 3003), sauf si E2E_SHELL_URL désigne un shell
+// déjà servi.
 //
 //   pnpm e2e:circuit
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:circuit
@@ -17,7 +22,7 @@
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { dists, productStudioOrigin, requireBuilds, serve, stop } from './browser-support.mjs';
+import { absent, dists, openInbox, productStudioOrigin, requireBuilds, serve, stop, tasksOrigin } from './browser-support.mjs';
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -26,6 +31,7 @@ const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
 const code = `E2E-${stamp}`;
 const productName = `Auto E2E ${stamp}`;
 const versionPath = `/produits/atelier/${code}/1.0`;
+const reviewTitle = `Revue juridique de ${code} 1.0`;
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -33,6 +39,7 @@ if (!shellUrl) {
   requireBuilds();
   servers.push(await serve(dists.shell, 3000));
   servers.push(await serve(dists.productStudio, Number(new URL(productStudioOrigin()).port)));
+  servers.push(await serve(dists.tasks, Number(new URL(tasksOrigin()).port)));
   shellUrl = 'http://localhost:3000';
 }
 
@@ -123,7 +130,7 @@ async function enterTest(form, n, testCode, label, power, premium, invoiceTotal)
 }
 
 /**
- * Modèle tarifaire qui passe les neuf contrôles : variable puissanceFiscale, table RC_BASE
+ * Modèle tarifaire qui passe les dix contrôles : variable puissanceFiscale, table RC_BASE
  * ([1..8[ → 100000, >= 8 → 150000), prime RC lue dans la table puis portée au tarif minimum RC du
  * pack GN, un test par ligne de la table. À 10 CV, la quittance du pack de développement donne
  * 150 000 + 5 000 (coût de police) + 15 500 (taxe sur les contrats) + 3 750 (fonds de garantie)
@@ -172,6 +179,48 @@ async function enterPricing(page) {
   await form.getByText('Tous les contrôles sont satisfaits.').waitFor();
 }
 
+/** Montant affiché (« 93 900 FG ») en nombre entier de francs guinéens. */
+function amount(text) {
+  return Number(text.replace(/[^0-9-]/g, ''));
+}
+
+/**
+ * Fractionnement : variable TEXT fractionnement (ANNUEL, SEMESTRIEL), option annuelle sans majoration et
+ * semestrielle à 5 % ; les deux jeux de tests sont joués en annuel, leurs primes attendues ne changent pas.
+ */
+async function enterInstalments(page) {
+  await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
+  await page.getByRole('button', { name: 'Modifier la tarification' }).click();
+  const form = page.getByRole('form', { name: 'Modèle tarifaire' });
+  await form.getByRole('button', { name: 'Ajouter une variable' }).click();
+  const variable = form.getByRole('group', { name: 'Variable 2', exact: true });
+  await variable.getByRole('textbox', { name: 'Code', exact: true }).fill('fractionnement');
+  await variable.getByRole('textbox', { name: 'Libellé (français)' }).fill('Fractionnement');
+  await variable.getByRole('textbox', { name: 'Libellé (anglais)' }).fill('Instalments');
+  await variable.getByRole('combobox', { name: 'Type', exact: true }).selectOption('TEXT');
+  await variable.getByRole('textbox', { name: 'Valeurs (séparées par des virgules)' }).fill('ANNUEL, SEMESTRIEL');
+
+  const term = form.getByRole('group', { name: 'Durée et fractionnement', exact: true });
+  await term.getByRole('combobox', { name: 'Variable de fractionnement' }).selectOption('fractionnement');
+  await term.getByRole('button', { name: 'Ajouter une option' }).click();
+  await term.getByRole('button', { name: 'Ajouter une option' }).click();
+  await term.getByRole('combobox', { name: 'Valeur de l’option 1' }).selectOption('ANNUEL');
+  await term.getByRole('combobox', { name: 'Valeur de l’option 2' }).selectOption('SEMESTRIEL');
+  await term.getByRole('combobox', { name: 'Période de l’option 2' }).selectOption('6');
+  await term.getByRole('textbox', { name: 'Majoration de l’option 2 (%)' }).fill('5');
+
+  for (const n of [1, 2]) {
+    await form
+      .getByRole('group', { name: `Jeu de test ${n}`, exact: true })
+      .getByRole('combobox', { name: 'Fractionnement', exact: true })
+      .selectOption('ANNUEL');
+  }
+  await form.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('status').filter({ hasText: 'Modèle tarifaire enregistré.' }).waitFor();
+  await form.getByText('Tous les contrôles sont satisfaits.').waitFor();
+  await page.getByRole('tabpanel', { name: 'Tarification', exact: true }).getByRole('button', { name: 'Fermer l’éditeur' }).click();
+}
+
 const sessions = [];
 try {
   let page;
@@ -192,13 +241,54 @@ try {
 
   await step('dt saisit une définition complète et l’enregistre', () => enterDefinition(page));
 
-  await step('dt saisit le modèle tarifaire, le tarif minimum RC du pack et deux jeux de tests ; les neuf contrôles passent', () =>
+  await step('dt saisit le modèle tarifaire, le tarif minimum RC du pack et deux jeux de tests ; les dix contrôles passent', () =>
     enterPricing(page),
   );
 
   await step('l’onglet Tests montre « 2 tests sur 2 réussis »', async () => {
     await page.getByRole('tab', { name: 'Tests', exact: true }).click();
     await page.getByRole('tabpanel', { name: 'Tests', exact: true }).getByText('2 tests sur 2 réussis').waitFor();
+  });
+
+  await step('dt exporte les jeux de tests en Excel et les réimporte tels quels ; les deux tests restent au vert', async () => {
+    await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
+    await page.getByRole('tabpanel', { name: 'Tarification', exact: true }).getByRole('button', { name: 'Fermer l’éditeur' }).click();
+    await page.getByRole('tab', { name: 'Tests', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Tests', exact: true });
+    const excel = panel.getByRole('group', { name: 'Excel — jeux de tests', exact: true });
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      excel.getByRole('button', { name: 'Exporter les jeux de tests (Excel)' }).click(),
+    ]);
+    const name = download.suggestedFilename();
+    if (name !== `${code}-1.0-tests.xlsx`) {
+      throw new Error(`nom de fichier inattendu : ${name}`);
+    }
+    const buffer = await readFile(await download.path());
+    await excel.getByLabel('Classeur des devis de référence').setInputFiles({ name, mimeType: XLSX, buffer });
+    await excel.getByRole('status').filter({ hasText: 'Import réussi : 2 jeux de tests.' }).waitFor();
+    await panel.getByText('2 tests sur 2 réussis').waitFor();
+  });
+
+  await step('dt ajoute la propriété « la prime ne diminue pas quand la puissance augmente » (5 ; 10 ; 15) ; elle est respectée et les contrôles passent', async () => {
+    await page.getByRole('tab', { name: 'Tarification', exact: true }).click();
+    await page.getByRole('button', { name: 'Modifier la tarification' }).click();
+    const form = page.getByRole('form', { name: 'Modèle tarifaire' });
+    await form.getByRole('button', { name: 'Ajouter une propriété' }).click();
+    const property = form.getByRole('group', { name: 'Propriété 1', exact: true });
+    await property.getByRole('textbox', { name: 'Code', exact: true }).fill('PUISSANCE_CROISSANTE');
+    await property
+      .getByRole('textbox', { name: 'Libellé (français)' })
+      .fill('La prime ne diminue pas quand la puissance augmente');
+    await property.getByRole('combobox', { name: 'Jeu de test de base' }).selectOption('TIERS_7CV');
+    await property.getByRole('combobox', { name: 'Variable qui augmente' }).selectOption('puissanceFiscale');
+    await property.getByRole('textbox', { name: 'Valeurs (séparées par « ; »)' }).fill('5 ; 10 ; 15');
+    await form.getByRole('button', { name: 'Enregistrer' }).click();
+    await page.getByRole('status').filter({ hasText: 'Modèle tarifaire enregistré.' }).waitFor();
+    await form.getByText('Tous les contrôles sont satisfaits.').waitFor();
+    await page.getByRole('tab', { name: 'Tests', exact: true }).click();
+    const properties = page.getByRole('tabpanel', { name: 'Tests', exact: true }).getByRole('region', { name: 'Propriétés' });
+    await properties.getByText('1 propriété sur 1 respectée').waitFor();
   });
 
   await step('le simulateur calcule 150 000 FG pour une puissance de 10', async () => {
@@ -243,14 +333,95 @@ try {
     await excel.getByRole('status').filter({ hasText: 'Table RC_BASE importée : 2 lignes.' }).waitFor();
   });
 
+  await step('dt ajoute le fractionnement annuel ou semestriel (+5 %) ; les contrôles passent toujours', () =>
+    enterInstalments(page),
+  );
+
+  await step('en semestriel, le simulateur donne un échéancier de 2 échéances dont la somme est la prime TTC', async () => {
+    await page.getByRole('tab', { name: 'Simulateur', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Simulateur', exact: true });
+    await panel.getByRole('textbox', { name: 'Puissance fiscale', exact: true }).fill('10');
+    await panel.getByRole('combobox', { name: 'Fractionnement', exact: true }).selectOption('SEMESTRIEL');
+    await panel.getByRole('button', { name: 'Calculer' }).click();
+    const schedule = panel.getByRole('table', { name: 'Échéancier' });
+    await schedule.waitFor();
+    await panel.getByText('2 échéances pour une durée de 12 mois').waitFor();
+    const rows = schedule.locator('tbody tr');
+    const count = await rows.count();
+    if (count !== 3) {
+      throw new Error(`échéancier inattendu : ${count - 1} échéance(s)`);
+    }
+    let sum = 0;
+    for (let row = 0; row < 2; row += 1) {
+      sum += amount(await rows.nth(row).locator('td').last().innerText());
+    }
+    const ttc = amount(
+      await panel.getByRole('table', { name: 'Quittance' }).getByRole('row').filter({ hasText: 'Total TTC' }).locator('td').last().innerText(),
+    );
+    if (sum !== ttc) {
+      throw new Error(`somme des échéances ${sum} différente de la prime TTC ${ttc}`);
+    }
+  });
+
+  await step('dt crée le questionnaire depuis les variables et l’enregistre ; l’aperçu mobile s’affiche et le contrôle « Questionnaire » passe', async () => {
+    await page.getByRole('tab', { name: 'Questionnaire', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Questionnaire', exact: true });
+    await panel.getByText('Cette version n’a pas de questionnaire : la vente demande chaque variable tarifaire.').waitFor();
+    await panel.getByRole('button', { name: 'Créer le questionnaire depuis les variables' }).click();
+    const form = page.getByRole('form', { name: 'Questionnaire' });
+    await form.getByRole('group', { name: 'Question 2', exact: true }).waitFor();
+    await form.getByRole('button', { name: 'Enregistrer' }).click();
+    await page.getByRole('status').filter({ hasText: 'Questionnaire enregistré.' }).waitFor();
+    await form.getByRole('button', { name: 'Fermer l’éditeur' }).click();
+    const preview = panel.getByRole('region', { name: 'Aperçu mobile' });
+    await preview.getByLabel('Puissance fiscale').waitFor();
+    await preview.getByLabel('Fractionnement').waitFor();
+    const risk = (await panel.getByRole('region', { name: 'Déclaration du risque' }).textContent()) ?? '';
+    if (!risk.includes('puissanceFiscale') || !risk.includes('Nombre')) {
+      throw new Error(`étape RISQUE inattendue : « ${risk.slice(0, 200)} »`);
+    }
+    await page.getByRole('tab', { name: 'Contrôles', exact: true }).click();
+    const check = page.getByRole('listitem', { name: 'Questionnaire et variables tarifaires', exact: true });
+    await check.getByText('Satisfait').waitFor();
+    await page.getByText('Tous les contrôles sont satisfaits.').waitFor();
+  });
+
   await step('dt soumet la version au juridique', () => act(page, 'Soumettre au juridique', 'Soumise'));
 
-  await step('dj donne le visa juridique', async () => {
-    const session = await signIn('dj', versionPath);
+  await step('dt ne voit pas la revue juridique de sa version dans sa corbeille', async () => {
+    await absent(await openInbox(page), reviewTitle);
+  });
+
+  let legal;
+  await step(`dj trouve « ${reviewTitle} » dans sa corbeille, avec son échéance ; le lien ouvre la version`, async () => {
+    const session = await signIn('dj', '/taches');
     sessions.push(session);
-    await act(session.page, 'Donner le visa juridique', 'Visa juridique donné', (dialog) =>
+    legal = session.page;
+    const row = (await openInbox(legal)).getByRole('row').filter({ hasText: reviewTitle });
+    await row.waitFor();
+    const text = (await row.innerText()).replace(/\s+/g, ' ');
+    if (!text.includes('Juriste') || !text.includes('À prendre') || !/\d{4}/.test(text)) {
+      throw new Error(`ligne inattendue : ${text}`);
+    }
+    await row.getByRole('link', { name: reviewTitle }).click();
+    await legal.waitForURL((url) => url.pathname === versionPath);
+    await legal.getByRole('heading', { level: 1, name: productName }).waitFor();
+  });
+
+  await step('dj donne le visa juridique', () =>
+    act(legal, 'Donner le visa juridique', 'Visa juridique donné', (dialog) =>
       dialog.getByRole('textbox', { name: 'Commentaire' }).fill('Conforme au Code CIMA.'),
-    );
+    ),
+  );
+
+  await step('après son visa, la revue n’est plus « À traiter » chez dj et figure dans « Terminées » (Approuvée)', async () => {
+    await absent(await openInbox(legal), reviewTitle);
+    const row = (await openInbox(legal, 'Terminées')).getByRole('row').filter({ hasText: reviewTitle });
+    await row.waitFor();
+    const text = (await row.innerText()).replace(/\s+/g, ' ');
+    if (!text.includes('Approuvée') || !text.includes('dj')) {
+      throw new Error(`ligne inattendue : ${text}`);
+    }
   });
 
   await step('porteur donne le visa du porteur', async () => {
@@ -310,6 +481,10 @@ try {
     if (position !== expected.length) {
       throw new Error(`étapes lues : ${actions.join(' → ')}`);
     }
+  });
+
+  await step('après la publication, plus aucune tâche de la version n’est ouverte (vue « Toutes » de adm)', async () => {
+    await absent(await openInbox(page, 'Toutes'), `${code} 1.0`);
   });
 
   await step('dt crée la version suivante ; la comparaison avec la version publiée montre 2 cas inchangés', async () => {

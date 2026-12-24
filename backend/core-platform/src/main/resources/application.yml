@@ -23,6 +23,9 @@ spring:
       - classpath:db/migration/org
       - classpath:db/migration/referential
       - classpath:db/migration/product
+      - classpath:db/migration/task
+      - classpath:db/migration/party
+      - classpath:db/migration/quote
       - classpath:db/migration/audit
     default-schema: flyway
     schemas: flyway
@@ -50,6 +53,22 @@ skyrocket:
       - http://localhost:3001
   security:
     issuer-uri: http://localhost:8180/realms/skyrocket
+  # Annuaire des identités (ADR-0028) : compte de service Keycloak qui gère les utilisateurs du domaine.
+  identity:
+    client-id: skyrocket-admin-api
+    client-secret: ${SKYROCKET_IDENTITY_CLIENT_SECRET:}
+  # Délais des tâches par type, en heures calendaires (ADR-0016 ; heures ouvrées : §17.2 n°7, non tranché).
+  quotes:
+    # Validité d'un devis émis, en jours calendaires (§5.2).
+    validity-days: 30
+  tasks:
+    due-hours:
+      PRODUCT_LEGAL_REVIEW: 120
+      PRODUCT_CARRIER_REVIEW: 120
+      PRODUCT_PUBLICATION: 48
+      PRODUCT_REWORK: 120
+      DELEGATION_APPROVAL: 48
+      MANUAL: 72
 
 management:
   endpoints:

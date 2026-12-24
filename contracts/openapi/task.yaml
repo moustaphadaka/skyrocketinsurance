@@ -1,0 +1,796 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Corbeille de tâches
+  version: 1.0.0
+  summary: Tâches humaines rangées par file (rôle), attribuables, avec échéance et séparation des tâches.
+  description: >-
+    Corbeille de tâches (§8.2 du plan directeur, ADR-0016). Les tâches naissent du circuit de visas des
+    produits (revue juridique, visa du porteur, publication, reprise après corrections) et des délégations à
+    approuver ; elles se ferment d'elles-mêmes quand l'action attendue est faite dans l'atelier ou
+    l'administration. Un administrateur du locataire peut aussi confier une tâche libre à une file ou à une
+    personne. La séparation des tâches écarte l'auteur d'un objet de la tâche qui le contrôle. Les tâches d'un
+    locataire ne sont jamais visibles d'un autre ; chaque création, prise, remise et fin est journalisée.
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: tasks
+    description: Corbeille de tâches, files par rôle, échéances et tâches libres (§8.2, ADR-0016).
+paths:
+  /api/v1/tasks:
+    get:
+      operationId: listTasks
+      summary: Lister les tâches de ma corbeille
+      description: >-
+        Tâches de l'appelant, par échéance croissante (les terminées : les plus récentes d'abord). Sans
+        paramètre assignee : ma corbeille, c'est-à-dire les tâches qui me sont attribuées plus celles que je
+        peux prendre dans les files de mes rôles (hors séparation des tâches). assignee=me : les seules tâches
+        attribuées ; assignee=claimable : les seules tâches à prendre ; assignee=all : toutes les tâches du
+        locataire, réservé au rôle TENANT_ADMIN. status=COMPLETED liste les tâches terminées que j'avais ou
+        que j'ai terminées. Le titre est servi dans la langue demandée.
+      tags: [tasks]
+      x-agent-risk: read
+      parameters:
+        - name: assignee
+          in: query
+          description: >-
+            Portée : absent pour ma corbeille, me pour mes tâches, claimable pour les tâches à prendre, all
+            pour toutes les tâches du locataire (TENANT_ADMIN).
+          schema:
+            type: string
+            enum: [me, claimable, all]
+          example: me
+        - name: status
+          in: query
+          description: Statut des tâches listées ; OPEN par défaut.
+          schema:
+            type: string
+            enum: [OPEN, COMPLETED]
+            default: OPEN
+          example: OPEN
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/TaskLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Tâches de la corbeille.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskPage'
+              example:
+                items:
+                  - id: 0194a1b2-0000-7000-8000-0000000000f1
+                    kind: PRODUCT_LEGAL_REVIEW
+                    title: Revue juridique de AUTO-PART-GN 1.1
+                    subject: { type: PRODUCT_VERSION, id: 0194a1b2-0000-7000-8000-0000000000a1, label: AUTO-PART-GN 1.1 }
+                    link: /produits/atelier/AUTO-PART-GN/1.1
+                    queue: LEGAL_REVIEWER
+                    status: OPEN
+                    createdAt: '2026-12-23T09:00:00Z'
+                    createdBy: dt
+                    dueAt: '2026-12-28T09:00:00Z'
+                    overdue: false
+                    _links:
+                      self: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1 }
+                      claim: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1/claim }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/tasks }
+        '400':
+          $ref: '#/components/responses/TaskBadRequest'
+        '401':
+          $ref: '#/components/responses/TaskUnauthorized'
+        '403':
+          $ref: '#/components/responses/TaskForbidden'
+    post:
+      operationId: createTask
+      summary: Confier une tâche libre
+      description: >-
+        Crée une tâche libre (MANUAL) pour une file (un rôle métier) ou pour une personne (son identifiant),
+        avec une description facultative et une échéance facultative (AAAA-MM-JJ, fin de journée UTC ; à
+        défaut, 72 heures). Une file ou une personne est obligatoire (400, pointeur /queue). Réservé au rôle
+        TENANT_ADMIN. Journalisé (task.created). Renvoie la tâche et son adresse (Location).
+      tags: [tasks]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+            example:
+              title: Vérifier la notice d'information
+              description: Comparer la notice avec le pack Guinée 2026.
+              queue: LEGAL_REVIEWER
+              dueDate: '2026-12-30'
+      responses:
+        '201':
+          description: Tâche créée.
+          headers:
+            Location:
+              description: Adresse de la tâche créée.
+              schema:
+                type: string
+              example: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f2
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000f2
+                kind: MANUAL
+                title: Vérifier la notice d'information
+                description: Comparer la notice avec le pack Guinée 2026.
+                queue: LEGAL_REVIEWER
+                status: OPEN
+                createdAt: '2026-12-23T10:00:00Z'
+                createdBy: adm
+                dueAt: '2026-12-31T00:00:00Z'
+                overdue: false
+                _links:
+                  self: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f2 }
+        '400':
+          $ref: '#/components/responses/TaskBadRequest'
+        '401':
+          $ref: '#/components/responses/TaskUnauthorized'
+        '403':
+          $ref: '#/components/responses/TaskForbidden'
+        '409':
+          $ref: '#/components/responses/TaskConflict'
+        '422':
+          $ref: '#/components/responses/TaskIdempotencyKeyReused'
+  /api/v1/tasks/summary:
+    get:
+      operationId: getTaskSummary
+      summary: Compter les tâches de ma corbeille
+      description: >-
+        Compteur de la corbeille de l'appelant, affiché dans la barre du back-office : nombre de tâches
+        ouvertes pour moi (attribuées ou à prendre), dont en retard (échéance passée), dont attribuées à moi.
+        Ouvert à tout utilisateur authentifié du locataire.
+      tags: [tasks]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Compteur de la corbeille.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskSummary'
+              example:
+                open: 3
+                overdue: 1
+                assignedToMe: 1
+                _links:
+                  self: { href: /api/v1/tasks/summary }
+                  inbox: { href: /api/v1/tasks }
+        '401':
+          $ref: '#/components/responses/TaskUnauthorized'
+        '403':
+          $ref: '#/components/responses/TaskForbidden'
+  /api/v1/tasks/{id}:
+    get:
+      operationId: getTask
+      summary: Lire une tâche
+      description: >-
+        Une tâche du locataire, visible de l'administrateur, de la personne qui l'a, l'a créée ou terminée, et
+        des membres de sa file ; sinon 404, sans dire qu'elle existe. Les liens claim, release et complete
+        annoncent les actions que l'appelant peut faire maintenant.
+      tags: [tasks]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La tâche.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000f1
+                kind: PRODUCT_LEGAL_REVIEW
+                title: Revue juridique de AUTO-PART-GN 1.1
+                subject: { type: PRODUCT_VERSION, id: 0194a1b2-0000-7000-8000-0000000000a1, label: AUTO-PART-GN 1.1 }
+                link: /produits/atelier/AUTO-PART-GN/1.1
+                queue: LEGAL_REVIEWER
+                assignee: dj
+                status: OPEN
+                createdAt: '2026-12-23T09:00:00Z'
+                createdBy: dt
+                dueAt: '2026-12-28T09:00:00Z'
+                overdue: false
+                _links:
+                  self: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1 }
+                  release: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1/release }
+        '400':
+          $ref: '#/components/responses/TaskBadRequest'
+        '401':
+          $ref: '#/components/responses/TaskUnauthorized'
+        '403':
+          $ref: '#/components/responses/TaskForbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+  /api/v1/tasks/{id}/claim:
+    post:
+      operationId: claimTask
+      summary: Prendre une tâche
+      description: >-
+        Attribue à l'appelant une tâche ouverte et libre de l'une de ses files. Une tâche déjà prise est
+        refusée (409, avec le nom de la personne qui l'a) ; une tâche d'une autre file aussi (403
+        ACCESS_DENIED) ; l'auteur de l'objet contrôlé ne prend pas sa tâche (403 SEPARATION_OF_DUTIES). Deux
+        prises simultanées : une seule réussit. Journalisé (task.claimed).
+      tags: [tasks]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Tâche attribuée à l'appelant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000f1
+                kind: PRODUCT_LEGAL_REVIEW
+                title: Revue juridique de AUTO-PART-GN 1.1
+                subject: { type: PRODUCT_VERSION, id: 0194a1b2-0000-7000-8000-0000000000a1, label: AUTO-PART-GN 1.1 }
+                link: /produits/atelier/AUTO-PART-GN/1.1
+                queue: LEGAL_REVIEWER
+                assignee: dj
+                status: OPEN
+                createdAt: '2026-12-23T09:00:00Z'
+                createdBy: dt
+                dueAt: '2026-12-28T09:00:00Z'
+                overdue: false
+                _links:
+                  self: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1 }
+                  release: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1/release }
+        '400':
+          $ref: '#/components/responses/TaskBadRequest'
+        '401':
+          $ref: '#/components/responses/TaskUnauthorized'
+        '403':
+          $ref: '#/components/responses/TaskForbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/TaskConflict'
+        '422':
+          $ref: '#/components/responses/TaskIdempotencyKeyReused'
+  /api/v1/tasks/{id}/release:
+    post:
+      operationId: releaseTask
+      summary: Rendre une tâche à sa file
+      description: >-
+        Remet dans sa file une tâche ouverte attribuée : seule la personne qui l'a ou un administrateur la
+        rend (sinon 403). Une tâche libre confiée directement à une personne, sans file, ne se rend pas (409).
+        Journalisé (task.released).
+      tags: [tasks]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Tâche revenue dans sa file.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000f1
+                kind: PRODUCT_LEGAL_REVIEW
+                title: Revue juridique de AUTO-PART-GN 1.1
+                subject: { type: PRODUCT_VERSION, id: 0194a1b2-0000-7000-8000-0000000000a1, label: AUTO-PART-GN 1.1 }
+                link: /produits/atelier/AUTO-PART-GN/1.1
+                queue: LEGAL_REVIEWER
+                status: OPEN
+                createdAt: '2026-12-23T09:00:00Z'
+                createdBy: dt
+                dueAt: '2026-12-28T09:00:00Z'
+                overdue: false
+                _links:
+                  self: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1 }
+                  claim: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1/claim }
+        '400':
+          $ref: '#/components/responses/TaskBadRequest'
+        '401':
+          $ref: '#/components/responses/TaskUnauthorized'
+        '403':
+          $ref: '#/components/responses/TaskForbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/TaskConflict'
+        '422':
+          $ref: '#/components/responses/TaskIdempotencyKeyReused'
+  /api/v1/tasks/{id}/complete:
+    post:
+      operationId: completeTask
+      summary: Terminer une tâche libre
+      description: >-
+        Termine une tâche libre (MANUAL), avec un commentaire facultatif (2000 caractères au plus) ; l'issue
+        est DONE. Une tâche du circuit de visas ou des délégations ne se termine pas ainsi : elle se ferme
+        quand l'action attendue est faite (409, le message nomme l'action). Ouvert à la personne qui a la
+        tâche, aux membres de sa file si elle est libre, et à l'administrateur. Journalisé (task.completed).
+      tags: [tasks]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteTaskRequest'
+            example:
+              comment: Notice conforme au pack.
+      responses:
+        '200':
+          description: Tâche terminée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+              example:
+                id: 0194a1b2-0000-7000-8000-0000000000f2
+                kind: MANUAL
+                title: Vérifier la notice d'information
+                queue: LEGAL_REVIEWER
+                assignee: dj
+                status: COMPLETED
+                outcome: DONE
+                comment: Notice conforme au pack.
+                createdAt: '2026-12-23T10:00:00Z'
+                createdBy: adm
+                dueAt: '2026-12-31T00:00:00Z'
+                overdue: false
+                completedAt: '2026-12-24T08:00:00Z'
+                completedBy: dj
+                _links:
+                  self: { href: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f2 }
+        '400':
+          $ref: '#/components/responses/TaskBadRequest'
+        '401':
+          $ref: '#/components/responses/TaskUnauthorized'
+        '403':
+          $ref: '#/components/responses/TaskForbidden'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          $ref: '#/components/responses/TaskConflict'
+        '422':
+          $ref: '#/components/responses/TaskIdempotencyKeyReused'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: QVVUTy1QQVJULUdO
+    TaskLimit:
+      name: limit
+      in: query
+      description: Nombre maximal d'éléments renvoyés (1 à 200, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+      example: 50
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    TaskId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de la tâche.
+      schema:
+        type: string
+        format: uuid
+      example: 0194a1b2-0000-7000-8000-0000000000f1
+  headers:
+    ContentLanguage:
+      description: Langue des libellés renvoyés (fr ou en).
+      schema:
+        type: string
+        enum: [fr, en]
+  responses:
+    TaskBadRequest:
+      description: Requête invalide (champ mal formé, valeur inconnue, échéance passée, curseur illisible…).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'La demande est invalide (1 erreur(s)) : voir errors.'
+            instance: /api/v1/tasks
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /queue
+                code: REQUIRED
+                message: Indiquez une file ou une personne à qui confier la tâche.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    TaskUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/tasks
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    TaskForbidden:
+      description: >-
+        Accès refusé : locataire absent du jeton (TENANT_CONTEXT_MISSING), tâche d'une autre file ou action
+        réservée au rôle TENANT_ADMIN (ACCESS_DENIED), ou séparation des tâches (SEPARATION_OF_DUTIES).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/separation-of-duties
+            title: Séparation des tâches
+            status: 403
+            detail: "Vous êtes à l'origine de l'objet de cette tâche : elle revient à une autre personne."
+            instance: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1/claim
+            code: SEPARATION_OF_DUTIES
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    TaskNotFound:
+      description: Tâche introuvable dans la corbeille de l'appelant.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucune tâche 0194a1b2-0000-7000-8000-0000000000ff dans votre corbeille.
+            instance: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000ff
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    TaskConflict:
+      description: >-
+        Conflit : tâche déjà prise ou terminée, tâche du circuit qui se ferme par l'action attendue
+        (INVALID_STATE_TRANSITION), ou même clé d'idempotence encore en cours de traitement (IDEMPOTENCY_KEY_IN_USE,
+        à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/invalid-state-transition
+            title: Action impossible dans l'état actuel
+            status: 409
+            detail: Cette tâche est déjà prise par dj2.
+            instance: /api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1/claim
+            code: INVALID_STATE_TRANSITION
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    TaskIdempotencyKeyReused:
+      description: Clé d'idempotence déjà employée pour une requête différente.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/idempotency-key-reused
+            title: Clé d'idempotence réutilisée
+            status: 422
+            detail: Cette clé d'idempotence a déjà servi pour une requête différente.
+            instance: /api/v1/tasks
+            code: IDEMPOTENCY_KEY_REUSED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    TaskLinks:
+      type: object
+      description: >-
+        Liens de la tâche : self, plus claim, release et complete quand l'appelant peut faire l'action
+        maintenant.
+      required: [self]
+      properties:
+        self:
+          $ref: '#/components/schemas/Link'
+        claim:
+          $ref: '#/components/schemas/Link'
+        release:
+          $ref: '#/components/schemas/Link'
+        complete:
+          $ref: '#/components/schemas/Link'
+    TaskPageLinks:
+      type: object
+      description: Liens de la page (self, next).
+      required: [self]
+      properties:
+        self:
+          $ref: '#/components/schemas/Link'
+        next:
+          $ref: '#/components/schemas/Link'
+    TaskKind:
+      type: string
+      description: >-
+        Type de tâche : PRODUCT_LEGAL_REVIEW (revue juridique), PRODUCT_CARRIER_REVIEW (visa du porteur),
+        PRODUCT_PUBLICATION (publication), PRODUCT_REWORK (corrections demandées), DELEGATION_APPROVAL
+        (délégation à approuver), QUOTE_REFERRAL (renvoi de devis à arbitrer), MANUAL (tâche libre).
+      enum: [PRODUCT_LEGAL_REVIEW, PRODUCT_CARRIER_REVIEW, PRODUCT_PUBLICATION, PRODUCT_REWORK, DELEGATION_APPROVAL,
+             QUOTE_REFERRAL, MANUAL]
+    Task:
+      type: object
+      description: >-
+        Tâche de la corbeille. Une tâche du circuit porte l'objet concerné (subject) et l'écran où faire
+        l'action (link) ; elle se ferme quand l'action est faite, avec son issue (outcome : APPROVED,
+        CHANGES_REQUESTED, REJECTED, PUBLISHED, SUBMITTED ; WITHDRAWN ou CANCELLED quand l'objet a été modifié ou
+        abandonné avant l'action) ; une tâche libre se termine avec l'issue DONE.
+      required: [id, kind, title, status, createdAt, createdBy, dueAt, overdue, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/TaskKind'
+        title:
+          type: string
+          description: Titre dans la langue demandée.
+        description:
+          type: string
+        subject:
+          type: object
+          description: Objet concerné (absent pour une tâche libre).
+          required: [type, id, label]
+          properties:
+            type:
+              type: string
+              description: Type de l'objet (PRODUCT_VERSION, DELEGATION).
+            id:
+              type: string
+              format: uuid
+            label:
+              type: string
+        link:
+          type: string
+          description: Chemin de l'écran du back-office où faire l'action.
+        queue:
+          type: string
+          description: File (rôle métier) de la tâche ; absente pour une tâche confiée directement à une personne.
+        assignee:
+          type: string
+          description: Identifiant de la personne qui a la tâche ; absent tant qu'elle est à prendre.
+        status:
+          type: string
+          enum: [OPEN, COMPLETED]
+        outcome:
+          type: string
+          description: Issue de la tâche terminée.
+        comment:
+          type: string
+          description: Commentaire laissé à la fin d'une tâche libre.
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        dueAt:
+          type: string
+          format: date-time
+          description: Échéance (création plus le délai du type, en heures calendaires).
+        overdue:
+          type: boolean
+          description: Vrai si la tâche est ouverte et son échéance passée.
+        completedAt:
+          type: string
+          format: date-time
+        completedBy:
+          type: string
+        _links:
+          $ref: '#/components/schemas/TaskLinks'
+    TaskPage:
+      type: object
+      description: Page de tâches.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          $ref: '#/components/schemas/TaskPageLinks'
+    TaskSummary:
+      type: object
+      description: Compteur de la corbeille de l'appelant.
+      required: [open, overdue, assignedToMe, _links]
+      properties:
+        open:
+          type: integer
+          description: Tâches ouvertes pour moi (attribuées ou à prendre).
+        overdue:
+          type: integer
+          description: Parmi elles, celles dont l'échéance est passée.
+        assignedToMe:
+          type: integer
+          description: Parmi elles, celles qui me sont attribuées.
+        _links:
+          type: object
+          required: [self, inbox]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            inbox:
+              $ref: '#/components/schemas/Link'
+    CreateTaskRequest:
+      type: object
+      description: Tâche libre à confier à une file ou à une personne.
+      required: [title]
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 2000
+        queue:
+          type: string
+          description: >-
+            File : PRODUCT_DESIGNER, LEGAL_REVIEWER, TENANT_ADMIN, UNDERWRITER, BROKER, CLAIMS_HANDLER ou
+            RISK_CARRIER.
+        assignee:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{1,62}$'
+          description: Identifiant de la personne à qui confier la tâche.
+        dueDate:
+          type: string
+          format: date
+          description: Échéance (fin de journée UTC), aujourd'hui ou plus tard ; 72 heures par défaut.
+    CompleteTaskRequest:
+      type: object
+      description: Fin d'une tâche libre.
+      properties:
+        comment:
+          type: string
+          maxLength: 2000
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string

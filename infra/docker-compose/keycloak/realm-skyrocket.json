@@ -113,6 +113,24 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "skyrocket-admin-api",
+      "name": "Annuaire des identités de la plateforme (compte de service) — secret de développement local seulement",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "skyrocket-admin-api-dev",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": [
+        "kc-admin-api",
+        "roles",
+        "basic"
+      ],
+      "fullScopeAllowed": false
     }
   ],
   "users": [
@@ -209,6 +227,29 @@
       ]
     },
     {
+      "username": "adm2",
+      "enabled": true,
+      "firstName": "Alseny",
+      "lastName": "Administration",
+      "email": "adm2@skyrocket.example",
+      "emailVerified": true,
+      "attributes": {
+        "tenant_id": [
+          "0193f6d0-0000-7000-8000-000000000001"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "skyrocket",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "TENANT_ADMIN"
+      ]
+    },
+    {
       "username": "plateforme",
       "enabled": true,
       "firstName": "Ousmane",
@@ -237,6 +278,29 @@
       "firstName": "Alpha",
       "lastName": "Souscripteur",
       "email": "agent@skyrocket.example",
+      "emailVerified": true,
+      "attributes": {
+        "tenant_id": [
+          "0193f6d0-0000-7000-8000-000000000001"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "skyrocket",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "UNDERWRITER"
+      ]
+    },
+    {
+      "username": "souscripteur",
+      "enabled": true,
+      "firstName": "Fatoumata",
+      "lastName": "Camara",
+      "email": "souscripteur@skyrocket.example",
       "emailVerified": true,
       "attributes": {
         "tenant_id": [
@@ -299,6 +363,19 @@
       "realmRoles": [
         "CLAIMS_HANDLER"
       ]
+    },
+    {
+      "username": "service-account-skyrocket-admin-api",
+      "enabled": true,
+      "serviceAccountClientId": "skyrocket-admin-api",
+      "clientRoles": {
+        "realm-management": [
+          "view-users",
+          "query-users",
+          "manage-users",
+          "view-realm"
+        ]
+      }
     }
   ],
   "components": {
@@ -311,6 +388,19 @@
             "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"validations\": {\"length\": {\"min\": 2, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}, \"required\": {\"roles\": [\"user\"]}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"tenant_id\", \"displayName\": \"Locataire (tenant_id)\", \"validations\": {\"pattern\": {\"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\", \"error-message\": \"UUID attendu\"}}, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"multivalued\": false}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}]}"
           ]
         }
+      }
+    ]
+  },
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "skyrocket-admin-api",
+        "roles": [
+          "view-users",
+          "query-users",
+          "manage-users",
+          "view-realm"
+        ]
       }
     ]
   }

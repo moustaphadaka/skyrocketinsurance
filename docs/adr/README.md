@@ -29,7 +29,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | ADR-0013 | Abstraction du fournisseur de modèles et politique de données | Décidée au plan, à rédiger |
 | [ADR-0014](0014-microfrontends.md) | Microfrontends avec Module Federation 2 et design system partagé | Acceptée |
 | ADR-0015 | Messagerie RabbitMQ, CloudEvents et boîte d'envoi transactionnelle | Décidée au plan, à rédiger |
-| ADR-0016 | Moteur de tâches interne plutôt qu'un moteur BPMN au P0 | Décidée au plan, à rédiger |
+| [ADR-0016](0016-moteur-de-taches-interne.md) | Moteur de tâches interne plutôt qu'un moteur BPMN au P0 | Acceptée |
 | ADR-0017 | Génération des documents en PDF/A et dossier de preuve | Décidée au plan, à rédiger |
 | ADR-0018 | Hébergement local et réplication continue dans un cloud international | Décidée au plan, à rédiger |
 | ADR-0019 | Distribution déléguée : convention, visa de l'assureur porteur, bordereaux et reversements | Décidée au plan, à rédiger |
@@ -40,6 +40,13 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0024](0024-journal-audit-chaine.md) | Journal d'audit chaîné par locataire | Acceptée |
 | [ADR-0025](0025-tables-excel-et-non-regression.md) | Tables de décision en Excel et non-régression entre versions | Acceptée |
 | [ADR-0026](0026-referentiels-listes-de-codes.md) | Référentiels communs en listes de codes, tenus par classeur Excel | Acceptée |
+| [ADR-0027](0027-duree-fractionnement-echeancier.md) | Remises bornées, court terme, fractionnement et échéancier dans le modèle tarifaire | Acceptée |
+| [ADR-0028](0028-organisation-identites-delegations.md) | Organisation, identités (Keycloak) et délégations de souscription à double validation | Acceptée |
+| [ADR-0029](0029-devis-de-reference-et-proprietes.md) | Devis de référence en Excel et tests de propriétés | Acceptée |
+| [ADR-0030](0030-clients-recherche-doublons-kyc.md) | Clients : recherche tolérante, doublons reconnus, consentements en ajout seul et KYC calculé | Acceptée |
+| [ADR-0031](0031-devis-revisions-prix-fige.md) | Devis : une ligne par révision, prix figé, re-tarification à l'émission et expiration calculée | Acceptée |
+| [ADR-0032](0032-regles-de-souscription-renvois-remise.md) | Règles de souscription dans le modèle tarifaire, renvoi arbitré par tâche et remise bornée par délégation | Acceptée |
+| [ADR-0033](0033-questionnaire-dynamique.md) | Questionnaire dynamique dans la définition du produit, réponses du devis et déclaration archivée | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.

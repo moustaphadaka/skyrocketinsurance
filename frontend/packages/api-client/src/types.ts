@@ -1,6 +1,10 @@
 import type { components as catalog } from './generated/catalog';
+import type { components as organization } from './generated/organization';
+import type { components as party } from './generated/party';
 import type { components as platform } from './generated/platform';
+import type { components as quote } from './generated/quote';
 import type { components as studio } from './generated/product-studio';
+import type { components as task } from './generated/task';
 
 export type Problem = catalog['schemas']['Problem'];
 export type Link = catalog['schemas']['Link'];
@@ -8,6 +12,14 @@ export type CatalogProduct = catalog['schemas']['CatalogProduct'];
 export type CatalogProductPage = catalog['schemas']['CatalogProductPage'];
 export type CatalogProductVersion = catalog['schemas']['CatalogProductVersion'];
 export type CatalogVersionStatus = catalog['schemas']['CatalogVersionStatus'];
+export type ProductOffer = catalog['schemas']['ProductOffer'];
+export type ProductOfferPlan = catalog['schemas']['ProductOfferPlan'];
+export type ProductOfferCoverage = catalog['schemas']['ProductOfferCoverage'];
+export type ProductOfferVariable = catalog['schemas']['ProductOfferVariable'];
+export type ProductOfferQuestionnaire = catalog['schemas']['ProductOfferQuestionnaire'];
+export type ProductOfferStep = catalog['schemas']['ProductOfferStep'];
+export type ProductOfferQuestion = catalog['schemas']['ProductOfferQuestion'];
+export type ProductOfferCondition = catalog['schemas']['ProductOfferCondition'];
 export type GlossaryTerm = platform['schemas']['GlossaryTerm'];
 export type GlossaryTermPage = platform['schemas']['GlossaryTermPage'];
 export type JurisdictionPack = platform['schemas']['JurisdictionPack'];
@@ -51,18 +63,32 @@ export type ChecksReport = studio['schemas']['ChecksReport'];
 export type CheckResult = ChecksReport['checks'][number];
 export type HistoryPage = studio['schemas']['HistoryPage'];
 export type PricingModel = studio['schemas']['PricingModel'];
+/** Questionnaire d'une définition de produit (§5.1) : étapes et questions, conditions d'affichage. */
+export type Questionnaire = studio['schemas']['Questionnaire'];
+export type QuestionnaireStep = studio['schemas']['QuestionnaireStep'];
+export type QuestionnaireQuestion = studio['schemas']['Question'];
+export type QuestionnaireOption = studio['schemas']['QuestionOption'];
+export type QuestionnaireCondition = studio['schemas']['QuestionCondition'];
 export type PricingVariable = studio['schemas']['PricingVariable'];
 export type DecisionTable = studio['schemas']['DecisionTable'];
 export type CoveragePricing = studio['schemas']['CoveragePricing'];
 export type PricingStep = studio['schemas']['PricingStep'];
+export type PricingTerm = studio['schemas']['PricingTerm'];
+export type InstalmentPlan = studio['schemas']['InstalmentPlan'];
+export type InstalmentOption = InstalmentPlan['options'][number];
 export type PricingTest = studio['schemas']['PricingTest'];
+export type PricingProperty = studio['schemas']['PricingProperty'];
+export type PricingRule = studio['schemas']['PricingRule'];
 export type TestResults = studio['schemas']['TestResults'];
 export type TestOutcome = TestResults['outcomes'][number];
+export type PropertyResult = TestResults['properties'][number];
 export type PricingFinding = studio['schemas']['PricingFinding'];
 export type SimulationRequest = studio['schemas']['SimulationRequest'];
 export type SimulationResult = studio['schemas']['SimulationResult'];
 export type CoveragePremium = SimulationResult['coverages'][number];
+export type SimulationRule = SimulationResult['rules'][number];
 export type TraceStep = CoveragePremium['trace'][number];
+export type ScheduleInstalment = studio['schemas']['ScheduleInstalment'];
 export type PackReference = studio['schemas']['PackReference'];
 export type Invoice = studio['schemas']['Invoice'];
 export type TaxLine = Invoice['taxes'][number];
@@ -71,6 +97,64 @@ export type RegressionReport = studio['schemas']['RegressionReport'];
 export type RegressionCase = studio['schemas']['RegressionCase'];
 export type RegressionSummary = studio['schemas']['RegressionSummary'];
 export type PremiumAmounts = studio['schemas']['PremiumAmounts'];
+
+export type LegalEntity = organization['schemas']['LegalEntity'];
+export type LegalEntityPage = organization['schemas']['LegalEntityPage'];
+export type OrganizationKind = organization['schemas']['OrganizationKind'];
+export type Organization = organization['schemas']['Organization'];
+export type OrganizationPage = organization['schemas']['OrganizationPage'];
+export type CreateOrganizationRequest = organization['schemas']['CreateOrganizationRequest'];
+export type UpdateOrganizationRequest = organization['schemas']['UpdateOrganizationRequest'];
+export type Brand = organization['schemas']['Brand'];
+export type BrandRequest = organization['schemas']['BrandRequest'];
+export type Role = organization['schemas']['Role'];
+export type DirectoryUser = organization['schemas']['DirectoryUser'];
+export type DirectoryUserPage = organization['schemas']['DirectoryUserPage'];
+export type CreateUserRequest = organization['schemas']['CreateUserRequest'];
+export type CreatedUser = organization['schemas']['CreatedUser'];
+export type UserAccessRequest = organization['schemas']['UserAccessRequest'];
+export type Me = organization['schemas']['Me'];
+export type HolderType = organization['schemas']['HolderType'];
+export type DelegationPowers = organization['schemas']['Powers'];
+export type Delegation = organization['schemas']['Delegation'];
+export type DelegationPage = organization['schemas']['DelegationPage'];
+export type SubmitDelegationRequest = organization['schemas']['SubmitDelegationRequest'];
+export type DelegationAgreement = organization['schemas']['DelegationAgreement'];
+export type DelegationAgreementPage = organization['schemas']['DelegationAgreementPage'];
+export type PermissionDecision = organization['schemas']['PermissionCheck'];
+export type PermissionAction = PermissionDecision['action'];
+export type Task = task['schemas']['Task'];
+export type TaskPage = task['schemas']['TaskPage'];
+export type TaskKind = task['schemas']['TaskKind'];
+export type TaskSummary = task['schemas']['TaskSummary'];
+export type CreateTaskRequest = task['schemas']['CreateTaskRequest'];
+
+/** Portée de la corbeille : absente (attribuées et à prendre), me, claimable ou all (TENANT_ADMIN). */
+export interface TaskQuery {
+  assignee?: 'me' | 'claimable' | 'all' | undefined;
+  status?: 'OPEN' | 'COMPLETED' | undefined;
+}
+
+/** Organisation et son ETag, à renvoyer en If-Match pour la modifier. */
+export interface OrganizationWithEtag {
+  organization: Organization;
+  etag: string;
+}
+
+/** Marque du locataire et son ETag. */
+export interface BrandWithEtag {
+  brand: Brand;
+  etag: string;
+}
+
+/** Question « puis-je ? » : valeur et date facultatives (aujourd'hui), user réservé à TENANT_ADMIN. */
+export interface PermissionQuery {
+  action: PermissionAction;
+  product: string;
+  value?: string | undefined;
+  date?: string | undefined;
+  user?: string | undefined;
+}
 
 /** Type de média des classeurs Excel échangés avec l'atelier (tables de décision). */
 export const XLSX_MEDIA_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -85,4 +169,61 @@ export interface VersionWithEtag {
 export interface PageRequest {
   cursor?: string;
   limit?: number;
+}
+
+export type PartyKind = party['schemas']['PartyKind'];
+export type KycLevel = party['schemas']['KycLevel'];
+export type MatchReason = party['schemas']['MatchReason'];
+export type ConsentPurpose = party['schemas']['ConsentPurpose'];
+export type ConsentChannel = party['schemas']['ConsentChannel'];
+export type IdentifierType = party['schemas']['IdentifierType'];
+export type PartyPerson = party['schemas']['PartyPerson'];
+export type PartyOrganization = party['schemas']['PartyOrganization'];
+export type PartyAddress = party['schemas']['PartyAddress'];
+export type PartyIdentifier = party['schemas']['PartyIdentifier'];
+export type PartyContact = party['schemas']['PartyContact'];
+export type PartyContactInput = party['schemas']['PartyContactInput'];
+export type PartyConsent = party['schemas']['PartyConsent'];
+export type PartyConsentInput = party['schemas']['PartyConsentInput'];
+export type PartyInput = party['schemas']['PartyInput'];
+export type CreatePartyRequest = party['schemas']['CreatePartyRequest'];
+export type SearchPartiesRequest = party['schemas']['SearchPartiesRequest'];
+export type PartySummary = party['schemas']['PartySummary'];
+export type PartySummaryList = party['schemas']['PartySummaryList'];
+export type Party = party['schemas']['Party'];
+
+/** Fiche d'un client et son ETag, à renvoyer dans If-Match. */
+export interface PartyWithEtag {
+  party: Party;
+  etag: string;
+}
+
+export type QuoteStatus = quote['schemas']['QuoteStatus'];
+export type QuoteAmount = quote['schemas']['QuoteAmount'];
+export type QuoteInput = quote['schemas']['QuoteInput'];
+export type QuotePrice = quote['schemas']['QuotePrice'];
+export type Quote = quote['schemas']['Quote'];
+export type QuoteRule = quote['schemas']['QuoteRule'];
+export type QuoteReferral = quote['schemas']['QuoteReferral'];
+export type QuoteDeclaration = quote['schemas']['QuoteDeclaration'];
+export type QuoteDeclaredAnswer = quote['schemas']['QuoteDeclaredAnswer'];
+export type QuoteSummary = quote['schemas']['QuoteSummary'];
+export type QuotePage = quote['schemas']['QuotePage'];
+export type QuoteSummaryList = quote['schemas']['QuoteSummaryList'];
+export type QuotePlanComparisonList = quote['schemas']['QuotePlanComparisonList'];
+export type QuotePlanComparison = QuotePlanComparisonList['items'][number];
+export type QuoteHistory = quote['schemas']['QuoteHistory'];
+export type QuoteHistoryEntry = QuoteHistory['items'][number];
+
+/** Devis et son ETag, à renvoyer dans If-Match pour toute action. */
+export interface QuoteWithEtag {
+  quote: Quote;
+  etag: string;
+}
+
+/** Filtres de la liste des devis : un client, des états, ses propres devis. */
+export interface QuoteQuery {
+  party?: string;
+  status?: QuoteStatus[];
+  mine?: boolean;
 }

@@ -1,6 +1,14 @@
 import type { PricingModel } from '@skyrocket/api-client';
 import { describe, expect, it } from 'vitest';
-import { emptyTable, emptyTest, emptyVariable, pricingReducer } from './pricing-state';
+import {
+  emptyProperty,
+  emptyRule,
+  emptyTable,
+  emptyTest,
+  emptyVariable,
+  pricingReducer,
+  propertyValues,
+} from './pricing-state';
 
 const MODEL: PricingModel = {
   variables: [
@@ -220,5 +228,112 @@ describe('pricingReducer', () => {
     next = pricingReducer(next, { type: 'removeTest', index: 0 });
     expect(next.tests?.map((test) => test.plan)).toEqual(['TOUS_RISQUES']);
   });
+
+  it('fixe puis retire la variable de durée', () => {
+    let next = pricingReducer(MODEL, { type: 'setTerm', variable: 'puissanceFiscale' });
+    expect(next.term).toEqual({ variable: 'puissanceFiscale' });
+
+    next = pricingReducer(next, { type: 'setTerm', variable: '' });
+    expect(next).not.toHaveProperty('term');
+  });
+
+  it('déclare le fractionnement, ajoute deux options, en modifie une, en retire une puis le retire', () => {
+    let next = pricingReducer(MODEL, { type: 'setInstalmentVariable', variable: 'energie' });
+    expect(next.instalments).toEqual({ variable: 'energie', options: [] });
+
+    next = pricingReducer(next, { type: 'addInstalmentOption' });
+    next = pricingReducer(next, { type: 'addInstalmentOption' });
+    next = pricingReducer(next, { type: 'updateInstalmentOption', index: 1, changes: { value: 'DIESEL', months: 6, loading: '3' } });
+    expect(next.instalments?.options).toEqual([
+      { value: '', months: 12, loading: '0' },
+      { value: 'DIESEL', months: 6, loading: '3' },
+    ]);
+
+    next = pricingReducer(next, { type: 'removeInstalmentOption', index: 0 });
+    expect(next.instalments?.options).toEqual([{ value: 'DIESEL', months: 6, loading: '3' }]);
+
+    next = pricingReducer(next, { type: 'setInstalmentVariable', variable: '' });
+    expect(next).not.toHaveProperty('instalments');
+  });
+
+  it('renommer une variable renomme la durée, le fractionnement et les ajustements qui la lisent', () => {
+    let next = pricingReducer(MODEL, { type: 'setTerm', variable: 'puissanceFiscale' });
+    next = pricingReducer(next, { type: 'setInstalmentVariable', variable: 'energie' });
+    next = pricingReducer(next, { type: 'addStep', coverage: 'RC', step: 'ADJUSTMENT' });
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { variable: 'puissanceFiscale' } });
+
+    next = pricingReducer(next, { type: 'updateVariable', index: 0, changes: { code: 'cv' } });
+    next = pricingReducer(next, { type: 'updateVariable', index: 1, changes: { code: 'carburant' } });
+
+    expect(next.term).toEqual({ variable: 'cv' });
+    expect(next.instalments?.variable).toBe('carburant');
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'ADJUSTMENT', variable: 'cv' });
+  });
+
+  it('une durée sans table est au prorata', () => {
+    let next = pricingReducer(MODEL, { type: 'addStep', coverage: 'RC', step: 'DURATION' });
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { table: 'RC_BASE' } });
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'DURATION', table: 'RC_BASE' });
+
+    next = pricingReducer(next, { type: 'updateStep', coverage: 'RC', index: 1, changes: { table: '' } });
+    expect(next.coverages?.[0]?.steps[1]).toEqual({ type: 'DURATION' });
+  });
+
+  it('renommer une variable renomme la variable des propriétés qui la font varier', () => {
+    const withProperty = pricingReducer(MODEL, { type: 'addProperty', property: emptyProperty('T1', 'puissanceFiscale') });
+
+    const next = pricingReducer(withProperty, { type: 'updateVariable', index: 0, changes: { code: 'cv' } });
+
+    expect(next.properties?.[0]?.variable).toBe('cv');
+  });
+
+  it('un libellé de propriété vide est retiré ; retirer la dernière propriété retire la liste', () => {
+    let next = pricingReducer(MODEL, { type: 'addProperty', property: emptyProperty('T1', 'puissanceFiscale') });
+    next = pricingReducer(next, { type: 'updateProperty', index: 0, changes: { label: { fr: 'Monotone' } } });
+    expect(next.properties?.[0]?.label).toEqual({ fr: 'Monotone' });
+    next = pricingReducer(next, { type: 'updateProperty', index: 0, changes: { label: { fr: '' } } });
+    expect(next.properties?.[0]).not.toHaveProperty('label');
+
+    next = pricingReducer(next, { type: 'removeProperty', index: 0 });
+
+    expect(next).not.toHaveProperty('properties');
+  });
 });
 
+describe('propertyValues', () => {
+  it('lit des nombres séparés par « ; », virgule décimale admise, valeurs vides ignorées', () => {
+    expect(propertyValues(' 5 ; 8;; 12,5 ; -1.25 ')).toEqual([5, 8, 12.5, -1.25]);
+    expect(propertyValues('')).toEqual([]);
+  });
+
+  it('refuse une valeur qui n’est pas un nombre', () => {
+    expect(propertyValues('5 ; huit')).toBeUndefined();
+    expect(propertyValues('5,5,5')).toBeUndefined();
+  });
+  it('l_etat_de_l_editeur_garde_les_regles', () => {
+    const rule = {
+      code: 'VALEUR_ELEVEE',
+      effect: 'REFERRAL' as const,
+      condition: 'valeurVenale > 150000000.0',
+      message: { fr: 'Valeur élevée.' },
+      level: 2,
+    };
+    const loaded = pricingReducer(MODEL, { type: 'reset', pricing: { ...MODEL, rules: [rule] } });
+    expect(loaded.rules).toEqual([rule]);
+
+    const added = pricingReducer(loaded, { type: 'addRule', rule: emptyRule() });
+    expect(added.rules?.[1]).toEqual({ code: '', effect: 'REFERRAL', condition: '', message: { fr: '' }, level: 1 });
+
+    const warning = pricingReducer(added, { type: 'updateRule', index: 1, changes: { effect: 'WARNING' } });
+    expect(warning.rules?.[1]).toEqual({ code: '', effect: 'WARNING', condition: '', message: { fr: '' } });
+    const referral = pricingReducer(warning, { type: 'updateRule', index: 1, changes: { effect: 'REFERRAL' } });
+    expect(referral.rules?.[1]?.level).toBe(1);
+    const levelled = pricingReducer(referral, { type: 'updateRule', index: 1, changes: { level: 3 } });
+    expect(levelled.rules?.[1]?.level).toBe(3);
+    expect(pricingReducer(levelled, { type: 'updateRule', index: 9, changes: { code: 'X' } })).toBe(levelled);
+
+    const removed = pricingReducer(pricingReducer(levelled, { type: 'removeRule', index: 1 }), { type: 'removeRule', index: 0 });
+    expect(removed).not.toHaveProperty('rules');
+    expect(removed.variables).toEqual(MODEL.variables);
+  });
+});

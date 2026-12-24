@@ -15,7 +15,9 @@
     "budget": "node scripts/check-bundle-budget.mjs",
     "check:recovery": "node scripts/check-remote-recovery.mjs",
     "e2e:circuit": "node scripts/e2e-product-circuit.mjs",
-    "e2e:referentials": "node scripts/e2e-referentials.mjs"
+    "e2e:referentials": "node scripts/e2e-referentials.mjs",
+    "e2e:organization": "node scripts/e2e-organization.mjs",
+    "e2e:subscription": "node scripts/e2e-subscription.mjs"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",

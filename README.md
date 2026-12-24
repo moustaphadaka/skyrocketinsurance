@@ -50,7 +50,7 @@ cd frontend && pnpm install && pnpm verify
 
 ## Intégration continue
 
-Le workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) rejoue ces contrôles à chaque pull request et sur `main` : contrats (Spectral), backend (`./mvnw -B verify`, Java 25 Temurin), frontend (tests, types, builds, types d'API à jour, budgets de poids et reprise après la panne d'un microfrontend dans Chromium), puis le circuit produit de bout en bout sur la pile locale (Docker Compose, backend en profil `dev`, test de fumée et `pnpm e2e:circuit`).
+Le workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) rejoue ces contrôles à chaque pull request et sur `main` : contrats (Spectral), backend (`./mvnw -B verify`, Java 25 Temurin), frontend (tests, types, builds, types d'API à jour, budgets de poids et reprise après la panne d'un microfrontend dans Chromium), puis les parcours de bout en bout sur la pile locale (Docker Compose, backend en profil `dev`, test de fumée, puis `pnpm e2e:organization`, `pnpm e2e:circuit`, `pnpm e2e:referentials` et `pnpm e2e:subscription`).
 
 ## Lire le plan directeur
 

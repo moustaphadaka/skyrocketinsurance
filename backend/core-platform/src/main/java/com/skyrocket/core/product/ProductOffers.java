@@ -1,0 +1,29 @@
+package com.skyrocket.core.product;
+
+/**
+ * Port de vente du module produit (§5.1 étape 5) : offre et tarification d'une version publiée du catalogue du
+ * locataire courant. Seule une version {@code PUBLISHED} se vend ; les autres modules (devis) n'en voient rien
+ * d'autre.
+ */
+public interface ProductOffers {
+
+    /**
+     * Formules, garanties et variables de la version.
+     *
+     * @throws com.skyrocket.kernel.error.BusinessException 404 version inconnue, 409 {@code PRODUCT_NOT_SELLABLE}
+     *     si elle n'est pas publiée
+     */
+    Offer offer(String code, String version);
+
+    /**
+     * Quittance de la formule demandée, avec le pack juridictionnel en vigueur à la date d'effet.
+     *
+     * @throws com.skyrocket.kernel.error.BusinessException 400 saisie fausse (pointeurs {@code /plan},
+     *     {@code /options/i}, {@code /inputs/x}), 404, 409 {@code PRODUCT_NOT_SELLABLE}, 422 {@code PRICING_FAILED}
+     *     si le modèle ne s'exécute pas ou si aucun pack n'est en vigueur à cette date
+     */
+    SalePrice price(String code, String version, SaleRequest request);
+
+    /** Nom du produit d'une version, quel que soit son statut ; vide si la version est inconnue. */
+    java.util.Optional<LocalizedText> productName(String code, String version);
+}

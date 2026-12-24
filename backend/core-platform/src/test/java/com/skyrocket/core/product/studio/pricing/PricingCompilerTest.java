@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -55,6 +56,42 @@ class PricingCompilerTest {
     static Finding only(CompiledPricing compiled) {
         assertThat(compiled.findings()).hasSize(1);
         return compiled.findings().getFirst();
+    }
+
+    @Test
+    void le_modele_et_ses_regles_compilent_sans_constat() {
+        CompiledPricing compiled = compile(Fixtures.withRules(autoParticulierWithPricing()));
+
+        assertThat(compiled.findings()).isEmpty();
+        assertThat(compiled.rules()).extracting(rule -> rule.rule().code())
+                .containsExactly("VALEUR_ELEVEE", "PUISSANCE_HORS_CIBLE", "SANS_ANTIVOL");
+    }
+
+    @Test
+    void une_regle_mal_ecrite_est_signalee_sous_son_pointeur() {
+        ObjectNode json = Fixtures.withRules(autoParticulierWithPricing());
+        ArrayNode rules = (ArrayNode) json.get("pricing").get("rules");
+        ((ObjectNode) rules.get(1)).put("code", "VALEUR_ELEVEE");
+        ((ObjectNode) rules.get(2)).put("condition", "antivol &&");
+        Fixtures.rule(rules, "DOUBLE_VALEUR", "WARNING", "valeurVenale * 2.0", "Message.", "Message.");
+        Fixtures.rule(rules, "RENVOI_SANS_NIVEAU", "REFERRAL", "antivol", "Message.", "Message.");
+        Fixtures.rule(rules, "NIVEAU_TROP_HAUT", "REFERRAL", "antivol", "Message.", "Message.").put("level", 4);
+        Fixtures.rule(rules, "AVERTISSEMENT_NIVELE", "WARNING", "antivol", "Message.", "Message.").put("level", 1);
+        Fixtures.rule(rules, "FORMULE", "WARNING", "plan == 'TIERS_PLUS'", "Message.", "Message.");
+
+        CompiledPricing compiled = compile(json);
+
+        assertThat(messages(compiled, "/pricing/rules/1/code", "fr")).singleElement().asString()
+                .contains("VALEUR_ELEVEE");
+        assertThat(messages(compiled, "/pricing/rules/2/condition", "fr")).singleElement().asString()
+                .startsWith("Expression invalide");
+        assertThat(messages(compiled, "/pricing/rules/3/condition", "fr")).singleElement().asString().contains("bool");
+        assertThat(messages(compiled, "/pricing/rules/4/level", "fr")).singleElement().asString().contains("1 à 3");
+        assertThat(messages(compiled, "/pricing/rules/5/level", "fr")).singleElement().asString().contains("1 à 3");
+        assertThat(messages(compiled, "/pricing/rules/6/level", "fr")).singleElement().asString().contains("renvoi");
+        assertThat(messages(compiled, "/pricing/rules/7/condition", "fr")).isEmpty();
+        assertThat(compiled.findings()).hasSize(6);
+        assertThat(compiled.executable()).isFalse();
     }
 
     @Test
@@ -441,8 +478,37 @@ class PricingCompilerTest {
         CompiledPricing compiled = compile(json);
 
         assertThat(pointers(compiled)).containsExactly(
-                "/pricing/instalments/options/1/value", "/pricing/instalments/options/3/value");
+                "/pricing/instalments/options/1/value",
+                "/pricing/instalments/options/3/value",
+                "/pricing/instalments/options");
         assertThat(messages(compiled, "/pricing/instalments/options/3/value", "fr").getFirst())
                 .contains("HEBDOMADAIRE");
+    }
+
+    @Test
+    void chaque_valeur_de_la_variable_de_fractionnement_a_son_option() {
+        ObjectNode json = autoParticulierWithTerm();
+        ((ArrayNode) json.get("pricing").get("instalments").get("options")).remove(3);
+
+        CompiledPricing compiled = compile(json);
+
+        assertThat(pointers(compiled)).containsExactly("/pricing/instalments/options");
+        assertThat(messages(compiled, "/pricing/instalments/options", "fr").getFirst()).contains("MENSUEL");
+        assertThat(messages(compiled, "/pricing/instalments/options", "en").getFirst()).contains("MENSUEL");
+    }
+
+    @Test
+    void la_variable_de_fractionnement_propose_une_liste_de_valeurs() {
+        ObjectNode json = autoParticulierWithTerm();
+        for (JsonNode variable : json.get("pricing").get("variables")) {
+            if (variable.get("code").asString().equals("fractionnement")) {
+                ((ObjectNode) variable).remove("values");
+            }
+        }
+
+        CompiledPricing compiled = compile(json);
+
+        assertThat(pointers(compiled)).containsExactly("/pricing/instalments/variable");
+        assertThat(messages(compiled, "/pricing/instalments/variable", "fr").getFirst()).contains("liste de valeurs");
     }
 }

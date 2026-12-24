@@ -11,6 +11,8 @@ export const dists = {
   shell: join(root, 'apps/shell/dist'),
   productStudio: join(root, 'apps/mfe-product-studio/dist'),
   admin: join(root, 'apps/mfe-admin/dist'),
+  tasks: join(root, 'apps/mfe-tasks/dist'),
+  subscription: join(root, 'apps/mfe-subscription/dist'),
 };
 
 /** Arrête le script si un build manque. */
@@ -44,6 +46,16 @@ export function adminOrigin() {
   return remoteOrigin('mfe_admin');
 }
 
+/** Origine du distant mfe_tasks (corbeille de tâches). */
+export function tasksOrigin() {
+  return remoteOrigin('mfe_tasks');
+}
+
+/** Origine du distant mfe_subscription (souscription). */
+export function subscriptionOrigin() {
+  return remoteOrigin('mfe_subscription');
+}
+
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 
 /** Serveur statique minimal : fichiers du build, repli sur index.html (routes de l'application). */
@@ -75,14 +87,14 @@ export function stop(server) {
 }
 
 /**
- * Session factice d'un concepteur de produits qui administre aussi la plateforme (exécutée dans la page) :
- * le shell ouvre alors l'usine à produits et l'administration.
+ * Session factice d'un concepteur de produits, souscripteur, qui administre aussi la plateforme (exécutée dans
+ * la page) : le shell ouvre alors la corbeille, la souscription, l'usine à produits et l'administration.
  */
 function fakeSession() {
   const encode = (value) => btoa(JSON.stringify(value)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
   const now = Math.floor(Date.now() / 1000);
   const user = {
-    access_token: `${encode({ alg: 'none' })}.${encode({ realm_access: { roles: ['PRODUCT_DESIGNER', 'PLATFORM_ADMIN'] } })}.x`,
+    access_token: `${encode({ alg: 'none' })}.${encode({ realm_access: { roles: ['PRODUCT_DESIGNER', 'PLATFORM_ADMIN', 'UNDERWRITER'] } })}.x`,
     token_type: 'Bearer',
     profile: { sub: 'verification', preferred_username: 'verification' },
     expires_at: now + 3600,
@@ -97,4 +109,34 @@ export async function openBrowser() {
   await page.addInitScript(fakeSession);
   await page.route(/localhost:(8080|8180)\//, (route) => route.abort());
   return { browser, page };
+}
+
+// Corbeille de tâches, commune aux parcours de bout en bout (pile réelle).
+
+/**
+ * Ouvre la corbeille par l'entrée « Tâches » du shell, sur l'onglet voulu, et attend la liste complète
+ * (toutes les pages). Rend le panneau de l'onglet.
+ */
+export async function openInbox(page, tab = 'À traiter') {
+  await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: /^Tâches/ }).click();
+  await page.getByRole('heading', { level: 1, name: 'Tâches' }).waitFor();
+  await page.getByRole('tab', { name: tab }).click();
+  await page.getByRole('tab', { name: tab, selected: true }).waitFor();
+  const panel = page.getByRole('tabpanel');
+  await panel.getByRole('status').filter({ hasText: 'Chargement…' }).waitFor({ state: 'hidden' });
+  await panel.getByRole('table').or(panel.getByText(/^Aucune tâche/)).waitFor();
+  const more = panel.getByRole('button', { name: 'Afficher plus' });
+  for (let attempt = 0; attempt < 20 && (await more.isVisible()); attempt += 1) {
+    await more.click();
+    await page.waitForTimeout(300);
+  }
+  return panel;
+}
+
+/** Échoue si une ligne de la corbeille contient ce texte. */
+export async function absent(panel, text) {
+  const count = await panel.getByRole('row').filter({ hasText: text }).count();
+  if (count > 0) {
+    throw new Error(`${count} ligne(s) « ${text} » encore présente(s)`);
+  }
 }

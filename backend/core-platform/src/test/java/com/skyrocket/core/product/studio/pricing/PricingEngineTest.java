@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import com.skyrocket.core.product.studio.Fixtures;
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.RuleEffect;
 import com.skyrocket.core.product.studio.definition.StepType;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
@@ -77,6 +78,46 @@ class PricingEngineTest {
 
     static PricingResult price(ObjectNode json, PricingRequest request) {
         return price(json, CurrencyCode.GNF, request);
+    }
+
+    @Test
+    void les_regles_declenchees_sont_rendues_dans_l_ordre() {
+        PricingResult result = price(Fixtures.withRules(autoParticulierWithPricing()), new PricingRequest("TIERS",
+                List.of(), inputs("puissanceFiscale", 45, "energie", "ESSENCE", "zone", "CONAKRY",
+                        "valeurVenale", 60000000, "antivol", false)));
+
+        assertThat(result.rules())
+                .extracting(RuleOutcome::code, RuleOutcome::effect, RuleOutcome::level)
+                .containsExactly(
+                        tuple("PUISSANCE_HORS_CIBLE", RuleEffect.EXCLUSION, null),
+                        tuple("SANS_ANTIVOL", RuleEffect.WARNING, null));
+        assertThat(result.rules().getFirst().message().en()).isEqualTo("Vehicle above 40 HP: outside the product target.");
+        assertThat(price(Fixtures.withRules(autoParticulierWithPricing()), tiers(7)).rules()).isEmpty();
+    }
+
+    @Test
+    void une_regle_lit_la_formule() {
+        ObjectNode json = Fixtures.withRules(autoParticulierWithPricing());
+        Fixtures.rule((ArrayNode) json.get("pricing").get("rules"), "VALEUR_HAUTE_EN_TIERS_PLUS", "REFERRAL",
+                "plan == 'TIERS_PLUS' && valeurVenale > 1000000.0", "Renvoi.", "Referral.").put("level", 1);
+
+        assertThat(price(json, tiers(7)).rules()).isEmpty();
+        PricingResult plus = price(json, new PricingRequest("TIERS_PLUS", List.of(), conakry()));
+        assertThat(plus.rules()).extracting(RuleOutcome::code, RuleOutcome::level)
+                .containsExactly(tuple("VALEUR_HAUTE_EN_TIERS_PLUS", 1));
+    }
+
+    @Test
+    void une_regle_sans_sa_variable_rend_une_erreur_de_saisie() {
+        Map<String, JsonNode> inputs = conakry();
+        inputs.remove("valeurVenale");
+
+        BusinessException refused = catchThrowableOfType(BusinessException.class, () -> price(
+                Fixtures.withRules(autoParticulierWithPricing()), new PricingRequest("TIERS", List.of(), inputs)));
+
+        assertThat(refused.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
+        assertThat(refused.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
+                .containsExactly(tuple("/inputs/valeurVenale", "REQUIRED"));
     }
 
     @Test
@@ -425,15 +466,14 @@ class PricingEngineTest {
     }
 
     @Test
-    void une_valeur_de_fractionnement_sans_option_est_refusee() {
+    void une_valeur_de_fractionnement_sans_option_rend_le_modele_non_executable() {
         ObjectNode json = autoParticulierWithTerm();
         ((ArrayNode) json.get("pricing").get("instalments").get("options")).remove(3);
 
-        BusinessException error = catchThrowableOfType(BusinessException.class,
-                () -> priceTerm(json, term(0, 12, "MENSUEL")));
+        PricingFailure failure = catchThrowableOfType(PricingFailure.class,
+                () -> priceTerm(json, term(0, 12, "ANNUEL")));
 
-        assertThat(error.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
-                .containsExactly(tuple("/inputs/fractionnement", "UNKNOWN_VALUE"));
+        assertThat(failure).isNotNull();
     }
 
     @Test

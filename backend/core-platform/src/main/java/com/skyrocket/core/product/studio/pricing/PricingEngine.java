@@ -5,6 +5,7 @@ import com.skyrocket.core.product.studio.definition.Inclusion;
 import com.skyrocket.core.product.studio.definition.InstalmentPlan;
 import com.skyrocket.core.product.studio.definition.Plan;
 import com.skyrocket.core.product.studio.definition.PlanCoverage;
+import com.skyrocket.core.product.studio.definition.PricingRule;
 import com.skyrocket.core.product.studio.definition.PricingStep;
 import com.skyrocket.core.product.studio.definition.PricingVariable;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
@@ -65,6 +66,7 @@ public final class PricingEngine {
                     List.of());
         }
         requireComponents(compiled, definition, plan, coverages);
+        List<RuleOutcome> rules = rules(compiled, values, plan.code());
         List<CoveragePremium> premiums = new ArrayList<>();
         BigDecimal total = BigDecimal.ZERO.setScale(currency.decimals());
         for (String coverage : coverages) {
@@ -76,7 +78,25 @@ public final class PricingEngine {
         int count = option == null || option.months() >= months ? 1 : months / option.months();
         int period = option == null ? months : Math.min(option.months(), months);
         return new PricingResult(currency, plan.code(), premiums, total, context.pack(), invoice, months,
-                schedule(invoice, context, count, period));
+                schedule(invoice, context, count, period), rules);
+    }
+
+    /** Règles de souscription dont la condition est vraie pour cette saisie et cette formule, dans leur ordre. */
+    private static List<RuleOutcome> rules(CompiledPricing compiled, Map<String, Object> values, String plan) {
+        if (compiled.rules().isEmpty()) {
+            return List.of();
+        }
+        Map<String, Object> scope = new HashMap<>(values);
+        scope.putIfAbsent(PricingCompiler.PLAN, plan);
+        List<RuleOutcome> triggered = new ArrayList<>();
+        for (CompiledRule rule : compiled.rules()) {
+            if (PricingCompiler.condition(rule.condition(), scope, rule.pointer())) {
+                PricingRule definition = rule.rule();
+                triggered.add(new RuleOutcome(
+                        definition.code(), definition.effect(), definition.message(), definition.level()));
+            }
+        }
+        return triggered;
     }
 
     /** Durée en mois : valeur entière de la variable de durée, 12 sans variable de durée. */

@@ -10,6 +10,7 @@ import { createStudioI18n } from './i18n';
 import { NewProductPage } from './studio/NewProductPage';
 import { StudioListPage } from './studio/StudioListPage';
 import { VersionPage } from './studio/VersionPage';
+import '@skyrocket/questionnaire/questionnaire.css';
 import './studio.css';
 
 /** Onglets du module : catalogue publié et atelier de conception. */

@@ -1,5 +1,6 @@
 package com.skyrocket.core.product;
 
+import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.web.Languages;
@@ -26,13 +27,18 @@ class CatalogController {
 
     static final String PRODUCTS = "/api/v1/catalog/products";
     static final String VERSION = PRODUCTS + "/{code}/versions/{version}";
+    static final String OFFER = VERSION + "/offer";
+    /** Rôles de vente : lecture de l'offre (§5.1). */
+    static final String[] SELLERS = {"UNDERWRITER", "BROKER", "TENANT_ADMIN"};
     static final int DEFAULT_LIMIT = 50;
     static final int MAX_LIMIT = 200;
 
     private final CatalogRepository catalog;
+    private final ProductOffers offers;
 
-    CatalogController(CatalogRepository catalog) {
+    CatalogController(CatalogRepository catalog, ProductOffers offers) {
         this.catalog = catalog;
+        this.offers = offers;
     }
 
     @GetMapping(path = PRODUCTS, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -83,6 +89,18 @@ class CatalogController {
                         found.commercialStart(),
                         found.publishedAt(),
                         Map.of("self", versionLink(found.code(), found.number()), "catalog", new Link(PRODUCTS))));
+    }
+
+    /** Offre de vente d'une version publiée : formules, garanties, variables ; rôles de vente seulement. */
+    @GetMapping(path = OFFER, produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<OfferView> getProductOffer(
+            @PathVariable String code, @PathVariable String version, HttpServletRequest request) {
+        Actor.current().requireAnyRole(SELLERS);
+        Offer offer = offers.offer(code, version);
+        String language = Languages.resolve(request);
+        return localized(language, OfferView.of(offer, language, Map.of(
+                "self", new Link(UriComponentsBuilder.fromPath(OFFER).buildAndExpand(code, version).encode().toUriString()),
+                "version", versionLink(offer.productCode(), offer.versionNumber()))));
     }
 
     private static Link versionLink(String code, String number) {

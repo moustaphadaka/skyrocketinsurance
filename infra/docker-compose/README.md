@@ -48,6 +48,7 @@ sans jeton : `curl http://localhost:8080/api/v1/jurisdiction-packs/GN` (ADR-0005
 |---|---|
 | `skyrocket-backoffice` | Shell du back-office : client public, code d'autorisation avec PKCE (S256), `http://localhost:3000/*` |
 | `skyrocket-dev-cli` | Scripts et tests de développement : mot de passe (direct grant). **Jamais en dehors du poste local.** |
+| `skyrocket-admin-api` | Compte de service du backend pour l'annuaire des identités (ADR-0028) : client confidentiel, rôles `realm-management` view-users, query-users, manage-users et view-realm, portée `kc-admin-api` (audience de l'API d'administration, exigée par Keycloak 26.8). Secret de développement `skyrocket-admin-api-dev` ; en production, `SKYROCKET_IDENTITY_CLIENT_SECRET`. |
 
 Utilisateurs (mot de passe `skyrocket`), tous rattachés au locataire de développement par l'attribut
 `tenant_id`, copié dans les jetons par un mappeur :
@@ -58,8 +59,10 @@ Utilisateurs (mot de passe `skyrocket`), tous rattachés au locataire de dévelo
 | `dj` | Direction Juridique | `LEGAL_REVIEWER` |
 | `porteur` | Assureur porteur du risque | `RISK_CARRIER` |
 | `adm` | Administration globale | `TENANT_ADMIN` |
+| `adm2` | Second administrateur (double validation des délégations) | `TENANT_ADMIN` |
 | `plateforme` | Administration de la plateforme (référentiels communs) | `PLATFORM_ADMIN` |
 | `agent` | Agent souscripteur | `UNDERWRITER` |
+| `souscripteur` | Souscripteur du siège (arbitre les renvois de niveau 2) | `UNDERWRITER` |
 | `courtier` | Courtier | `BROKER` |
 | `sinistres` | Gestionnaire sinistres | `CLAIMS_HANDLER` |
 

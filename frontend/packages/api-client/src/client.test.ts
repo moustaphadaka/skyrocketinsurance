@@ -5,17 +5,35 @@ import {
   ApiProblemError,
   createApiClient,
   type CatalogProductPage,
+  type CreatedUser,
+  type Delegation,
+  type DelegationAgreement,
+  type Me,
+  type Organization,
+  type Party,
+  type PermissionDecision,
   type JurisdictionPack,
   type Problem,
+  type ProductOffer,
+  type ProductOfferCondition,
+  type ProductOfferQuestion,
+  type ProductOfferQuestionnaire,
+  type ProductOfferStep,
+  type QuoteDeclaration,
+  type QuoteDeclaredAnswer,
+  type QuoteInput,
+  type Quote,
   type ReferentialItemPage,
   type ReferentialPage,
   type ReferentialScope,
   type RegressionReport,
+  type ScheduleInstalment,
   type SimulationResult,
+  type Task,
   type TestResults,
   XLSX_MEDIA_TYPE,
 } from './index';
-import { studioVersion } from './testing';
+import { offerQuestionnaire, party as partyFixture, quote as quoteFixture, studioVersion } from './testing';
 
 const BASE = 'http://api.test';
 const server = setupServer();
@@ -183,6 +201,19 @@ describe('createApiClient', () => {
       plan: 'TIERS',
       coverages: [{ coverage: 'RC', premium: { amount: '120000', currency: 'GNF' }, trace: [] }],
       total: { amount: '120000', currency: 'GNF' },
+      termMonths: 12,
+      rules: [],
+      schedule: [
+        {
+          number: 1,
+          dueDate: '2026-12-19',
+          netPremium: { amount: '120000', currency: 'GNF' },
+          policyFee: { amount: '5000', currency: 'GNF' },
+          taxes: { amount: '12500', currency: 'GNF' },
+          rounding: { amount: '0', currency: 'GNF' },
+          amount: { amount: '137500', currency: 'GNF' },
+        },
+      ],
     };
     server.use(
       http.post(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1/simulations`, async (info) => {
@@ -201,13 +232,16 @@ describe('createApiClient', () => {
     );
 
     expect(simulated.total.amount).toBe('120000');
+    const instalment: ScheduleInstalment | undefined = simulated.schedule[0];
+    expect(simulated.termMonths).toBe(12);
+    expect(instalment?.dueDate).toBe('2026-12-19');
     expect(request?.headers.get('idempotency-key')).toBe('cle-1');
     expect(request?.headers.get('content-type')).toBe('application/json');
     expect(body).toEqual({ plan: 'TIERS', options: [], inputs: { puissanceFiscale: 7, antivol: false } });
   });
 
   it('lit les résultats des jeux de tests', async () => {
-    const results: TestResults = { status: 'PASSED', outcomes: [], findings: [], uncovered: [] };
+    const results: TestResults = { status: 'PASSED', outcomes: [], findings: [], uncovered: [], properties: [] };
     server.use(
       http.get(`${BASE}/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1/test-results`, () =>
         HttpResponse.json(results),
@@ -287,6 +321,32 @@ describe('createApiClient', () => {
 
     expect(error).toBeInstanceOf(ApiProblemError);
     expect((error as ApiProblemError).problem.errors?.[0]?.pointer).toBe('/workbook/0/B3');
+  });
+
+  it('exporte et importe les jeux de tests sous If-Match', async () => {
+    let exported: Request | undefined;
+    let imported: Request | undefined;
+    server.use(
+      http.get(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0/pricing/tests/workbook`, (info) => {
+        exported = info.request;
+        return new HttpResponse(new Uint8Array([80, 75, 3, 4]), { headers: { 'Content-Type': XLSX_MEDIA_TYPE } });
+      }),
+      http.put(`${BASE}/api/v1/product-studio/products/AUTO-TEST-GN/versions/1.0/pricing/tests/workbook`, (info) => {
+        imported = info.request;
+        return HttpResponse.json(studioVersion(), { headers: { ETag: '"3"' } });
+      }),
+    );
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+    const workbook = await client.exportPricingTests('AUTO-TEST-GN', '1.0');
+    const { etag } = await client.importPricingTests('AUTO-TEST-GN', '1.0', workbook, '"2"');
+
+    expect(exported?.headers.get('accept')).toBe(XLSX_MEDIA_TYPE);
+    expect(workbook.size).toBe(4);
+    expect(imported?.method).toBe('PUT');
+    expect(imported?.headers.get('content-type')).toBe(XLSX_MEDIA_TYPE);
+    expect(imported?.headers.get('if-match')).toBe('"2"');
+    expect(etag).toBe('"3"');
   });
 
   it('compare deux versions d’un produit', async () => {
@@ -443,5 +503,610 @@ describe('createApiClient', () => {
     expect(imported?.headers.get('authorization')).toBe('Bearer jeton');
     expect(body).toEqual([80, 75, 5, 6]);
     expect(result.revision).toBe(2);
+  });
+});
+
+describe('organisation, utilisateurs et délégations', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+  it('lit une organisation avec son ETag et la modifie sous If-Match', async () => {
+    const organization: Organization = {
+      code: 'AG-KALOUM',
+      name: 'Agence générale de Kaloum',
+      kind: 'GENERAL_AGENT',
+      legalEntity: 'SKYROCKET-GN',
+      parent: 'SIEGE',
+      status: 'ACTIVE',
+      depth: 1,
+      version: 3,
+      _links: { self: { href: '/api/v1/organizations/AG-KALOUM' } },
+    };
+    let ifMatch: string | null = null;
+    server.use(
+      http.get(`${BASE}/api/v1/organizations/AG-KALOUM`, () =>
+        HttpResponse.json(organization, { headers: { ETag: '"3"' } }),
+      ),
+      http.put(`${BASE}/api/v1/organizations/AG-KALOUM`, async ({ request }) => {
+        ifMatch = request.headers.get('If-Match');
+        return HttpResponse.json({ ...organization, name: 'Kaloum', version: 4 }, { headers: { ETag: '"4"' } });
+      }),
+    );
+
+    const read = await client().getOrganization('AG-KALOUM');
+    const updated = await client().updateOrganization('AG-KALOUM', { name: 'Kaloum', parent: 'SIEGE', status: 'ACTIVE' }, read.etag);
+
+    expect(read).toEqual({ organization, etag: '"3"' });
+    expect(ifMatch).toBe('"3"');
+    expect(updated.etag).toBe('"4"');
+    expect(updated.organization.name).toBe('Kaloum');
+  });
+
+  it('envoie une clé d’idempotence sur chaque POST et lit le mot de passe temporaire', async () => {
+    const keys: (string | null)[] = [];
+    const paths: string[] = [];
+    const created: CreatedUser = {
+      user: { username: 'agent.matoto', enabled: true, roles: ['UNDERWRITER'], organization: 'AG-MATOTO' },
+      temporaryPassword: 'Xk7pQ2mNa9vRt4Lc',
+    };
+    const delegation: Delegation = {
+      id: '0194a1b2-0000-7000-8000-0000000000d1',
+      holderType: 'USER',
+      holder: 'agent.matoto',
+      validFrom: '2026-12-23',
+      powers: { products: ['AUTO-PART-GN'], referralLevel: 1, canIssue: true, canCancel: false },
+      status: 'PENDING',
+      proposedBy: 'adm',
+      proposedAt: '2026-12-23T09:00:00Z',
+      _links: { self: { href: '/api/v1/delegations/0194a1b2-0000-7000-8000-0000000000d1' } },
+    };
+    const record = ({ request }: { request: Request }) => {
+      keys.push(request.headers.get('Idempotency-Key'));
+      paths.push(new URL(request.url).pathname);
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/users`, (info) => {
+        record(info);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.post(`${BASE}/api/v1/organizations`, (info) => {
+        record(info);
+        return HttpResponse.json({}, { status: 201, headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/delegations`, (info) => {
+        record(info);
+        return HttpResponse.json(delegation, { status: 201 });
+      }),
+      http.post(`${BASE}/api/v1/delegations/:id/approve`, (info) => {
+        record(info);
+        return HttpResponse.json({ ...delegation, status: 'APPROVED' });
+      }),
+      http.post(`${BASE}/api/v1/delegations/:id/reject`, async (info) => {
+        record(info);
+        const body = (await info.request.json()) as { reason: string };
+        return HttpResponse.json({ ...delegation, status: 'REJECTED', reason: body.reason });
+      }),
+    );
+
+    const user = await client().createUser({
+      username: 'agent.matoto',
+      firstName: 'Mariama',
+      lastName: 'Camara',
+      email: 'mariama@skyrocket.example',
+      organization: 'AG-MATOTO',
+      roles: ['UNDERWRITER'],
+    });
+    await client().createOrganization({ code: 'AG-MATOTO', name: 'Matoto', kind: 'AGENCY', legalEntity: 'SKYROCKET-GN', parent: 'SIEGE' });
+    await client().submitDelegation({ holderType: 'USER', holder: 'agent.matoto', validFrom: '2026-12-23', powers: delegation.powers });
+    await client().approveDelegation(delegation.id);
+    const rejected = await client().rejectDelegation(delegation.id, 'Trop large');
+
+    expect(user.temporaryPassword).toBe('Xk7pQ2mNa9vRt4Lc');
+    expect(rejected.reason).toBe('Trop large');
+    expect(paths).toEqual([
+      '/api/v1/users',
+      '/api/v1/organizations',
+      '/api/v1/delegations',
+      `/api/v1/delegations/${delegation.id}/approve`,
+      `/api/v1/delegations/${delegation.id}/reject`,
+    ]);
+    expect(keys.every((key) => key !== null && key.length > 0)).toBe(true);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('modifie l’accès d’un utilisateur et la marque sous If-Match', async () => {
+    let access: unknown;
+    let brandIfMatch: string | null = null;
+    server.use(
+      http.put(`${BASE}/api/v1/users/agent.un/access`, async ({ request }) => {
+        access = await request.json();
+        return HttpResponse.json({ username: 'agent.un', enabled: false, roles: ['BROKER'], organization: 'AG-1' });
+      }),
+      http.put(`${BASE}/api/v1/brand`, ({ request }) => {
+        brandIfMatch = request.headers.get('If-Match');
+        return HttpResponse.json({ displayName: 'SkyRocket', primaryColor: '#0B3D91', version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const user = await client().updateUserAccess('agent.un', { organization: 'AG-1', roles: ['BROKER'], enabled: false });
+    const brand = await client().updateBrand({ displayName: 'SkyRocket', primaryColor: '#0B3D91' }, '"1"');
+
+    expect(access).toEqual({ organization: 'AG-1', roles: ['BROKER'], enabled: false });
+    expect(user.enabled).toBe(false);
+    expect(brandIfMatch).toBe('"1"');
+    expect(brand).toEqual({ brand: { displayName: 'SkyRocket', primaryColor: '#0B3D91', version: 2 }, etag: '"2"' });
+  });
+
+  it('sérialise la vérification sans paramètres vides et filtre les délégations par titulaire', async () => {
+    let check: URL | undefined;
+    let list: URL | undefined;
+    const decision: PermissionDecision = {
+      action: 'GRANT_DISCOUNT',
+      allowed: false,
+      source: 'AGREEMENT',
+      limit: '15',
+      reason: 'Remise de 18 % au-delà de votre délégation (15 %, convention CONV-PORTEUR-GN).',
+      user: 'agent',
+      product: 'AUTO-PART-GN',
+      value: '18',
+      date: '2026-12-23',
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/permissions/check`, ({ request }) => {
+        check = new URL(request.url);
+        return HttpResponse.json(decision);
+      }),
+      http.get(`${BASE}/api/v1/delegations`, ({ request }) => {
+        list = new URL(request.url);
+        return HttpResponse.json({ items: [], _links: { self: { href: '/api/v1/delegations' } } });
+      }),
+    );
+
+    const answer = await client().checkPermission({ action: 'GRANT_DISCOUNT', product: 'AUTO-PART-GN', value: '18', user: '', date: undefined });
+    await client().listDelegations('ORGANIZATION', 'AG-KALOUM');
+
+    expect(answer).toEqual(decision);
+    expect([...check!.searchParams.entries()]).toEqual([
+      ['action', 'GRANT_DISCOUNT'],
+      ['product', 'AUTO-PART-GN'],
+      ['value', '18'],
+    ]);
+    expect(list!.searchParams.get('holderType')).toBe('ORGANIZATION');
+    expect(list!.searchParams.get('holder')).toBe('AG-KALOUM');
+  });
+
+  it('lit les listes, la convention et le profil courant', async () => {
+    const paths: string[] = [];
+    const empty = { items: [], _links: { self: { href: '/' } } };
+    server.use(
+      http.get(`${BASE}/api/v1/*`, ({ request }) => {
+        const path = new URL(request.url).pathname;
+        paths.push(path);
+        if (path === '/api/v1/me') {
+          return HttpResponse.json({ username: 'agent', roles: ['UNDERWRITER'] } satisfies Me);
+        }
+        if (path === '/api/v1/brand') {
+          return HttpResponse.json({ displayName: 'SkyRocket', primaryColor: '#0B3D91', version: 0 }, { headers: { ETag: '"0"' } });
+        }
+        if (path === '/api/v1/delegation-agreements/CONV-1') {
+          return HttpResponse.json({ code: 'CONV-1' });
+        }
+        return HttpResponse.json(empty);
+      }),
+    );
+
+    await client().listLegalEntities();
+    await client().listOrganizations();
+    await client().listUsers();
+    await client().listDelegationAgreements();
+    const agreement: DelegationAgreement = await client().getDelegationAgreement('CONV-1');
+    const me = await client().getMe();
+    const brand = await client().getBrand();
+
+    expect(paths).toEqual([
+      '/api/v1/legal-entities',
+      '/api/v1/organizations',
+      '/api/v1/users',
+      '/api/v1/delegation-agreements',
+      '/api/v1/delegation-agreements/CONV-1',
+      '/api/v1/me',
+      '/api/v1/brand',
+    ]);
+    expect(agreement.code).toBe('CONV-1');
+    expect(me.username).toBe('agent');
+    expect(brand.etag).toBe('"0"');
+  });
+});
+
+describe('tâches', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+  const task: Task = {
+    id: '0194a1b2-0000-7000-8000-0000000000f1',
+    kind: 'MANUAL',
+    title: 'Vérifier la notice',
+    queue: 'LEGAL_REVIEWER',
+    status: 'OPEN',
+    createdAt: '2026-12-23T10:00:00Z',
+    createdBy: 'adm',
+    dueAt: '2026-12-26T10:00:00Z',
+    overdue: false,
+    _links: { self: { href: '/api/v1/tasks/0194a1b2-0000-7000-8000-0000000000f1' } },
+  };
+
+  it('liste la corbeille avec sa portée, son statut et sa page, et lit le compteur', async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${BASE}/api/v1/tasks`, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.json({ items: [task], nextCursor: null, _links: { self: { href: '/api/v1/tasks' } } });
+      }),
+      http.get(`${BASE}/api/v1/tasks/summary`, () =>
+        HttpResponse.json({ open: 3, overdue: 1, assignedToMe: 1, _links: { self: { href: '/api/v1/tasks/summary' }, inbox: { href: '/api/v1/tasks' } } }),
+      ),
+      http.get(`${BASE}/api/v1/tasks/:id`, () => HttpResponse.json(task)),
+    );
+
+    const inbox = await client().listTasks();
+    await client().listTasks({ assignee: 'all', status: 'COMPLETED' }, { cursor: 'Mg', limit: 20 });
+    const summary = await client().getTaskSummary();
+    const read = await client().getTask(task.id);
+
+    expect(inbox.items).toEqual([task]);
+    expect(queries).toEqual(['', '?assignee=all&status=COMPLETED&cursor=Mg&limit=20']);
+    expect(summary.open).toBe(3);
+    expect(read.title).toBe('Vérifier la notice');
+  });
+
+  it('prend, rend, termine et crée une tâche avec une clé d’idempotence par POST', async () => {
+    const calls: { path: string; key: string | null; body: unknown }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      const text = await request.text();
+      calls.push({ path: new URL(request.url).pathname, key: request.headers.get('Idempotency-Key'), body: text ? JSON.parse(text) : null });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/tasks`, async (info) => {
+        await record(info);
+        return HttpResponse.json(task, { status: 201 });
+      }),
+      http.post(`${BASE}/api/v1/tasks/:id/:action`, async (info) => {
+        await record(info);
+        return HttpResponse.json(task);
+      }),
+    );
+
+    await client().createTask({ title: 'Vérifier la notice', queue: 'LEGAL_REVIEWER', dueDate: '2026-12-30' });
+    await client().claimTask(task.id);
+    await client().releaseTask(task.id);
+    await client().completeTask(task.id, 'Conforme.');
+    await client().completeTask(task.id);
+
+    expect(calls.map((call) => call.path)).toEqual([
+      '/api/v1/tasks',
+      `/api/v1/tasks/${task.id}/claim`,
+      `/api/v1/tasks/${task.id}/release`,
+      `/api/v1/tasks/${task.id}/complete`,
+      `/api/v1/tasks/${task.id}/complete`,
+    ]);
+    expect(calls[0]?.body).toEqual({ title: 'Vérifier la notice', queue: 'LEGAL_REVIEWER', dueDate: '2026-12-30' });
+    expect(calls[3]?.body).toEqual({ comment: 'Conforme.' });
+    expect(calls[4]?.body).toEqual({});
+    expect(calls.every((call) => call.key !== null && call.key.length > 0)).toBe(true);
+    expect(new Set(calls.map((call) => call.key)).size).toBe(calls.length);
+  });
+
+  it('cherche, crée, lit et modifie un client sous If-Match', async () => {
+    const party: Party = partyFixture();
+    const calls: { method: string; path: string; body: unknown; key: string | null; ifMatch: string | null }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      calls.push({
+        method: request.method,
+        path: new URL(request.url).pathname,
+        body: request.method === 'GET' ? undefined : await request.json(),
+        key: request.headers.get('Idempotency-Key'),
+        ifMatch: request.headers.get('If-Match'),
+      });
+    };
+    const summary = {
+      id: party.id, kind: party.kind, displayName: party.displayName, primaryPhone: '+224622123456',
+      kycLevel: party.kycLevel, score: 0.8, matchedOn: ['NAME', 'PHONETIC'] as const,
+      _links: { self: { href: `/api/v1/parties/${party.id}` } },
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/parties/search`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [summary], _links: { self: { href: '/api/v1/parties/search' } } });
+      }),
+      http.post(`${BASE}/api/v1/parties/duplicate-checks`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [], _links: { self: { href: '/api/v1/parties/duplicate-checks' } } });
+      }),
+      http.post(`${BASE}/api/v1/parties`, async (info) => {
+        await record(info);
+        return HttpResponse.json(party, { status: 201, headers: { ETag: '"0"', Location: `/api/v1/parties/${party.id}` } });
+      }),
+      http.get(`${BASE}/api/v1/parties/:id`, async (info) => {
+        await record(info);
+        return HttpResponse.json(party, { headers: { ETag: '"0"' } });
+      }),
+      http.put(`${BASE}/api/v1/parties/:id`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ ...party, preferredLanguage: 'en' }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/parties/:id/consents`, async (info) => {
+        await record(info);
+        return HttpResponse.json(party, { headers: { ETag: '"2"' } });
+      }),
+    );
+    const input = {
+      kind: 'PERSON' as const,
+      person: { firstName: 'Mamadou', lastName: 'Diallo' },
+      contacts: [{ kind: 'PHONE' as const, value: '622 12 34 56' }],
+    };
+
+    const found = await client().searchParties({ text: 'Mamadou Dialo' });
+    const duplicates = await client().checkPartyDuplicates(input);
+    const created = await client().createParty({
+      ...input,
+      consents: [{ purpose: 'DATA_PROCESSING', granted: true, channel: 'ASSISTED' }],
+      acknowledgedDuplicates: [],
+    });
+    const read = await client().getParty(party.id);
+    const updated = await client().updateParty(party.id, { ...input, preferredLanguage: 'en' }, read.etag);
+    const consented = await client().addPartyConsent(
+      party.id,
+      { purpose: 'MARKETING', granted: false, channel: 'PAPER' },
+      updated.etag,
+    );
+
+    expect(found.items[0]?.matchedOn).toEqual(['NAME', 'PHONETIC']);
+    expect(duplicates.items).toEqual([]);
+    expect(created).toEqual({ party, etag: '"0"' });
+    expect(read.etag).toBe('"0"');
+    expect(updated).toEqual({ party: { ...party, preferredLanguage: 'en' }, etag: '"1"' });
+    expect(consented.etag).toBe('"2"');
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'POST /api/v1/parties/search',
+      'POST /api/v1/parties/duplicate-checks',
+      'POST /api/v1/parties',
+      `GET /api/v1/parties/${party.id}`,
+      `PUT /api/v1/parties/${party.id}`,
+      `POST /api/v1/parties/${party.id}/consents`,
+    ]);
+    expect(calls[0]?.body).toEqual({ text: 'Mamadou Dialo' });
+    expect(calls[4]?.ifMatch).toBe('"0"');
+    expect(calls[5]?.ifMatch).toBe('"1"');
+    expect(calls.filter((call) => call.method === 'POST').every((call) => (call.key ?? '').length > 0)).toBe(true);
+  });
+});
+
+describe('devis', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+  it('lit_le_questionnaire_de_l_offre', async () => {
+    const questionnaire: ProductOfferQuestionnaire = offerQuestionnaire();
+    server.use(
+      http.get(`${BASE}/api/v1/catalog/products/:code/versions/:version/offer`, () =>
+        HttpResponse.json({
+          productCode: 'AUTO-PART-GN', productName: 'Auto Particulier Guinée', versionNumber: '0.1',
+          jurisdiction: 'GN', currency: 'GNF', plans: [], variables: [], questionnaire,
+          _links: { self: { href: '/x' }, version: { href: '/y' } },
+        }),
+      ),
+    );
+
+    const offer = await client().getProductOffer('AUTO-PART-GN', '0.1');
+
+    const antivolMarque: ProductOfferQuestion | undefined =
+      offer.questionnaire?.questions.find((question) => question.code === 'antivolMarque');
+    const condition: ProductOfferCondition | undefined = antivolMarque?.showIf?.[0];
+    const step: ProductOfferStep | undefined = offer.questionnaire?.steps[0];
+    expect(step?.purpose).toBe('NEED');
+    expect(condition).toEqual({ question: 'antivol', values: [true] });
+    expect(offer.questionnaire?.questions.map((question) => question.code)).toEqual([
+      'usage', 'puissanceFiscale', 'energie', 'valeurVenale', 'antivol', 'antivolMarque', 'zone', 'transportRemunere',
+    ]);
+  });
+
+  it('envoie_les_reponses_du_questionnaire', async () => {
+    const declaredAnswer: QuoteDeclaredAnswer = {
+      code: 'usage', purpose: 'NEED', label: 'Usage du véhicule', answer: 'PRIVE', answerLabel: 'Usage privé',
+      contractual: false,
+    };
+    const declaration: QuoteDeclaration = { declaredAt: '2027-01-09T10:00:00Z', answers: [declaredAnswer] };
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/quotes`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(quoteFixture({ answers: { usage: 'PRIVE' }, inputs: {} }), {
+          status: 201, headers: { ETag: '"0"' },
+        });
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/issue`, () =>
+        HttpResponse.json(quoteFixture({ status: 'ISSUED', declaration }), { headers: { ETag: '"3"' } }),
+      ),
+    );
+    const input: QuoteInput = {
+      partyId: '0194a1b2-0000-7000-8000-0000000000c1', productCode: 'AUTO-PART-GN', versionNumber: '0.1',
+      plan: 'TIERS', options: [], answers: { usage: 'PRIVE', antivolMarque: null }, effectiveDate: '2027-01-15',
+    };
+
+    const created = await client().createQuote(input);
+    const issued = await client().issueQuote(created.quote.id, '"2"');
+
+    expect(bodies).toEqual([input]);
+    expect(created.quote.answers).toEqual({ usage: 'PRIVE' });
+    expect(issued.quote.declaration?.answers[0]?.answerLabel).toBe('Usage privé');
+  });
+
+  it('cree_tarife_emet_et_revise_un_devis_sous_if_match', async () => {
+    const quote: Quote = quoteFixture();
+    const priced: Quote = quoteFixture({ status: 'PRICED' });
+    const offer: ProductOffer = {
+      productCode: 'AUTO-PART-GN', productName: 'Auto Particulier Guinée', versionNumber: '0.1', jurisdiction: 'GN',
+      currency: 'GNF', plans: [], variables: [],
+      _links: {
+        self: { href: '/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer' },
+        version: { href: '/api/v1/catalog/products/AUTO-PART-GN/versions/0.1' },
+      },
+    };
+    const calls: { method: string; path: string; search: string; body: unknown; key: string | null; ifMatch: string | null }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      const text = request.method === 'GET' ? '' : await request.text();
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        body: text ? JSON.parse(text) : undefined,
+        key: request.headers.get('Idempotency-Key'),
+        ifMatch: request.headers.get('If-Match'),
+      });
+    };
+    const reply = (body: unknown, etag: string, status = 200) =>
+      HttpResponse.json(body as object, { status, headers: { ETag: etag } });
+    server.use(
+      http.get(`${BASE}/api/v1/catalog/products/:code/versions/:version/offer`, async (info) => {
+        await record(info);
+        return HttpResponse.json(offer);
+      }),
+      http.get(`${BASE}/api/v1/quotes`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/api/v1/quotes' } } });
+      }),
+      http.post(`${BASE}/api/v1/quotes`, async (info) => {
+        await record(info);
+        return reply(quote, '"0"', 201);
+      }),
+      http.get(`${BASE}/api/v1/quotes/:id`, async (info) => {
+        await record(info);
+        return reply(quote, '"0"');
+      }),
+      http.put(`${BASE}/api/v1/quotes/:id`, async (info) => {
+        await record(info);
+        return reply(quote, '"1"');
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/pricing`, async (info) => {
+        await record(info);
+        return reply(priced, '"2"');
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/plan-comparisons`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [{ plan: 'TIERS', name: 'Tiers' }], _links: { self: { href: '/x' } } });
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/issue`, async (info) => {
+        await record(info);
+        return reply({ ...priced, status: 'ISSUED' }, '"3"');
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/revisions`, async (info) => {
+        await record(info);
+        return reply({ ...quote, revision: 2 }, '"0"', 201);
+      }),
+      http.get(`${BASE}/api/v1/quotes/:id/revisions`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [], _links: { self: { href: '/x' } } });
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/cancellation`, async (info) => {
+        await record(info);
+        return reply({ ...quote, status: 'CANCELLED' }, '"1"');
+      }),
+      http.get(`${BASE}/api/v1/quotes/:id/history`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [], _links: { self: { href: '/x' } } });
+      }),
+    );
+    const input = {
+      partyId: quote.party.id, productCode: 'AUTO-PART-GN', versionNumber: '0.1', plan: 'TIERS',
+      options: [], inputs: { puissanceFiscale: 7 }, effectiveDate: '2027-01-15',
+    };
+
+    const read = await client().getProductOffer('AUTO-PART-GN', '0.1');
+    await client().listQuotes({ party: quote.party.id, mine: true, status: ['PRICED', 'ISSUED'] }, { limit: 2 });
+    const created = await client().createQuote(input);
+    const fetched = await client().getQuote(quote.id);
+    const updated = await client().updateQuote(quote.id, { ...input, plan: 'TIERS_PLUS' }, fetched.etag);
+    const pricing = await client().priceQuote(quote.id, updated.etag);
+    const comparisons = await client().compareQuotePlans(quote.id);
+    const issued = await client().issueQuote(quote.id, pricing.etag);
+    const revision = await client().createQuoteRevision(quote.id, issued.etag);
+    await client().getQuoteRevisions(quote.id);
+    const cancelled = await client().cancelQuote(revision.quote.id, revision.etag);
+    await client().getQuoteHistory(quote.id);
+
+    expect(read.productName).toBe('Auto Particulier Guinée');
+    expect(created).toEqual({ quote, etag: '"0"' });
+    expect(pricing).toEqual({ quote: priced, etag: '"2"' });
+    expect(comparisons.items[0]?.plan).toBe('TIERS');
+    expect(issued.quote.status).toBe('ISSUED');
+    expect(revision).toEqual({ quote: { ...quote, revision: 2 }, etag: '"0"' });
+    expect(cancelled.quote.status).toBe('CANCELLED');
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'GET /api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer',
+      'GET /api/v1/quotes',
+      'POST /api/v1/quotes',
+      `GET /api/v1/quotes/${quote.id}`,
+      `PUT /api/v1/quotes/${quote.id}`,
+      `POST /api/v1/quotes/${quote.id}/pricing`,
+      `POST /api/v1/quotes/${quote.id}/plan-comparisons`,
+      `POST /api/v1/quotes/${quote.id}/issue`,
+      `POST /api/v1/quotes/${quote.id}/revisions`,
+      `GET /api/v1/quotes/${quote.id}/revisions`,
+      `POST /api/v1/quotes/${quote.id}/cancellation`,
+      `GET /api/v1/quotes/${quote.id}/history`,
+    ]);
+    expect(calls[1]?.search).toBe(`?party=${quote.party.id}&mine=true&status=PRICED&status=ISSUED&limit=2`);
+    expect(calls[2]?.body).toEqual(input);
+    expect(calls[4]?.ifMatch).toBe('"0"');
+    expect(calls[5]?.ifMatch).toBe('"1"');
+    expect(calls[6]?.ifMatch).toBeNull();
+    expect(calls[7]?.ifMatch).toBe('"2"');
+    expect(calls[8]?.ifMatch).toBe('"3"');
+    expect(calls[10]?.ifMatch).toBe('"0"');
+    expect(calls.filter((call) => call.method === 'POST').every((call) => (call.key ?? '').length > 0)).toBe(true);
+  });
+
+  it('accorde_et_refuse_un_renvoi', async () => {
+    const referred = quoteFixture({ status: 'REFERRED', referral: { level: 2 } });
+    const calls: { path: string; body: unknown; key: string | null; ifMatch: string | null; type: string | null }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      const text = await request.text();
+      calls.push({
+        path: new URL(request.url).pathname,
+        body: text ? JSON.parse(text) : undefined,
+        key: request.headers.get('Idempotency-Key'),
+        ifMatch: request.headers.get('If-Match'),
+        type: request.headers.get('Content-Type'),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/referral-approval`, async (info) => {
+        await record(info);
+        return HttpResponse.json(
+          { ...referred, status: 'PRICED', referral: { level: 2, decidedBy: 'souscripteur' } },
+          { headers: { ETag: '"2"' } },
+        );
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/referral-rejection`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ ...referred, status: 'DECLINED' }, { headers: { ETag: '"3"' } });
+      }),
+    );
+
+    const approved = await client().approveQuoteReferral(referred.id, '"1"');
+    const commented = await client().approveQuoteReferral(referred.id, '"1"', 'Véhicule expertisé.');
+    const rejected = await client().rejectQuoteReferral(referred.id, '"2"', 'Risque trop élevé.');
+
+    expect(approved).toEqual({
+      quote: { ...referred, status: 'PRICED', referral: { level: 2, decidedBy: 'souscripteur' } },
+      etag: '"2"',
+    });
+    expect(commented.quote.status).toBe('PRICED');
+    expect(rejected).toEqual({ quote: { ...referred, status: 'DECLINED' }, etag: '"3"' });
+    expect(calls.map((call) => call.path)).toEqual([
+      `/api/v1/quotes/${referred.id}/referral-approval`,
+      `/api/v1/quotes/${referred.id}/referral-approval`,
+      `/api/v1/quotes/${referred.id}/referral-rejection`,
+    ]);
+    expect(calls.map((call) => call.body)).toEqual([{}, { comment: 'Véhicule expertisé.' }, { comment: 'Risque trop élevé.' }]);
+    expect(calls.map((call) => call.ifMatch)).toEqual(['"1"', '"1"', '"2"']);
+    expect(calls.every((call) => (call.key ?? '').length > 0 && call.type === 'application/json')).toBe(true);
   });
 });

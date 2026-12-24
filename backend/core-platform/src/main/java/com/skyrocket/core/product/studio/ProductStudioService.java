@@ -21,6 +21,7 @@ import com.skyrocket.core.product.studio.checks.ProductChecks;
 import com.skyrocket.core.product.studio.checks.ProductHeader;
 import com.skyrocket.core.product.studio.definition.DecisionTable;
 import com.skyrocket.core.product.studio.definition.DecisionTableWorkbook;
+import com.skyrocket.core.product.studio.definition.PricingTestWorkbook;
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
 import com.skyrocket.core.product.studio.definition.TableRow;
@@ -52,6 +53,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
@@ -81,6 +83,7 @@ class ProductStudioService {
     private final ObjectMapper json;
     private final PricingCache pricing;
     private final JurisdictionPacks packs;
+    private final StudioTasks tasks;
     private final Clock clock = Clock.systemUTC();
 
     ProductStudioService(
@@ -88,12 +91,14 @@ class ProductStudioService {
             AuditTrail audit,
             ObjectMapper json,
             PricingCache pricing,
-            JurisdictionPacks packs) {
+            JurisdictionPacks packs,
+            StudioTasks tasks) {
         this.repository = repository;
         this.audit = audit;
         this.json = json;
         this.pricing = pricing;
         this.packs = packs;
+        this.tasks = tasks;
     }
 
     static boolean canCreate(Actor actor) {
@@ -182,6 +187,62 @@ class ProductStudioService {
             context = context(priced.row(), request.date());
             evaluation = pricing.evaluate(priced.fingerprint(), context, priced.definition());
         }
+        return execute(code, number, context, evaluation, priced.definition(), request);
+    }
+
+    /**
+     * Version vendable (§5.1) : publiée, définition lue. 404 si inconnue, 409 {@code PRODUCT_NOT_SELLABLE} si elle
+     * n'est pas publiée, 422 {@code PRICING_FAILED} si sa définition est illisible.
+     */
+    SaleVersion sellable(String code, String number) {
+        VersionRow row = find(TenantContext.require(), code, number);
+        if (row.status() != VersionStatus.PUBLISHED) {
+            throw new BusinessException(
+                    ErrorCode.PRODUCT_NOT_SELLABLE,
+                    LocalizedMessage.of(
+                            "La version " + number + " du produit " + code + " n'est pas commercialisée (statut "
+                                    + row.status() + ").",
+                            "Version " + number + " of product " + code + " is not for sale (status " + row.status()
+                                    + ")."));
+        }
+        JsonNode definition = json.readTree(row.definition());
+        try {
+            return new SaleVersion(
+                    row, DefinitionReader.read(definition), DefinitionFingerprint.of(row.code(), row.number(), definition));
+        } catch (BusinessException unreadable) {
+            throw new BusinessException(
+                    ErrorCode.PRICING_FAILED,
+                    LocalizedMessage.of(
+                            "La définition de la version " + number + " du produit " + code + " est illisible.",
+                            "The definition of version " + number + " of product " + code + " is unreadable."),
+                    unreadable.violations(),
+                    List.of());
+        }
+    }
+
+    /** Tarification de vente : pack en vigueur à la date de la demande, modèle compilé et mis en cache. */
+    PricingResult sell(SaleVersion version, PricingRequest request) {
+        PricingContext context = context(version.row(), request.date());
+        PricingCache.Evaluation evaluation = pricing.evaluate(version.fingerprint(), context, version.definition());
+        return execute(version.row().code(), version.row().number(), context, evaluation, version.definition(), request);
+    }
+
+    /** Version du locataire courant, quel que soit son statut. */
+    Optional<VersionRow> versionRow(String code, String number) {
+        return repository.version(TenantContext.require(), code, number);
+    }
+
+    /** Version publiée, sa définition lue et son empreinte. */
+    record SaleVersion(VersionRow row, ProductDefinition definition, String fingerprint) {}
+
+    /** Exécute le modèle compilé : 422 {@code PRICING_FAILED} s'il ne s'exécute pas ou si le calcul échoue. */
+    private PricingResult execute(
+            String code,
+            String number,
+            PricingContext context,
+            PricingCache.Evaluation evaluation,
+            ProductDefinition definition,
+            PricingRequest request) {
         CompiledPricing compiled = evaluation.compiled();
         if (!compiled.executable()) {
             throw new BusinessException(
@@ -201,7 +262,7 @@ class ProductStudioService {
                             StudioLinks.version(code, number) + "/checks")));
         }
         try {
-            return PricingEngine.price(compiled, priced.definition(), context, request);
+            return PricingEngine.price(compiled, definition, context, request);
         } catch (PricingFailure failure) {
             throw new BusinessException(
                     ErrorCode.PRICING_FAILED,
@@ -375,6 +436,64 @@ class ProductStudioService {
     }
 
     /**
+     * Définition d'une version, pour l'export de ses jeux de tests (classeur des devis de référence), à tout
+     * statut ; 422 si la définition enregistrée est illisible.
+     */
+    ProductDefinition definitionForTests(Actor actor, String code, String number) {
+        actor.requireAnyRole(READERS);
+        ProductDefinition definition = priced(find(TenantContext.require(), code, number)).definition();
+        if (definition == null) {
+            throw unreadable(code, number);
+        }
+        return definition;
+    }
+
+    /**
+     * Remplace les jeux de tests d'un brouillon par les devis de référence d'un classeur Excel (§4.3). Mêmes
+     * règles que {@link #updateDefinition} : politique, puis ETag, puis lecture du classeur, qui exige un modèle
+     * tarifaire ; journalisé avec la source XLSX et le nombre de jeux de tests.
+     */
+    @Transactional
+    StudioSnapshot importTests(Actor actor, String code, String number, byte[] workbook, LongConsumer precondition) {
+        actor.requireAnyRole(READERS);
+        UUID tenant = TenantContext.require();
+        StudioSnapshot current = snapshot(find(tenant, code, number));
+        requireAllowed(LifecyclePolicy.decide(StudioAction.UPDATE_DEFINITION, current.state(), actor));
+        precondition.accept(current.row().version());
+        ProductDefinition read = priced(current.row()).definition();
+        if (read == null) {
+            throw unreadable(code, number);
+        }
+        if (read.pricing() == null || !current.definition().path("pricing").isObject()) {
+            throw new BusinessException(
+                    ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(
+                            "Cette version n'a pas encore de modèle tarifaire : voir errors.",
+                            "This version has no pricing model yet: see errors."),
+                    List.of(new FieldViolation("/pricing", "REQUIRED", LocalizedMessage.of(
+                            "Saisissez d'abord les variables et le calcul du modèle tarifaire, puis importez les"
+                                    + " devis de référence.",
+                            "Enter the pricing model's variables and calculation first, then import the reference"
+                                    + " quotes."))),
+                    List.of());
+        }
+        ArrayNode tests = PricingTestWorkbook.read(workbook, read);
+        ObjectNode definition = (ObjectNode) current.definition().deepCopy();
+        ((ObjectNode) definition.get("pricing")).set("tests", tests);
+        return store(tenant, current, actor, definition, precondition, Map.of("source", "XLSX", "tests", tests.size()));
+    }
+
+    private static BusinessException unreadable(String code, String number) {
+        return new BusinessException(
+                ErrorCode.PRODUCT_CHECKS_FAILED,
+                LocalizedMessage.of(
+                        "La définition de la version " + number + " du produit " + code + " est illisible : corrigez-la"
+                                + " dans l'éditeur.",
+                        "The definition of version " + number + " of product " + code + " is unreadable: fix it in"
+                                + " the editor."));
+    }
+
+    /**
      * Lit, normalise et enregistre la définition d'un brouillon dont l'ETag a été vérifié, puis journalise
      * {@code DEFINITION_UPDATED} (empreinte et {@code details}).
      */
@@ -411,7 +530,8 @@ class ProductStudioService {
     /**
      * Fait passer une version à l'étape suivante du circuit. La politique décide d'abord ; puis
      * {@code precondition} vérifie l'ETag, puis le corps est validé ; la mise à jour ne passe que si la
-     * version n'a pas changé depuis la lecture (sinon 412). Journalisé dans la même transaction.
+     * version n'a pas changé depuis la lecture (sinon 412). Journalisé dans la même transaction, qui ferme et
+     * ouvre aussi les tâches de la corbeille ({@link StudioTasks}).
      */
     @Transactional
     StudioSnapshot transition(
@@ -449,6 +569,7 @@ class ProductStudioService {
             details.put("commercialStart", commercialStart.toString());
         }
         record(StudioEvent.of(action), current.row().id(), current.row().label(), actor, details);
+        tasks.after(action, current.row(), actor);
         return snapshot(find(tenant, code, number));
     }
 

@@ -1,16 +1,44 @@
 /** Modules du back-office montés par le shell, et rôles qui y donnent accès (§7). */
 export interface ShellModule {
-  key: 'productStudio' | 'admin';
+  key: 'tasks' | 'subscription' | 'productStudio' | 'admin';
   /** Clé de traduction du libellé. */
   labelKey: string;
   /** Chemin de montage ; le microfrontend gère ses routes en dessous. */
   basePath: string;
   /** Page d'entrée proposée dans la navigation. */
   entryPath: string;
+  /** Page d'entrée propre à un rôle, la première qui s'applique l'emportant sur entryPath. */
+  entries?: readonly { role: string; path: string }[];
   roles: readonly string[];
 }
 
+/** Rôles métier du back-office (§3.1, §3.2) : chacun a une corbeille de tâches. */
+const BUSINESS_ROLES = [
+  'PRODUCT_DESIGNER',
+  'LEGAL_REVIEWER',
+  'TENANT_ADMIN',
+  'UNDERWRITER',
+  'BROKER',
+  'CLAIMS_HANDLER',
+  'RISK_CARRIER',
+  'PLATFORM_ADMIN',
+] as const;
+
 export const MODULES: readonly ShellModule[] = [
+  {
+    key: 'tasks',
+    labelKey: 'shell.modules.tasks',
+    basePath: '/taches',
+    entryPath: '/taches',
+    roles: BUSINESS_ROLES,
+  },
+  {
+    key: 'subscription',
+    labelKey: 'shell.modules.subscription',
+    basePath: '/souscription',
+    entryPath: '/souscription/clients',
+    roles: ['UNDERWRITER', 'BROKER', 'TENANT_ADMIN'],
+  },
   {
     key: 'productStudio',
     labelKey: 'shell.modules.productStudio',
@@ -23,6 +51,7 @@ export const MODULES: readonly ShellModule[] = [
     labelKey: 'shell.modules.admin',
     basePath: '/administration',
     entryPath: '/administration/referentiels',
+    entries: [{ role: 'TENANT_ADMIN', path: '/administration/organisation' }],
     roles: ['PLATFORM_ADMIN', 'TENANT_ADMIN'],
   },
 ];
@@ -32,7 +61,10 @@ export const MODULES: readonly ShellModule[] = [
  * elle-même chaque autorisation.
  */
 export function modulesFor(roles: readonly string[]): ShellModule[] {
-  return MODULES.filter((module) => module.roles.some((role) => roles.includes(role)));
+  return MODULES.filter((module) => module.roles.some((role) => roles.includes(role))).map((module) => {
+    const entry = module.entries?.find((candidate) => roles.includes(candidate.role));
+    return entry ? { ...module, entryPath: entry.path } : module;
+  });
 }
 
 export function canOpen(key: ShellModule['key'], roles: readonly string[]): boolean {

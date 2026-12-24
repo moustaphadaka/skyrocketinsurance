@@ -28,10 +28,15 @@ public enum ErrorCode {
     RESOURCE_IN_USE(409, false, "Ressource encore utilisée", "Resource still in use"),
     PRODUCT_CHECKS_FAILED(422, false, "Contrôles du produit non satisfaits", "Product checks not satisfied"),
     SEPARATION_OF_DUTIES(403, false, "Séparation des tâches", "Separation of duties"),
+    DELEGATION_EXCEEDED(403, false, "Au-delà de la délégation", "Beyond delegation"),
     PRICING_FAILED(422, false, "Tarification impossible", "Pricing failed"),
     APPROVAL_FINGERPRINT_MISMATCH(
             409, false, "Définition modifiée depuis le visa", "Definition changed since approval"),
-    INTERNAL_ERROR(500, true, "Erreur interne", "Internal error");
+    INTERNAL_ERROR(500, true, "Erreur interne", "Internal error"),
+    IDENTITY_PROVIDER_UNAVAILABLE(503, true, "Annuaire des identités indisponible", "Identity provider unavailable"),
+    PARTY_DUPLICATE_SUSPECTED(409, false, "Doublon possible", "Possible duplicate"),
+    PRODUCT_NOT_SELLABLE(409, false, "Produit non commercialisable", "Product not for sale"),
+    QUOTE_PRICE_CHANGED(409, false, "Prix modifié depuis la tarification", "Price changed since pricing");
 
     private final int status;
     private final boolean retryable;

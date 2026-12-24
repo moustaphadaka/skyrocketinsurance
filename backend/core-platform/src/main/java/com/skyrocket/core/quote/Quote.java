@@ -1,0 +1,235 @@
+package com.skyrocket.core.quote;
+
+import com.skyrocket.core.product.LocalizedText;
+import com.skyrocket.core.product.SalePrice;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Révision d'un devis (§5.2) : numéro et révision, client, version de produit, saisie du risque (variables et
+ * réponses au questionnaire), date d'effet, état stocké, prix figé à la tarification (nul en brouillon, règles
+ * déclenchées comprises), validité et émission, révision qui la remplace, renvoi et décision de l'arbitre, déclaration
+ * archivée à l'émission.
+ */
+public record Quote(
+        UUID id,
+        String number,
+        int revision,
+        UUID partyId,
+        String productCode,
+        String versionNumber,
+        String plan,
+        List<String> options,
+        Map<String, JsonNode> inputs,
+        Map<String, JsonNode> answers,
+        LocalDate effectiveDate,
+        QuoteStatus status,
+        SalePrice price,
+        LocalDate validUntil,
+        Instant issuedAt,
+        String issuedBy,
+        UUID supersededBy,
+        Instant createdAt,
+        String createdBy,
+        Instant updatedAt,
+        String updatedBy,
+        long version,
+        Referral referral,
+        Declaration declaration) {
+
+    public Quote {
+        options = List.copyOf(options);
+        inputs = Map.copyOf(inputs);
+        answers = answers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(answers));
+    }
+
+    /**
+     * Déclaration archivée à l'émission : questions posées et répondues, dans l'ordre d'affichage, avec leur libellé
+     * exact dans les deux langues ; sans questionnaire, les variables de l'offre.
+     */
+    public record Declaration(Instant declaredAt, List<DeclaredAnswer> answers) {
+
+        public Declaration {
+            answers = List.copyOf(answers);
+        }
+    }
+
+    /**
+     * Réponse déclarée : code de la question (ou de la variable), nature de l'étape (NEED, RISK, SALE), libellé,
+     * réponse, libellé de l'option choisie (liste) et portée contractuelle.
+     */
+    public record DeclaredAnswer(
+            String code, String purpose, LocalizedText label, JsonNode answer, LocalizedText answerLabel,
+            boolean contractual) {}
+
+    /**
+     * Renvoi pour arbitrage : niveau de délégation demandé (1 à 3) et, une fois décidé, l'arbitre, le moment et son
+     * commentaire (motif obligatoire d'un refus).
+     */
+    public record Referral(int level, String decidedBy, Instant decidedAt, String comment) {
+
+        /** L'arbitre a décidé (accord ou refus). */
+        public boolean decided() {
+            return decidedBy != null;
+        }
+    }
+
+    /** Brouillon neuf, à insérer. */
+    public static Quote draft(
+            String number,
+            int revision,
+            UUID partyId,
+            String productCode,
+            String versionNumber,
+            String plan,
+            List<String> options,
+            Map<String, JsonNode> inputs,
+            Map<String, JsonNode> answers,
+            LocalDate effectiveDate,
+            String createdBy) {
+        return new Quote(null, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate, QuoteStatus.DRAFT, null, null, null, null, null, null, createdBy, null, null, 0, null,
+                null);
+    }
+
+    /** Brouillon neuf saisi par variables, sans réponses. */
+    public static Quote draft(
+            String number,
+            int revision,
+            UUID partyId,
+            String productCode,
+            String versionNumber,
+            String plan,
+            List<String> options,
+            Map<String, JsonNode> inputs,
+            LocalDate effectiveDate,
+            String createdBy) {
+        return draft(number, revision, partyId, productCode, versionNumber, plan, options, inputs, Map.of(),
+                effectiveDate, createdBy);
+    }
+
+    /** « DEV-2027-000001 R1 ». */
+    public String reference() {
+        return number + " R" + revision;
+    }
+
+    /** Prime TTC du prix figé, nulle sans prix. */
+    public BigDecimal total() {
+        return price == null ? null : price.invoice().total();
+    }
+
+    /** Règles de souscription déclenchées à la dernière tarification ; vide sans prix. */
+    public List<SalePrice.SaleRule> rules() {
+        return price == null ? List.of() : price.rules();
+    }
+
+    /** Refusé par un arbitre (et non par une règle d'exclusion) : le devis est terminé. */
+    public boolean declinedByArbitrator() {
+        return status == QuoteStatus.DECLINED && referral != null && referral.decided();
+    }
+
+    /** Renvoi accordé à un niveau au moins égal à {@code level} : la saisie jugée n'a pas à être renvoyée à nouveau. */
+    public boolean referralApprovedFor(int level) {
+        return status == QuoteStatus.PRICED && referral != null && referral.decided() && referral.level() >= level;
+    }
+
+    /** État lu à la date donnée : un devis émis dont la validité est passée est {@code EXPIRED}. */
+    public QuoteStatus effectiveStatus(LocalDate today) {
+        return status == QuoteStatus.ISSUED && validUntil != null && validUntil.isBefore(today)
+                ? QuoteStatus.EXPIRED
+                : status;
+    }
+
+    /** Nouvelle saisie du risque : retour au brouillon, prix et renvoi effacés. */
+    public Quote withRisk(String newPlan, List<String> newOptions, Map<String, JsonNode> newInputs,
+            Map<String, JsonNode> newAnswers, LocalDate newEffect, String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, newPlan, newOptions, newInputs,
+                newAnswers, newEffect, QuoteStatus.DRAFT, null, null, null, null, null, createdAt, createdBy, null, by,
+                version, null, null);
+    }
+
+    /** Nouvelle saisie du risque par variables, sans réponses. */
+    public Quote withRisk(String newPlan, List<String> newOptions, Map<String, JsonNode> newInputs, LocalDate newEffect,
+            String by) {
+        return withRisk(newPlan, newOptions, newInputs, Map.of(), newEffect, by);
+    }
+
+    /** Prix figé : {@code PRICED} ; un renvoi déjà accordé est conservé. */
+    public Quote priced(SalePrice newPrice, String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate,
+                QuoteStatus.PRICED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version, referral,
+                declaration);
+    }
+
+    /** Prix figé en attente d'arbitrage au niveau {@code level} : {@code REFERRED}. */
+    public Quote referred(SalePrice newPrice, int level, String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate,
+                QuoteStatus.REFERRED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version,
+                new Referral(level, null, null, null), null);
+    }
+
+    /** Prix figé refusé par une règle d'exclusion : {@code DECLINED}, sans renvoi. */
+    public Quote declined(SalePrice newPrice, String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate,
+                QuoteStatus.DECLINED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version, null,
+                declaration);
+    }
+
+    /** Renvoi accordé par {@code arbitrator} : {@code PRICED}, émettable. */
+    public Quote approved(String arbitrator, Instant at, String comment) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate,
+                QuoteStatus.PRICED, price, null, null, null, null, createdAt, createdBy, null, arbitrator, version,
+                new Referral(referral.level(), arbitrator, at, comment), declaration);
+    }
+
+    /** Renvoi refusé par {@code arbitrator} avec son motif : {@code DECLINED}, définitif. */
+    public Quote rejected(String arbitrator, Instant at, String comment) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate,
+                QuoteStatus.DECLINED, price, null, null, null, null, createdAt, createdBy, null, arbitrator, version,
+                new Referral(referral.level(), arbitrator, at, comment), declaration);
+    }
+
+    /** Émis jusqu'à la date de validité incluse, avec la déclaration archivée. */
+    public Quote issued(LocalDate until, Instant at, String by, Declaration newDeclaration) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate, QuoteStatus.ISSUED, price, until, at, by, null, createdAt, createdBy, null, by, version,
+                referral, newDeclaration);
+    }
+
+    /** Remplacé par la révision {@code next}. */
+    public Quote superseded(UUID next, String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate,
+                QuoteStatus.SUPERSEDED, price, validUntil, issuedAt, issuedBy, next, createdAt, createdBy, null, by,
+                version, referral, declaration);
+    }
+
+    /** Abandonné. */
+    public Quote cancelled(String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate,
+                QuoteStatus.CANCELLED, price, validUntil, issuedAt, issuedBy, supersededBy, createdAt, createdBy, null,
+                by, version, referral, declaration);
+    }
+
+    /**
+     * Révision suivante, en brouillon, avec la même saisie et les mêmes réponses, sans déclaration ; elle sera tarifée,
+     * et ses règles jugées, à nouveau.
+     */
+    public Quote nextRevision(String by) {
+        return draft(number, revision + 1, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate, by);
+    }
+}

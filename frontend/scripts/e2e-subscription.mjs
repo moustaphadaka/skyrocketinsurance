@@ -1,0 +1,401 @@
+// Parcours des clients (§5.1) sur la pile locale réelle, dans Chromium et avec le vrai Keycloak : un agent
+// (souscripteur) crée Mamadou DIALLO avec une pièce d'identité valide et le retrouve par un nom mal orthographié
+// puis par son téléphone ; un courtier qui saisit le même client reçoit l'alerte de doublon, ouvre la fiche
+// existante et y retire le consentement à la prospection, que l'historique garde après l'accord initial.
+// Puis les devis (§5.1) : l'agent établit un devis Auto Particulier pour ce client, le tarife, compare les
+// formules et l'émet (prix figé, validité) ; il le révise, change la puissance fiscale, tarife et émet la
+// révision R2 ; la liste des devis montre R1 « Remplacé » et R2 « Émis ».
+// Le devis se déclare par le questionnaire du produit (§5.1) : l'agent répond oui à l'antivol, la question « Marque
+// et modèle de l'antivol » apparaît ; la tarification sans sa réponse est refusée sous elle, puis acceptée ; le
+// devis émis montre la déclaration archivée et sa portée contractuelle.
+// Enfin les règles de souscription et la remise bornée (§4.2, §3.6.3) : l'agent demande 12 % de remise, au-delà
+// de sa délégation (10 %) — refus sous la question — puis 10 % ; une valeur vénale de 200 000 000 renvoie le devis
+// au niveau 2, que l'agent (niveau 1) ne peut pas arbitrer ; le souscripteur du siège trouve la tâche dans sa
+// corbeille, ouvre le devis et accorde le renvoi ; l'agent émet le devis.
+//
+// Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
+// (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
+// (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000) et la souscription (port 3004),
+// sauf si E2E_SHELL_URL désigne un shell déjà servi.
+//
+//   pnpm e2e:subscription
+//   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:subscription
+//
+// Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
+import { chromium } from 'playwright';
+import { dists, openInbox, requireBuilds, serve, stop, subscriptionOrigin, tasksOrigin } from './browser-support.mjs';
+
+const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
+const TIMEOUT = Number(process.env.E2E_TIMEOUT ?? 20000);
+const CLIENT = 'Mamadou DIALLO';
+const MARKETING = 'Communications commerciales';
+const PRODUCT = 'Auto Particulier Guinée (0.1)';
+const DISCOUNT = 'Remise commerciale (%)';
+const LOCK_BRAND = 'Marque et modèle de l’antivol';
+
+const servers = [];
+let shellUrl = process.env.E2E_SHELL_URL;
+if (!shellUrl) {
+  requireBuilds();
+  servers.push(await serve(dists.shell, 3000));
+  servers.push(await serve(dists.subscription, Number(new URL(subscriptionOrigin()).port)));
+  servers.push(await serve(dists.tasks, Number(new URL(tasksOrigin()).port)));
+  shellUrl = 'http://localhost:3000';
+}
+
+const browser = await chromium.launch(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {});
+const errors = [];
+let failed = false;
+
+/** Exécute une étape et affiche son résultat ; après un échec, les étapes suivantes sont sautées. */
+async function step(label, action) {
+  if (failed) {
+    console.log(`- ${label} (non exécutée)`);
+    return;
+  }
+  try {
+    await action();
+    console.log(`✔ ${label}`);
+  } catch (error) {
+    failed = true;
+    console.log(`✘ ${label}`);
+    console.log(`    ${String(error?.message ?? error).split('\n')[0]}`);
+  }
+}
+
+/** Nouvelle session (contexte vierge) : connexion par la page de Keycloak, retour sur `path`. */
+async function signIn(username, path) {
+  const context = await browser.newContext({ locale: 'fr-FR' });
+  context.setDefaultTimeout(TIMEOUT);
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(`${username} : ${error.message}`));
+  await page.goto(`${shellUrl}${path}`);
+  await page.getByRole('button', { name: 'Se connecter' }).click();
+  await page.locator('#username').fill(username);
+  await page.locator('#password').fill(PASSWORD);
+  await page.locator('#kc-login').click();
+  await page.getByRole('button', { name: 'Se déconnecter' }).waitFor();
+  await page.waitForURL((url) => url.pathname === path);
+  return { context, page };
+}
+
+async function expectText(locator, expected, what) {
+  const text = ((await locator.textContent()) ?? '').replace(/\s/g, ' ');
+  for (const fragment of expected) {
+    if (!text.includes(fragment)) {
+      throw new Error(`${what} : « ${fragment} » absent de « ${text.trim().slice(0, 200)} »`);
+    }
+  }
+}
+
+/** Saisit l'identité et le téléphone principal de Mamadou Diallo, avec le consentement au traitement des données. */
+async function fillDiallo(page) {
+  await page.getByRole('heading', { level: 1, name: 'Nouveau client' }).waitFor();
+  await page.getByLabel('Prénom', { exact: true }).fill('Mamadou');
+  await page.getByLabel('Nom', { exact: true }).fill('Diallo');
+  await page.getByLabel('Téléphone 1', { exact: true }).fill('622 12 34 56');
+  await page.getByLabel('Traitement des données personnelles (obligatoire)').check();
+}
+
+/** Cherche un texte depuis la recherche des clients et rend la ligne du client attendu. */
+async function search(page, text) {
+  await page.getByLabel('Rechercher un client (nom, téléphone, pièce)').fill(text);
+  await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+  const row = page.getByRole('table', { name: 'Clients trouvés' }).getByRole('row').filter({ hasText: CLIENT });
+  await row.waitFor();
+  return row;
+}
+
+/** Attend la page d'un devis et rend sa référence (« DEV-2026-000001 R1 »). */
+async function quoteHeading(page, revision) {
+  const heading = page.getByRole('heading', { level: 1, name: new RegExp(`^Devis DEV-\\d{4}-\\d{6} R${revision}$`) });
+  await heading.waitFor();
+  return ((await heading.textContent()) ?? '').trim().replace(/^Devis /, '');
+}
+
+/** Répond oui ou non à une question du questionnaire. */
+async function yesNo(page, question, value) {
+  await page.getByRole('group', { name: question, exact: true }).getByRole('radio', { name: value ? 'Oui' : 'Non' }).check();
+}
+
+/**
+ * Répond au questionnaire d'Auto Particulier : usage privé, sans souhait de couverture vol ; 7 CV, essence,
+ * 5 000 000 GNF, antivol selon `antivol` ; Conakry, sans transport rémunéré ; remise `discount`.
+ */
+async function answerQuestionnaire(page, { antivol = false, discount = '0' } = {}) {
+  await page.getByLabel('Usage du véhicule').selectOption('PRIVE');
+  await yesNo(page, 'Souhaitez-vous être couvert contre le vol ?', false);
+  await page.getByLabel('Puissance fiscale').fill('7');
+  await page.getByLabel('Énergie').selectOption('ESSENCE');
+  await page.getByLabel('Valeur vénale').fill('5 000 000');
+  await yesNo(page, 'Antivol agréé', antivol);
+  await page.getByLabel('Zone de circulation').selectOption('CONAKRY');
+  await yesNo(page, 'Le véhicule transporte-t-il des personnes contre rémunération ?', false);
+  await page.getByLabel(DISCOUNT).fill(discount);
+}
+
+/** Texte des éléments qui décrivent un champ (aide, bornes, erreur), par son aria-describedby. */
+async function describedText(page, field) {
+  const ids = ((await field.getAttribute('aria-describedby')) ?? '').split(/\s+/).filter(Boolean);
+  const texts = [];
+  for (const id of ids) {
+    texts.push((await page.locator(`[id="${id}"]`).textContent()) ?? '');
+  }
+  return texts.join(' ');
+}
+
+/** État affiché sous l'en-tête du devis. */
+async function expectStatus(page, expected) {
+  const status = page.locator('.subscription-quote-status');
+  await status.getByText(expected, { exact: true }).waitFor();
+  return status;
+}
+
+const sessions = [];
+let page;
+try {
+  await step('agent ouvre Souscription depuis le shell et arrive sur la recherche des clients', async () => {
+    const session = await signIn('agent', '/');
+    sessions.push(session);
+    page = session.page;
+    await page.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Souscription' }).click();
+    await page.waitForURL((url) => url.pathname === '/souscription/clients');
+    await page.getByRole('heading', { level: 1, name: 'Clients' }).waitFor();
+  });
+
+  await step(`agent crée ${CLIENT} avec une CNI guinéenne valide : la fiche montre KYC « Identifié »`, async () => {
+    await page.getByRole('link', { name: 'Nouveau client' }).click();
+    await fillDiallo(page);
+    await page.getByLabel('Date de naissance (facultative)').fill('1985-03-12');
+    await page.getByLabel('Sexe (facultatif)').selectOption('M');
+    await page.getByLabel('Joignable par WhatsApp (téléphone 1)').check();
+    await page.getByRole('button', { name: 'Ajouter une pièce' }).click();
+    await page.getByLabel('Numéro (pièce 1)').fill('GN-1985-0312');
+    await page.getByLabel('Valable jusqu’au (pièce 1)').fill('2030-03-12');
+    await page.getByLabel('Division administrative').fill('GN-C-KAL');
+    await page.getByLabel('Adresse (quartier, repère)').fill('Quartier Almamya');
+    await page.getByLabel(MARKETING).check();
+    await page.getByRole('button', { name: 'Créer le client' }).click();
+    await page.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await expectText(page.getByRole('region', { name: 'Connaissance du client' }), ['Identifié'], 'KYC');
+    await expectText(page.getByRole('region', { name: 'Contacts' }), ['+224 622 12 34 56', 'WhatsApp'], 'contacts');
+    await expectText(page.getByRole('region', { name: 'Pièces d’identité' }), ['Carte d’identité', 'GN19850312'], 'pièces');
+  });
+
+  await step('agent cherche « Mamadou Dialo » : le client sort par nom approché', async () => {
+    await page.getByRole('link', { name: 'Retour à la recherche' }).click();
+    const row = await search(page, 'Mamadou Dialo');
+    await expectText(row, ['+224 622 12 34 56', '12 mars 1985', 'Identifié', 'nom approché'], 'résultat');
+  });
+
+  await step('agent cherche « 622 12 34 56 » : le client sort par son téléphone', async () => {
+    const row = await search(page, '622 12 34 56');
+    await expectText(row, ['téléphone'], 'résultat');
+  });
+
+  await step('courtier saisit le même client : l’alerte de doublon cite la fiche existante', async () => {
+    const session = await signIn('courtier', '/souscription/clients/nouveau');
+    sessions.push(session);
+    page = session.page;
+    await fillDiallo(page);
+    await page.getByRole('button', { name: 'Créer le client' }).click();
+    const alert = page.getByRole('alert').filter({ hasText: 'Ce client existe peut-être déjà' });
+    await alert.waitFor();
+    await expectText(alert, [CLIENT, '+224 622 12 34 56', 'téléphone'], 'alerte de doublon');
+  });
+
+  await step('courtier ouvre la fiche existante depuis l’alerte', async () => {
+    await page.getByRole('link', { name: `Ouvrir la fiche de ${CLIENT}` }).click();
+    await page.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await page.waitForURL((url) => /^\/souscription\/clients\/[0-9a-f-]{36}$/.test(url.pathname));
+  });
+
+  await step('courtier retire le consentement à la prospection : l’historique montre l’accord puis le retrait', async () => {
+    const current = page.getByRole('table', { name: 'Consentements en vigueur' }).getByRole('row').filter({ hasText: MARKETING });
+    await expectText(current, ['Accordé'], 'consentement en vigueur');
+    await current.getByRole('button', { name: 'Retirer' }).click();
+    await page.getByRole('status').filter({ hasText: 'Consentement enregistré.' }).waitFor();
+    await expectText(current, ['Refusé'], 'consentement en vigueur');
+    const history = page.getByRole('table', { name: 'Historique des consentements' }).getByRole('row').filter({ hasText: MARKETING });
+    if ((await history.count()) !== 2) {
+      throw new Error(`historique : ${await history.count()} ligne(s) « ${MARKETING} » au lieu de 2`);
+    }
+    await expectText(history.nth(0), ['Accordé', 'agent'], 'historique, accord');
+    await expectText(history.nth(1), ['Refusé', 'courtier'], 'historique, retrait');
+  });
+
+  let agent;
+  let r1;
+  await step(`agent ouvre la fiche de ${CLIENT} et crée un devis ${PRODUCT}`, async () => {
+    agent = sessions[0].page;
+    const row = await search(agent, '622 12 34 56');
+    await row.getByRole('link', { name: CLIENT }).click();
+    await agent.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await agent.getByRole('link', { name: 'Nouveau devis' }).click();
+    await agent.getByRole('heading', { level: 1, name: 'Nouveau devis' }).waitFor();
+    await agent.getByLabel('Produit').selectOption({ label: PRODUCT });
+    await agent.getByLabel('Formule').selectOption({ label: 'Tiers' });
+    await agent.getByRole('group', { name: 'Votre besoin', exact: true }).waitFor();
+    if ((await agent.getByLabel(LOCK_BRAND).count()) !== 0) {
+      throw new Error(`« ${LOCK_BRAND} » posée avant la réponse à l’antivol`);
+    }
+    await answerQuestionnaire(agent, { antivol: true });
+    await agent.getByLabel(LOCK_BRAND).waitFor();
+    await agent.getByRole('button', { name: 'Enregistrer' }).click();
+    r1 = await quoteHeading(agent, 1);
+    await expectStatus(agent, 'Brouillon');
+  });
+
+  await step('agent tarife sans la marque de l’antivol : refus sous la question ; avec elle, le devis est tarifé', async () => {
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await agent.locator('.questionnaire-field-error').filter({ hasText: 'Champ obligatoire.' }).waitFor();
+    const brand = agent.getByLabel(LOCK_BRAND);
+    const described = await describedText(agent, brand);
+    if (!described.includes('Champ obligatoire.')) {
+      throw new Error(`erreur absente sous « ${LOCK_BRAND} » : « ${described} »`);
+    }
+    await expectStatus(agent, 'Brouillon');
+    await brand.fill('Kryptos K2');
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(agent, 'Tarifé');
+  });
+
+  await step('le prix montre la prime TTC et l’échéancier ; la comparaison montre chaque formule', async () => {
+    await expectText(agent.getByRole('region', { name: 'Prix du devis' }), ['Responsabilité civile', 'Prime TTC', 'Échéancier'], 'prix');
+    await agent.getByRole('button', { name: 'Comparer les formules' }).click();
+    const comparison = agent.getByRole('region', { name: 'Comparaison des formules' });
+    await comparison.waitFor();
+    await expectText(comparison, ['Tiers', 'Formule du devis', 'Tiers Plus', 'Tous Risques'], 'comparaison');
+  });
+
+  await step('agent émet : la référence R1 et la date de validité s’affichent ; la saisie est figée', async () => {
+    await agent.getByRole('button', { name: 'Émettre le devis' }).click();
+    const status = await expectStatus(agent, 'Émis');
+    await expectText(status, ['Valable jusqu’au'], 'validité');
+    await agent.getByRole('region', { name: 'Saisie' }).waitFor();
+    if ((await agent.getByRole('button', { name: 'Enregistrer' }).count()) !== 0) {
+      throw new Error('un devis émis reste modifiable');
+    }
+    await expectText(agent.getByRole('region', { name: 'Historique' }), ['Création', 'Tarification', 'Émission'], 'historique');
+    await expectText(
+      agent.getByRole('region', { name: 'Déclaration' }),
+      ['Déclarée le', 'Analyse du besoin', 'Usage privé', 'Déclaration du risque', LOCK_BRAND, 'Kryptos K2', 'Portée contractuelle'],
+      'déclaration',
+    );
+  });
+
+  await step('agent révise : la révision R2 s’ouvre en brouillon et R1 est remplacée', async () => {
+    await agent.getByRole('button', { name: 'Réviser' }).click();
+    await quoteHeading(agent, 2);
+    await expectStatus(agent, 'Brouillon');
+    const previous = agent.getByRole('region', { name: 'Révisions' }).getByRole('row').filter({ hasText: r1 });
+    await previous.getByText('Remplacé').waitFor();
+  });
+
+  await step('agent passe à 9 CV, tarife et émet R2 ; la liste des devis montre R1 « Remplacé » et R2 « Émis »', async () => {
+    await agent.getByLabel('Puissance fiscale').fill('9');
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(agent, 'Tarifé');
+    await agent.getByRole('button', { name: 'Émettre le devis' }).click();
+    await expectStatus(agent, 'Émis');
+    await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Devis' }).click();
+    const table = agent.getByRole('table', { name: 'Devis' });
+    const r2 = r1.replace(/R1$/, 'R2');
+    await table.getByRole('row').filter({ hasText: r2 }).getByText('Émis').waitFor();
+    await expectText(table.getByRole('row').filter({ hasText: r1 }), ['Remplacé', CLIENT], 'liste, R1');
+  });
+
+  let referred;
+  await step('agent demande 12 % de remise : refus sous la question (sa délégation : 10 %) ; 10 % passe', async () => {
+    await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Clients' }).click();
+    await agent.getByRole('heading', { level: 1, name: 'Clients' }).waitFor();
+    const row = await search(agent, '622 12 34 56');
+    await row.getByRole('link', { name: CLIENT }).click();
+    await agent.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await agent.getByRole('link', { name: 'Nouveau devis' }).click();
+    await agent.getByRole('heading', { level: 1, name: 'Nouveau devis' }).waitFor();
+    await agent.getByLabel('Produit').selectOption({ label: PRODUCT });
+    await agent.getByLabel('Formule').selectOption({ label: 'Tiers' });
+    await answerQuestionnaire(agent, { discount: '-12' });
+    await agent.getByRole('button', { name: 'Enregistrer' }).click();
+    referred = await quoteHeading(agent, 1);
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    const field = agent.getByLabel(DISCOUNT);
+    await agent.locator('.questionnaire-field-error').filter({ hasText: 'Remise de 12 % refusée' }).waitFor();
+    const described = await describedText(agent, field);
+    for (const fragment of ['Remise de 12 % refusée', 'AG-KALOUM']) {
+      if (!described.includes(fragment)) {
+        throw new Error(`erreur de remise : « ${fragment} » absent de « ${described} »`);
+      }
+    }
+    await expectStatus(agent, 'Brouillon');
+    await field.fill('-10');
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(agent, 'Tarifé');
+  });
+
+  await step('agent déclare 200 000 000 de valeur vénale : renvoi au niveau 2, sans « Accorder le renvoi » pour lui', async () => {
+    await agent.getByLabel('Valeur vénale').fill('200 000 000');
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(agent, 'Renvoyé');
+    await agent.getByText('Renvoyé au niveau 2 : en attente d’arbitrage.').waitFor();
+    await expectText(
+      agent.getByRole('table', { name: 'Règles de souscription' }),
+      ['Renvoi niveau 2', 'Valeur vénale supérieure à 150 000 000 GNF', 'Avertissement', 'sans antivol agréé'],
+      'règles',
+    );
+    for (const name of ['Accorder le renvoi', 'Émettre le devis']) {
+      if ((await agent.getByRole('button', { name }).count()) !== 0) {
+        throw new Error(`« ${name} » offert à l'agent sur un devis renvoyé au niveau 2`);
+      }
+    }
+  });
+
+  await step('souscripteur trouve le renvoi dans sa corbeille, ouvre le devis et l’accorde avec un commentaire', async () => {
+    const session = await signIn('souscripteur', '/taches');
+    sessions.push(session);
+    const arbitrator = session.page;
+    const title = `Renvoi du devis ${referred} (niveau 2)`;
+    const row = (await openInbox(arbitrator)).getByRole('row').filter({ hasText: title });
+    await row.waitFor();
+    await row.getByRole('link', { name: title }).click();
+    await quoteHeading(arbitrator, 1);
+    const decision = arbitrator.getByRole('region', { name: 'Arbitrage du renvoi' });
+    await decision.getByLabel('Commentaire').fill('Véhicule expertisé, valeur justifiée.');
+    await decision.getByRole('button', { name: 'Accorder le renvoi' }).click();
+    await expectStatus(arbitrator, 'Tarifé');
+    await arbitrator.getByText(/^Renvoi de niveau 2 accordé par souscripteur le /).waitFor();
+    await arbitrator.getByText('Commentaire : Véhicule expertisé, valeur justifiée.').waitFor();
+  });
+
+  await step('agent émet le devis arbitré ; l’historique montre le renvoi puis l’accord', async () => {
+    await agent.reload();
+    await quoteHeading(agent, 1);
+    await expectStatus(agent, 'Tarifé');
+    await agent.getByRole('button', { name: 'Émettre le devis' }).click();
+    await expectStatus(agent, 'Émis');
+    await expectText(
+      agent.getByRole('region', { name: 'Historique' }),
+      ['Renvoi pour arbitrage', 'Renvoi accordé', 'souscripteur', 'Émission'],
+      'historique',
+    );
+  });
+} finally {
+  for (const session of sessions) {
+    await session.context.close();
+  }
+  await browser.close();
+  for (const server of servers) {
+    await stop(server);
+  }
+}
+
+if (!failed) {
+  const clean = errors.length === 0;
+  failed = !clean;
+  console.log(`${clean ? '✔' : '✘'} aucune erreur JavaScript non capturée`);
+  for (const error of errors) {
+    console.log(`    ${error}`);
+  }
+}
+process.exit(failed ? 1 : 0);

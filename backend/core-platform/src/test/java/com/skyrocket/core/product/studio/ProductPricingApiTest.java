@@ -7,6 +7,7 @@ import static com.skyrocket.core.product.studio.ProductStudioApiTest.createBody;
 import static com.skyrocket.core.product.studio.ProductStudioApiTest.newTenant;
 import static com.skyrocket.core.product.studio.ProductStudioApiTest.postJson;
 import static com.skyrocket.core.product.studio.ProductStudioApiTest.seedPublishedAuto;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
@@ -19,6 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.skyrocket.core.support.IntegrationTest;
+import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -40,6 +43,12 @@ class ProductPricingApiTest extends IntegrationTest {
             {"plan": "TIERS",
              "inputs": {"puissanceFiscale": 7, "energie": "ESSENCE", "zone": "CONAKRY", "valeurVenale": 5000000,
                         "antivol": false}}
+            """;
+
+    static final String TIERS_SEMESTRIEL = """
+            {"plan": "TIERS", "date": "2026-12-19",
+             "inputs": {"puissanceFiscale": 7, "energie": "ESSENCE", "zone": "CONAKRY", "valeurVenale": 5000000,
+                        "antivol": false, "remise": 0, "dureeMois": 12, "fractionnement": "SEMESTRIEL"}}
             """;
 
     @Autowired
@@ -111,8 +120,8 @@ class ProductPricingApiTest extends IntegrationTest {
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.checks[0].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[8].code").value("TESTS"))
-                .andExpect(jsonPath("$.checks[8].status").value("FAILED"));
+                .andExpect(jsonPath("$.checks[9].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[9].status").value("FAILED"));
         mvc.perform(get(TEST_VERSION + "/test-results").with(as("dt")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FAILED"))
@@ -167,6 +176,26 @@ class ProductPricingApiTest extends IntegrationTest {
                 .andExpect(header().string("Content-Language", "en"))
                 .andExpect(jsonPath("$.coverages[0].premium.amount").value("120000"))
                 .andExpect(jsonPath("$.total.amount").value("135000"));
+    }
+
+    @Test
+    void la_simulation_montre_les_regles_declenchees() throws Exception {
+        draftWith(Fixtures.withRules(Fixtures.autoParticulierWithPricing()));
+        String risky = """
+                {"plan": "TIERS",
+                 "inputs": {"puissanceFiscale": 45, "energie": "ESSENCE", "zone": "CONAKRY", "valeurVenale": 60000000,
+                            "antivol": false}}
+                """;
+
+        simulateIn("en", TEST_VERSION, risky, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rules[*].code").value(contains("PUISSANCE_HORS_CIBLE", "SANS_ANTIVOL")))
+                .andExpect(jsonPath("$.rules[0].effect").value("EXCLUSION"))
+                .andExpect(jsonPath("$.rules[0].message").value("Vehicle above 40 HP: outside the product target."))
+                .andExpect(jsonPath("$.rules[0].level").doesNotExist());
+        simulate(PUBLISHED, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rules", hasSize(0)));
     }
 
     @Test
@@ -322,6 +351,64 @@ class ProductPricingApiTest extends IntegrationTest {
     }
 
     @Test
+    void une_simulation_fractionnee_donne_un_echeancier_qui_somme_la_quittance() throws Exception {
+        draftWith(Fixtures.autoParticulierWithTerm());
+
+        String body = simulate(TEST_VERSION, TIERS_SEMESTRIEL, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.termMonths").value(12))
+                .andExpect(jsonPath("$.schedule", hasSize(2)))
+                .andExpect(jsonPath("$.schedule[*].number").value(contains(1, 2)))
+                .andExpect(jsonPath("$.schedule[*].dueDate").value(contains("2026-12-19", "2027-06-19")))
+                .andExpect(jsonPath("$.schedule[0].policyFee.amount").value("5000"))
+                .andExpect(jsonPath("$.schedule[1].policyFee.amount").value("0"))
+                .andExpect(jsonPath("$.schedule[1].amount.currency").value("GNF"))
+                .andExpect(jsonPath("$.schedule[1].rounding.currency").value("GNF"))
+                .andExpect(jsonPath("$.coverages[0].trace[3].type").value("ADJUSTMENT"))
+                .andExpect(jsonPath("$.coverages[0].trace[3].coefficient").value("1"))
+                .andExpect(jsonPath("$.coverages[0].trace[3].factors").value(contains("remise")))
+                .andExpect(jsonPath("$.coverages[0].trace[6].type").value("DURATION"))
+                .andExpect(jsonPath("$.coverages[0].trace[6].table").value("COURT_TERME"))
+                .andExpect(jsonPath("$.coverages[0].trace[7].type").value("INSTALMENT"))
+                .andExpect(jsonPath("$.coverages[0].trace[7].coefficient").value("1.03"))
+                .andExpect(jsonPath("$.coverages[0].trace[7].factors").value(contains("SEMESTRIEL")))
+                .andExpect(jsonPath("$.coverages[0].trace[0].coefficient").doesNotExist())
+                .andExpect(jsonPath("$.coverages[1].trace[1].source").value("PRORATA"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        JsonNode result = Fixtures.JSON.readTree(body);
+        BigDecimal sum = BigDecimal.ZERO;
+        for (JsonNode instalment : result.get("schedule")) {
+            sum = sum.add(new BigDecimal(instalment.get("amount").get("amount").asString()));
+        }
+        assertThat(sum).isEqualByComparingTo(result.get("invoice").get("total").get("amount").asString());
+    }
+
+    @Test
+    void une_simulation_sans_fractionnement_a_une_seule_echeance_de_douze_mois() throws Exception {
+        simulate(PUBLISHED, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.termMonths").value(12))
+                .andExpect(jsonPath("$.schedule", hasSize(1)))
+                .andExpect(jsonPath("$.schedule[0].amount.amount").value("157000"))
+                .andExpect(jsonPath("$.schedule[0].netPremium.amount").value("135000"));
+    }
+
+    @Test
+    void un_fractionnement_qui_ne_divise_pas_la_duree_donne_400_sur_l_entree() throws Exception {
+        draftWith(Fixtures.autoParticulierWithTerm());
+
+        simulate(TEST_VERSION, TIERS_SEMESTRIEL.replace("\"dureeMois\": 12", "\"dureeMois\": 4")
+                        .replace("SEMESTRIEL", "TRIMESTRIEL"), as("dt"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/inputs/fractionnement"))
+                .andExpect(jsonPath("$.errors[0].code").value("INCOMPATIBLE"));
+    }
+
+    @Test
     void une_date_de_simulation_illisible_donne_400() throws Exception {
         simulate(PUBLISHED, tiersConakryOn("2026-13-01"), as("dt"))
                 .andExpect(status().isBadRequest())
@@ -340,5 +427,29 @@ class ProductPricingApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.outcomes[0].actual.invoiceTotal").value("157000"))
                 .andExpect(jsonPath("$.outcomes[1].expected.invoiceTotal").doesNotExist())
                 .andExpect(jsonPath("$.outcomes[1].actual.invoiceTotal").value("261300"));
+    }
+
+    @Test
+    void les_resultats_de_tests_exposent_les_proprietes() throws Exception {
+        ObjectNode definition = autoTestDefinition();
+        ObjectNode property = ((ObjectNode) definition.get("pricing")).putArray("properties").addObject();
+        property.put("code", "PUISSANCE").put("test", "TIERS_CONAKRY").put("variable", "puissanceFiscale");
+        property.putObject("label").put("fr", "La prime n'augmente pas").put("en", "The premium does not increase");
+        property.putArray("values").add(5).add(8);
+        property.put("target", "TOTAL").put("direction", "NON_INCREASING");
+        draftWith(definition);
+
+        mvc.perform(get(TEST_VERSION + "/test-results").header("Accept-Language", "en").with(as("dt")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.outcomes[0].passed").value(true))
+                .andExpect(jsonPath("$.properties[0].code").value("PUISSANCE"))
+                .andExpect(jsonPath("$.properties[0].label").value("The premium does not increase"))
+                .andExpect(jsonPath("$.properties[0].passed").value(false))
+                .andExpect(jsonPath("$.properties[0].findings[0].pointer").value("/pricing/properties/0"))
+                .andExpect(jsonPath("$.properties[0].findings[0].message").value(containsString("must not increase")));
+        mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
+                .andExpect(jsonPath("$.checks[9].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[9].status").value("FAILED"));
     }
 }

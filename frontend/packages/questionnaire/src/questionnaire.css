@@ -1,0 +1,91 @@
+.questionnaire {
+  display: grid;
+  gap: var(--sr-space-4);
+}
+.questionnaire-step {
+  margin: 0;
+  padding: var(--sr-space-3) var(--sr-space-4);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-md);
+  background: var(--sr-color-surface);
+}
+.questionnaire-step > legend {
+  padding: 0 var(--sr-space-1);
+  font-weight: 600;
+}
+.questionnaire-purpose {
+  margin: 0 0 var(--sr-space-3);
+  font-size: var(--sr-font-size-sm);
+  color: var(--sr-color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.questionnaire-questions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--sr-space-3) var(--sr-space-4);
+}
+.questionnaire-field {
+  display: grid;
+  align-content: start;
+  gap: var(--sr-space-1);
+  min-width: 0;
+  font-size: var(--sr-font-size-sm);
+}
+.questionnaire-boolean {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.questionnaire-boolean > legend {
+  padding: 0;
+  margin-bottom: var(--sr-space-1);
+}
+.questionnaire-choices {
+  display: flex;
+  gap: var(--sr-space-4);
+}
+.questionnaire-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sr-space-1);
+}
+.questionnaire-field input[type='text'],
+.questionnaire-field input[type='date'],
+.questionnaire-field select {
+  font: inherit;
+  min-width: 0;
+  padding: var(--sr-space-1) var(--sr-space-2);
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-sm);
+}
+.questionnaire-field [aria-invalid='true'] {
+  border-color: var(--sr-color-danger);
+}
+.questionnaire-amount {
+  display: flex;
+  align-items: center;
+  gap: var(--sr-space-2);
+}
+.questionnaire-amount input {
+  flex: 1 1 auto;
+}
+.questionnaire-suffix {
+  color: var(--sr-color-text-muted);
+}
+.questionnaire-hint,
+.questionnaire-contractual,
+.questionnaire-field-error {
+  margin: 0;
+  font-size: var(--sr-font-size-sm);
+}
+.questionnaire-hint {
+  color: var(--sr-color-text-muted);
+}
+.questionnaire-contractual {
+  color: var(--sr-color-text-muted);
+  font-style: italic;
+}
+.questionnaire-field-error {
+  color: var(--sr-color-danger);
+}

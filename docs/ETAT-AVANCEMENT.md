@@ -1,27 +1,49 @@
 # État d'avancement de l'implémentation
 
-- **Date** : 20 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.9, feuille de route du §15.2
-- **Dernier incrément** : 1E, sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas encore
-  ouverte)
+- **Date** : 24 décembre 2026
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.17, feuille de route du §15.2
+- **Dernier incrément** : 2D (questionnaire dynamique), sur la branche `claude/suite-plan-directeur`,
+  empilée sur 1D (pull request pas encore ouverte)
 
 ## En bref
 
 - **Phase 0, partie technique** : terminée à environ 85 %.
   - Il manque le déploiement en recette : aucun environnement n'existe encore.
   - Il manque aussi quelques briques reportées (voir plus bas).
-- **Phase 1, usine à produits** : environ 65 %.
+- **Phase 1, usine à produits** : environ 90 %.
   - Le cœur de l'usine à produits fonctionne de bout en bout : définition, tarification CEL, tables de décision
     avec Excel, jeux de tests, simulation, prime TTC, non-régression, circuit de visas, audit chaîné.
+  - Le modèle tarifaire couvre toutes les étapes du §4.3 hors frais Carte Brune : remises bornées, court terme,
+    fractionnement, avec un échéancier dont la somme est exactement la prime TTC.
   - Les référentiels communs (découpage administratif, usages, genres et marques de véhicules, pièces, fêtes)
     sont servis par API et tenus par classeur Excel dans un nouveau microfrontend d'administration.
-  - Il reste environ **4 incréments** : étapes de quittance restantes (durée, fractionnement, échéancier),
-    organisations et délégations, corbeille de tâches, configuration des trois produits réels.
-- **Phases 2 à 6** : non commencées.
+  - L'organisation du locataire est en place : entités légales, arbre d'organisations, marque, utilisateurs
+    gérés dans Keycloak, délégations datées à double validation, convention de délégation et vérification
+    « puis-je ? » au plus restrictif.
+  - La corbeille de tâches relie les circuits humains : la revue juridique, le visa du porteur, la publication,
+    les corrections et l'approbation d'une délégation y apparaissent pour la bonne file, avec leur échéance,
+    sans jamais être proposées à l'auteur de ce qu'il faut viser.
+  - L'outillage des devis de référence est livré (1I) : les jeux de tests s'échangent avec l'actuaire par
+    classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
+  - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
+    référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
+- **Phase 2, souscription** : commencée, environ 29 %.
+  - « Clients et KYC » est livré (2A) : recherche tolérante aux fautes et à la phonétique, alerte de doublon
+    avant création, consentements tracés, niveau de KYC calculé, dans un nouveau microfrontend de souscription.
+  - « Devis et révisions » est livré (2B) : devis établi depuis la fiche du client sur un produit publié,
+    tarifé avec le pack en vigueur, comparaison des formules, prix figé et re-vérifié à l'émission, validité
+    de 30 jours, révisions R2, R3… qui remplacent la précédente, liste et historique des devis.
+  - « Règles de souscription » est livré (2C) : exclusions, renvois et avertissements décrits dans le modèle
+    tarifaire du produit, renvoi arbitré depuis la corbeille par un souscripteur dont la délégation atteint le
+    niveau demandé, remise refusée au-delà de la délégation de l'intermédiaire.
+  - « Questionnaire dynamique » est livré (2D) : le produit décrit ses questions par étape (besoin, risque,
+    conditions de vente), certaines posées selon une réponse précédente ; le devis se déclare par ces réponses,
+    et l'émission archive la déclaration avec le libellé exact de chaque question et sa portée contractuelle.
+- **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **20 % du lot 1** du P0 ;
-  - environ **15 % du P0 complet** (lots 1 et 2) ;
-  - environ **9 %** du programme jusqu'à la phase 6.
+  - environ **33 % du lot 1** du P0 ;
+  - environ **25 % du P0 complet** (lots 1 et 2) ;
+  - environ **15 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -39,14 +61,23 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 1C — pack Guinée v0 et prime TTC | [#6](https://github.com/moustaphadaka/skyrocketinsurance/pull/6) | Packs juridictionnels datés ; quittance au comptant (coût de police, taxes, arrondi GNF) ; tarif minimum RC du pack ; contrôles n°4 et n°5 ; simulation datée | Fusionnée |
 | 1D — Excel et non-régression | branche `claude/phase-1d-excel-non-regression` | Export et import Excel d'une table de décision ; comparaison de deux versions cas par cas ; onglet Comparaison ; ADR-0025 | Poussée, à fusionner |
 | 1E — référentiels communs | branche `claude/suite-plan-directeur` | Listes de codes par juridiction (schéma `referential`), contenu initial « à valider » ; API publique de lecture ; export et import Excel réservés à l'administration de la plateforme ; microfrontend `mfe-admin` ; ADR-0026 | Poussée, à fusionner |
+| 1F — remises, court terme et fractionnement | branche `claude/suite-plan-directeur` | Étapes `ADJUSTMENT` et `DURATION` (table de court terme ou prorata), durée en mois, options de fractionnement avec majoration, échéancier de la simulation ; écrans et éditeur de l'atelier ; ADR-0027 | Poussée, à fusionner |
+| 1G — organisation et délégations | branche `claude/suite-plan-directeur` | Entités légales, arbre d'organisations et marque (schéma `org`) ; utilisateurs, rôles et mot de passe temporaire par l'API d'administration de Keycloak ; délégations datées par utilisateur, organisation ou convention, à double validation ; convention de délégation ; « puis-je ? » au plus restrictif ; écrans d'administration ; ADR-0028 | Poussée, à fusionner |
+| 1H — corbeille de tâches | branche `claude/suite-plan-directeur` | Module `task` (schéma `task`) : tâches du circuit de visas et des délégations ouvertes et fermées dans la transaction de la décision, files par rôle, exclusions de l'auteur (403 `SEPARATION_OF_DUTIES`), prise concurrente (409), délais configurables et retard calculé à la lecture, tâches libres ; contrat `task` ; microfrontend `mfe-tasks` et compteur « Tâches (n) » du shell ; ADR-0016 | Poussée, à fusionner |
+| 1I — devis de référence (outillage) | branche `claude/suite-plan-directeur` | Export et import Excel des jeux de tests (remplacement complet, erreurs par cellule) ; tests de propriétés monotones dans le contrôle `TESTS` ; onglet Tests et éditeur des propriétés ; ADR-0029. Les trois produits réels restent à configurer : outillage livré, produits réels bloqués par l'actuariat | Poussée, à fusionner |
+| 2A — clients et KYC | branche `claude/suite-plan-directeur` | Module `party` (schéma `party`) : personnes et organisations, téléphones en E.164, pièces uniques par locataire ; recherche par trigrammes et clés phonétiques avec les raisons de chaque correspondance ; doublons possibles signalés et reconnus explicitement (409 `PARTY_DUPLICATE_SUSPECTED`) ; consentements en ajout seul ; KYC calculé à la lecture ; contrat `party` ; microfrontend `mfe-subscription` (recherche, fiche, création, modification) ; ADR-0030 | Poussée, à fusionner |
+| 2B — devis et révisions | branche `claude/suite-plan-directeur` | Port de vente `ProductOffers` (offre d'une version publiée, prix avec le pack en vigueur à la date d'effet) ; module `quote` (schéma `quote`) : numéro `DEV-<année>-<n>` par locataire et par année, une ligne par révision, instantané du prix figé, re-tarification à l'émission (409 `QUOTE_PRICE_CHANGED`), validité configurable et expiration calculée à la lecture ; contrat `quote` ; éditeur de devis, comparaison des formules, panneau du prix et de l'échéancier, liste et historique dans `mfe-subscription` ; ADR-0031 | Poussée, à fusionner |
+| 2C — règles de souscription, renvois et remise bornée | branche `claude/suite-plan-directeur` | Règles du modèle tarifaire (exclusion, renvoi de niveau 1 à 3, avertissement ; condition CEL) compilées et évaluées à chaque tarification ; devis renvoyé ou refusé ; tâche de renvoi et arbitrage selon « puis-je ? » (403 `DELEGATION_EXCEEDED`) ; remise bornée par la délégation (400 `DISCOUNT_ABOVE_DELEGATION`) ; règles dans l'atelier (lecture, éditeur, simulateur) et dans la souscription (état du renvoi, arbitrage) ; ADR-0032 | Poussée, à fusionner |
+| 2D — questionnaire dynamique | branche `claude/suite-plan-directeur` | Questionnaire dans la définition (étapes, questions typées, conditions structurées, liaison aux variables) et contrôle n°8 ; questionnaire dans l'offre ; devis déclaré par ses réponses (contrôle, réponses obligatoires avant la tarification) ; déclaration archivée à l'émission ; paquet `@skyrocket/questionnaire` ; atelier : onglet, aperçu mobile, éditeur ; souscription : saisie par questionnaire et déclaration ; ADR-0033 | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
 - les tests du backend (Testcontainers sur PostgreSQL 18) ;
 - les tests du frontend et les budgets de taille ;
-- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 1D, le parcours du produit compte
-  14 étapes, de la
-  création du produit à la comparaison de sa version suivante.
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2D, le parcours du produit compte
+  23 étapes, de la création du produit à la comparaison de sa version suivante, questionnaire et corbeilles de
+  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 17 (clients,
+  devis déclaré par questionnaire, puis remise bornée et renvoi arbitré depuis la corbeille du souscripteur).
 
 ## Phase par phase (§15.2)
 
@@ -56,7 +87,7 @@ Chaque incrément est vérifié par :
 |---|---|
 | Monorepo, intégration continue, environnements locaux, Keycloak | ✅ Livré |
 | Squelette de bout en bout (shell → microfrontend → API → base) | ✅ Livré |
-| Premières ADR, règles d'API et Spectral | ✅ Livré (15 ADR rédigées sur 26 à ce jour) |
+| Premières ADR, règles d'API et Spectral | ✅ Livré (23 ADR rédigées sur 33 à ce jour) |
 | Amorce du design system | ✅ Livré |
 | Squelette déployé en recette | ❌ Pas d'environnement de recette |
 
@@ -73,16 +104,16 @@ Briques techniques reportées :
 | Livrable | État | Ce qui reste |
 |---|---|---|
 | Méta-modèle produit | ✅ Livré (1A) | — |
-| Moteur de tarification CEL et tables de décision, import et export Excel | ✅ Livré (1B, 1D) | Étapes d'ajustement, de durée et de fractionnement ; échéancier ; frais Carte Brune |
-| Tests et simulations | ✅ Livré (1B, 1C, 1D) | Simulation d'impact sur un portefeuille (attend les contrats de la phase 2) ; tests de propriétés ; commentaire de la DT au-delà d'un seuil d'écart |
+| Moteur de tarification CEL et tables de décision, import et export Excel | ✅ Livré (1B, 1D, 1F) | Frais Carte Brune (phase 5) ; borne des remises par délégation appliquée au devis (phase 2) |
+| Tests et simulations | ✅ Livré (1B, 1C, 1D, 1I) | Simulation d'impact sur un portefeuille (attend les contrats de la phase 2) ; propriétés d'autres formes que la monotonie ; commentaire de la DT au-delà d'un seuil d'écart |
 | Circuit DT → DJ → assureur porteur → Administration | ✅ Livré (1A) | — |
-| Product Studio | ✅ Livré (1A à 1D) | — |
+| Product Studio | ✅ Livré (1A à 1D, 1F) | — |
 | Audit chaîné | ✅ Livré (1A) | Points de contrôle signés |
 | Découverte des APIs (`api-catalog`, `llms.txt`, OpenAPI) | ✅ Livré (phase 0) | — |
 | Pack Guinée v0 | 🟡 Structure livrée (1C) | Valeurs réelles (taxes, coût de police, tarif minimum RC) à collecter et à faire valider par la DJ |
-| Locataires, marques, organisations, utilisateurs, rôles, délégations, convention de délégation | 🟡 Partiel | Locataires (sécurité au niveau des lignes) et rôles Keycloak seulement. Manquent : marques, organisations, gestion des utilisateurs, délégations et convention |
+| Locataires, marques, organisations, utilisateurs, rôles, délégations, convention de délégation | ✅ Livré (1G, 1H) | Notifications des propositions par courriel ou SMS (module `notification`, phase 2) ; délégations de sinistres par garantie, comptes d'encaissement, reversements et bordereaux de la convention (phase 3) ; thème de la marque appliqué au shell |
 | Référentiels | ✅ Livré (1E) | Contenu officiel à faire valider par la DJ ; modèles de véhicules et zones de tarification à saisir ; référentiels du Sénégal et de la Côte d'Ivoire (phase 5) ; lien des variables de produit aux référentiels (phase 2) |
-| Corbeille de tâches | ❌ Non commencé | Moteur de tâches interne (ADR-0016 à rédiger) |
+| Corbeille de tâches | ✅ Livré (1H) | Escalades et relances planifiées ; notifications ; réattribution par un responsable ; délais en heures ouvrées (§17.2 n°7) ; annulation d'une tâche devenue sans objet |
 
 Critères de sortie de la phase 1 :
 
@@ -94,33 +125,30 @@ Critères de sortie de la phase 1 :
 
 **Reste pour clore la phase 1, en incréments de la taille des précédents :**
 
-1. **1F — Étapes de quittance restantes**
-   - étapes d'ajustement, de durée et de fractionnement ;
-   - échéancier.
-2. **1G — Organisation**
-   - marques, organisations, utilisateurs, rôles et délégations ;
-   - convention de délégation avec l'assureur porteur.
-3. **1H — Corbeille de tâches** : moteur de tâches interne, files par rôle, échéances.
-4. **1I — Produits réels**
-   - les trois produits configurés selon leurs notes techniques ;
-   - jeux de tests issus des devis de référence ;
-   - publication en recette.
-   - Il dépend de l'actuariat, de la DJ (valeurs du pack) et d'un environnement de recette.
+1. **1I — Produits réels** : outillage livré, produits réels bloqués par l'actuariat.
+   - Livré : import des devis de référence par classeur Excel, tests de propriétés.
+   - Reste : les trois produits configurés selon leurs notes techniques, leurs devis importés et 100 % au vert,
+     puis la publication en recette.
+   - Ce reste dépend de l'actuariat, de la DJ (valeurs du pack) et d'un environnement de recette.
 
 ### Phase 2 — Souscription de bout en bout
 
-❌ Non commencée. Elle réutilisera directement :
+🟡 Commencée (2A, 2B, 2C, 2D). Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
 - le journal d'audit ;
 - l'i18n.
 
-Livrables :
+| Livrable | État | Ce qui reste |
+|---|---|---|
+| Clients et KYC | ✅ Livré (2A) | Fusion de fiches ; périmètre par organisation (un courtier ne voit que ses clients) ; plusieurs adresses ; liste des divisions administratives dans le formulaire ; phonétique adaptée aux langues de la région ; niveau « Vérifié » (avec l'IA documentaire) ; droits des personnes et rétention |
+| Devis et révisions | ✅ Livré (2B) | Document PDF, lien de consultation, QR code et envoi au client (documents et notifications) ; acceptation par code à usage unique ; date de début de commercialisation imposée à la date d'effet ; périmètre par organisation dans la liste ; filtre sur plusieurs états |
+| Règles de souscription, renvois et remise bornée | ✅ Livré (2C) | Accord avec ajustements imposés (surprime, franchise) ; pièces exigées par une règle ; cotation manuelle ; files de renvoi par niveau ou par organisation ; double regard sur un renvoi |
+| Questionnaire dynamique | ✅ Livré (2D) | Types photo, géolocalisation et signature ; préremplissage depuis le client ou un devis précédent ; glisser-déposer dans l'éditeur ; questionnaire exigé pour publier ; bibliothèque de questionnaires ; recommandation de produit à l'étape « besoin » ; questionnaires des deux autres produits de démonstration |
 
-- clients et KYC ;
-- devis et révisions ;
-- questionnaire dynamique ;
+Livrables suivants :
+
 - transmission courtier → agent ;
 - pièces et IA documentaire v1, avec la console de revue ;
 - paiements : Orange Money, caisse agence, virement et chèque ;
@@ -132,7 +160,7 @@ Livrables :
 - serveur MCP (outils `read` et `low`) ;
 - workflows Arazzo.
 
-Ordre de grandeur : 12 à 15 incréments.
+Ordre de grandeur : 8 à 11 incréments restants.
 
 ### Phase 3 — Gestion des contrats et sinistres
 
@@ -173,16 +201,16 @@ Elle se termine par la **mise en production du lot 1**.
 | Phase | Durée au plan (§15.3) | Avancement estimé | Équivalent livré |
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
-| 1 — Socle et usine à produits | 10 semaines | ≈ 65 % | 6,5 semaines |
-| 2 — Souscription | 14 semaines | 0 % | 0 |
+| 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
+| 2 — Souscription | 14 semaines | ≈ 29 % | 4,0 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 20 %** | **9,9 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 33 %** | **16,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 15 %** | **9,9 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 25 %** | **16,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 9 %** | **9,9 semaines** |
+| **Programme** | **109 semaines** | **≈ 15 %** | **16,4 semaines** |
 
 **Méthode et limites**
 
@@ -191,8 +219,8 @@ Elle se termine par la **mise en production du lot 1**.
 - L'avancement d'une phase compte ses livrables techniques : livré pour 1, partiel pour ½.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
-- En incréments de la taille de 1A à 1E, il reste environ 4 incréments pour la phase 1, puis 25 à 30 pour les
-  phases 2 et 3.
+- En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
+  produits réels attend l'actuariat. Il en reste 22 à 27 pour les phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
 
@@ -246,3 +274,15 @@ Ces points ont été relevés en revue et reportés. Aucun ne bloque les parcour
 - une seconde feuille quelconque est lue comme feuille des propriétés : vide, elle efface le résultat par défaut
   de la table ;
 - une table extrême (plus de 4 Mio décompressée) s'exporte mais ne se réimporte pas.
+
+**1G**
+
+- liste des utilisateurs lue dans Keycloak en une page de 1000 au plus, avec un appel par utilisateur pour ses
+  rôles ;
+- délégation approuvée après sa date d'effet : une vérification datée d'un jour antérieur à l'approbation la
+  compte déjà ;
+- un administrateur du locataire peut désactiver un compte `PLATFORM_ADMIN` qui porte l'attribut du locataire
+  (ses rôles réservés sont conservés) ;
+- tant que `/me` n'a pas répondu, le formulaire d'accès de l'administrateur courant n'est pas encore figé (l'API
+  refuse tout de même, 409) ;
+- « aujourd'hui » de l'écran des délégations pris dans le fuseau du navigateur, celui de l'API en UTC.

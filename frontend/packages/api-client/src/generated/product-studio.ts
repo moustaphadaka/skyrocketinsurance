@@ -128,6 +128,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/product-studio/products/{code}/versions/{version}/pricing/tests/workbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exporter les jeux de tests en Excel
+         * @description Rend le classeur Excel (.xlsx) des jeux de tests d'une version (§4.3, devis de référence), à remplir par l'actuaire à partir de sa note technique puis à réimporter avec importPricingTests. Feuille 1 (« Devis », « Quotes » en anglais), une ligne par jeu de tests : Code, Libellé (fr), Libellé (en), Formule, Options (codes séparés par « ; »), une colonne par variable tarifaire, Prime <GARANTIE> par garantie, Total, TTC et Tolérance. Feuille 2 : type, valeurs admises et bornes de chaque variable. En-têtes dans la langue demandée. Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+         */
+        get: operations["exportPricingTests"];
+        /**
+         * Importer les devis de référence depuis Excel
+         * @description Remplace tous les jeux de tests d'une version en brouillon (DRAFT) ou à corriger (CHANGES_REQUESTED) par les devis de référence d'un classeur au format d'exportPricingTests (1 Mio au plus). Les en-têtes se lisent en français ou en anglais, sans tenir compte de la casse ni des accents ; Code, Formule, Total et une colonne par variable sont obligatoires ; une prime de garantie vide n'est pas attendue. Une cellule refusée (type, valeur admise, borne, formule ou garantie inconnue) donne 400 avec un pointeur /workbook/0/{cellule} par erreur ; une colonne manquante, le pointeur /workbook/0 ; une version sans modèle tarifaire, le pointeur /pricing. Les jeux de tests importés sont enregistrés même s'ils échouent : les résultats se lisent sur getProductVersionTestResults. If-Match est obligatoire (428 sans, 412 si la version a changé). Réservé aux rôles PRODUCT_DESIGNER et TENANT_ADMIN. Journalisé (DEFINITION_UPDATED, source XLSX et nombre de jeux de tests).
+         */
+        put: operations["importPricingTests"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/product-studio/products/{code}/versions/{version}/checks": {
         parameters: {
             query?: never;
@@ -137,7 +161,7 @@ export interface paths {
         };
         /**
          * Lire les contrôles automatiques d'une version
-         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus par le pack), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
+         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus par le pack), QUESTIONNAIRE (n°8 : le questionnaire, s'il y en a un, demande chaque variable tarifaire par une question liée, obligatoire, sans condition et de type compatible ; chaque condition porte sur une question posée avant), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
          */
         get: operations["getProductVersionChecks"];
         put?: never;
@@ -197,7 +221,7 @@ export interface paths {
         };
         /**
          * Lire les résultats des jeux de tests d'une version
-         * @description Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque test, les primes attendues et obtenues par garantie, au total et TTC (quittance du pack juridictionnel en vigueur à la date de référence de la version, rappelé dans pack), et les écarts au-delà de la tolérance ; puis les lignes de table et les facteurs qu'aucun test n'atteint. Statut PASSED (au moins un test, tous au vert, couverture complète), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
+         * @description Joue les jeux de tests du modèle tarifaire (§4.3) sur la définition courante et renvoie, pour chaque test, les primes attendues et obtenues par garantie, au total et TTC (quittance du pack juridictionnel en vigueur à la date de référence de la version, rappelé dans pack), et les écarts au-delà de la tolérance ; puis les lignes de table et les facteurs qu'aucun test n'atteint ; puis le résultat de chaque test de propriété (la prime évolue dans le sens attendu quand une variable augmente). Statut PASSED (au moins un test, tous au vert, couverture complète, propriétés respectées), FAILED, ou NOT_RUNNABLE quand le modèle ne compile pas (constats du contrôle PRICING dans findings). Ouvert aux quatre rôles de l'atelier, quel que soit le statut.
          */
         get: operations["getProductVersionTestResults"];
         put?: never;
@@ -525,25 +549,108 @@ export interface components {
                 inclusion: "INCLUDED" | "OPTIONAL";
             }[];
         };
-        /** @description Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus) et modèle tarifaire (§4.3, facultatif à l'enregistrement). Tout champ inconnu est refusé. */
+        /** @description Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus), modèle tarifaire (§4.3, facultatif à l'enregistrement) et questionnaire (facultatif : sans lui, la vente demande chaque variable tarifaire). Tout champ inconnu est refusé. */
         ProductDefinition: {
             name: components["schemas"]["LocalizedText"];
             description?: components["schemas"]["LocalizedText"];
             coverages: components["schemas"]["Coverage"][];
             plans: components["schemas"]["Plan"][];
             pricing?: components["schemas"]["PricingModel"];
+            questionnaire?: components["schemas"]["Questionnaire"];
+        };
+        /** @description Questionnaire de la version (§4.2) : étapes (20 au plus) dans l'ordre d'affichage et questions (100 au plus), affichées étape par étape puis dans l'ordre de la liste. Le contrôle QUESTIONNAIRE (n°8) en vérifie le sens. */
+        Questionnaire: {
+            steps: components["schemas"]["QuestionnaireStep"][];
+            questions: components["schemas"]["Question"][];
+        };
+        /** @description Étape du questionnaire. Nature : NEED (questions de besoin, devoir de conseil), RISK (déclaration du risque), SALE (conditions de vente : remise, durée, fractionnement). */
+        QuestionnaireStep: {
+            code: components["schemas"]["PricingCode"];
+            title: components["schemas"]["LocalizedText"];
+            /** @enum {string} */
+            purpose: "NEED" | "RISK" | "SALE";
+        };
+        /** @description Question du questionnaire. « code » est la clé de la réponse ; « variable » lie la question à une variable tarifaire (la réponse devient la valeur de la variable) : une question liée est obligatoire, sans condition, et de type compatible (NUMBER ou AMOUNT pour une variable NUMBER, dont elle reprend les bornes ; LIST pour une variable TEXT à valeurs admises, dont les options reprennent exactement les valeurs ; TEXT ; BOOLEAN). « contractual » marque une question dont le libellé exact et la réponse sont archivés avec le devis et le contrat. « showIf » : conditions d'affichage, toutes requises. « required » et « contractual » valent false par défaut. */
+        Question: {
+            code: components["schemas"]["PricingIdentifier"];
+            step: components["schemas"]["PricingCode"];
+            /** @enum {string} */
+            type: "TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "LIST" | "BOOLEAN";
+            label: components["schemas"]["LocalizedText"];
+            help?: components["schemas"]["LocalizedText"];
+            required?: boolean;
+            contractual?: boolean;
+            variable?: components["schemas"]["PricingIdentifier"];
+            /** @description Options d'une question LIST. */
+            options?: components["schemas"]["QuestionOption"][];
+            minimum?: components["schemas"]["SignedDecimal"];
+            maximum?: components["schemas"]["SignedDecimal"];
+            /** @description Longueur maximale d'une réponse TEXT (200 par défaut). */
+            maxLength?: number;
+            showIf?: components["schemas"]["QuestionCondition"][];
+        };
+        QuestionOption: {
+            value: string;
+            label: components["schemas"]["LocalizedText"];
+        };
+        /** @description Condition d'affichage : la question « question », posée avant, a pour réponse l'une des « values » (oui ou non, option, texte), ou une réponse numérique entre « minimum » et « maximum » (bornes incluses). Une condition sur une question masquée ou sans réponse est fausse. */
+        QuestionCondition: {
+            question: components["schemas"]["PricingIdentifier"];
+            values?: (boolean | string)[];
+            minimum?: components["schemas"]["SignedDecimal"];
+            maximum?: components["schemas"]["SignedDecimal"];
         };
         /** @description Nombre décimal signé en chaîne, six décimales au plus. */
         SignedDecimal: string;
         /** @description Nom utilisable dans une expression CEL (minuscule initiale, lettres et chiffres). */
         PricingIdentifier: string;
         PricingCode: string;
-        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, FLOOR) et jeux de tests. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
+        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement facultatifs, jeux de tests, tests de propriétés et règles de souscription. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
         PricingModel: {
             variables?: components["schemas"]["PricingVariable"][];
             tables?: components["schemas"]["DecisionTable"][];
             coverages?: components["schemas"]["CoveragePricing"][];
             tests?: components["schemas"]["PricingTest"][];
+            term?: components["schemas"]["PricingTerm"];
+            instalments?: components["schemas"]["InstalmentPlan"];
+            properties?: components["schemas"]["PricingProperty"][];
+            rules?: components["schemas"]["PricingRule"][];
+        };
+        /** @description Règle de souscription (§4.2) évaluée à chaque tarification. « condition » est une expression CEL booléenne sur les variables tarifaires et « plan » (code de la formule demandée). Effets : EXCLUSION (le devis est refusé), REFERRAL (le devis attend l'arbitrage d'un souscripteur dont le niveau de renvoi atteint « level », de 1 à 3), WARNING (message sans blocage). Le contrôle PRICING signale un code en double, une condition invalide ou non booléenne et un niveau absent ou superflu. */
+        PricingRule: {
+            code: components["schemas"]["PricingCode"];
+            /** @enum {string} */
+            effect: "EXCLUSION" | "REFERRAL" | "WARNING";
+            /** @example valeurVenale > 150000000.0 */
+            condition: string;
+            message: components["schemas"]["LocalizedText"];
+            level?: number;
+        };
+        /** @description Test de propriété (§4.3) : le jeu de test « test » est tarifé pour chaque valeur de « values » (au moins deux, strictement croissantes), la variable numérique « variable » remplacée ; la prime de « target » (TOTAL ou le code d'une garantie) doit évoluer dans le sens « direction » : NON_DECREASING (elle ne diminue pas quand la variable augmente) ou NON_INCREASING (elle n'augmente pas). Une description fausse ou un sens non respecté fait échouer le contrôle TESTS, sans empêcher de tarifer. */
+        PricingProperty: {
+            code: components["schemas"]["PricingCode"];
+            label?: components["schemas"]["LocalizedText"];
+            test: components["schemas"]["PricingCode"];
+            variable: string;
+            values: number[];
+            target: components["schemas"]["PricingCode"];
+            /** @enum {string} */
+            direction: "NON_DECREASING" | "NON_INCREASING";
+        };
+        /** @description Durée du contrat : variable NUMBER, bornée entre 1 et 12, qui donne le nombre entier de mois à la simulation. Sans durée, le contrat dure 12 mois. */
+        PricingTerm: {
+            variable: components["schemas"]["PricingIdentifier"];
+        };
+        /** @description Fractionnement du paiement : variable TEXT dont chaque valeur proposée est une option (période en mois, diviseur de 12, et majoration en pourcentage appliquée à la prime de chaque garantie). Une période au moins égale à la durée donne une seule échéance ; une période plus courte doit diviser la durée. */
+        InstalmentPlan: {
+            variable: components["schemas"]["PricingIdentifier"];
+            options: {
+                value: string;
+                /** @enum {integer} */
+                months: 1 | 2 | 3 | 4 | 6 | 12;
+                /** @description Majoration en pourcentage, entre 0 et 100, en chaîne décimale. */
+                loading: string;
+            }[];
         };
         /** @description Variable de tarification, saisie à chaque simulation : nombre (bornes facultatives), texte (liste de valeurs facultative, sans virgule) ou booléen. */
         PricingVariable: {
@@ -573,11 +680,12 @@ export interface components {
             coverage: components["schemas"]["PricingCode"];
             steps: components["schemas"]["PricingStep"][];
         };
-        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie) ou FLOOR (minimum de la prime : un montant fixe `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur pour la branche du produit). */
+        /** @description Étape de calcul : TABLE (table, into), FORMULA (expression CEL, into), COEFFICIENTS (factors, qui multiplient la prime quand leur condition est vraie), ADJUSTMENT (remise ou majoration en pourcentage lue dans la variable NUMBER `variable`, avant les planchers), FLOOR (minimum de la prime : un montant fixe `minimum`, ou `source: JURISDICTION_PACK` pour le tarif minimum RC du pack juridictionnel en vigueur pour la branche du produit) ou DURATION (court terme, après les planchers : coefficient de la table `table` lue avec la durée, ou prorata durée / 12 sans table). */
         PricingStep: {
             /** @enum {string} */
-            type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
+            type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "ADJUSTMENT" | "FLOOR" | "DURATION";
             table?: components["schemas"]["PricingCode"];
+            variable?: components["schemas"]["PricingIdentifier"];
             into?: components["schemas"]["PricingIdentifier"];
             expression?: string;
             factors?: {
@@ -745,7 +853,7 @@ export interface components {
             passed: boolean;
             checks: {
                 /** @enum {string} */
-                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "REGULATORY_FLOOR" | "TAXES_AND_FEES" | "PRICING" | "TESTS";
+                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "REGULATORY_FLOOR" | "TAXES_AND_FEES" | "QUESTIONNAIRE" | "PRICING" | "TESTS";
                 /** @enum {string} */
                 status: "PASSED" | "FAILED";
                 findings: {
@@ -786,6 +894,13 @@ export interface components {
             findings: components["schemas"]["PricingFinding"][];
             /** @description Lignes de table et facteurs qu'aucun test n'atteint. */
             uncovered: components["schemas"]["PricingFinding"][];
+            /** @description Un résultat par test de propriété, dans l'ordre du modèle ; vide si rien n'a pu être joué. */
+            properties: {
+                code: string;
+                label?: string;
+                passed: boolean;
+                findings: components["schemas"]["PricingFinding"][];
+            }[];
         };
         /** @description Non-régression entre deux versions d'un produit. */
         RegressionReport: {
@@ -853,6 +968,16 @@ export interface components {
             date?: string;
         };
         SimulationResult: {
+            /** @description Règles de souscription déclenchées par la saisie, dans l'ordre de la définition. */
+            rules: {
+                code: string;
+                /** @enum {string} */
+                effect: "EXCLUSION" | "REFERRAL" | "WARNING";
+                /** @description Message dans la langue de la réponse. */
+                message: string;
+                /** @description Niveau de délégation requis, pour un renvoi. */
+                level?: number;
+            }[];
             currency: components["schemas"]["Currency"];
             plan: string;
             coverages: {
@@ -860,10 +985,13 @@ export interface components {
                 premium: components["schemas"]["Money"];
                 trace: {
                     index: number;
-                    /** @enum {string} */
-                    type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "FLOOR";
+                    /**
+                     * @description INSTALMENT, après les étapes du modèle, est la majoration de fractionnement de l'option choisie (factors porte la valeur de l'option).
+                     * @enum {string}
+                     */
+                    type: "TABLE" | "FORMULA" | "COEFFICIENTS" | "ADJUSTMENT" | "FLOOR" | "DURATION" | "INSTALMENT";
                     table?: string;
-                    /** @description Nom qui reçoit la valeur (premium pour COEFFICIENTS et FLOOR). */
+                    /** @description Nom qui reçoit la valeur (premium pour COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION et INSTALMENT). */
                     into: string;
                     /** @description Valeur obtenue, six décimales au plus. */
                     value: string;
@@ -872,15 +1000,36 @@ export interface components {
                     /** @description Facteurs appliqués. */
                     factors: string[];
                     /**
-                     * @description Plancher lu dans le pack juridictionnel (table est alors la table de tarif minimum RC du pack).
+                     * @description JURISDICTION_PACK : plancher lu dans le pack juridictionnel (table est alors la table de tarif minimum RC du pack) ; PRORATA : durée sans table, coefficient durée / 12.
                      * @enum {string}
                      */
-                    source?: "JURISDICTION_PACK";
+                    source?: "JURISDICTION_PACK" | "PRORATA";
+                    /** @description Coefficient appliqué à la prime (ADJUSTMENT, DURATION, INSTALMENT), six décimales au plus. */
+                    coefficient?: string;
                 }[];
             }[];
             total: components["schemas"]["Money"];
             pack?: components["schemas"]["PackReference"];
             invoice?: components["schemas"]["Invoice"];
+            /** @description Durée du contrat en mois (12 sans variable de durée). */
+            termMonths: number;
+            /** @description Échéancier de la quittance (vide sans quittance) : une échéance sans fractionnement ; la première porte le coût de police et les restes d'arrondi, la somme des montants est la prime TTC. */
+            schedule: components["schemas"]["ScheduleInstalment"][];
+        };
+        /** @description Échéance : rang, date d'exigibilité (date d'effet plus la période fois le rang moins un), part de prime nette, coût de police, taxes, arrondi signé et montant à payer. */
+        ScheduleInstalment: {
+            number: number;
+            /** Format: date */
+            dueDate: string;
+            netPremium: components["schemas"]["Money"];
+            policyFee: components["schemas"]["Money"];
+            taxes: components["schemas"]["Money"];
+            /** @description Arrondi de l'échéance, signé. */
+            rounding: {
+                amount: components["schemas"]["SignedDecimal"];
+                currency: components["schemas"]["Currency"];
+            };
+            amount: components["schemas"]["Money"];
         };
         /** @description Pack juridictionnel appliqué (lisible en entier par getJurisdictionPack du contrat platform). */
         PackReference: {
@@ -1870,6 +2019,183 @@ export interface operations {
             428: components["responses"]["StudioPreconditionRequired"];
         };
     };
+    exportPricingTests: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Classeur des jeux de tests (pièce jointe nommée {code}-{version}-tests.xlsx). */
+            200: {
+                headers: {
+                    /**
+                     * @description Pièce jointe et nom du fichier proposé.
+                     * @example attachment; filename="AUTO-PART-GN-1.0-tests.xlsx"
+                     */
+                    "Content-Disposition"?: string;
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example (classeur Excel des jeux de tests) */
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
+            /** @description Définition enregistrée illisible ; à corriger dans l'éditeur. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/product-checks-failed",
+                     *       "title": "Contrôles du produit non satisfaits",
+                     *       "status": 422,
+                     *       "detail": "La définition de la version 1.0 du produit AUTO-PART-GN est illisible : corrigez-la dans l'éditeur.",
+                     *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook",
+                     *       "code": "PRODUCT_CHECKS_FAILED",
+                     *       "retryable": false,
+                     *       "errors": [],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importPricingTests: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue (en-tête ETag de getProductVersion), par exemple "3".
+                 * @example "3"
+                 */
+                "If-Match": components["parameters"]["IfMatch"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code stable du produit.
+                 * @example AUTO-PART-GN
+                 */
+                code: components["parameters"]["ProductCode"];
+                /**
+                 * @description Numéro de version au format MAJEUR.MINEUR.
+                 * @example 1.0
+                 */
+                version: components["parameters"]["VersionNumber"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+            };
+        };
+        responses: {
+            /** @description Jeux de tests remplacés ; nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioVersion"];
+                };
+            };
+            /** @description Classeur illisible ou trop volumineux, cellule refusée, colonne manquante, ou pas de modèle tarifaire. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/validation-failed",
+                     *       "title": "Requête invalide",
+                     *       "status": 400,
+                     *       "detail": "Classeur illisible (1 erreur(s)) : voir errors.",
+                     *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook",
+                     *       "code": "VALIDATION_FAILED",
+                     *       "retryable": false,
+                     *       "errors": [
+                     *         {
+                     *           "pointer": "/workbook/0/F2",
+                     *           "code": "INVALID_TYPE",
+                     *           "message": "Feuille « Devis », cellule F2 : puissanceFiscale : nombre attendu."
+                     *         }
+                     *       ],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["StudioUnauthorized"];
+            403: components["responses"]["StudioForbidden"];
+            404: components["responses"]["StudioNotFound"];
+            409: components["responses"]["StudioConflict"];
+            412: components["responses"]["StudioPreconditionFailed"];
+            415: components["responses"]["StudioUnsupportedMediaType"];
+            /** @description Définition enregistrée illisible ; à corriger dans l'éditeur. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "type": "https://api.skyrocket.example/problems/product-checks-failed",
+                     *       "title": "Contrôles du produit non satisfaits",
+                     *       "status": 422,
+                     *       "detail": "La définition de la version 1.0 du produit AUTO-PART-GN est illisible : corrigez-la dans l'éditeur.",
+                     *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tests/workbook",
+                     *       "code": "PRODUCT_CHECKS_FAILED",
+                     *       "retryable": false,
+                     *       "errors": [],
+                     *       "remediation": [],
+                     *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                     *     }
+                     */
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            428: components["responses"]["StudioPreconditionRequired"];
+        };
+    };
     getProductVersionChecks: {
         parameters: {
             query?: never;
@@ -1944,6 +2270,11 @@ export interface operations {
                      *         },
                      *         {
                      *           "code": "TAXES_AND_FEES",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "QUESTIONNAIRE",
                      *           "status": "PASSED",
                      *           "findings": []
                      *         },
@@ -2186,6 +2517,14 @@ export interface operations {
                      *           "pointer": "/pricing/tables/0/rows/2",
                      *           "message": "Table RC_BASE, ligne 3 : aucun test ne l'atteint."
                      *         }
+                     *       ],
+                     *       "properties": [
+                     *         {
+                     *           "code": "PUISSANCE",
+                     *           "label": "La prime ne diminue pas quand la puissance augmente",
+                     *           "passed": true,
+                     *           "findings": []
+                     *         }
                      *       ]
                      *     }
                      */
@@ -2393,7 +2732,35 @@ export interface operations {
                      *           "amount": "157000",
                      *           "currency": "GNF"
                      *         }
-                     *       }
+                     *       },
+                     *       "termMonths": 12,
+                     *       "schedule": [
+                     *         {
+                     *           "number": 1,
+                     *           "dueDate": "2026-12-19",
+                     *           "netPremium": {
+                     *             "amount": "135000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "policyFee": {
+                     *             "amount": "5000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "taxes": {
+                     *             "amount": "17000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "rounding": {
+                     *             "amount": "0",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "amount": {
+                     *             "amount": "157000",
+                     *             "currency": "GNF"
+                     *           }
+                     *         }
+                     *       ],
+                     *       "rules": []
                      *     }
                      */
                     "application/json": components["schemas"]["SimulationResult"];

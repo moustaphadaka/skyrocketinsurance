@@ -182,7 +182,8 @@ class ProductCircuitApiTest extends IntegrationTest {
         mvc.perform(get("/api/v1/audit/verification").with(user("adm")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(true))
-                .andExpect(jsonPath("$.entriesChecked").value(7));
+                // 7 faits de l'atelier et 6 de la corbeille : 3 tâches ouvertes puis fermées par les visas et la publication.
+                .andExpect(jsonPath("$.entriesChecked").value(13));
     }
 
     @Test

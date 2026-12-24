@@ -1,0 +1,986 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Clients
+  version: 1.0.0
+  summary: Clients des intermédiaires (personnes physiques et morales), recherche tolérante, doublons et consentements.
+  description: >-
+    Clients (§5.1 étape 1 et §10.2 du plan directeur, ADR-0030). Un client est une personne physique ou une
+    personne morale, avec ses pièces d'identité, ses contacts (téléphone au format E.164 ; un numéro guinéen saisi
+    sans indicatif reçoit +224), une adresse souple (division administrative, texte libre, GPS, Plus Code) et
+    l'historique daté de ses consentements. La recherche tolère les fautes d'orthographe et les variantes de
+    prononciation ; un téléphone ou un numéro de pièce exact passe avant les noms. Avant une création, les clients
+    qui ressemblent sont signalés ; la création les refuse tant qu'ils ne sont pas reconnus. Le niveau de
+    connaissance du client (KYC) est calculé, jamais saisi. Ouvert aux rôles UNDERWRITER, BROKER et TENANT_ADMIN
+    du locataire ; un client n'est jamais visible d'un autre locataire. Création, modification et consentements
+    sont journalisés, sans téléphone ni numéro de pièce dans le journal.
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: parties
+    description: Clients, recherche tolérante, doublons, KYC et consentements (§5.1, §10.2, ADR-0030).
+paths:
+  /api/v1/parties/search:
+    post:
+      operationId: searchParties
+      summary: Chercher un client
+      description: >-
+        Cherche les clients du locataire par un texte libre de 2 à 100 caractères : un téléphone (national ou
+        international) ou un numéro de pièce trouvé exactement a le score 1 et passe avant tout le reste ; sinon
+        le nom est comparé par trigrammes (similarité d'au moins 0,3) et par clés phonétiques (« Mamadou Dialo »
+        retrouve « Mamadou DIALLO »). Au plus 20 clients, du score le plus haut au plus bas, chacun avec les
+        raisons de la correspondance (matchedOn). kind restreint aux personnes ou aux organisations. Lecture
+        seule : un POST pour ne pas exposer le texte cherché dans l'adresse.
+      tags: [parties]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchPartiesRequest'
+            example:
+              text: Mamadou Dialo
+      responses:
+        '200':
+          description: Clients trouvés, classés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartySummaryList'
+              example:
+                items:
+                  - id: 0194a1b2-0000-7000-8000-0000000000c1
+                    kind: PERSON
+                    displayName: Mamadou DIALLO
+                    primaryPhone: '+224622123456'
+                    birthDate: '1985-03-12'
+                    kycLevel: IDENTIFIED
+                    score: 0.8
+                    matchedOn: [NAME, PHONETIC]
+                    _links:
+                      self: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+                _links:
+                  self: { href: /api/v1/parties/search }
+        '400':
+          $ref: '#/components/responses/PartyBadRequest'
+        '401':
+          $ref: '#/components/responses/PartyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PartyForbidden'
+        '409':
+          $ref: '#/components/responses/PartyConflict'
+        '422':
+          $ref: '#/components/responses/PartyIdempotencyKeyReused'
+  /api/v1/parties/duplicate-checks:
+    post:
+      operationId: checkPartyDuplicates
+      summary: Vérifier les doublons avant de créer un client
+      description: >-
+        Rend les clients du locataire qui ressemblent à la fiche qu'on s'apprête à créer : même téléphone, même
+        pièce d'identité, ou, pour une personne, même date de naissance et nom proche (similarité d'au moins 0,6
+        ou mêmes clés phonétiques) ; pour une organisation, raison sociale de similarité d'au moins 0,6. La fiche
+        est validée comme pour une création (400 avec les champs fautifs). Lecture seule : rien n'est écrit.
+      tags: [parties]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyInput'
+            example:
+              kind: PERSON
+              person: { firstName: Mamadu, lastName: Dialo, birthDate: '1985-03-12' }
+              contacts:
+                - { kind: PHONE, value: '+224 655 00 00 00' }
+      responses:
+        '200':
+          description: Clients qui ressemblent (liste vide s'il n'y en a pas).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartySummaryList'
+              example:
+                items:
+                  - id: 0194a1b2-0000-7000-8000-0000000000c1
+                    kind: PERSON
+                    displayName: Mamadou DIALLO
+                    primaryPhone: '+224622123456'
+                    birthDate: '1985-03-12'
+                    kycLevel: IDENTIFIED
+                    score: 0.42
+                    matchedOn: [PHONETIC, BIRTH_DATE]
+                    _links:
+                      self: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+                _links:
+                  self: { href: /api/v1/parties/duplicate-checks }
+        '400':
+          $ref: '#/components/responses/PartyBadRequest'
+        '401':
+          $ref: '#/components/responses/PartyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PartyForbidden'
+        '409':
+          $ref: '#/components/responses/PartyConflict'
+        '422':
+          $ref: '#/components/responses/PartyIdempotencyKeyReused'
+  /api/v1/parties:
+    post:
+      operationId: createParty
+      summary: Créer un client
+      description: >-
+        Crée un client avec ses pièces, ses contacts (un téléphone au moins), son adresse et les consentements
+        recueillis ; le consentement au traitement des données (DATA_PROCESSING), accordé ou refusé, est
+        obligatoire. Toutes les erreurs de saisie sont rendues d'un coup (400, un pointeur par champ). Une pièce
+        déjà portée par un autre client est refusée (409 RESOURCE_ALREADY_EXISTS, qui nomme ce client). Les
+        clients qui ressemblent (voir checkPartyDuplicates) sont refusés (409 PARTY_DUPLICATE_SUSPECTED, qui cite
+        chacun) tant que leurs identifiants ne figurent pas dans acknowledgedDuplicates. Journalisé
+        (party.created). Renvoie la fiche, son adresse (Location) et sa version (ETag).
+      tags: [parties]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePartyRequest'
+            example:
+              kind: PERSON
+              person: { firstName: Mamadou, lastName: Diallo, birthDate: '1985-03-12', gender: M }
+              address: { divisionCode: GN-C-KAL, line: 'Quartier Almamya, près de la mosquée' }
+              identifiers:
+                - { type: NATIONAL_ID, country: GN, value: GN19850312, validUntil: '2030-03-12' }
+              contacts:
+                - { kind: PHONE, value: 622 12 34 56, primary: true, whatsapp: true }
+              consents:
+                - { purpose: DATA_PROCESSING, granted: true, channel: ASSISTED }
+                - { purpose: MARKETING, granted: true, channel: ASSISTED }
+      responses:
+        '201':
+          description: Client créé.
+          headers:
+            Location:
+              description: Adresse du client créé.
+              schema:
+                type: string
+              example: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+              examples:
+                diallo:
+                  $ref: '#/components/examples/Diallo'
+        '400':
+          $ref: '#/components/responses/PartyBadRequest'
+        '401':
+          $ref: '#/components/responses/PartyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PartyForbidden'
+        '409':
+          $ref: '#/components/responses/PartyConflict'
+        '422':
+          $ref: '#/components/responses/PartyIdempotencyKeyReused'
+  /api/v1/parties/{id}:
+    get:
+      operationId: getParty
+      summary: Lire la fiche d'un client
+      description: >-
+        Fiche complète d'un client du locataire : identité, adresse, pièces, contacts, consentements en vigueur
+        (le dernier de chaque finalité) et leur historique, niveau de KYC du jour, auteur et dates. L'ETag est la
+        version à renvoyer dans If-Match pour modifier la fiche ou ajouter un consentement. Un client d'un autre
+        locataire rend 404.
+      tags: [parties]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PartyId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La fiche du client.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+              examples:
+                diallo:
+                  $ref: '#/components/examples/Diallo'
+        '400':
+          $ref: '#/components/responses/PartyBadRequest'
+        '401':
+          $ref: '#/components/responses/PartyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PartyForbidden'
+        '404':
+          $ref: '#/components/responses/PartyNotFound'
+    put:
+      operationId: updateParty
+      summary: Modifier la fiche d'un client
+      description: >-
+        Remplace l'identité, l'adresse, les pièces, les contacts et la langue du client, sous If-Match (428 sans
+        l'en-tête, 412 si la fiche a changé depuis la lecture). Mêmes contrôles qu'à la création ; la nature
+        (personne ou organisation) ne change pas ; une pièce portée par un autre client est refusée (409). Les
+        consentements ne changent pas ici (voir addPartyConsent). Journalisé (party.updated, avec les blocs
+        changés).
+      tags: [parties]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/PartyId'
+        - $ref: '#/components/parameters/PartyIfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyInput'
+            example:
+              kind: PERSON
+              person: { firstName: Mamadou, lastName: Diallo-Barry, birthDate: '1985-03-12', gender: M }
+              contacts:
+                - { kind: PHONE, value: '+224622123456', primary: true, whatsapp: true }
+              preferredLanguage: fr
+      responses:
+        '200':
+          description: Fiche modifiée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+              examples:
+                diallo:
+                  $ref: '#/components/examples/Diallo'
+        '400':
+          $ref: '#/components/responses/PartyBadRequest'
+        '401':
+          $ref: '#/components/responses/PartyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PartyForbidden'
+        '404':
+          $ref: '#/components/responses/PartyNotFound'
+        '409':
+          $ref: '#/components/responses/PartyConflict'
+        '412':
+          $ref: '#/components/responses/PartyPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PartyPreconditionRequired'
+  /api/v1/parties/{id}/consents:
+    post:
+      operationId: addPartyConsent
+      summary: Recueillir ou retirer un consentement
+      description: >-
+        Ajoute un consentement daté de l'instant du serveur, accordé ou refusé, avec son canal (ASSISTED par
+        l'intermédiaire, PAPER signé, ONLINE par le client), sous If-Match. Les consentements ne s'effacent
+        jamais : retirer un consentement, c'est en ajouter un refusé, qui devient celui en vigueur. La version
+        de la fiche change (nouvel ETag). Journalisé (party.consent_recorded).
+      tags: [parties]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/PartyId'
+        - $ref: '#/components/parameters/PartyIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PartyConsentInput'
+            example:
+              purpose: MARKETING
+              granted: false
+              channel: PAPER
+      responses:
+        '200':
+          description: Fiche avec le consentement ajouté.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Party'
+              examples:
+                diallo:
+                  $ref: '#/components/examples/Diallo'
+        '400':
+          $ref: '#/components/responses/PartyBadRequest'
+        '401':
+          $ref: '#/components/responses/PartyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PartyForbidden'
+        '404':
+          $ref: '#/components/responses/PartyNotFound'
+        '409':
+          $ref: '#/components/responses/PartyConflict'
+        '412':
+          $ref: '#/components/responses/PartyPreconditionFailed'
+        '422':
+          $ref: '#/components/responses/PartyIdempotencyKeyReused'
+        '428':
+          $ref: '#/components/responses/PartyPreconditionRequired'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    PartyIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la version lue de la fiche ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+      schema:
+        type: string
+      example: '"0"'
+    PartyId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du client.
+      schema:
+        type: string
+        format: uuid
+      example: 0194a1b2-0000-7000-8000-0000000000c1
+  headers:
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+  examples:
+    Diallo:
+      summary: Personne physique identifiée
+      value:
+        id: 0194a1b2-0000-7000-8000-0000000000c1
+        kind: PERSON
+        displayName: Mamadou DIALLO
+        person: { firstName: Mamadou, lastName: Diallo, birthDate: '1985-03-12', gender: M }
+        address: { divisionCode: GN-C-KAL, line: 'Quartier Almamya, près de la mosquée' }
+        identifiers:
+          - { type: NATIONAL_ID, country: GN, value: GN19850312, validUntil: '2030-03-12' }
+        contacts:
+          - { kind: PHONE, value: '+224622123456', primary: true, whatsapp: true }
+        consents:
+          current:
+            - { purpose: DATA_PROCESSING, granted: true, channel: ASSISTED, recordedAt: '2026-12-24T09:00:00Z', recordedBy: agent }
+            - { purpose: MARKETING, granted: true, channel: ASSISTED, recordedAt: '2026-12-24T09:00:00Z', recordedBy: agent }
+          history:
+            - { purpose: DATA_PROCESSING, granted: true, channel: ASSISTED, recordedAt: '2026-12-24T09:00:00Z', recordedBy: agent }
+            - { purpose: MARKETING, granted: true, channel: ASSISTED, recordedAt: '2026-12-24T09:00:00Z', recordedBy: agent }
+        kycLevel: IDENTIFIED
+        preferredLanguage: fr
+        createdAt: '2026-12-24T09:00:00Z'
+        createdBy: agent
+        _links:
+          self: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          consents: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1/consents }
+  responses:
+    PartyBadRequest:
+      description: 'Requête invalide : toutes les erreurs de saisie, chacune avec le pointeur JSON du champ.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'La demande est invalide (2 erreur(s)) : voir errors.'
+            instance: /api/v1/parties
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /contacts/0/value
+                code: INVALID_FORMAT
+                message: 'Numéro de téléphone invalide (exemple : +224 622 12 34 56).'
+              - pointer: /consents
+                code: REQUIRED_CONSENT
+                message: Le consentement au traitement des données (DATA_PROCESSING), accordé ou refusé, doit être recueilli.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PartyUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/parties/search
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PartyForbidden:
+      description: >-
+        Accès refusé : locataire absent du jeton (TENANT_CONTEXT_MISSING) ou rôle sans accès aux clients
+        (ACCESS_DENIED : UNDERWRITER, BROKER ou TENANT_ADMIN requis).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: "Cette action demande l'un des rôles UNDERWRITER, BROKER, TENANT_ADMIN."
+            instance: /api/v1/parties/search
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PartyNotFound:
+      description: Client introuvable dans le locataire de l'appelant.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucun client 0194a1b2-0000-7000-8000-0000000000ff dans votre locataire.
+            instance: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000ff
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PartyConflict:
+      description: >-
+        Conflit : doublon possible non reconnu (PARTY_DUPLICATE_SUSPECTED), pièce déjà portée par un autre client
+        (RESOURCE_ALREADY_EXISTS), ou même clé d'idempotence encore en cours de traitement
+        (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/party-duplicate-suspected
+            title: Doublon possible
+            status: 409
+            detail: >-
+              Ce client existe peut-être déjà : Mamadou DIALLO (+224622123456 ; même téléphone). Ouvrez la fiche
+              existante, ou reconnaissez chaque candidat dans acknowledgedDuplicates pour créer quand même.
+            instance: /api/v1/parties
+            code: PARTY_DUPLICATE_SUSPECTED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PartyPreconditionFailed:
+      description: La fiche a changé depuis la lecture (If-Match périmé) ; relire la fiche.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: La ressource a changé depuis votre lecture (version actuelle "1") ; relisez-la puis recommencez.
+            instance: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation:
+              - action: reload
+                description: Relire la fiche pour obtenir sa version actuelle.
+                method: GET
+                href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PartyPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est obligatoire : renvoyez l'ETag de la version lue."
+            instance: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PartyIdempotencyKeyReused:
+      description: Clé d'idempotence déjà employée pour une requête différente.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/idempotency-key-reused
+            title: Clé d'idempotence réutilisée
+            status: 422
+            detail: Cette clé d'idempotence a déjà servi pour une requête différente.
+            instance: /api/v1/parties
+            code: IDEMPOTENCY_KEY_REUSED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    PartyKind:
+      type: string
+      description: Nature du client — PERSON (personne physique) ou ORGANIZATION (personne morale).
+      enum: [PERSON, ORGANIZATION]
+    KycLevel:
+      type: string
+      description: >-
+        Niveau de connaissance du client, calculé : NONE (nom seul), BASIC (nom et téléphone), IDENTIFIED (plus une
+        pièce d'identité en cours de validité : CNI, passeport ou permis pour une personne, RCCM ou NIF pour une
+        organisation), VERIFIED (pièce validée, à venir).
+      enum: [NONE, BASIC, IDENTIFIED, VERIFIED]
+    MatchReason:
+      type: string
+      description: >-
+        Raison d'une correspondance — PHONE (même téléphone), IDENTIFIER (même pièce), NAME (nom proche par
+        trigrammes), PHONETIC (nom qui se prononce pareil), BIRTH_DATE (même date de naissance).
+      enum: [PHONE, IDENTIFIER, NAME, PHONETIC, BIRTH_DATE]
+    ConsentPurpose:
+      type: string
+      description: >-
+        Finalité — DATA_PROCESSING (traitement des données, nécessaire au contrat), MARKETING (communications
+        commerciales), AUTOMATED_DOCUMENT_PROCESSING (traitement automatisé des pièces).
+      enum: [DATA_PROCESSING, MARKETING, AUTOMATED_DOCUMENT_PROCESSING]
+    ConsentChannel:
+      type: string
+      description: Canal de recueil — ASSISTED (par l'intermédiaire), PAPER (papier signé), ONLINE (par le client).
+      enum: [ASSISTED, PAPER, ONLINE]
+    IdentifierType:
+      type: string
+      description: >-
+        Type de pièce — NATIONAL_ID (carte d'identité), PASSPORT, DRIVING_LICENCE (permis de conduire), RCCM
+        (registre du commerce), TAX_ID (numéro d'identification fiscale).
+      enum: [NATIONAL_ID, PASSPORT, DRIVING_LICENCE, RCCM, TAX_ID]
+    PartyPerson:
+      type: object
+      description: Identité d'une personne physique.
+      required: [firstName, lastName]
+      properties:
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        birthDate:
+          type: string
+          format: date
+          description: Date de naissance, passée et après 1900.
+        gender:
+          type: string
+          enum: [F, M]
+    PartyOrganization:
+      type: object
+      description: Identité d'une personne morale.
+      required: [legalName]
+      properties:
+        legalName:
+          type: string
+          minLength: 1
+          maxLength: 200
+        legalForm:
+          type: string
+          maxLength: 50
+          description: Forme juridique (SARL, SA, GIE…).
+    PartyAddress:
+      type: object
+      description: >-
+        Adresse souple : division administrative (code du référentiel, de la forme GN-…), texte libre (quartier,
+        repère), coordonnées GPS et Plus Code, tous facultatifs.
+      properties:
+        divisionCode:
+          type: string
+          pattern: '^[A-Z]{2}(-[A-Z0-9]+)*$'
+        line:
+          type: string
+          maxLength: 300
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        plusCode:
+          type: string
+          maxLength: 20
+    PartyIdentifier:
+      type: object
+      description: Pièce d'identité ; la valeur est rendue sans espaces, points ni tirets, en majuscules.
+      required: [type, country, value]
+      properties:
+        type:
+          $ref: '#/components/schemas/IdentifierType'
+        country:
+          type: string
+          pattern: '^[A-Z]{2}$'
+          description: Pays émetteur (ISO 3166-1 alpha-2).
+        value:
+          type: string
+          maxLength: 60
+        validUntil:
+          type: string
+          format: date
+          description: Fin de validité ; une pièce expirée ne compte plus pour le KYC.
+    PartyContact:
+      type: object
+      description: Contact rendu ; un téléphone est au format E.164.
+      required: [kind, value, primary, whatsapp]
+      properties:
+        kind:
+          type: string
+          enum: [PHONE, EMAIL]
+        value:
+          type: string
+        primary:
+          type: boolean
+          description: Contact principal de sa nature (un seul par nature).
+        whatsapp:
+          type: boolean
+          description: Téléphone joignable par WhatsApp.
+    PartyContactInput:
+      type: object
+      description: >-
+        Contact saisi : téléphone national ou international (un numéro guinéen sans indicatif reçoit +224) ou
+        adresse électronique. Sans contact principal désigné, le premier de sa nature le devient.
+      required: [kind, value]
+      properties:
+        kind:
+          type: string
+          enum: [PHONE, EMAIL]
+        value:
+          type: string
+          maxLength: 254
+        primary:
+          type: boolean
+        whatsapp:
+          type: boolean
+    PartyConsent:
+      type: object
+      description: Consentement daté de l'instant du serveur.
+      required: [purpose, granted, channel, recordedAt, recordedBy]
+      properties:
+        purpose:
+          $ref: '#/components/schemas/ConsentPurpose'
+        granted:
+          type: boolean
+        channel:
+          $ref: '#/components/schemas/ConsentChannel'
+        recordedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+    PartyConsentInput:
+      type: object
+      description: Consentement recueilli, accordé ou refusé.
+      required: [purpose, granted, channel]
+      properties:
+        purpose:
+          $ref: '#/components/schemas/ConsentPurpose'
+        granted:
+          type: boolean
+        channel:
+          $ref: '#/components/schemas/ConsentChannel'
+    PartyInput:
+      type: object
+      description: >-
+        Fiche d'un client, telle qu'on la vérifie, la crée ou la remplace : person pour une personne physique,
+        organization pour une personne morale ; un téléphone au moins ; langue fr par défaut.
+      required: [kind, contacts]
+      properties:
+        kind:
+          $ref: '#/components/schemas/PartyKind'
+        person:
+          $ref: '#/components/schemas/PartyPerson'
+        organization:
+          $ref: '#/components/schemas/PartyOrganization'
+        address:
+          $ref: '#/components/schemas/PartyAddress'
+        identifiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartyIdentifier'
+        contacts:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PartyContactInput'
+        preferredLanguage:
+          type: string
+          enum: [fr, en]
+    CreatePartyRequest:
+      description: >-
+        Création : la fiche, les consentements recueillis (DATA_PROCESSING obligatoire) et les clients qui
+        ressemblent que l'intermédiaire a examinés et reconnus comme distincts.
+      allOf:
+        - $ref: '#/components/schemas/PartyInput'
+        - type: object
+          required: [consents]
+          properties:
+            consents:
+              type: array
+              items:
+                $ref: '#/components/schemas/PartyConsentInput'
+            acknowledgedDuplicates:
+              type: array
+              description: Identifiants des clients signalés comme doublons possibles et reconnus distincts.
+              items:
+                type: string
+                format: uuid
+    SearchPartiesRequest:
+      type: object
+      description: Texte cherché (nom, téléphone ou numéro de pièce) et nature facultative.
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 2
+          maxLength: 100
+        kind:
+          $ref: '#/components/schemas/PartyKind'
+    PartySummary:
+      type: object
+      description: Client trouvé, avec son score (0 à 1) et les raisons de la correspondance.
+      required: [id, kind, displayName, kycLevel, score, matchedOn, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/PartyKind'
+        displayName:
+          type: string
+          description: « Prénom NOM » pour une personne, raison sociale pour une organisation.
+        primaryPhone:
+          type: string
+        birthDate:
+          type: string
+          format: date
+        kycLevel:
+          $ref: '#/components/schemas/KycLevel'
+        score:
+          type: number
+          minimum: 0
+          maximum: 1
+        matchedOn:
+          type: array
+          items:
+            $ref: '#/components/schemas/MatchReason'
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    PartySummaryList:
+      type: object
+      description: Clients trouvés.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartySummary'
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    Party:
+      type: object
+      description: Fiche d'un client.
+      required:
+        [id, kind, displayName, identifiers, contacts, consents, kycLevel, preferredLanguage, createdAt, createdBy, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/PartyKind'
+        displayName:
+          type: string
+          description: « Prénom NOM » pour une personne, raison sociale pour une organisation.
+        person:
+          $ref: '#/components/schemas/PartyPerson'
+        organization:
+          $ref: '#/components/schemas/PartyOrganization'
+        address:
+          $ref: '#/components/schemas/PartyAddress'
+        identifiers:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartyIdentifier'
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartyContact'
+        consents:
+          type: object
+          description: Dernier consentement de chaque finalité (current) et historique complet (history).
+          required: [current, history]
+          properties:
+            current:
+              type: array
+              items:
+                $ref: '#/components/schemas/PartyConsent'
+            history:
+              type: array
+              items:
+                $ref: '#/components/schemas/PartyConsent'
+        kycLevel:
+          $ref: '#/components/schemas/KycLevel'
+        preferredLanguage:
+          type: string
+          enum: [fr, en]
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+        _links:
+          type: object
+          description: Liens de la fiche (self, consents).
+          required: [self, consents]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            consents:
+              $ref: '#/components/schemas/Link'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string

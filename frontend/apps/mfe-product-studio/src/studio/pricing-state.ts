@@ -1,4 +1,14 @@
-import type { CoveragePricing, DecisionTable, PricingModel, PricingStep, PricingTest, PricingVariable } from '@skyrocket/api-client';
+import type {
+  CoveragePricing,
+  DecisionTable,
+  InstalmentOption,
+  PricingModel,
+  PricingProperty,
+  PricingRule,
+  PricingStep,
+  PricingTest,
+  PricingVariable,
+} from '@skyrocket/api-client';
 
 export type StepType = PricingStep['type'];
 export type Factor = NonNullable<PricingStep['factors']>[number];
@@ -27,7 +37,21 @@ export type PricingAction =
   | { type: 'updateTest'; index: number; changes: Partial<PricingTest> }
   | { type: 'setTestInput'; index: number; variable: PricingVariable; value: string | boolean }
   | { type: 'setExpected'; index: number; coverage: string | 'total' | 'invoiceTotal'; amount: string }
-  | { type: 'removeTest'; index: number };
+  | { type: 'removeTest'; index: number }
+  | { type: 'addProperty'; property: PricingProperty }
+  | { type: 'updateProperty'; index: number; changes: Partial<PricingProperty> }
+  | { type: 'removeProperty'; index: number }
+  | { type: 'addRule'; rule: PricingRule }
+  | { type: 'updateRule'; index: number; changes: Partial<PricingRule> }
+  | { type: 'removeRule'; index: number }
+  | { type: 'setTerm'; variable: string }
+  | { type: 'setInstalmentVariable'; variable: string }
+  | { type: 'addInstalmentOption' }
+  | { type: 'updateInstalmentOption'; index: number; changes: Partial<InstalmentOption> }
+  | { type: 'removeInstalmentOption'; index: number };
+
+/** Périodes de fractionnement admises, en mois : les diviseurs de 12. */
+export const INSTALMENT_PERIODS = [1, 2, 3, 4, 6, 12] as const;
 
 /** Condition qui accepte toute valeur, celle d'une cellule ajoutée. */
 export const ANY = '-';
@@ -53,9 +77,40 @@ export function emptyStep(type: StepType): PricingStep {
       return { type, expression: '', into: 'premium' };
     case 'COEFFICIENTS':
       return { type, factors: [] };
+    case 'ADJUSTMENT':
+      return { type, variable: '' };
     case 'FLOOR':
       return { type, minimum: '' };
+    case 'DURATION':
+      return { type };
   }
+}
+
+/** Propriété neuve : premier jeu de test et première variable numérique, prime totale qui ne diminue pas. */
+export function emptyProperty(test: string, variable: string): PricingProperty {
+  return { code: '', test, variable, values: [], target: 'TOTAL', direction: 'NON_DECREASING' };
+}
+
+const PROPERTY_VALUE = /^-?\d+([.,]\d+)?$/;
+
+/**
+ * Valeurs d'une propriété saisies séparées par « ; » (virgule décimale admise) : la liste de nombres, ou
+ * undefined si une valeur n'est pas un nombre. Les valeurs vides sont ignorées.
+ */
+export function propertyValues(text: string): number[] | undefined {
+  const parts = text
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+  if (parts.some((part) => !PROPERTY_VALUE.test(part))) {
+    return undefined;
+  }
+  return parts.map((part) => Number(part.replace(',', '.')));
+}
+
+/** Règle neuve : un renvoi de niveau 1, code, condition et message à saisir. */
+export function emptyRule(): PricingRule {
+  return { code: '', effect: 'REFERRAL', condition: '', message: { fr: '' }, level: 1 };
 }
 
 export function emptyTest(plan: string): PricingTest {
@@ -176,9 +231,15 @@ function withStep(state: PricingModel, coverage: string, index: number, update: 
   });
 }
 
-/** Un plancher a soit un montant fixe, soit la source JURISDICTION_PACK : choisir l'un retire l'autre. */
+/**
+ * Un plancher a soit un montant fixe, soit la source JURISDICTION_PACK : choisir l'un retire l'autre. Une durée
+ * sans table est au prorata.
+ */
 function mergeStep(step: PricingStep, changes: Partial<PricingStep>): PricingStep {
   const merged: PricingStep = { ...step, ...changes };
+  if (merged.type === 'DURATION' && !merged.table) {
+    delete merged.table;
+  }
   if (changes.source !== undefined) {
     delete merged.minimum;
   } else if (changes.minimum !== undefined) {
@@ -191,6 +252,26 @@ function withTest(state: PricingModel, index: number, update: (test: PricingTest
   const tests = state.tests ?? [];
   const test = tests[index];
   return test ? { ...state, tests: replaceAt(tests, index, update(test)) } : state;
+}
+
+/** Propriété fusionnée : un libellé vide est retiré. */
+function mergeProperty(property: PricingProperty, changes: Partial<PricingProperty>): PricingProperty {
+  const merged: PricingProperty = { ...property, ...changes };
+  if (merged.label === undefined || (merged.label.fr === '' && !merged.label.en)) {
+    delete merged.label;
+  }
+  return merged;
+}
+
+/** Règle fusionnée : le niveau ne vaut que pour un renvoi (niveau 1 par défaut). */
+function mergeRule(rule: PricingRule, changes: Partial<PricingRule>): PricingRule {
+  const merged: PricingRule = { ...rule, ...changes };
+  if (merged.effect !== 'REFERRAL') {
+    delete merged.level;
+  } else if (merged.level === undefined) {
+    merged.level = 1;
+  }
+  return merged;
 }
 
 function mergeTest(test: PricingTest, changes: Partial<PricingTest>): PricingTest {
@@ -236,6 +317,23 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
           inputs: (table.inputs ?? []).map((input) => (input === previous.code ? next.code : input)),
         })),
         tests: (state.tests ?? []).map((test) => renameTestInput(test, previous.code, next.code)),
+        ...(state.properties
+          ? {
+              properties: state.properties.map((property) =>
+                property.variable === previous.code ? { ...property, variable: next.code } : property,
+              ),
+            }
+          : {}),
+        coverages: (state.coverages ?? []).map((component) => ({
+          ...component,
+          steps: component.steps.map((step) =>
+            step.variable === previous.code ? { ...step, variable: next.code } : step,
+          ),
+        })),
+        ...(state.term?.variable === previous.code ? { term: { variable: next.code } } : {}),
+        ...(state.instalments?.variable === previous.code
+          ? { instalments: { ...state.instalments, variable: next.code } }
+          : {}),
       };
     }
     case 'removeVariable':
@@ -356,7 +454,75 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
           },
         };
       });
+    case 'setTerm': {
+      const { term: _term, ...rest } = state;
+      return action.variable === '' ? rest : { ...state, term: { variable: action.variable } };
+    }
+    case 'setInstalmentVariable': {
+      const { instalments, ...rest } = state;
+      return action.variable === ''
+        ? rest
+        : { ...state, instalments: { variable: action.variable, options: instalments?.options ?? [] } };
+    }
+    case 'addInstalmentOption':
+      return state.instalments
+        ? {
+            ...state,
+            instalments: {
+              ...state.instalments,
+              options: [...state.instalments.options, { value: '', months: 12, loading: '0' }],
+            },
+          }
+        : state;
+    case 'updateInstalmentOption': {
+      const option = state.instalments?.options[action.index];
+      return state.instalments && option
+        ? {
+            ...state,
+            instalments: {
+              ...state.instalments,
+              options: replaceAt(state.instalments.options, action.index, { ...option, ...action.changes }),
+            },
+          }
+        : state;
+    }
+    case 'removeInstalmentOption':
+      return state.instalments
+        ? { ...state, instalments: { ...state.instalments, options: removeAt(state.instalments.options, action.index) } }
+        : state;
     case 'removeTest':
       return { ...state, tests: removeAt(state.tests ?? [], action.index) };
+    case 'addProperty':
+      return { ...state, properties: [...(state.properties ?? []), action.property] };
+    case 'updateProperty': {
+      const properties = state.properties ?? [];
+      const property = properties[action.index];
+      return property
+        ? { ...state, properties: replaceAt(properties, action.index, mergeProperty(property, action.changes)) }
+        : state;
+    }
+    case 'removeProperty': {
+      const properties = removeAt(state.properties ?? [], action.index);
+      if (properties.length > 0) {
+        return { ...state, properties };
+      }
+      const { properties: _removed, ...rest } = state;
+      return rest;
+    }
+    case 'addRule':
+      return { ...state, rules: [...(state.rules ?? []), action.rule] };
+    case 'updateRule': {
+      const rules = state.rules ?? [];
+      const rule = rules[action.index];
+      return rule ? { ...state, rules: replaceAt(rules, action.index, mergeRule(rule, action.changes)) } : state;
+    }
+    case 'removeRule': {
+      const rules = removeAt(state.rules ?? [], action.index);
+      if (rules.length > 0) {
+        return { ...state, rules };
+      }
+      const { rules: _removed, ...rest } = state;
+      return rest;
+    }
   }
 }

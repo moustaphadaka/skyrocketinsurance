@@ -33,12 +33,27 @@ class ErrorCodeTest {
         assertThat(ErrorCode.OPEN_VERSION_EXISTS.status()).isEqualTo(409);
         assertThat(ErrorCode.PRODUCT_CHECKS_FAILED.status()).isEqualTo(422);
         assertThat(ErrorCode.SEPARATION_OF_DUTIES.status()).isEqualTo(403);
+        assertThat(ErrorCode.DELEGATION_EXCEEDED.status()).isEqualTo(403);
+        assertThat(ErrorCode.DELEGATION_EXCEEDED.slug()).isEqualTo("delegation-exceeded");
+        assertThat(ErrorCode.DELEGATION_EXCEEDED.retryable()).isFalse();
         assertThat(ErrorCode.APPROVAL_FINGERPRINT_MISMATCH.status()).isEqualTo(409);
         assertThat(ErrorCode.PRICING_FAILED.status()).isEqualTo(422);
         assertThat(ErrorCode.PRICING_FAILED.slug()).isEqualTo("pricing-failed");
         assertThat(ErrorCode.PRECONDITION_FAILED.retryable()).isFalse();
         assertThat(ErrorCode.RESOURCE_IN_USE.status()).isEqualTo(409);
         assertThat(ErrorCode.RESOURCE_IN_USE.slug()).isEqualTo("resource-in-use");
+        assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.status()).isEqualTo(503);
+        assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.retryable()).isTrue();
+        assertThat(ErrorCode.IDENTITY_PROVIDER_UNAVAILABLE.slug()).isEqualTo("identity-provider-unavailable");
+        assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.status()).isEqualTo(409);
+        assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.retryable()).isFalse();
+        assertThat(ErrorCode.PARTY_DUPLICATE_SUSPECTED.slug()).isEqualTo("party-duplicate-suspected");
+        assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.status()).isEqualTo(409);
+        assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.retryable()).isFalse();
+        assertThat(ErrorCode.PRODUCT_NOT_SELLABLE.slug()).isEqualTo("product-not-sellable");
+        assertThat(ErrorCode.QUOTE_PRICE_CHANGED.status()).isEqualTo(409);
+        assertThat(ErrorCode.QUOTE_PRICE_CHANGED.retryable()).isFalse();
+        assertThat(ErrorCode.QUOTE_PRICE_CHANGED.slug()).isEqualTo("quote-price-changed");
     }
 
     @Test

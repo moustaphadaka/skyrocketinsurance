@@ -41,7 +41,8 @@ public final class PricingTests {
             outcomes.add(run(compiled, definition, context, model.tests().get(i), "/pricing/tests/" + i, rowsHit,
                     factorsApplied));
         }
-        return new TestReport(true, outcomes, uncovered(model, rowsHit, factorsApplied));
+        return new TestReport(true, outcomes, uncovered(model, rowsHit, factorsApplied),
+                PricingProperties.run(compiled, definition, context));
     }
 
     private static TestOutcome run(

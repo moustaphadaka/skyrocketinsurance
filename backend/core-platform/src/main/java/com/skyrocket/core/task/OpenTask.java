@@ -1,0 +1,39 @@
+package com.skyrocket.core.task;
+
+import com.skyrocket.kernel.error.LocalizedMessage;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Tâche à ouvrir par un module.
+ *
+ * @param kind type, qui fixe le délai
+ * @param title titre bilingue : « Revue juridique de AUTO-PART-GN 1.0 »
+ * @param subjectType type de l'objet concerné : {@code PRODUCT_VERSION}, {@code DELEGATION}
+ * @param subjectId identifiant de l'objet concerné
+ * @param subjectLabel libellé lisible de l'objet
+ * @param link chemin de l'écran où faire l'action : {@code /produits/atelier/AUTO-PART-GN/1.0}
+ * @param queue file (rôle métier) dont chaque titulaire peut prendre la tâche ; {@code null} pour une tâche libre
+ *     confiée directement à une personne
+ * @param excludedSubjects sujets ({@code sub}) écartés par la séparation des tâches
+ * @param excludedUsernames identifiants écartés par la séparation des tâches
+ */
+public record OpenTask(
+        TaskKind kind,
+        LocalizedMessage title,
+        String subjectType,
+        UUID subjectId,
+        String subjectLabel,
+        String link,
+        String queue,
+        Set<String> excludedSubjects,
+        Set<String> excludedUsernames) {
+
+    public OpenTask {
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(title, "title");
+        excludedSubjects = excludedSubjects == null ? Set.of() : Set.copyOf(excludedSubjects);
+        excludedUsernames = excludedUsernames == null ? Set.of() : Set.copyOf(excludedUsernames);
+    }
+}

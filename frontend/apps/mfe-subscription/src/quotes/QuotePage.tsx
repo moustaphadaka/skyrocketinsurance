@@ -1,0 +1,585 @@
+import type { Problem, ProductOffer, Quote, QuoteInput, QuotePlanComparison, QuoteWithEtag } from '@skyrocket/api-client';
+import { Button, PageHeader, StatusBadge } from '@skyrocket/design-system';
+import { displayOrder } from '@skyrocket/questionnaire';
+import { useTranslation } from '@skyrocket/i18n/react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { TFunction } from 'i18next';
+import { useId, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useApi } from '../api';
+import { dateTime, day, messageOf, problemOf } from '../format';
+import { Facts, Section } from '../sections';
+import { DeclarationPanel } from './DeclarationPanel';
+import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
+import { PlanComparison } from './PlanComparison';
+import { PricePanel } from './PricePanel';
+import { QuoteHistory, QuoteRevisions } from './QuoteHistory';
+import { QuoteForm, useFieldErrors } from './QuoteForm';
+import { ReferralDecision, ReferralNotice } from './ReferralDecision';
+import { RulesPanel } from './RulesPanel';
+import {
+  draftForOffer,
+  draftFromQuote,
+  emptyDraft,
+  isDirty,
+  quoteInput,
+  todayUtc,
+  type LocalErrors,
+  type QuoteDraft,
+} from './quote-form-state';
+
+/** Champs du formulaire sous lesquels une erreur de l'API s'affiche ; les autres vont dans l'alerte générale. */
+const SHOWN = [/^\/productCode$/, /^\/plan$/, /^\/options$/, /^\/inputs\/[^/]+$/, /^\/answers\/[^/]+$/, /^\/effectiveDate$/];
+
+/** Pointeur d'une erreur de l'API rapporté au champ qui l'affiche. */
+function fieldPointer(pointer: string): string {
+  if (/^\/options\/\d+$/.test(pointer)) {
+    return '/options';
+  }
+  return pointer === '/versionNumber' ? '/productCode' : pointer;
+}
+
+/** Erreurs d'un problème 400 : celles des champs du formulaire, et les autres messages. */
+function serverErrors(problem: Problem | undefined): { fields: Map<string, string>; others: string[] } {
+  const fields = new Map<string, string>();
+  const others: string[] = [];
+  for (const error of problem?.errors ?? []) {
+    const pointer = fieldPointer(error.pointer);
+    if (SHOWN.some((pattern) => pattern.test(pointer))) {
+      const known = fields.get(pointer);
+      fields.set(pointer, known ? `${known} ${error.message}` : error.message);
+    } else {
+      others.push(error.message);
+    }
+  }
+  return { fields, others };
+}
+
+function translated(errors: LocalErrors, t: TFunction): Map<string, string> {
+  return new Map(
+    [...errors].map(([pointer, error]) => [pointer, typeof error === 'string' ? t(error) : t(error.key, error.params)]),
+  );
+}
+
+/** Saisie refusée avant l'envoi (nombre illisible) : rien n'est envoyé. */
+class LocalInputError extends Error {
+  constructor(readonly errors: LocalErrors) {
+    super('Saisie du devis invalide.');
+  }
+}
+
+interface Notice {
+  text: string;
+  /** Proposer de relire le devis (412). */
+  reload?: boolean;
+}
+
+function NoticeLine({ notice, onReload }: { notice: Notice | null; onReload: () => void }) {
+  const { t } = useTranslation();
+  if (!notice) {
+    return null;
+  }
+  return (
+    <div className="subscription-notice">
+      <p role="alert" className="subscription-error">
+        {notice.text}
+      </p>
+      {notice.reload ? (
+        <Button variant="secondary" onClick={onReload}>
+          {t('subscription.quote.reload')}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Nouveau devis pour le client de « ?client= » : produit en vente, saisie, puis enregistrement en brouillon. */
+export function NewQuotePage() {
+  const { t } = useTranslation();
+  const api = useApi();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [params] = useSearchParams();
+  const partyId = params.get('client') ?? '';
+  const party = useQuery({ queryKey: ['party', partyId], queryFn: () => api.getParty(partyId), enabled: partyId !== '' });
+  const catalog = useQuery({ queryKey: ['catalog-products'], queryFn: () => api.listCatalogProducts({ limit: 200 }) });
+  const [draft, setDraft] = useState<QuoteDraft>(() => emptyDraft(todayUtc()));
+  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const [notice, setNotice] = useState<string | null>(null);
+  const field = useFieldErrors(errors);
+
+  const products = (catalog.data?.items ?? []).filter((product) => product.currentVersion?.status === 'PUBLISHED');
+  const only = products.length === 1 ? products[0] : undefined;
+  const selected = draft.productCode
+    ? { code: draft.productCode, version: draft.versionNumber }
+    : only?.currentVersion
+      ? { code: only.code, version: only.currentVersion.number }
+      : undefined;
+  const offer = useQuery({
+    queryKey: ['offer', selected?.code, selected?.version],
+    queryFn: () => api.getProductOffer(selected!.code, selected!.version),
+    enabled: selected !== undefined,
+  });
+  const shown = offer.data ? draftForOffer(draft, offer.data) : draft;
+
+  const create = useMutation({
+    mutationFn: (input: QuoteInput) => api.createQuote(input),
+    onSuccess: (result) => {
+      queryClient.setQueryData(['quote', result.quote.id], result);
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] });
+      navigate(`/devis/${result.quote.id}`);
+    },
+    onError: (error) => {
+      const problem = problemOf(error);
+      if (problem?.status === 400) {
+        const { fields, others } = serverErrors(problem);
+        setErrors(fields);
+        setNotice(others.length > 0 ? others.join(' ') : t('subscription.quote.fix'));
+      } else {
+        setNotice(t('subscription.quote.failed', { message: messageOf(error) }));
+      }
+    },
+  });
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!offer.data) {
+      return;
+    }
+    const { input, errors: local } = quoteInput(shown, partyId, offer.data);
+    if (local.size > 0) {
+      setErrors(translated(local, t));
+      setNotice(t('subscription.quote.fix'));
+      return;
+    }
+    setErrors(new Map());
+    setNotice(null);
+    create.mutate(input);
+  };
+
+  if (partyId === '') {
+    return (
+      <>
+        <PageHeader title={t('subscription.quote.newTitle')} />
+        <p>{t('subscription.quote.noClient')}</p>
+        <p>
+          <Link to="/clients">{t('subscription.quote.findClient')}</Link>
+        </p>
+      </>
+    );
+  }
+
+  const value = selected ? `${selected.code} ${selected.version}` : '';
+  const productField = (
+      <div className="subscription-field">
+        <label>
+          {t('subscription.quote.product')}
+          <select
+            value={value}
+            onChange={(event) => {
+              const [code = '', version = ''] = event.target.value.split(' ');
+              setDraft({ ...shown, productCode: code, versionNumber: version });
+            }}
+            {...field.props('/productCode')}
+          >
+            {value === '' ? <option value="">{t('subscription.quote.chooseProduct')}</option> : null}
+            {products.map((product) => (
+              <option key={product.code} value={`${product.code} ${product.currentVersion?.number ?? ''}`}>
+                {product.name} ({product.currentVersion?.number})
+              </option>
+            ))}
+          </select>
+        </label>
+        {field.message('/productCode')}
+      </div>
+    );
+  return (
+    <>
+      <p>
+        <Link to={`/clients/${partyId}`}>{t('subscription.quote.backToClient')}</Link>
+      </p>
+      <PageHeader
+        title={t('subscription.quote.newTitle')}
+        {...(party.data ? { subtitle: t('subscription.quote.newSubtitle', { name: party.data.party.displayName }) } : {})}
+      />
+      {catalog.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
+      {catalog.isError ? (
+        <p role="alert" className="subscription-error">
+          {t('subscription.loadFailed', { message: messageOf(catalog.error) })}
+        </p>
+      ) : null}
+      {catalog.data && products.length === 0 ? <p>{t('subscription.quote.noProduct')}</p> : null}
+      {products.length > 0 ? (
+        <form className="subscription-form" onSubmit={submit} noValidate>
+          {offer.data ? (
+            <QuoteForm
+              offer={offer.data}
+              draft={shown}
+              errors={errors}
+              onChange={(next) => {
+                setDraft(next);
+                setErrors(new Map());
+              }}
+              disabled={create.isPending}
+              product={productField}
+            />
+          ) : (
+            productField
+          )}
+          {offer.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
+          {offer.isError ? (
+            <p role="alert" className="subscription-error">
+              {t('subscription.quote.offerUnavailable', { message: messageOf(offer.error) })}
+            </p>
+          ) : null}
+          {notice ? (
+            <p role="alert" className="subscription-error">
+              {notice}
+            </p>
+          ) : null}
+          <div className="subscription-actions">
+            <Button type="submit" disabled={!offer.data || create.isPending}>
+              {t('subscription.quote.actions.save')}
+            </Button>
+            <Link to={`/clients/${partyId}`}>{t('subscription.quote.cancelEdit')}</Link>
+          </div>
+        </form>
+      ) : null}
+    </>
+  );
+}
+
+/** Saisie d'un devis qui ne se modifie plus : formule, options, réponses (ou variables) et date d'effet. */
+function QuoteFacts({ quote, offer }: { quote: Quote; offer: ProductOffer | undefined }) {
+  const { t, locale } = useTranslation();
+  const questionnaire = offer?.questionnaire;
+  const shown = (value: unknown): string | undefined => {
+    if (value === undefined || value === null || value === '') {
+      return undefined;
+    }
+    if (typeof value === 'boolean') {
+      return t(value ? 'subscription.quote.yes' : 'subscription.quote.no');
+    }
+    return typeof value === 'number' ? new Intl.NumberFormat(locale).format(value) : String(value);
+  };
+  return (
+    <Section title={t('subscription.quote.input')}>
+      <Facts
+        facts={[
+          [t('subscription.quote.product'), `${quote.product.name} (${quote.product.version})`],
+          [t('subscription.quote.plan'), planName(offer, quote.plan)],
+          [
+            t('subscription.quote.options'),
+            quote.options.length > 0
+              ? quote.options.map((option) => coverageName(offer, option)).join(', ')
+              : t('subscription.quote.noOption'),
+          ],
+          ...(questionnaire
+            ? displayOrder(questionnaire).map((question) => {
+                const answer = quote.answers?.[question.code];
+                const option = typeof answer === 'string'
+                  ? question.options?.find((candidate) => candidate.value === answer)
+                  : undefined;
+                return [question.label, option ? option.label : shown(answer)] as [string, string | undefined];
+              })
+            : (offer ? offer.variables.map((variable) => variable.code) : Object.keys(quote.inputs ?? {})).map(
+                (code) => [variableLabel(offer, code), shown(quote.inputs?.[code])] as [string, string | undefined],
+              )),
+          [t('subscription.quote.effectiveDate'), day(quote.effectiveDate, locale)],
+        ]}
+      />
+    </Section>
+  );
+}
+
+type Action = 'save' | 'price' | 'compare' | 'issue' | 'revise' | 'cancel' | 'approveReferral' | 'rejectReferral';
+
+/** Action demandée ; le commentaire de l'arbitre accompagne un accord ou un refus de renvoi. */
+interface ActionRequest {
+  kind: Action;
+  comment?: string | undefined;
+}
+
+/** Actions qui portent sur le devis tel qu'il est enregistré : la saisie modifiée n'est pas enregistrée avant. */
+const AS_STORED: ReadonlySet<Action> = new Set(['cancel', 'approveReferral', 'rejectReferral']);
+
+interface Outcome {
+  saved: QuoteWithEtag;
+  comparisons?: QuotePlanComparison[];
+}
+
+/**
+ * Devis ouvert : saisie modifiable tant qu'il est en brouillon ou tarifé, sinon en lecture seule ; actions
+ * annoncées par ses liens ; prix figé ; comparaison des formules. Une action sur une saisie modifiée
+ * l'enregistre d'abord.
+ */
+function QuoteView({ quote, etag }: QuoteWithEtag) {
+  const { t, locale } = useTranslation();
+  const api = useApi();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const offer = useQuery({
+    queryKey: ['offer', quote.product.code, quote.product.version],
+    queryFn: () => api.getProductOffer(quote.product.code, quote.product.version),
+  });
+  const links = quote._links;
+  const editable = Boolean(links.update) && offer.data !== undefined;
+
+  const [base, setBase] = useState(etag);
+  const [draft, setDraft] = useState<QuoteDraft>(() => draftFromQuote(quote));
+  if (base !== etag) {
+    setBase(etag);
+    setDraft(draftFromQuote(quote));
+  }
+  const shown = offer.data ? draftForOffer(draft, offer.data) : draft;
+  const dirty = editable && offer.data ? isDirty(shown, quote, offer.data) : false;
+  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [comparison, setComparison] = useState<{ etag: string; items: QuotePlanComparison[] } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const key = ['quote', quote.id];
+  const formId = useId();
+
+  const action = useMutation({
+    mutationFn: async ({ kind, comment }: ActionRequest): Promise<Outcome> => {
+      let current: QuoteWithEtag = { quote, etag };
+      if (dirty && offer.data && !AS_STORED.has(kind)) {
+        const { input, errors: local } = quoteInput(shown, quote.party.id, offer.data);
+        if (local.size > 0) {
+          throw new LocalInputError(local);
+        }
+        current = await api.updateQuote(quote.id, input, etag);
+        queryClient.setQueryData(key, current);
+      }
+      switch (kind) {
+        case 'save':
+          return { saved: current };
+        case 'price':
+          return { saved: await api.priceQuote(quote.id, current.etag) };
+        case 'compare':
+          return { saved: current, comparisons: (await api.compareQuotePlans(quote.id)).items };
+        case 'issue':
+          return { saved: await api.issueQuote(quote.id, current.etag) };
+        case 'revise':
+          return { saved: await api.createQuoteRevision(quote.id, current.etag) };
+        case 'cancel':
+          return { saved: await api.cancelQuote(quote.id, current.etag) };
+        case 'approveReferral':
+          return { saved: await api.approveQuoteReferral(quote.id, current.etag, comment) };
+        case 'rejectReferral':
+          return { saved: await api.rejectQuoteReferral(quote.id, current.etag, comment ?? '') };
+      }
+    },
+    onMutate: () => {
+      setNotice(null);
+      setErrors(new Map());
+    },
+    onSuccess: (outcome, { kind }) => {
+      queryClient.setQueryData(['quote', outcome.saved.quote.id], outcome.saved);
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] });
+      setConfirming(false);
+      if (kind === 'revise') {
+        navigate(`/devis/${outcome.saved.quote.id}`);
+        return;
+      }
+      if (outcome.comparisons) {
+        setComparison({ etag: outcome.saved.etag, items: outcome.comparisons });
+      }
+    },
+    onError: (error) => {
+      setConfirming(false);
+      if (error instanceof LocalInputError) {
+        setErrors(translated(error.errors, t));
+        setNotice({ text: t('subscription.quote.fix') });
+        return;
+      }
+      const problem = problemOf(error);
+      if (problem?.status === 412) {
+        setNotice({ text: t('subscription.quote.stale'), reload: true });
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: key });
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] });
+      if (problem?.code === 'QUOTE_PRICE_CHANGED') {
+        setNotice({ text: t('subscription.quote.priceChanged') });
+      } else if (problem?.status === 400) {
+        const { fields, others } = serverErrors(problem);
+        setErrors(fields);
+        setNotice({ text: others.length > 0 ? others.join(' ') : t('subscription.quote.fix') });
+      } else {
+        setNotice({ text: t('subscription.quote.failed', { message: messageOf(error) }) });
+      }
+    },
+  });
+  const run = (kind: Action, comment?: string) => action.mutate({ kind, comment });
+  const pending = action.isPending;
+
+  const reload = async () => {
+    setNotice(null);
+    setErrors(new Map());
+    await queryClient.refetchQueries({ queryKey: key });
+    const fresh = queryClient.getQueryData<QuoteWithEtag>(key);
+    if (fresh) {
+      setDraft(draftFromQuote(fresh.quote));
+    }
+  };
+
+  const status = quote.status;
+  const audit =
+    quote.issuedAt && quote.issuedBy
+      ? t('subscription.quote.issuedBy', { date: dateTime(quote.issuedAt, locale), user: quote.issuedBy })
+      : t('subscription.quote.createdBy', { date: dateTime(quote.createdAt, locale), user: quote.createdBy });
+
+  const actions = (
+    <div className="subscription-actions">
+      {links.update ? (
+        <Button type="submit" form={formId} variant="secondary" disabled={!dirty || pending}>
+          {t('subscription.quote.actions.save')}
+        </Button>
+      ) : null}
+      {links.price ? (
+        <Button variant={links.issue ? 'secondary' : 'primary'} disabled={pending} onClick={() => run('price')}>
+          {t('subscription.quote.actions.price')}
+        </Button>
+      ) : null}
+      {links.compare ? (
+        <Button variant="secondary" disabled={pending} onClick={() => run('compare')}>
+          {t('subscription.quote.actions.compare')}
+        </Button>
+      ) : null}
+      {links.issue ? (
+        <Button disabled={pending} onClick={() => run('issue')}>
+          {t('subscription.quote.actions.issue')}
+        </Button>
+      ) : null}
+      {links.revise ? (
+        <Button disabled={pending} onClick={() => run('revise')}>
+          {t('subscription.quote.actions.revise')}
+        </Button>
+      ) : null}
+      {links.cancel && !confirming ? (
+        <Button variant="ghost" disabled={pending} onClick={() => setConfirming(true)}>
+          {t('subscription.quote.actions.cancel')}
+        </Button>
+      ) : null}
+      {confirming ? (
+        <span className="subscription-confirm">
+          {t('subscription.quote.cancelPrompt')}{' '}
+          <Button variant="secondary" disabled={pending} onClick={() => run('cancel')}>
+            {t('subscription.quote.actions.confirmCancel')}
+          </Button>{' '}
+          <Button variant="ghost" onClick={() => setConfirming(false)}>
+            {t('subscription.quote.actions.keep')}
+          </Button>
+        </span>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <>
+      <p>
+        <Link to={`/clients/${quote.party.id}`}>{t('subscription.quote.backToClient')}</Link>
+      </p>
+      <PageHeader
+        title={t('subscription.quote.title', { reference: quote.reference })}
+        subtitle={`${quote.party.displayName} · ${quote.product.name} (${quote.product.version})`}
+      />
+      <p className="subscription-quote-status">
+        <StatusBadge tone={quoteTone(status)}>{t(`subscription.quote.statuses.${status}`)}</StatusBadge>{' '}
+        {quote.validUntil ? (
+          <span>
+            {t(status === 'EXPIRED' ? 'subscription.quote.expiredOn' : 'subscription.quote.validUntil', {
+              date: day(quote.validUntil, locale),
+            })}
+          </span>
+        ) : null}{' '}
+        <span className="subscription-hint">{audit}</span>
+      </p>
+      <ReferralNotice quote={quote} />
+      {links.supersededBy ? (
+        <p>
+          {t('subscription.quote.superseded')}{' '}
+          <Link to={`/devis/${quoteIdOf(links.supersededBy.href)}`}>{t('subscription.quote.openNext')}</Link>
+        </p>
+      ) : null}
+      {links.update && offer.isError ? (
+        <p role="alert" className="subscription-error">
+          {t('subscription.quote.offerUnavailable', { message: messageOf(offer.error) })}
+        </p>
+      ) : null}
+      {links.update && offer.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
+
+      {editable && offer.data ? (
+        <form
+          id={formId}
+          className="subscription-form"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            run('save');
+          }}
+        >
+          <QuoteForm
+            offer={offer.data}
+            draft={shown}
+            errors={errors}
+            onChange={(next) => {
+              setDraft(next);
+              setErrors(new Map());
+            }}
+            disabled={pending}
+          />
+        </form>
+      ) : links.update && !offer.isError ? null : (
+        <QuoteFacts quote={quote} offer={offer.data} />
+      )}
+      <NoticeLine notice={notice} onReload={() => void reload()} />
+      {actions}
+      {links.approveReferral || links.rejectReferral ? (
+        <ReferralDecision
+          pending={pending}
+          dirty={dirty}
+          onApprove={(comment) => run('approveReferral', comment)}
+          onReject={(reason) => run('rejectReferral', reason)}
+          onReload={() => void reload()}
+        />
+      ) : null}
+
+      {comparison && comparison.etag === etag ? (
+        <PlanComparison
+          items={comparison.items}
+          currentPlan={quote.plan}
+          onChoose={editable ? (plan) => setDraft({ ...shown, plan }) : undefined}
+        />
+      ) : null}
+      <RulesPanel rules={quote.rules} />
+      {quote.price ? <PricePanel price={quote.price} offer={offer.data} /> : null}
+      {quote.declaration ? <DeclarationPanel declaration={quote.declaration} /> : null}
+      <div className="subscription-grid">
+        <QuoteHistory quoteId={quote.id} />
+        <QuoteRevisions quoteId={quote.id} />
+      </div>
+    </>
+  );
+}
+
+/** Devis lu par son identifiant ; la vue repart de zéro d'un devis (ou d'une révision) à l'autre. */
+export function QuotePage() {
+  const { t } = useTranslation();
+  const api = useApi();
+  const { id = '' } = useParams();
+  const loaded = useQuery({ queryKey: ['quote', id], queryFn: () => api.getQuote(id) });
+
+  if (loaded.isLoading) {
+    return <p role="status">{t('subscription.loading')}</p>;
+  }
+  if (loaded.isError || !loaded.data) {
+    return (
+      <p role="alert" className="subscription-error">
+        {t('subscription.loadFailed', { message: messageOf(loaded.error) })}
+      </p>
+    );
+  }
+  return <QuoteView key={id} quote={loaded.data.quote} etag={loaded.data.etag} />;
+}

@@ -7,4 +7,6 @@ export type RemoteModule = { default: ComponentType<MicrofrontendProps> };
 export interface Remotes {
   productStudio: () => Promise<RemoteModule>;
   admin: () => Promise<RemoteModule>;
+  tasks: () => Promise<RemoteModule>;
+  subscription: () => Promise<RemoteModule>;
 }
