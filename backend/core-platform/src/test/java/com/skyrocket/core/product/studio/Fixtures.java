@@ -31,6 +31,28 @@ public final class Fixtures {
         return definition;
     }
 
+    /**
+     * Ajoute à une définition trois règles de souscription : renvoi de niveau 2 au-delà de 150 000 000 de valeur
+     * vénale, exclusion au-delà de 40 CV, avertissement sans antivol au-delà de 50 000 000. Rend la définition.
+     */
+    public static ObjectNode withRules(ObjectNode definition) {
+        ArrayNode rules = ((ObjectNode) definition.get("pricing")).putArray("rules");
+        rule(rules, "VALEUR_ELEVEE", "REFERRAL", "valeurVenale > 150000000.0",
+                "Valeur vénale supérieure à 150 000 000 GNF.", "Market value above GNF 150,000,000.").put("level", 2);
+        rule(rules, "PUISSANCE_HORS_CIBLE", "EXCLUSION", "puissanceFiscale > 40.0",
+                "Véhicule de plus de 40 CV : hors de la cible du produit.", "Vehicle above 40 HP: outside the product target.");
+        rule(rules, "SANS_ANTIVOL", "WARNING", "!antivol && valeurVenale > 50000000.0",
+                "Véhicule de valeur sans antivol homologué.", "Valuable vehicle without an approved anti-theft device.");
+        return definition;
+    }
+
+    /** Ajoute une règle de souscription à la liste et la rend. */
+    public static ObjectNode rule(ArrayNode rules, String code, String effect, String condition, String fr, String en) {
+        ObjectNode rule = rules.addObject().put("code", code).put("effect", effect).put("condition", condition);
+        rule.putObject("message").put("fr", fr).put("en", en);
+        return rule;
+    }
+
     /** Modèle tarifaire d'« Auto Particulier Guinée » seul. */
     public static ObjectNode pricing() {
         try (InputStream in = Fixtures.class.getResourceAsStream("/product/studio/auto-particulier-pricing.json")) {

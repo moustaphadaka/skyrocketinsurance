@@ -6,6 +6,7 @@ import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithPric
 import static com.skyrocket.core.product.studio.Fixtures.pricingStep;
 import static com.skyrocket.core.product.studio.Fixtures.pricingTable;
 import static com.skyrocket.core.product.studio.Fixtures.coverage;
+import static com.skyrocket.core.product.studio.Fixtures.withRules;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.tuple;
@@ -24,6 +25,40 @@ class DefinitionReaderTest {
 
     static BusinessException invalid(ObjectNode json) {
         return catchThrowableOfType(BusinessException.class, () -> DefinitionReader.read(json));
+    }
+
+    @Test
+    void les_regles_se_lisent_et_s_ecrivent() {
+        ObjectNode json = withRules(autoParticulierWithPricing());
+
+        ProductDefinition definition = DefinitionReader.read(json);
+
+        assertThat(definition.pricing().rules())
+                .extracting(PricingRule::code, PricingRule::effect, PricingRule::level)
+                .containsExactly(
+                        tuple("VALEUR_ELEVEE", RuleEffect.REFERRAL, 2),
+                        tuple("PUISSANCE_HORS_CIBLE", RuleEffect.EXCLUSION, null),
+                        tuple("SANS_ANTIVOL", RuleEffect.WARNING, null));
+        assertThat(definition.pricing().rules().getFirst().condition()).isEqualTo("valeurVenale > 150000000.0");
+        assertThat(definition.pricing().rules().getFirst().message().fr()).startsWith("Valeur vénale supérieure");
+        assertThat(DefinitionReader.write(definition)).isEqualTo(json);
+        assertThat(DefinitionReader.read(autoParticulierWithPricing()).pricing().rules()).isEmpty();
+    }
+
+    @Test
+    void une_regle_mal_formee_est_refusee_sous_son_pointeur() {
+        ObjectNode json = withRules(autoParticulierWithPricing());
+        ArrayNode rules = (ArrayNode) json.get("pricing").get("rules");
+        ((ObjectNode) rules.get(0)).put("code", "valeur");
+        ((ObjectNode) rules.get(1)).put("effect", "REFUS");
+        ((ObjectNode) rules.get(2)).remove("condition");
+        ((ObjectNode) rules.get(2)).remove("message");
+
+        BusinessException refused = invalid(json);
+
+        assertThat(refused.violations()).extracting(FieldViolation::pointer).contains(
+                "/pricing/rules/0/code", "/pricing/rules/1/effect", "/pricing/rules/2/condition",
+                "/pricing/rules/2/message");
     }
 
     @Test

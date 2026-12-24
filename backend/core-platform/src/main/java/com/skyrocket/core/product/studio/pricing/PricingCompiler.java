@@ -9,9 +9,11 @@ import com.skyrocket.core.product.studio.definition.Factor;
 import com.skyrocket.core.product.studio.definition.HitPolicy;
 import com.skyrocket.core.product.studio.definition.InstalmentPlan;
 import com.skyrocket.core.product.studio.definition.PricingModel;
+import com.skyrocket.core.product.studio.definition.PricingRule;
 import com.skyrocket.core.product.studio.definition.PricingStep;
 import com.skyrocket.core.product.studio.definition.PricingVariable;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.RuleEffect;
 import com.skyrocket.core.product.studio.definition.StepType;
 import com.skyrocket.core.product.studio.definition.TableRow;
 import com.skyrocket.core.product.studio.definition.VariableType;
@@ -55,6 +57,12 @@ public final class PricingCompiler {
 
     private static final CelOptions OPTIONS =
             CelOptions.current().enableHeterogeneousNumericComparisons(true).build();
+
+    /** Nom sous lequel une règle de souscription lit le code de la formule demandée. */
+    static final String PLAN = "plan";
+
+    /** Niveau de renvoi le plus élevé (délégations, §3.4). */
+    static final int MAX_REFERRAL_LEVEL = 3;
 
     private PricingCompiler() {}
 
@@ -106,6 +114,7 @@ public final class PricingCompiler {
         final Map<String, CompiledTable> tables = new LinkedHashMap<>();
         final Set<String> tableCodes = new HashSet<>();
         final Map<String, List<CompiledStep>> steps = new LinkedHashMap<>();
+        final List<CompiledRule> rules = new ArrayList<>();
 
         Compilation(ProductDefinition definition, PricingModel model, PricingContext context) {
             this.definition = definition;
@@ -119,8 +128,39 @@ public final class PricingCompiler {
             term();
             instalments();
             coverages();
+            rules();
             return new CompiledPricing(model, tables, steps,
-                    model.term() == null ? null : model.term().variable(), model.instalments(), findings);
+                    model.term() == null ? null : model.term().variable(), model.instalments(), rules, findings);
+        }
+
+        /**
+         * Règles de souscription : code unique, condition booléenne sur les variables et la formule ({@code plan}),
+         * niveau de 1 à 3 pour un renvoi et aucun pour les autres effets.
+         */
+        void rules() {
+            Set<String> codes = new HashSet<>();
+            for (int i = 0; i < model.rules().size(); i++) {
+                PricingRule rule = model.rules().get(i);
+                String at = "/pricing/rules/" + i;
+                if (!codes.add(rule.code())) {
+                    add(at + "/code", "Le code de règle " + rule.code() + " est déjà utilisé dans la version.",
+                            "Rule code " + rule.code() + " is already used in the version.");
+                }
+                if (rule.effect() == RuleEffect.REFERRAL) {
+                    if (rule.level() == null || rule.level() < 1 || rule.level() > MAX_REFERRAL_LEVEL) {
+                        add(at + "/level", "Un renvoi demande un niveau de délégation de 1 à 3.",
+                                "A referral needs a delegation level from 1 to 3.");
+                    }
+                } else if (rule.level() != null) {
+                    add(at + "/level", "Le niveau de délégation ne s'applique qu'à un renvoi (effet REFERRAL).",
+                            "The delegation level only applies to a referral (REFERRAL effect).");
+                }
+                Map<String, CelType> extra = variables.containsKey(PLAN) ? Map.of() : Map.of(PLAN, SimpleType.STRING);
+                CelRuntime.Program condition = program(rule.condition(), Set.of(), extra, at + "/condition", true);
+                if (condition != null) {
+                    rules.add(new CompiledRule(rule, condition, at + "/condition"));
+                }
+            }
         }
 
         /** La durée est une variable numérique bornée dans [1 ; 12] mois. */
@@ -642,9 +682,15 @@ public final class PricingCompiler {
         }
 
         CelRuntime.Program program(String expression, Set<String> assigned, String pointer, boolean condition) {
+            return program(expression, assigned, Map.of(), pointer, condition);
+        }
+
+        CelRuntime.Program program(
+                String expression, Set<String> assigned, Map<String, CelType> extra, String pointer, boolean condition) {
             var builder = CelFactory.standardCelBuilder().setOptions(OPTIONS);
             variables.values().forEach(variable -> builder.addVar(variable.code(), celType(variable.type())));
             assigned.forEach(name -> builder.addVar(name, SimpleType.DOUBLE));
+            extra.forEach(builder::addVar);
             Cel cel = builder.build();
             CelAbstractSyntaxTree ast;
             try {

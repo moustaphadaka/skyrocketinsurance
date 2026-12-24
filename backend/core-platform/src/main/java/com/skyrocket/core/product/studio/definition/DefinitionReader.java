@@ -49,6 +49,8 @@ public final class DefinitionReader {
     static final int MAX_PROPERTIES = 20;
     static final int MAX_PROPERTY_VALUES = 50;
     static final int MAX_EXPRESSION = 1000;
+    static final int MAX_RULES = 50;
+    static final int MAX_RULE_MESSAGE = 500;
 
     static final Pattern CODE = Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
     static final Pattern DECIMAL = Pattern.compile("^[0-9]{1,18}(\\.[0-9]{1,6})?$");
@@ -66,7 +68,8 @@ public final class DefinitionReader {
     private static final Set<String> TEXT_FIELDS = Set.of("fr", "en");
     private static final Set<String> MONEY_FIELDS = Set.of("amount", "currency");
     private static final Set<String> PRICING_FIELDS =
-            Set.of("variables", "tables", "coverages", "tests", "term", "instalments", "properties");
+            Set.of("variables", "tables", "coverages", "tests", "term", "instalments", "properties", "rules");
+    private static final Set<String> RULE_FIELDS = Set.of("code", "effect", "condition", "message", "level");
     private static final Set<String> PROPERTY_FIELDS =
             Set.of("code", "label", "test", "variable", "values", "target", "direction");
     private static final Set<String> TERM_FIELDS = Set.of("variable");
@@ -249,6 +252,19 @@ public final class DefinitionReader {
                 node.put("direction", property.direction().name());
             }
         }
+        if (!model.rules().isEmpty()) {
+            ArrayNode rules = root.putArray("rules");
+            for (PricingRule rule : model.rules()) {
+                ObjectNode node = rules.addObject();
+                node.put("code", rule.code());
+                node.put("effect", rule.effect().name());
+                node.put("condition", rule.condition());
+                node.set("message", text(rule.message()));
+                if (rule.level() != null) {
+                    node.put("level", rule.level());
+                }
+            }
+        }
         if (model.term() != null) {
             root.putObject("term").put("variable", model.term().variable());
         }
@@ -335,7 +351,33 @@ public final class DefinitionReader {
                     list(node, "tests", pointer, MAX_TESTS, this::test),
                     term(node.get("term"), child(pointer, "term")),
                     instalments(node.get("instalments"), child(pointer, "instalments")),
-                    list(node, "properties", pointer, MAX_PROPERTIES, this::property));
+                    list(node, "properties", pointer, MAX_PROPERTIES, this::property),
+                    list(node, "rules", pointer, MAX_RULES, this::rule));
+        }
+
+        /** Règle de souscription : code, effet, condition et message obligatoires ; niveau entier facultatif. */
+        PricingRule rule(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, RULE_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String code = code(node, "code", pointer);
+            RuleEffect effect = enumeration(node, "effect", pointer, RuleEffect.class);
+            String condition = string(node, "condition", pointer, MAX_EXPRESSION, true);
+            LocalizedText message = text(node, "message", pointer, MAX_RULE_MESSAGE, true);
+            Integer level = null;
+            JsonNode value = node.get("level");
+            if (value != null && !value.isNull()) {
+                if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+                    violation(child(pointer, "level"), "INVALID_TYPE", "Nombre entier attendu.", "Whole number expected.");
+                } else {
+                    level = value.intValue();
+                }
+            }
+            if (code == null || effect == null || condition == null || message == null) {
+                return null;
+            }
+            return new PricingRule(code, effect, condition, message, level);
         }
 
         PricingTerm term(JsonNode json, String pointer) {
