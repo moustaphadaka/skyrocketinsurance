@@ -15,7 +15,7 @@ export interface paths {
         put?: never;
         /**
          * Émettre le contrat d'un devis payé
-         * @description Émet, sous If-Match du devis, le contrat d'un devis READY_TO_BIND dont la première échéance est payée : le devis devient BOUND, le contrat naît IN_FORCE avec sa quittance payée et ses deux documents PDF (conditions particulières, quittance). Rôles UNDERWRITER ou TENANT_ADMIN (403 pour le courtier). 404 pour un devis d'un autre locataire ; 409 PAYMENT_REQUIRED sans paiement confirmé ; 409 INVALID_STATE_TRANSITION pour un devis qui n'est pas prêt à émettre ou déjà converti ; 409 PRODUCT_NOT_SELLABLE si la version n'est plus commercialisée. Journalisé (policy.issued, quote.bound).
+         * @description Émet, sous If-Match du devis, le contrat d'un devis READY_TO_BIND dont la première échéance est payée : le devis devient BOUND, le contrat naît IN_FORCE avec sa quittance payée, son attestation d'assurance et ses trois documents PDF (conditions particulières, quittance, attestation à QR code). Rôles UNDERWRITER ou TENANT_ADMIN (403 pour le courtier). 404 pour un devis d'un autre locataire ; 409 PAYMENT_REQUIRED sans paiement confirmé ; 409 INVALID_STATE_TRANSITION pour un devis qui n'est pas prêt à émettre ou déjà converti ; 409 PRODUCT_NOT_SELLABLE si la version n'est plus commercialisée ; 503 si la clé de vérification des attestations ou le cachet du dossier de preuve manquent. Journalisé (policy.issued, attestation.issued, quote.bound).
          */
         post: operations["bindQuote"];
         delete?: never;
@@ -155,12 +155,12 @@ export interface components {
             /** Format: date-time */
             issuedAt: string;
         };
-        /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
+        /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION attestation d'assurance à QR code), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
         PolicyDocument: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "POLICY_SCHEDULE" | "INVOICE";
+            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION";
             fileName: string;
             /** @enum {string} */
             mediaType: "application/pdf";
@@ -406,6 +406,29 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Service indisponible, à retenter une fois la configuration faite : clé de vérification des attestations (ATTESTATION_UNAVAILABLE) ou cachet du dossier de preuve (EVIDENCE_SEAL_UNAVAILABLE) absents. Rien n'est émis. */
+        PolicyUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/attestation-unavailable",
+                 *       "title": "Délivrance des attestations indisponible",
+                 *       "status": 503,
+                 *       "detail": "La délivrance des attestations n'est pas configurée (clé de vérification absente) : le contrat ne peut pas être émis.",
+                 *       "instance": "/api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/bind",
+                 *       "code": "ATTESTATION_UNAVAILABLE",
+                 *       "retryable": true,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Le devis a changé depuis la lecture (If-Match périmé) ; relire le devis. */
         PolicyPreconditionFailed: {
             headers: {
@@ -567,6 +590,7 @@ export interface operations {
             409: components["responses"]["PolicyConflict"];
             412: components["responses"]["PolicyPreconditionFailed"];
             428: components["responses"]["PolicyPreconditionRequired"];
+            503: components["responses"]["PolicyUnavailable"];
         };
     };
     listPolicies: {

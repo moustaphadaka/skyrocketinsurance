@@ -115,7 +115,7 @@ class PolicyApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.invoices[0].paymentMethod").value("CASH"))
                 .andExpect(jsonPath("$.invoices[0].paymentReference").value(startsWith("PAI-")))
                 .andExpect(jsonPath("$.invoices[0].total.amount").value(ready.total().toPlainString()))
-                .andExpect(jsonPath("$.documents", hasSize(2)))
+                .andExpect(jsonPath("$.documents", hasSize(3)))
                 .andExpect(jsonPath("$.documents[0].kind").value("POLICY_SCHEDULE"))
                 .andExpect(jsonPath("$.documents[0].fileName").value(endsWith("-conditions-particulieres.pdf")))
                 .andExpect(jsonPath("$.documents[0].mediaType").value("application/pdf"))
@@ -123,6 +123,8 @@ class PolicyApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.documents[0]._links.download.href").value(
                         matchesPattern("^/api/v1/policies/[0-9a-f-]{36}/documents/[0-9a-f-]{36}$")))
                 .andExpect(jsonPath("$.documents[1].kind").value("INVOICE"))
+                .andExpect(jsonPath("$.documents[2].kind").value("ATTESTATION"))
+                .andExpect(jsonPath("$.documents[2].fileName").value(matchesPattern("^ATT-\\d{4}-\\d{6}-attestation-assurance\\.pdf$")))
                 .andExpect(jsonPath("$._links.quote.href").value("/api/v1/quotes/" + ready.id()))
                 .andExpect(jsonPath("$._links.party.href").value("/api/v1/parties/" + fixtures.party))
                 .andReturn().getResponse();

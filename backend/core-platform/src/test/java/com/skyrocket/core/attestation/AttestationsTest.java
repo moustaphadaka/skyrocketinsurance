@@ -61,7 +61,7 @@ class AttestationsTest extends IntegrationTest {
 
     static AttestationRequest request(UUID policyId, String plate) {
         return new AttestationRequest(policyId, "POL-2027-000001", "Mamadou DIALLO", plate, "Auto Particulier Guinée",
-                START, END, "SkyRocket Guinée", "fr");
+                START, END, "SkyRocket Guinée", "fr", Instant.now());
     }
 
     private Attestations.Issued issue(UUID tenant, String plate) {

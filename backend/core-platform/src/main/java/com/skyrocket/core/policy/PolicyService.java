@@ -1,5 +1,8 @@
 package com.skyrocket.core.policy;
 
+import com.skyrocket.core.attestation.Attestation;
+import com.skyrocket.core.attestation.AttestationRequest;
+import com.skyrocket.core.attestation.Attestations;
 import com.skyrocket.core.audit.AuditEntry;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
@@ -32,6 +35,7 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongConsumer;
@@ -53,6 +57,7 @@ public class PolicyService {
     static final String UNDERWRITER = "UNDERWRITER";
     static final String TENANT_ADMIN = "TENANT_ADMIN";
     static final String[] READERS = {UNDERWRITER, "BROKER", TENANT_ADMIN};
+    static final String PLATE_QUESTION = "immatriculation";
 
     private final PolicyRepository policies;
     private final QuoteService quotes;
@@ -64,11 +69,12 @@ public class PolicyService {
     private final EvidenceFiles evidence;
     private final Branding branding;
     private final ProductOffers offers;
+    private final Attestations attestations;
     private final Clock clock = Clock.systemUTC();
 
     PolicyService(PolicyRepository policies, QuoteService quotes, PaymentService payments, Invoices invoices,
             PartyService parties, AuditTrail audit, Documents documents, EvidenceFiles evidence, Branding branding,
-            ProductOffers offers) {
+            ProductOffers offers, Attestations attestations) {
         this.policies = policies;
         this.quotes = quotes;
         this.payments = payments;
@@ -79,12 +85,14 @@ public class PolicyService {
         this.evidence = evidence;
         this.branding = branding;
         this.offers = offers;
+        this.attestations = attestations;
     }
 
     /**
      * Émet le contrat du devis : agent souscripteur ou administrateur, devis {@code READY_TO_BIND} (verrouillé pendant
      * l'émission, version vérifiée par {@code quotePrecondition}), première échéance payée (409 {@code PAYMENT_REQUIRED}
-     * sinon). Le devis devient {@code BOUND} ; journal {@code policy.issued} et {@code quote.bound}.
+     * sinon). Le devis devient {@code BOUND} ; l'attestation d'assurance est délivrée dans la même transaction (503
+     * {@code ATTESTATION_UNAVAILABLE} sans clé de vérification) ; journal {@code policy.issued} et {@code quote.bound}.
      */
     @Transactional
     public Policy bind(Actor actor, UUID quoteId, LongConsumer quotePrecondition) {
@@ -120,16 +128,26 @@ public class PolicyService {
                 now, actor.username(), payment.id(), 0));
         Invoice invoice = invoices.issueFirstPaid(OBJECT_TYPE, policy.id(), policy.number(), quote.price(),
                 quote.effectiveDate(), payment, now, actor.username());
-        List<StoredDocument> issued = issueDocuments(actor, quote, party, policy, invoice, now);
+        String language = party.preferredLanguage();
+        String brand = branding.current().displayName();
+        Offer offer = offers.offer(quote.productCode(), quote.versionNumber());
+        List<StoredDocument> issued = new java.util.ArrayList<>(
+                issueDocuments(actor, quote, party, policy, invoice, now, language, brand, offer));
+        Attestations.Issued attestation = attestations.issue(actor, new AttestationRequest(policy.id(),
+                policy.number(), partyName, plate(quote), offer.productName().in(language), startsAt, endsOn, brand,
+                language, now));
+        issued.add(attestation.document());
         evidence.record(new EvidenceRecord(QUOTE, quote.id(), quote.reference(), "POLICY_ISSUED", actor, null, null,
                 issued.stream()
                         .map(document -> new EvidenceDocument(document.kind(), document.fileName(), document.sha256()))
                         .toList(),
-                Map.of("policy", policy.number(), "invoice", invoice.number(), "payment", payment.reference())));
+                Map.of("policy", policy.number(), "invoice", invoice.number(), "payment", payment.reference(),
+                        "attestation", attestation.attestation().number())));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("quote", quote.reference());
         details.put("payment", payment.reference());
         details.put("invoice", invoice.number());
+        details.put("attestation", attestation.attestation().number());
         details.put("startsAt", startsAt.toString());
         details.put("endsOn", endsOn.toString());
         details.put("total", policy.total().toPlainString());
@@ -143,10 +161,7 @@ public class PolicyService {
      * stockées dans la transaction d'émission.
      */
     private List<StoredDocument> issueDocuments(Actor actor, Quote quote, Party party, Policy policy, Invoice invoice,
-            Instant at) {
-        String language = party.preferredLanguage();
-        String brand = branding.current().displayName();
-        Offer offer = offers.offer(quote.productCode(), quote.versionNumber());
+            Instant at, String language, String brand, Offer offer) {
         StoredDocument schedule = documents.generate(OBJECT_TYPE, policy.id(), PolicyDocuments.SCHEDULE,
                 PolicyDocuments.scheduleFileName(policy, language),
                 PolicyDocuments.schedule(brand, language, policy, party, quote, offer), at, actor.username());
@@ -154,6 +169,24 @@ public class PolicyService {
                 PolicyDocuments.invoiceFileName(invoice, language),
                 PolicyDocuments.invoice(brand, language, invoice, policy), at, actor.username());
         return List.of(schedule, receipt);
+    }
+
+    /**
+     * Immatriculation déclarée au devis : réponse textuelle à la question de code {@value #PLATE_QUESTION} (convention
+     * des produits automobiles, ADR-0039) ; absente sinon.
+     */
+    static String plate(Quote quote) {
+        tools.jackson.databind.JsonNode answer = quote.answers().get(PLATE_QUESTION);
+        if (answer == null || !answer.isString() || answer.asString().isBlank()) {
+            return null;
+        }
+        return answer.asString().strip();
+    }
+
+    /** Attestation la plus récente du contrat (rôles de lecture des contrats) ; vide si le contrat n'en a pas. */
+    @Transactional(readOnly = true)
+    public Optional<Attestation> attestation(Actor actor, UUID id) {
+        return attestations.forPolicy(actor, find(actor, id).id());
     }
 
     /** Contrat du locataire courant : rôles de lecture des devis ; 404 s'il est inconnu. */
@@ -177,7 +210,7 @@ public class PolicyService {
         return invoices.forSubject(OBJECT_TYPE, find(actor, id).id());
     }
 
-    /** Documents du contrat (conditions particulières, quittance), du plus ancien au plus récent. */
+    /** Documents du contrat (conditions particulières, quittance, attestation), du plus ancien au plus récent. */
     @Transactional(readOnly = true)
     public List<StoredDocument> documents(Actor actor, UUID id) {
         return documents.list(OBJECT_TYPE, find(actor, id).id());

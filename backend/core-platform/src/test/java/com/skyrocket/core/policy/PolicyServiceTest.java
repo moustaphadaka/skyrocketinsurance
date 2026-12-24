@@ -6,6 +6,8 @@ import static com.skyrocket.core.billing.BillingFixtures.BROKER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.skyrocket.core.attestation.Attestation;
+import com.skyrocket.core.attestation.AttestationStatus;
 import com.skyrocket.core.audit.AuditEntry;
 import com.skyrocket.core.billing.BillingFixtures;
 import com.skyrocket.core.billing.CashDesk;
@@ -16,6 +18,7 @@ import com.skyrocket.core.billing.PaymentInput;
 import com.skyrocket.core.billing.PaymentRequest;
 import com.skyrocket.core.billing.PaymentService;
 import com.skyrocket.core.messaging.internal.MemoryMessageBox;
+import com.skyrocket.core.org.Branding;
 import com.skyrocket.core.product.studio.PublishedProducts;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteService;
@@ -24,6 +27,7 @@ import com.skyrocket.core.support.IntegrationTest;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -54,6 +58,9 @@ class PolicyServiceTest extends IntegrationTest {
 
     @Autowired
     MemoryMessageBox box;
+
+    @Autowired
+    Branding branding;
 
     private BillingFixtures fixtures() {
         return BillingFixtures.withBank(quotes, box);
@@ -128,6 +135,45 @@ class PolicyServiceTest extends IntegrationTest {
         assertThat(fixtures.as(() -> policies.history(AGENT, policy.id())))
                 .extracting(AuditEntry::action).contains("policy.issued");
         assertThat(fixtures.as(() -> policies.find(BROKER, policy.id()))).isEqualTo(policy);
+    }
+
+    @Test
+    void l_emission_delivre_l_attestation_avec_la_plaque() {
+        BillingFixtures fixtures = BillingFixtures.withQuestionnaire(quotes, box, "RC-4521-AB");
+        Quote ready = fixtures.ready();
+        paidInCash(fixtures, ready);
+
+        Policy policy = fixtures.as(() -> policies.bind(AGENT, ready.id(), ANY));
+
+        Attestation attestation = fixtures.as(() -> policies.attestation(BROKER, policy.id())).orElseThrow();
+        assertThat(attestation.number()).isEqualTo("ATT-%d-000001".formatted(year()));
+        assertThat(attestation.policyId()).isEqualTo(policy.id());
+        assertThat(attestation.policyNumber()).isEqualTo(policy.number());
+        assertThat(attestation.holder()).isEqualTo("Mamadou DIALLO");
+        assertThat(attestation.plate()).isEqualTo("RC-4521-AB");
+        assertThat(attestation.product()).isEqualTo("Auto Particulier Guinée");
+        assertThat(attestation.startsAt()).isEqualTo(policy.startsAt());
+        assertThat(attestation.endsOn()).isEqualTo(policy.endsOn());
+        assertThat(attestation.insurer()).isEqualTo(fixtures.as(() -> branding.current().displayName()));
+        assertThat(attestation.issuedBy()).isEqualTo("agent");
+        assertThat(attestation.issuedAt()).isEqualTo(policy.issuedAt());
+        assertThat(fixtures.as(() -> policies.history(AGENT, policy.id()))).filteredOn(entry ->
+                entry.action().equals("policy.issued")).singleElement().satisfies(entry ->
+                assertThat(entry.details()).containsEntry("attestation", attestation.number()));
+    }
+
+    @Test
+    void sans_immatriculation_l_attestation_est_delivree_sans_plaque() {
+        BillingFixtures fixtures = fixtures();
+        Quote ready = fixtures.ready();
+        paidInCash(fixtures, ready);
+
+        Policy policy = fixtures.as(() -> policies.bind(AGENT, ready.id(), ANY));
+
+        Attestation attestation = fixtures.as(() -> policies.attestation(AGENT, policy.id())).orElseThrow();
+        assertThat(attestation.plate()).isNull();
+        assertThat(attestation.status(Instant.now())).isEqualTo(AttestationStatus.NOT_YET_VALID);
+        assertThat(attestation.status(policy.startsAt())).isEqualTo(AttestationStatus.VALID);
     }
 
     @Test

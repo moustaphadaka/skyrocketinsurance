@@ -72,7 +72,7 @@ public class Attestations {
     public Issued issue(Actor actor, AttestationRequest request) {
         actor.requireAnyRole(ISSUERS);
         signatures.requireAvailable();
-        Instant now = clock.instant();
+        Instant now = request.issuedAt();
         Attestation attestation = repository.insert(new Attestation(null,
                 repository.nextNumber(now.atZone(ZoneOffset.UTC).getYear()), request.policyId(),
                 request.policyNumber(), request.holder(), request.plate(), request.product(), request.startsAt(),

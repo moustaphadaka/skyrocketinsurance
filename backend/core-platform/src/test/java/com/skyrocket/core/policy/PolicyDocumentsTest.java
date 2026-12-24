@@ -102,7 +102,8 @@ class PolicyDocumentsTest extends IntegrationTest {
         Policy policy = issued.policy();
         List<StoredDocument> documents = issued.fixtures().as(() -> policies.documents(AGENT, policy.id()));
 
-        assertThat(documents).extracting(StoredDocument::kind).containsExactly("POLICY_SCHEDULE", "INVOICE");
+        assertThat(documents).extracting(StoredDocument::kind).containsExactly("POLICY_SCHEDULE", "INVOICE",
+                "ATTESTATION");
         StoredDocument schedule = kind(documents, "POLICY_SCHEDULE");
         assertThat(schedule.fileName()).isEqualTo(policy.number() + "-conditions-particulieres.pdf");
         assertThat(schedule.mediaType()).isEqualTo("application/pdf");
@@ -179,10 +180,18 @@ class PolicyDocumentsTest extends IntegrationTest {
                 .contains("Paid")
                 .contains("Cash")
                 .doesNotContain("Prime nette");
+        StoredDocument attestation = kind(documents, "ATTESTATION");
+        assertThat(attestation.fileName()).endsWith("-insurance-certificate.pdf");
+        assertThat(text(issued, attestation))
+                .contains("Certificate of insurance")
+                .contains("Vehicle registration")
+                .contains("Not provided")
+                .contains("Private Car Guinea")
+                .doesNotContain("Attestation d");
     }
 
     @Test
-    void le_dossier_de_preuve_du_devis_garde_les_empreintes() {
+    void le_dossier_de_preuve_garde_trois_empreintes() {
         Issued issued = issued(false);
         Policy policy = issued.policy();
         List<StoredDocument> documents = issued.fixtures().as(() -> policies.documents(AGENT, policy.id()));
@@ -195,7 +204,9 @@ class PolicyDocumentsTest extends IntegrationTest {
         assertThat(last.documents()).extracting(document -> document.kind() + " " + document.sha256())
                 .containsExactly(
                         "POLICY_SCHEDULE " + kind(documents, "POLICY_SCHEDULE").sha256(),
-                        "INVOICE " + kind(documents, "INVOICE").sha256());
+                        "INVOICE " + kind(documents, "INVOICE").sha256(),
+                        "ATTESTATION " + kind(documents, "ATTESTATION").sha256());
+        assertThat(last.details()).containsKey("attestation");
         assertThat(file.integrity().verified()).isTrue();
     }
 }
