@@ -45,7 +45,8 @@ record OfferView(
                                 variable.type(),
                                 variable.values(),
                                 plain(variable.minimum()),
-                                plain(variable.maximum())))
+                                plain(variable.maximum()),
+                                variable.adjustment()))
                         .toList(),
                 offer.termVariable(),
                 offer.instalmentVariable(),
@@ -66,5 +67,6 @@ record OfferView(
             String type,
             List<String> values,
             @JsonInclude(JsonInclude.Include.NON_NULL) String minimum,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String maximum) {}
+            @JsonInclude(JsonInclude.Include.NON_NULL) String maximum,
+            boolean adjustment) {}
 }

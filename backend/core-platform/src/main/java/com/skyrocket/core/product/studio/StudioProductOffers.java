@@ -8,7 +8,9 @@ import com.skyrocket.core.product.SaleRequest;
 import com.skyrocket.core.product.studio.definition.Coverage;
 import com.skyrocket.core.product.studio.definition.Inclusion;
 import com.skyrocket.core.product.studio.definition.PricingModel;
+import com.skyrocket.core.product.studio.definition.PricingStep;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.StepType;
 import com.skyrocket.core.product.studio.pricing.Instalment;
 import com.skyrocket.core.product.studio.pricing.PricingRequest;
 import com.skyrocket.core.product.studio.pricing.PricingResult;
@@ -19,6 +21,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -58,6 +61,13 @@ class StudioProductOffers implements ProductOffers {
                                 .toList()))
                 .toList();
         PricingModel pricing = definition.pricing();
+        Set<String> adjustments = pricing == null
+                ? Set.of()
+                : pricing.coverages().stream()
+                        .flatMap(coverage -> coverage.steps().stream())
+                        .filter(step -> step.type() == StepType.ADJUSTMENT && step.variable() != null)
+                        .map(PricingStep::variable)
+                        .collect(Collectors.toSet());
         List<Offer.OfferVariable> variables = pricing == null
                 ? List.of()
                 : pricing.variables().stream()
@@ -67,7 +77,8 @@ class StudioProductOffers implements ProductOffers {
                                 variable.type().name(),
                                 variable.values(),
                                 variable.minimum(),
-                                variable.maximum()))
+                                variable.maximum(),
+                                adjustments.contains(variable.code())))
                         .toList();
         return new Offer(
                 sale.row().code(),
@@ -117,7 +128,11 @@ class StudioProductOffers implements ProductOffers {
                         result.invoice().rounding(),
                         result.invoice().total()),
                 result.termMonths(),
-                result.schedule().stream().map(StudioProductOffers::instalment).toList());
+                result.schedule().stream().map(StudioProductOffers::instalment).toList(),
+                result.rules().stream()
+                        .map(rule -> new SalePrice.SaleRule(
+                                rule.code(), rule.effect().name(), rule.message(), rule.level()))
+                        .toList());
     }
 
     @Override

@@ -15,7 +15,8 @@ import java.util.Map;
 /**
  * Résultat d'une simulation ({@code SimulationResult} du contrat) : montants en chaînes décimales ; pack
  * juridictionnel appliqué et quittance, absents sans pack (quittance absente aussi pour un pack d'une autre
- * devise) ; durée en mois et échéancier de la quittance (vide sans quittance).
+ * devise) ; durée en mois, échéancier de la quittance (vide sans quittance) et règles de souscription
+ * déclenchées.
  */
 record SimulationResult(
         String currency,
@@ -25,9 +26,11 @@ record SimulationResult(
         @JsonInclude(JsonInclude.Include.NON_NULL) PackReference pack,
         @JsonInclude(JsonInclude.Include.NON_NULL) InvoiceView invoice,
         int termMonths,
-        List<InstalmentView> schedule) {
+        List<InstalmentView> schedule,
+        List<RuleView> rules) {
 
-    static SimulationResult of(PricingResult result) {
+    /** Résultat dont les messages des règles déclenchées sont dans {@code language}. */
+    static SimulationResult of(PricingResult result, String language) {
         String currency = result.currency().name();
         return new SimulationResult(
                 currency,
@@ -37,10 +40,18 @@ record SimulationResult(
                 PackReference.of(result.pack()),
                 result.invoice() == null ? null : InvoiceView.of(result.invoice(), currency),
                 result.termMonths(),
-                result.schedule().stream().map(instalment -> InstalmentView.of(instalment, currency)).toList());
+                result.schedule().stream().map(instalment -> InstalmentView.of(instalment, currency)).toList(),
+                result.rules().stream()
+                        .map(rule -> new RuleView(rule.code(), rule.effect().name(), rule.message().in(language),
+                                rule.level()))
+                        .toList());
     }
 
     /** Échéance : rang, date d'exigibilité, part de prime nette, coût de police, taxes, arrondi signé, montant. */
+    /** Règle de souscription déclenchée : code, effet, message dans la langue de la réponse, niveau d'un renvoi. */
+    record RuleView(
+            String code, String effect, String message, @JsonInclude(JsonInclude.Include.NON_NULL) Integer level) {}
+
     record InstalmentView(
             int number,
             LocalDate dueDate,

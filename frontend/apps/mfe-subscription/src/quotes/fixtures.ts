@@ -35,11 +35,11 @@ export const OFFER: ProductOffer = {
     },
   ],
   variables: [
-    { code: 'puissanceFiscale', label: 'Puissance fiscale', type: 'NUMBER', values: [], minimum: '1', maximum: '50' },
-    { code: 'energie', label: 'Énergie', type: 'TEXT', values: ['ESSENCE', 'DIESEL'] },
-    { code: 'zone', label: 'Zone de circulation', type: 'TEXT', values: ['CONAKRY', 'INTERIEUR'] },
-    { code: 'valeurVenale', label: 'Valeur vénale', type: 'NUMBER', values: [], minimum: '0' },
-    { code: 'antivol', label: 'Antivol homologué', type: 'BOOLEAN', values: [] },
+    { code: 'puissanceFiscale', label: 'Puissance fiscale', type: 'NUMBER', values: [], minimum: '1', maximum: '50', adjustment: false },
+    { code: 'energie', label: 'Énergie', type: 'TEXT', values: ['ESSENCE', 'DIESEL'], adjustment: false },
+    { code: 'zone', label: 'Zone de circulation', type: 'TEXT', values: ['CONAKRY', 'INTERIEUR'], adjustment: false },
+    { code: 'valeurVenale', label: 'Valeur vénale', type: 'NUMBER', values: [], minimum: '0', adjustment: false },
+    { code: 'antivol', label: 'Antivol homologué', type: 'BOOLEAN', values: [], adjustment: false },
   ],
   _links: {
     self: { href: '/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer' },

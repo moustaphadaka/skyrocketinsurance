@@ -174,6 +174,8 @@ export interface components {
             minimum?: string;
             /** @description Borne haute d'une variable numérique, en chaîne décimale. */
             maximum?: string;
+            /** @description Vrai si une étape ADJUSTMENT lit la variable : un pourcentage appliqué à la prime, négatif pour une remise (bornée par la délégation de l'intermédiaire au devis), positif pour une majoration. */
+            adjustment: boolean;
         };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
         Problem: {
@@ -553,7 +555,8 @@ export interface operations {
                      *           "type": "NUMBER",
                      *           "values": [],
                      *           "minimum": "1",
-                     *           "maximum": "50"
+                     *           "maximum": "50",
+                     *           "adjustment": false
                      *         },
                      *         {
                      *           "code": "zone",
@@ -562,13 +565,24 @@ export interface operations {
                      *           "values": [
                      *             "CONAKRY",
                      *             "INTERIEUR"
-                     *           ]
+                     *           ],
+                     *           "adjustment": false
                      *         },
                      *         {
                      *           "code": "antivol",
                      *           "label": "Antivol agréé",
                      *           "type": "BOOLEAN",
-                     *           "values": []
+                     *           "values": [],
+                     *           "adjustment": false
+                     *         },
+                     *         {
+                     *           "code": "remise",
+                     *           "label": "Remise commerciale (%)",
+                     *           "type": "NUMBER",
+                     *           "values": [],
+                     *           "minimum": "-25",
+                     *           "maximum": "0",
+                     *           "adjustment": true
                      *         }
                      *       ],
                      *       "_links": {

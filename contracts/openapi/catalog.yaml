@@ -189,9 +189,10 @@ paths:
                       - { code: RC, name: Responsabilité civile, included: true, mandatoryByLaw: true }
                       - { code: VOL, name: Vol, included: false, mandatoryByLaw: false }
                 variables:
-                  - { code: puissanceFiscale, label: Puissance fiscale, type: NUMBER, values: [], minimum: '1', maximum: '50' }
-                  - { code: zone, label: Zone de circulation, type: TEXT, values: [CONAKRY, INTERIEUR] }
-                  - { code: antivol, label: Antivol agréé, type: BOOLEAN, values: [] }
+                  - { code: puissanceFiscale, label: Puissance fiscale, type: NUMBER, values: [], minimum: '1', maximum: '50', adjustment: false }
+                  - { code: zone, label: Zone de circulation, type: TEXT, values: [CONAKRY, INTERIEUR], adjustment: false }
+                  - { code: antivol, label: Antivol agréé, type: BOOLEAN, values: [], adjustment: false }
+                  - { code: remise, label: Remise commerciale (%), type: NUMBER, values: [], minimum: '-25', maximum: '0', adjustment: true }
                 _links:
                   self: { href: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer }
                   version: { href: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1 }
@@ -499,7 +500,7 @@ components:
           type: boolean
     ProductOfferVariable:
       type: object
-      required: [code, label, type, values]
+      required: [code, label, type, values, adjustment]
       properties:
         code:
           type: string
@@ -519,6 +520,11 @@ components:
         maximum:
           type: string
           description: Borne haute d'une variable numérique, en chaîne décimale.
+        adjustment:
+          type: boolean
+          description: >-
+            Vrai si une étape ADJUSTMENT lit la variable : un pourcentage appliqué à la prime, négatif pour une
+            remise (bornée par la délégation de l'intermédiaire au devis), positif pour une majoration.
     Problem:
       type: object
       description: >-

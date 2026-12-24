@@ -891,6 +891,7 @@ paths:
                     taxes: { amount: '17000', currency: GNF }
                     rounding: { amount: '0', currency: GNF }
                     amount: { amount: '157000', currency: GNF }
+                rules: []
         '400':
           $ref: '#/components/responses/StudioBadRequest'
         '401':
@@ -2108,7 +2109,8 @@ components:
       description: >-
         Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque
         garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement
-        facultatifs, jeux de tests et tests de propriétés. Facultatif à l'enregistrement ; les contrôles PRICING
+        facultatifs, jeux de tests, tests de propriétés et règles de souscription. Facultatif à l'enregistrement ;
+        les contrôles PRICING
         et TESTS l'exigent complet, compilable, testé et couvert avant la soumission.
       additionalProperties: false
       properties:
@@ -2141,6 +2143,37 @@ components:
           maxItems: 20
           items:
             $ref: '#/components/schemas/PricingProperty'
+        rules:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/PricingRule'
+    PricingRule:
+      type: object
+      description: >-
+        Règle de souscription (§4.2) évaluée à chaque tarification. « condition » est une expression CEL booléenne
+        sur les variables tarifaires et « plan » (code de la formule demandée). Effets : EXCLUSION (le devis est
+        refusé), REFERRAL (le devis attend l'arbitrage d'un souscripteur dont le niveau de renvoi atteint « level »,
+        de 1 à 3), WARNING (message sans blocage). Le contrôle PRICING signale un code en double, une condition
+        invalide ou non booléenne et un niveau absent ou superflu.
+      required: [code, effect, condition, message]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingCode'
+        effect:
+          type: string
+          enum: [EXCLUSION, REFERRAL, WARNING]
+        condition:
+          type: string
+          maxLength: 1000
+          example: valeurVenale > 150000000.0
+        message:
+          $ref: '#/components/schemas/LocalizedText'
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
     PricingProperty:
       type: object
       description: >-
@@ -2850,8 +2883,26 @@ components:
             la version, sinon la date du jour.
     SimulationResult:
       type: object
-      required: [currency, plan, coverages, total, termMonths, schedule]
+      required: [currency, plan, coverages, total, termMonths, schedule, rules]
       properties:
+        rules:
+          type: array
+          description: Règles de souscription déclenchées par la saisie, dans l'ordre de la définition.
+          items:
+            type: object
+            required: [code, effect, message]
+            properties:
+              code:
+                type: string
+              effect:
+                type: string
+                enum: [EXCLUSION, REFERRAL, WARNING]
+              message:
+                type: string
+                description: Message dans la langue de la réponse.
+              level:
+                type: integer
+                description: Niveau de délégation requis, pour un renvoi.
         currency:
           $ref: '#/components/schemas/Currency'
         plan:

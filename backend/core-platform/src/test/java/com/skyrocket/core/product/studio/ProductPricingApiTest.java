@@ -179,6 +179,26 @@ class ProductPricingApiTest extends IntegrationTest {
     }
 
     @Test
+    void la_simulation_montre_les_regles_declenchees() throws Exception {
+        draftWith(Fixtures.withRules(Fixtures.autoParticulierWithPricing()));
+        String risky = """
+                {"plan": "TIERS",
+                 "inputs": {"puissanceFiscale": 45, "energie": "ESSENCE", "zone": "CONAKRY", "valeurVenale": 60000000,
+                            "antivol": false}}
+                """;
+
+        simulateIn("en", TEST_VERSION, risky, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rules[*].code").value(contains("PUISSANCE_HORS_CIBLE", "SANS_ANTIVOL")))
+                .andExpect(jsonPath("$.rules[0].effect").value("EXCLUSION"))
+                .andExpect(jsonPath("$.rules[0].message").value("Vehicle above 40 HP: outside the product target."))
+                .andExpect(jsonPath("$.rules[0].level").doesNotExist());
+        simulate(PUBLISHED, TIERS_CONAKRY, as("dt"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rules", hasSize(0)));
+    }
+
+    @Test
     void des_entrees_fausses_donnent_400_avec_un_pointeur_par_erreur() throws Exception {
         simulate(PUBLISHED, """
                         {"plan": "TIERS",

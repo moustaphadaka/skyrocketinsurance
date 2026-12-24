@@ -195,6 +195,7 @@ describe('createApiClient', () => {
       coverages: [{ coverage: 'RC', premium: { amount: '120000', currency: 'GNF' }, trace: [] }],
       total: { amount: '120000', currency: 'GNF' },
       termMonths: 12,
+      rules: [],
       schedule: [
         {
           number: 1,

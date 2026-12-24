@@ -7,7 +7,8 @@ import java.util.Map;
 
 /**
  * Prix de vente d'une formule à une date d'effet : prime par garantie, prime nette, pack appliqué, quittance (coût
- * de police, taxes, arrondi, TTC), durée et échéancier. Les montants sont à la précision de la devise.
+ * de police, taxes, arrondi, TTC), durée, échéancier et règles de souscription déclenchées. Les montants sont à la
+ * précision de la devise.
  */
 public record SalePrice(
         String currency,
@@ -17,12 +18,33 @@ public record SalePrice(
         PackRef pack,
         SaleInvoice invoice,
         int termMonths,
-        List<SaleInstalment> schedule) {
+        List<SaleInstalment> schedule,
+        List<SaleRule> rules) {
 
     public SalePrice {
         coverages = List.copyOf(coverages);
         schedule = List.copyOf(schedule);
+        rules = rules == null ? List.of() : List.copyOf(rules);
     }
+
+    /** Prix sans règle de souscription déclenchée. */
+    public SalePrice(
+            String currency,
+            String plan,
+            List<SaleCoverage> coverages,
+            BigDecimal netPremium,
+            PackRef pack,
+            SaleInvoice invoice,
+            int termMonths,
+            List<SaleInstalment> schedule) {
+        this(currency, plan, coverages, netPremium, pack, invoice, termMonths, schedule, List.of());
+    }
+
+    /**
+     * Règle de souscription déclenchée (§4.2) : code stable, effet ({@code EXCLUSION}, {@code REFERRAL},
+     * {@code WARNING}), message et niveau de délégation requis pour un renvoi.
+     */
+    public record SaleRule(String code, String effect, LocalizedText message, Integer level) {}
 
     public record SaleCoverage(String code, BigDecimal premium) {}
 

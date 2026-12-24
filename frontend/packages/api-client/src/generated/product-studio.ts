@@ -562,7 +562,7 @@ export interface components {
         /** @description Nom utilisable dans une expression CEL (minuscule initiale, lettres et chiffres). */
         PricingIdentifier: string;
         PricingCode: string;
-        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement facultatifs, jeux de tests et tests de propriétés. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
+        /** @description Modèle tarifaire (§4.3) : variables de tarification, tables de décision, composant tarifaire de chaque garantie (étapes TABLE, FORMULA, COEFFICIENTS, ADJUSTMENT, FLOOR, DURATION), durée et fractionnement facultatifs, jeux de tests, tests de propriétés et règles de souscription. Facultatif à l'enregistrement ; les contrôles PRICING et TESTS l'exigent complet, compilable, testé et couvert avant la soumission. */
         PricingModel: {
             variables?: components["schemas"]["PricingVariable"][];
             tables?: components["schemas"]["DecisionTable"][];
@@ -571,6 +571,17 @@ export interface components {
             term?: components["schemas"]["PricingTerm"];
             instalments?: components["schemas"]["InstalmentPlan"];
             properties?: components["schemas"]["PricingProperty"][];
+            rules?: components["schemas"]["PricingRule"][];
+        };
+        /** @description Règle de souscription (§4.2) évaluée à chaque tarification. « condition » est une expression CEL booléenne sur les variables tarifaires et « plan » (code de la formule demandée). Effets : EXCLUSION (le devis est refusé), REFERRAL (le devis attend l'arbitrage d'un souscripteur dont le niveau de renvoi atteint « level », de 1 à 3), WARNING (message sans blocage). Le contrôle PRICING signale un code en double, une condition invalide ou non booléenne et un niveau absent ou superflu. */
+        PricingRule: {
+            code: components["schemas"]["PricingCode"];
+            /** @enum {string} */
+            effect: "EXCLUSION" | "REFERRAL" | "WARNING";
+            /** @example valeurVenale > 150000000.0 */
+            condition: string;
+            message: components["schemas"]["LocalizedText"];
+            level?: number;
         };
         /** @description Test de propriété (§4.3) : le jeu de test « test » est tarifé pour chaque valeur de « values » (au moins deux, strictement croissantes), la variable numérique « variable » remplacée ; la prime de « target » (TOTAL ou le code d'une garantie) doit évoluer dans le sens « direction » : NON_DECREASING (elle ne diminue pas quand la variable augmente) ou NON_INCREASING (elle n'augmente pas). Une description fausse ou un sens non respecté fait échouer le contrôle TESTS, sans empêcher de tarifer. */
         PricingProperty: {
@@ -914,6 +925,16 @@ export interface components {
             date?: string;
         };
         SimulationResult: {
+            /** @description Règles de souscription déclenchées par la saisie, dans l'ordre de la définition. */
+            rules: {
+                code: string;
+                /** @enum {string} */
+                effect: "EXCLUSION" | "REFERRAL" | "WARNING";
+                /** @description Message dans la langue de la réponse. */
+                message: string;
+                /** @description Niveau de délégation requis, pour un renvoi. */
+                level?: number;
+            }[];
             currency: components["schemas"]["Currency"];
             plan: string;
             coverages: {
@@ -2690,7 +2711,8 @@ export interface operations {
                      *             "currency": "GNF"
                      *           }
                      *         }
-                     *       ]
+                     *       ],
+                     *       "rules": []
                      *     }
                      */
                     "application/json": components["schemas"]["SimulationResult"];

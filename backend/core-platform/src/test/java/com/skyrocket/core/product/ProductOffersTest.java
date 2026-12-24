@@ -4,7 +4,9 @@ import static com.skyrocket.core.product.studio.PublishedProducts.AUTO;
 import static com.skyrocket.core.product.studio.PublishedProducts.AUTO_VERSION;
 import static com.skyrocket.core.common.tenancy.TenantContext.callAs;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
+import com.skyrocket.core.product.studio.Fixtures;
 import com.skyrocket.core.product.studio.PublishedProducts;
 import com.skyrocket.core.support.IntegrationTest;
 import com.skyrocket.kernel.error.BusinessException;
@@ -12,6 +14,7 @@ import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -96,6 +99,37 @@ class ProductOffersTest extends IntegrationTest {
         assertThat(price.schedule()).hasSize(1);
         assertThat(price.schedule().get(0).dueDate()).isEqualTo(EFFECT);
         assertThat(price.schedule().get(0).amount()).isEqualByComparingTo(new BigDecimal("157000"));
+    }
+
+    @Test
+    void la_vente_rend_les_regles_declenchees() {
+        UUID other = PublishedProducts.newTenant();
+        PublishedProducts.auto(other, "PUBLISHED", Fixtures.withRules(Fixtures.autoParticulierWithPricing()));
+        Map<String, JsonNode> inputs = new HashMap<>(tiersConakry());
+        inputs.put("valeurVenale", NODES.numberNode(200000000));
+
+        SalePrice price = callAs(other, () -> offers.price(AUTO, AUTO_VERSION,
+                new SaleRequest("TIERS", List.of(), inputs, EFFECT)));
+
+        assertThat(price.rules())
+                .extracting(SalePrice.SaleRule::code, SalePrice.SaleRule::effect, SalePrice.SaleRule::level)
+                .containsExactly(tuple("VALEUR_ELEVEE", "REFERRAL", 2), tuple("SANS_ANTIVOL", "WARNING", null));
+        assertThat(price.rules().getFirst().message().fr()).startsWith("Valeur vénale supérieure");
+        assertThat(callAs(tenant, () -> offers.price(AUTO, AUTO_VERSION,
+                new SaleRequest("TIERS", List.of(), tiersConakry(), EFFECT))).rules()).isEmpty();
+    }
+
+    @Test
+    void l_offre_designe_les_variables_de_remise() {
+        UUID other = PublishedProducts.newTenant();
+        PublishedProducts.auto(other, "PUBLISHED", Fixtures.autoParticulierWithTerm());
+
+        Offer offer = callAs(other, () -> offers.offer(AUTO, AUTO_VERSION));
+
+        assertThat(offer.variables()).filteredOn(Offer.OfferVariable::adjustment)
+                .extracting(Offer.OfferVariable::code).containsExactly("remise");
+        assertThat(callAs(tenant, () -> offers.offer(AUTO, AUTO_VERSION)).variables())
+                .noneMatch(Offer.OfferVariable::adjustment);
     }
 
     @Test

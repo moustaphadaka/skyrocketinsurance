@@ -34,12 +34,27 @@ public record Offer(
     /** Garantie d'une formule : incluse, ou optionnelle (à demander) ; obligation légale. */
     public record OfferCoverage(String code, LocalizedText name, boolean included, boolean mandatoryByLaw) {}
 
-    /** Variable tarifaire : type (NUMBER, TEXT, BOOLEAN), valeurs admises, bornes. */
+    /**
+     * Variable tarifaire : type (NUMBER, TEXT, BOOLEAN), valeurs admises, bornes ; {@code adjustment} quand une étape
+     * {@code ADJUSTMENT} la lit (remise ou majoration en pourcentage, ADR-0027).
+     */
     public record OfferVariable(
-            String code, LocalizedText label, String type, List<String> values, BigDecimal minimum, BigDecimal maximum) {
+            String code,
+            LocalizedText label,
+            String type,
+            List<String> values,
+            BigDecimal minimum,
+            BigDecimal maximum,
+            boolean adjustment) {
 
         public OfferVariable {
             values = List.copyOf(values);
+        }
+
+        /** Variable qui n'est lue par aucune étape d'ajustement. */
+        public OfferVariable(
+                String code, LocalizedText label, String type, List<String> values, BigDecimal minimum, BigDecimal maximum) {
+            this(code, label, type, values, minimum, maximum, false);
         }
     }
 }

@@ -52,6 +52,7 @@ class ProductOfferApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.variables[0].type").value("NUMBER"))
                 .andExpect(jsonPath("$.variables[0].minimum").value("1"))
                 .andExpect(jsonPath("$.variables[0].maximum").value("50"))
+                .andExpect(jsonPath("$.variables[0].adjustment").value(false))
                 .andExpect(jsonPath("$.variables[1].values[1]").value("DIESEL"))
                 .andExpect(jsonPath("$._links.self.href").value(OFFER))
                 .andExpect(jsonPath("$._links.version.href").value(VERSION));

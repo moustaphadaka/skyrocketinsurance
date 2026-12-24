@@ -113,6 +113,7 @@ const RESULT: SimulationResult = {
   ],
   total: { amount: '145000', currency: 'GNF' },
   termMonths: 12,
+  rules: [],
   schedule: [],
 };
 
@@ -354,6 +355,7 @@ const INVOICED: SimulationResult = {
     total: { amount: '174300', currency: 'GNF' },
   },
   termMonths: 12,
+  rules: [],
   schedule: [
     {
       number: 1,
@@ -696,6 +698,7 @@ const SCHEDULED: SimulationResult = {
     total: { amount: '158500', currency: 'GNF' },
   },
   termMonths: 12,
+  rules: [],
   schedule: [
     {
       number: 1,

@@ -226,7 +226,8 @@ class ProductStudioController {
             @RequestBody JsonNode body,
             HttpServletRequest request) {
         String language = Languages.resolve(request);
-        return localized(language, SimulationResult.of(studio.simulate(Actor.current(), code, version, body)));
+        return localized(
+                language, SimulationResult.of(studio.simulate(Actor.current(), code, version, body), language));
     }
 
     @GetMapping(path = StudioLinks.VERSION + "/regression", produces = MediaType.APPLICATION_JSON_VALUE)
