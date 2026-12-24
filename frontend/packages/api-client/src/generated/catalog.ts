@@ -253,6 +253,8 @@ export interface components {
                 href?: string;
             }[];
             traceId?: string;
+            /** @description Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête Retry-After). */
+            retryAfterSeconds?: number;
         };
     };
     responses: {

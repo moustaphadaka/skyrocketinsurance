@@ -496,6 +496,12 @@ public class QuoteService {
         return QuoteAcceptance.channels(parties.find(actor, quote.partyId()));
     }
 
+    /** Vrai si le devis a un dossier de preuve (un code a été demandé). */
+    @Transactional(readOnly = true)
+    public boolean hasEvidence(Quote quote) {
+        return evidence.exists(OBJECT_TYPE, quote.id());
+    }
+
     /** Dossier de preuve du devis, avec la vérification de son intégrité et la clé publique du cachet. */
     @Transactional(readOnly = true)
     public EvidenceFile evidence(Actor actor, UUID id) {

@@ -49,7 +49,8 @@ public class ProblemFactory {
                 remediation.stream()
                         .map(r -> new ProblemBody.Step(r.action(), r.description().in(language), r.method(), r.href()))
                         .toList(),
-                TraceIds.of(request));
+                TraceIds.of(request),
+                null);
     }
 
     public ResponseEntity<Object> response(

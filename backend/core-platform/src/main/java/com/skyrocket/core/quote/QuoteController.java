@@ -4,6 +4,7 @@ import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.web.EntityTags;
 import com.skyrocket.core.common.web.Languages;
+import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.party.PartyMatch;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.product.ProductOffers;
@@ -17,6 +18,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
@@ -38,6 +40,7 @@ class QuoteController {
 
     static final int DEFAULT_LIMIT = 50;
     static final int MAX_LIMIT = 200;
+    static final int MAX_USER_AGENT = 300;
 
     private final QuoteService service;
     private final PartyService parties;
@@ -172,6 +175,54 @@ class QuoteController {
                 .body(QuoteViews.Items.of(items, QuoteViews.quote(id) + "/history"));
     }
 
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/acceptance-request", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> requestQuoteAcceptance(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.requestAcceptance(Actor.current(), id, channel(body), context(request),
+                ifMatch(request, id)), request);
+    }
+
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/acceptance", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> acceptQuote(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        JsonNode code = body == null ? null : body.get("code");
+        return ok(service.accept(Actor.current(), id, code == null || !code.isString() ? null : code.asString(),
+                context(request), ifMatch(request, id)), request);
+    }
+
+    @GetMapping(path = QuoteViews.QUOTES + "/{id}/evidence", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.EvidenceView> getQuoteEvidence(@PathVariable UUID id, HttpServletRequest request) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_LANGUAGE, Languages.resolve(request))
+                .body(QuoteViews.EvidenceView.of(service.evidence(Actor.current(), id)));
+    }
+
+    /** Canal demandé ; null sans corps ni champ ; 400 sur {@code /channel} pour un canal inconnu. */
+    private static MessageChannel channel(JsonNode body) {
+        JsonNode value = body == null ? null : body.get("channel");
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        String name = value.isString() ? value.asString() : value.toString();
+        try {
+            return MessageChannel.valueOf(name);
+        } catch (IllegalArgumentException unknown) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
+                            "Canal inconnu : " + name + ".", "Unknown channel: " + name + "."),
+                    List.of(new FieldViolation("/channel", "UNKNOWN_VALUE", LocalizedMessage.of(
+                            "Valeur inconnue : " + name + " (attendu : SMS, WHATSAPP).",
+                            "Unknown value: " + name + " (expected: SMS, WHATSAPP)."))),
+                    List.of());
+        }
+    }
+
+    /** Adresse IP et appareil de la requête pour le dossier de preuve ; l'appareil est tronqué à 300 caractères. */
+    private static ClientContext context(HttpServletRequest request) {
+        String agent = request.getHeader(HttpHeaders.USER_AGENT);
+        return new ClientContext(request.getRemoteAddr(),
+                agent == null ? null : agent.substring(0, Math.min(agent.length(), MAX_USER_AGENT)));
+    }
+
     /** Commentaire de la décision ; null sans corps ou sans champ texte {@code comment}. */
     private static String comment(JsonNode body) {
         JsonNode comment = body == null ? null : body.get("comment");
@@ -201,9 +252,13 @@ class QuoteController {
     private QuoteViews.QuoteView view(Quote quote, String language) {
         Actor actor = Actor.current();
         PartyMatch summary = parties.summaries(actor, List.of(quote.partyId())).get(quote.partyId());
-        return QuoteViews.QuoteView.of(quote, quote.effectiveStatus(service.today()),
-                QuoteViews.PartyRef.of(quote.partyId(), summary), product(quote, language, new HashMap<>()),
-                service.allowedActions(actor, quote), language);
+        QuoteStatus status = quote.effectiveStatus(service.today());
+        QuoteViews.AcceptanceState acceptance = status == QuoteStatus.ISSUED
+                ? new QuoteViews.AcceptanceState(service.pendingAcceptance(quote),
+                        service.acceptanceChannels(actor, quote), service.hasEvidence(quote))
+                : new QuoteViews.AcceptanceState(Optional.empty(), null, service.hasEvidence(quote));
+        return QuoteViews.QuoteView.of(quote, status, QuoteViews.PartyRef.of(quote.partyId(), summary),
+                product(quote, language, new HashMap<>()), service.allowedActions(actor, quote), acceptance, language);
     }
 
     /** Produit du devis ; le nom est lu une fois par version et par réponse. */
@@ -233,10 +288,10 @@ class QuoteController {
                     throw new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
                                     "État de devis inconnu : " + name + ".", "Unknown quote status: " + name + "."),
                             List.of(new FieldViolation("/status", "UNKNOWN_VALUE", LocalizedMessage.of(
-                                    "Valeur inconnue : " + name + " (attendu : DRAFT, PRICED, ISSUED, SUPERSEDED,"
-                                            + " CANCELLED, EXPIRED).",
-                                    "Unknown value: " + name + " (expected: DRAFT, PRICED, ISSUED, SUPERSEDED,"
-                                            + " CANCELLED, EXPIRED)."))),
+                                    "Valeur inconnue : " + name + " (attendu : DRAFT, PRICED, REFERRED, DECLINED,"
+                                            + " ISSUED, ACCEPTED, SUPERSEDED, CANCELLED, EXPIRED).",
+                                    "Unknown value: " + name + " (expected: DRAFT, PRICED, REFERRED, DECLINED,"
+                                            + " ISSUED, ACCEPTED, SUPERSEDED, CANCELLED, EXPIRED)."))),
                             List.of());
                 }
             }

@@ -3,12 +3,14 @@ package com.skyrocket.core.common.web;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.LocalizedMessage;
+import com.skyrocket.kernel.error.TooManyRequestsException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -45,6 +47,18 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
                 exception.remediation(),
                 new HttpHeaders(),
                 request);
+    }
+
+    /** 429 : en-tête {@code Retry-After} et {@code retryAfterSeconds} dans le problème. */
+    @ExceptionHandler(TooManyRequestsException.class)
+    ResponseEntity<Object> tooMany(TooManyRequestsException exception, HttpServletRequest request) {
+        ProblemBody body = problems.body(exception.code(), exception.detail(), exception.violations(),
+                exception.remediation(), request).withRetryAfter(exception.retryAfterSeconds());
+        return ResponseEntity.status(exception.code().status())
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfterSeconds()))
+                .header(HttpHeaders.CONTENT_LANGUAGE, Languages.resolve(request))
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(body);
     }
 
     @ExceptionHandler(Exception.class)

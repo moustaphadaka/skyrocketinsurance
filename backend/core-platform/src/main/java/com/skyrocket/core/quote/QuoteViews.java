@@ -3,6 +3,10 @@ package com.skyrocket.core.quote;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyrocket.core.audit.AuditEntry;
 import com.skyrocket.core.common.web.Link;
+import com.skyrocket.core.evidence.EvidenceDocument;
+import com.skyrocket.core.evidence.EvidenceFile;
+import com.skyrocket.core.evidence.EvidenceStep;
+import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.party.PartyMatch;
 import com.skyrocket.core.product.SalePrice;
 import java.math.BigDecimal;
@@ -12,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
@@ -36,7 +41,16 @@ final class QuoteViews {
             "revise", "/revisions",
             "cancel", "/cancellation",
             "approveReferral", "/referral-approval",
-            "rejectReferral", "/referral-rejection");
+            "rejectReferral", "/referral-rejection",
+            "requestAcceptance", "/acceptance-request",
+            "accept", "/acceptance");
+
+    /**
+     * Acceptation vue de l'appelant : code en attente (s'il y en a un), canaux joignables (devis émis seulement) et
+     * existence du dossier de preuve.
+     */
+    record AcceptanceState(
+            Optional<QuoteService.PendingAcceptance> pending, List<MessageChannel> channels, boolean evidence) {}
 
     /** Client du devis : identifiant, nom affiché, KYC du jour. */
     record PartyRef(UUID id, String displayName, @JsonInclude(JsonInclude.Include.NON_NULL) String kycLevel) {
@@ -84,6 +98,9 @@ final class QuoteViews {
             List<RuleView> rules,
             @JsonInclude(JsonInclude.Include.NON_NULL) ReferralView referral,
             @JsonInclude(JsonInclude.Include.NON_NULL) DeclarationView declaration,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Quote.Acceptance acceptance,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PendingAcceptanceView pendingAcceptance,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> acceptanceChannels,
             Map<String, Link> _links) {
 
         static QuoteView of(
@@ -92,6 +109,7 @@ final class QuoteViews {
                 PartyRef party,
                 ProductRef product,
                 Set<String> actions,
+                AcceptanceState acceptance,
                 String language) {
             String currency = quote.price() == null ? null : quote.price().currency();
             String self = quote(quote.id());
@@ -107,6 +125,9 @@ final class QuoteViews {
                     .sorted()
                     .filter(actions::contains)
                     .forEach(action -> links.put(action, new Link(self + ACTIONS.get(action))));
+            if (acceptance.evidence()) {
+                links.put("evidence", new Link(self + "/evidence"));
+            }
             return new QuoteView(
                     quote.id(),
                     quote.number(),
@@ -132,9 +153,58 @@ final class QuoteViews {
                     quote.rules().stream().map(rule -> RuleView.of(rule, language)).toList(),
                     ReferralView.of(quote.referral()),
                     DeclarationView.of(quote.declaration(), language),
+                    quote.acceptance(),
+                    acceptance.pending().map(PendingAcceptanceView::of).orElse(null),
+                    acceptance.channels() == null ? null : acceptance.channels().stream().map(Enum::name).toList(),
                     links);
         }
     }
+
+    /** Code d'acceptation en attente : canal, numéro, envoi, expiration, nouveau code possible, essais restants. */
+    record PendingAcceptanceView(
+            String channel, String recipient, Instant sentAt, Instant expiresAt, Instant resendAfter, int attemptsLeft) {
+
+        static PendingAcceptanceView of(QuoteService.PendingAcceptance pending) {
+            return new PendingAcceptanceView(pending.channel().name(), pending.recipient(), pending.sentAt(),
+                    pending.expiresAt(), pending.resendAfter(), pending.attemptsLeft());
+        }
+    }
+
+    /** Dossier de preuve : étapes chaînées et cachetées, intégrité recalculée, clé publique du cachet. */
+    record EvidenceView(String subjectType, UUID subjectId, List<EvidenceStepView> steps, IntegrityView integrity,
+            EvidenceFile.SealKey seal) {
+
+        static EvidenceView of(EvidenceFile file) {
+            return new EvidenceView(file.subjectType(), file.subjectId(),
+                    file.steps().stream().map(EvidenceStepView::of).toList(),
+                    new IntegrityView(file.integrity().verified(), file.integrity().brokenAt(),
+                            file.integrity().reason()),
+                    file.seal());
+        }
+    }
+
+    record EvidenceStepView(
+            int sequence,
+            Instant occurredAt,
+            String step,
+            String actorName,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String ip,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String userAgent,
+            List<EvidenceDocument> documents,
+            Map<String, Object> details,
+            String hash,
+            String seal) {
+
+        static EvidenceStepView of(EvidenceStep step) {
+            return new EvidenceStepView(step.sequence(), step.occurredAt(), step.step(), step.actorName(), step.ip(),
+                    step.userAgent(), step.documents(), step.details(), step.hash(), step.seal());
+        }
+    }
+
+    record IntegrityView(
+            boolean verified,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer brokenAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String reason) {}
 
     /** Déclaration archivée à l'émission, libellés dans la langue de la réponse. */
     record DeclarationView(Instant declaredAt, List<DeclaredAnswerView> answers) {

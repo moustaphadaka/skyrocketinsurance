@@ -8,8 +8,9 @@ info:
     version publiée d'un produit (voir getProductOffer pour les formules, garanties et variables). Il naît en
     brouillon, se tarife à sa date d'effet avec le pack juridictionnel en vigueur (prix figé), s'émet (numéro
     DEV-AAAA-NNNNNN par locataire et par année, validité de 30 jours par défaut) puis ne se modifie plus : il se
-    révise (révision suivante, même numéro ; l'ancienne est remplacée) ou s'abandonne. Un devis émis dont la date
-    de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
+    révise (révision suivante, même numéro ; l'ancienne est remplacée) ou s'abandonne. Un devis émis s'accepte
+    par un code à usage unique envoyé au client par SMS ou WhatsApp (ACCEPTED), avec un dossier de preuve chaîné
+    et cacheté (ADR-0034). Un devis émis ou accepté dont la date de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
     nouveau prix est enregistré et l'émission est refusée (409 QUOTE_PRICE_CHANGED) ; une version suspendue ou
     retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE). Les liens _links d'un devis annoncent les actions permises
     dans son état. Ouvert aux rôles UNDERWRITER, BROKER et TENANT_ADMIN ; chaque transition est journalisée.
@@ -640,6 +641,189 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/acceptance-request:
+    post:
+      operationId: requestQuoteAcceptance
+      summary: Envoyer au client le code d'acceptation d'un devis
+      description: >-
+        Envoie au client d'un devis émis et valable, sous If-Match, un code à 6 chiffres qui vaut acceptation du
+        devis : par SMS au téléphone principal ou par WhatsApp au premier téléphone WhatsApp (canaux joignables dans
+        acceptanceChannels). Le message rappelle la référence et la prime TTC. Le code en attente est remplacé ; il
+        vaut 10 minutes. Le devis prend une nouvelle version (pendingAcceptance la décrit) et son dossier de preuve
+        reçoit les documents présentés (première demande) et l'envoi du code. Un code par minute et trois par heure
+        au plus (429 TOO_MANY_REQUESTS avec Retry-After) ; client sans téléphone pour ce canal : 409
+        CONTACT_CHANNEL_UNAVAILABLE ; hors devis émis valable : 409 INVALID_STATE_TRANSITION ; envoi ou clé des
+        codes indisponible : 503. Journalisé (quote.acceptance_requested).
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteAcceptanceRequest'
+            example:
+              channel: SMS
+      responses:
+        '200':
+          description: Code envoyé ; le devis attend sa saisie.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                pending:
+                  $ref: '#/components/examples/QuoteAcceptancePending'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteTooManyRequests'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
+  /api/v1/quotes/{id}/acceptance:
+    post:
+      operationId: acceptQuote
+      summary: Accepter un devis avec le code du client
+      description: >-
+        Accepte le devis émis, sous If-Match, avec le code que le client a reçu et dicte à l'intermédiaire. Un code
+        faux compte un essai (400 VALIDATION_FAILED sous /code, INVALID_CODE, avec les essais restants) ; le
+        cinquième essai faux verrouille le code. Sans code valable (aucun, expiré, verrouillé ou déjà utilisé) : 409
+        ACCEPTANCE_CODE_EXPIRED, demander un nouveau code. Le bon code est consommé : le devis passe ACCEPTED (même
+        validité), son acceptation est tracée (canal, numéro, envoi, saisie, auteur) et le consentement entre au
+        dossier de preuve. Journalisé (quote.acceptance_failed, quote.accepted) ; le code n'est jamais journalisé.
+      tags: [quotes]
+      x-agent-risk: critical
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteAcceptanceCode'
+            example:
+              code: '482915'
+      responses:
+        '200':
+          description: Devis accepté.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                accepted:
+                  $ref: '#/components/examples/QuoteAccepted'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
+  /api/v1/quotes/{id}/evidence:
+    get:
+      operationId: getQuoteEvidence
+      summary: Lire le dossier de preuve d'un devis
+      description: >-
+        Dossier de preuve de l'acceptation du devis (§5.5) : étapes dans l'ordre (DOCUMENTS_PRESENTED avec
+        l'empreinte SHA-256 du devis, de la déclaration et des conditions de la version ; CODE_SENT ; CONSENT_GIVEN),
+        chacune avec son auteur, l'adresse IP et l'appareil, son empreinte chaînée à la précédente et son cachet
+        Ed25519. L'intégrité est recalculée à chaque lecture (première étape altérée et raison) ; la clé publique du
+        cachet permet une vérification indépendante. Vide tant qu'aucun code n'a été demandé.
+      tags: [quotes]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Dossier de preuve du devis.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceFile'
+              example:
+                subjectType: QUOTE
+                subjectId: 0194b2c3-0000-7000-8000-0000000000d1
+                steps:
+                  - sequence: 1
+                    occurredAt: '2027-01-11T09:00:00.000000Z'
+                    step: DOCUMENTS_PRESENTED
+                    actorName: agent
+                    ip: 203.0.113.7
+                    userAgent: Mozilla/5.0 (Linux; Android 14)
+                    documents:
+                      - { kind: QUOTE, title: Devis DEV-2027-000001 R1, sha256: 5f2b8c0e9d4a7b1c3e6f8a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f2a4b6c8d }
+                      - { kind: DECLARATION, title: Déclaration du risque, sha256: 9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b }
+                      - { kind: PRODUCT_TERMS, title: Conditions générales AUTO-PART-GN 0.1, sha256: 0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d }
+                    details: { partyName: Mamadou DIALLO }
+                    hash: 3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d
+                    seal: MEUCIQDrandombase64signatureexampleAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+                  - sequence: 2
+                    occurredAt: '2027-01-11T09:00:00.120000Z'
+                    step: CODE_SENT
+                    actorName: agent
+                    ip: 203.0.113.7
+                    userAgent: Mozilla/5.0 (Linux; Android 14)
+                    documents: []
+                    details: { channel: SMS, recipient: '+224621000012', expiresAt: '2027-01-11T09:10:00Z' }
+                    hash: 7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f
+                    seal: MEUCIQCanotherbase64signatureexampleBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB==
+                  - sequence: 3
+                    occurredAt: '2027-01-11T09:03:00Z'
+                    step: CONSENT_GIVEN
+                    actorName: agent
+                    ip: 203.0.113.7
+                    userAgent: Mozilla/5.0 (Linux; Android 14)
+                    documents: []
+                    details: { channel: SMS, recipient: '+224621000012', partyName: Mamadou DIALLO, codeSentAt: '2027-01-11T09:00:00.120Z' }
+                    hash: b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2
+                    seal: MEUCIQDathirdbase64signatureexampleCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC==
+                integrity: { verified: true }
+                seal: { algorithm: Ed25519, keyId: 4f1c2a9b8e7d6c5b, publicKey: MCowBQYDK2VwAyEAexamplepublickeybase64AAAAAAAAAAAAAAAAAAAAAA= }
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/history:
     get:
       operationId: getQuoteHistory
@@ -832,6 +1016,85 @@ components:
           cancel: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/cancellation }
           compare: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/plan-comparisons }
           revise: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+    QuoteAcceptancePending:
+      summary: Code d'acceptation envoyé par SMS, en attente de saisie
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: ISSUED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        validUntil: '2027-02-08'
+        issuedAt: '2027-01-09T10:00:00Z'
+        issuedBy: agent
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: agent
+        updatedAt: '2027-01-11T09:00:00Z'
+        updatedBy: agent
+        rules: []
+        pendingAcceptance:
+          channel: SMS
+          recipient: '+224621000012'
+          sentAt: '2027-01-11T09:00:00Z'
+          expiresAt: '2027-01-11T09:10:00Z'
+          resendAfter: '2027-01-11T09:01:00Z'
+          attemptsLeft: 5
+        acceptanceChannels: [SMS, WHATSAPP]
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          accept: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/acceptance }
+          cancel: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/cancellation }
+          compare: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/plan-comparisons }
+          requestAcceptance: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/acceptance-request }
+          revise: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
+    QuoteAccepted:
+      summary: Devis accepté par le client
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: ACCEPTED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        validUntil: '2027-02-08'
+        issuedAt: '2027-01-09T10:00:00Z'
+        issuedBy: agent
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: agent
+        updatedAt: '2027-01-11T09:03:00Z'
+        updatedBy: agent
+        rules: []
+        acceptance:
+          channel: SMS
+          recipient: '+224621000012'
+          codeSentAt: '2027-01-11T09:00:00Z'
+          acceptedAt: '2027-01-11T09:03:00Z'
+          acceptedBy: agent
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
     QuoteReferred:
       summary: Devis renvoyé pour arbitrage au niveau 2
       value:
@@ -1043,8 +1306,10 @@ components:
     QuoteConflict:
       description: >-
         Conflit : action impossible dans l'état du devis (INVALID_STATE_TRANSITION), prix modifié depuis la
-        tarification (QUOTE_PRICE_CHANGED), version de produit non commercialisée (PRODUCT_NOT_SELLABLE), ou même
-        clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter).
+        tarification (QUOTE_PRICE_CHANGED), version de produit non commercialisée (PRODUCT_NOT_SELLABLE), aucun code
+        d'acceptation valable (ACCEPTANCE_CODE_EXPIRED), client sans téléphone pour le canal demandé
+        (CONTACT_CHANNEL_UNAVAILABLE), ou même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à
+        retenter).
       content:
         application/problem+json:
           schema:
@@ -1096,6 +1361,53 @@ components:
             errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteTooManyRequests:
+      description: >-
+        Trop de demandes (TOO_MANY_REQUESTS) : un code par minute et trois par heure au plus pour un devis ;
+        Retry-After et retryAfterSeconds donnent le délai d'attente en secondes.
+      headers:
+        Retry-After:
+          description: Délai en secondes avant de pouvoir refaire la demande.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/too-many-requests
+            title: Trop de demandes
+            status: 429
+            detail: >-
+              Un code vient d'être envoyé pour le devis DEV-2027-000001 R1 : attendez 42 s avant d'en demander un
+              autre.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/acceptance-request
+            code: TOO_MANY_REQUESTS
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+            retryAfterSeconds: 42
+    QuoteUnavailable:
+      description: >-
+        Service indisponible, à retenter : envoi des messages (MESSAGING_UNAVAILABLE), clé des codes d'acceptation
+        (ACCEPTANCE_UNAVAILABLE) ou cachet du dossier de preuve (EVIDENCE_SEAL_UNAVAILABLE) non configurés.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/messaging-unavailable
+            title: Envoi des messages indisponible
+            status: 503
+            detail: L'envoi des SMS et messages WhatsApp n'est pas configuré.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/acceptance-request
+            code: MESSAGING_UNAVAILABLE
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     QuoteUnprocessable:
       description: >-
         Tarification impossible (PRICING_FAILED : modèle non exécutable, aucun pack en vigueur à la date d'effet)
@@ -1130,9 +1442,10 @@ components:
       description: >-
         État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur
         habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par
-        l'arbitre, définitivement), ISSUED (émis, valable), EXPIRED (émis, validité passée), SUPERSEDED (remplacé
-        par une révision), CANCELLED (abandonné).
-      enum: [DRAFT, PRICED, REFERRED, DECLINED, ISSUED, EXPIRED, SUPERSEDED, CANCELLED]
+        l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique,
+        valable), EXPIRED (émis ou accepté, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED
+        (abandonné).
+      enum: [DRAFT, PRICED, REFERRED, DECLINED, ISSUED, ACCEPTED, EXPIRED, SUPERSEDED, CANCELLED]
     QuoteAmount:
       type: object
       description: Montant en chaîne décimale et sa devise ISO 4217.
@@ -1360,12 +1673,23 @@ components:
           $ref: '#/components/schemas/QuoteReferral'
         declaration:
           $ref: '#/components/schemas/QuoteDeclaration'
+        acceptance:
+          $ref: '#/components/schemas/QuoteAcceptance'
+        pendingAcceptance:
+          $ref: '#/components/schemas/QuotePendingAcceptance'
+        acceptanceChannels:
+          type: array
+          description: Canaux par lesquels le client d'un devis émis peut recevoir un code (vide s'il n'a pas de téléphone).
+          items:
+            $ref: '#/components/schemas/AcceptanceChannel'
         _links:
           type: object
           description: >-
-            self, party, history, revisions, supersededBy (révision qui le remplace) et une entrée par action
-            permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel,
-            approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi).
+            self, party, history, revisions, supersededBy (révision qui le remplace), evidence (dès qu'un dossier de
+            preuve existe) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price,
+            compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le
+            niveau du renvoi), requestAcceptance (devis émis dont le client est joignable) et accept (un code attend
+            sa saisie).
           required: [self, party, history, revisions]
           properties:
             self:
@@ -1394,6 +1718,166 @@ components:
               $ref: '#/components/schemas/Link'
             rejectReferral:
               $ref: '#/components/schemas/Link'
+            requestAcceptance:
+              $ref: '#/components/schemas/Link'
+            accept:
+              $ref: '#/components/schemas/Link'
+            evidence:
+              $ref: '#/components/schemas/Link'
+    AcceptanceChannel:
+      type: string
+      description: >-
+        Canal du code d'acceptation : SMS (téléphone principal) ou WHATSAPP (premier téléphone WhatsApp).
+      enum: [SMS, WHATSAPP]
+    QuoteAcceptanceRequest:
+      type: object
+      description: Canal par lequel envoyer le code d'acceptation.
+      required: [channel]
+      properties:
+        channel:
+          $ref: '#/components/schemas/AcceptanceChannel'
+    QuoteAcceptanceCode:
+      type: object
+      description: Code à 6 chiffres reçu par le client.
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    QuoteAcceptance:
+      type: object
+      description: >-
+        Acceptation du client : canal et numéro du code, envoi du code, saisie du bon code et auteur de la saisie
+        (l'intermédiaire qui a recueilli le code dicté par le client).
+      required: [channel, recipient, codeSentAt, acceptedAt, acceptedBy]
+      properties:
+        channel:
+          $ref: '#/components/schemas/AcceptanceChannel'
+        recipient:
+          type: string
+          description: Numéro E.164 qui a reçu le code.
+        codeSentAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+        acceptedBy:
+          type: string
+    QuotePendingAcceptance:
+      type: object
+      description: >-
+        Code d'acceptation en attente de saisie : canal, numéro, envoi, expiration, instant à partir duquel un
+        nouveau code peut être demandé, essais restants avant verrouillage.
+      required: [channel, recipient, sentAt, expiresAt, resendAfter, attemptsLeft]
+      properties:
+        channel:
+          $ref: '#/components/schemas/AcceptanceChannel'
+        recipient:
+          type: string
+        sentAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        resendAfter:
+          type: string
+          format: date-time
+        attemptsLeft:
+          type: integer
+          minimum: 0
+    EvidenceFile:
+      type: object
+      description: >-
+        Dossier de preuve d'un objet : étapes chaînées (chaque empreinte couvre la précédente) et cachetées,
+        intégrité recalculée à la lecture, clé publique du cachet pour une vérification indépendante.
+      required: [subjectType, subjectId, steps, integrity, seal]
+      properties:
+        subjectType:
+          type: string
+        subjectId:
+          type: string
+          format: uuid
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvidenceStep'
+        integrity:
+          $ref: '#/components/schemas/EvidenceIntegrity'
+        seal:
+          type: object
+          required: [algorithm, keyId, publicKey]
+          properties:
+            algorithm:
+              type: string
+              description: Algorithme du cachet (Ed25519).
+            keyId:
+              type: string
+            publicKey:
+              type: string
+              description: Clé publique X.509 (SubjectPublicKeyInfo) en base64.
+    EvidenceStep:
+      type: object
+      description: >-
+        Étape du dossier : DOCUMENTS_PRESENTED, CODE_SENT ou CONSENT_GIVEN pour un devis, avec son auteur, l'adresse
+        IP et l'appareil de la requête, les documents présentés et leur empreinte, ses détails, son empreinte
+        chaînée et son cachet.
+      required: [sequence, occurredAt, step, actorName, documents, details, hash, seal]
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+        occurredAt:
+          type: string
+          format: date-time
+        step:
+          type: string
+        actorName:
+          type: string
+        ip:
+          type: string
+        userAgent:
+          type: string
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvidenceDocument'
+        details:
+          type: object
+          additionalProperties: true
+        hash:
+          type: string
+          description: SHA-256 hexadécimal de l'étape et de l'empreinte de la précédente.
+        seal:
+          type: string
+          description: Signature Ed25519 de l'empreinte, en base64.
+    EvidenceDocument:
+      type: object
+      description: >-
+        Document présenté : nature (QUOTE, DECLARATION, PRODUCT_TERMS), titre et empreinte SHA-256.
+      required: [kind, title, sha256]
+      properties:
+        kind:
+          type: string
+        title:
+          type: string
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    EvidenceIntegrity:
+      type: object
+      description: >-
+        Intégrité recalculée : vérifiée, ou première étape altérée et raison (SEQUENCE_GAP, HASH_MISMATCH,
+        UNKNOWN_KEY, SEAL_INVALID).
+      required: [verified]
+      properties:
+        verified:
+          type: boolean
+        brokenAt:
+          type: integer
+        reason:
+          type: string
     QuoteRule:
       type: object
       description: >-
@@ -1660,3 +2144,9 @@ components:
                 type: string
         traceId:
           type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête
+            Retry-After).

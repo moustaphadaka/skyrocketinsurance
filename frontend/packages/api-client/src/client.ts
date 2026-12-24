@@ -61,7 +61,10 @@ import type {
   TestResults,
   VersionWithEtag,
   ProductOffer,
+  EvidenceFile,
   Quote,
+  QuoteAcceptanceCode,
+  QuoteAcceptanceRequest,
   QuoteHistory,
   QuoteInput,
   QuotePage,
@@ -206,6 +209,20 @@ export interface ApiClient {
   /** Refuse le renvoi d'un devis REFERRED, motif obligatoire : le devis est refusé définitivement. */
   rejectQuoteReferral(id: string, etag: string, comment: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   getQuoteHistory(id: string): Promise<QuoteHistory>;
+  /**
+   * Envoie au client un code d'acceptation du devis émis (SMS ou WhatsApp) ; 429 avec retryAfterSeconds si un code
+   * vient de partir ou si trois sont partis dans l'heure.
+   */
+  requestQuoteAcceptance(
+    id: string,
+    etag: string,
+    request: QuoteAcceptanceRequest,
+    idempotencyKey?: string,
+  ): Promise<QuoteWithEtag>;
+  /** Accepte le devis avec le code dicté par le client ; 400 sous /code si le code est faux (un essai compté). */
+  acceptQuote(id: string, etag: string, request: QuoteAcceptanceCode, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Dossier de preuve de l'acceptation : étapes chaînées et cachetées, intégrité recalculée. */
+  getQuoteEvidence(id: string): Promise<EvidenceFile>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -531,5 +548,22 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       quoteDecision(`${quotePath(id)}/referral-approval`, etag, comment, idempotencyKey),
     rejectQuoteReferral: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
       quoteDecision(`${quotePath(id)}/referral-rejection`, etag, comment, idempotencyKey),
+    requestQuoteAcceptance: async (id, etag, request, idempotencyKey = newIdempotencyKey()) =>
+      quoteOf(
+        await send(`${quotePath(id)}/acceptance-request`, {
+          method: 'POST',
+          body: request,
+          headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    acceptQuote: async (id, etag, request, idempotencyKey = newIdempotencyKey()) =>
+      quoteOf(
+        await send(`${quotePath(id)}/acceptance`, {
+          method: 'POST',
+          body: request,
+          headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    getQuoteEvidence: (id) => get<EvidenceFile>(`${quotePath(id)}/evidence`),
   };
 }

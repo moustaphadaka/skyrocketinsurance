@@ -4,6 +4,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   ApiProblemError,
   createApiClient,
+  type AcceptanceChannel,
+  type EvidenceDocument,
+  type EvidenceFile,
+  type EvidenceIntegrity,
+  type EvidenceStep,
+  type QuoteAcceptance,
+  type QuotePendingAcceptance,
   type CatalogProductPage,
   type CreatedUser,
   type Delegation,
@@ -1108,5 +1115,89 @@ describe('devis', () => {
     expect(calls.map((call) => call.body)).toEqual([{}, { comment: 'Véhicule expertisé.' }, { comment: 'Risque trop élevé.' }]);
     expect(calls.map((call) => call.ifMatch)).toEqual(['"1"', '"1"', '"2"']);
     expect(calls.every((call) => (call.key ?? '').length > 0 && call.type === 'application/json')).toBe(true);
+  });
+
+  it('demande_et_valide_l_acceptation', async () => {
+    const issued = quoteFixture({ status: 'ISSUED', acceptanceChannels: ['SMS', 'WHATSAPP'] });
+    const pending: QuotePendingAcceptance = {
+      channel: 'SMS',
+      recipient: '+224621000012',
+      sentAt: '2027-01-11T09:00:00Z',
+      expiresAt: '2027-01-11T09:10:00Z',
+      resendAfter: '2027-01-11T09:01:00Z',
+      attemptsLeft: 5,
+    };
+    const acceptance: QuoteAcceptance = {
+      channel: 'SMS',
+      recipient: '+224621000012',
+      codeSentAt: '2027-01-11T09:00:00Z',
+      acceptedAt: '2027-01-11T09:03:00Z',
+      acceptedBy: 'agent',
+    };
+    const calls: { path: string; body: unknown; key: string | null; ifMatch: string | null }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      calls.push({
+        path: new URL(request.url).pathname,
+        body: JSON.parse(await request.text()),
+        key: request.headers.get('Idempotency-Key'),
+        ifMatch: request.headers.get('If-Match'),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/acceptance-request`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ ...issued, pendingAcceptance: pending }, { headers: { ETag: '"4"' } });
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/acceptance`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ ...issued, status: 'ACCEPTED', acceptance }, { headers: { ETag: '"5"' } });
+      }),
+    );
+
+    const requested = await client().requestQuoteAcceptance(issued.id, '"3"', { channel: 'SMS' });
+    const accepted = await client().acceptQuote(issued.id, requested.etag, { code: '482915' });
+
+    expect(requested).toEqual({ quote: { ...issued, pendingAcceptance: pending }, etag: '"4"' });
+    expect(accepted.quote.status).toBe('ACCEPTED');
+    expect(accepted.quote.acceptance).toEqual(acceptance);
+    expect(accepted.etag).toBe('"5"');
+    expect(calls).toEqual([
+      expect.objectContaining({ path: `/api/v1/quotes/${issued.id}/acceptance-request`, body: { channel: 'SMS' }, ifMatch: '"3"' }),
+      expect.objectContaining({ path: `/api/v1/quotes/${issued.id}/acceptance`, body: { code: '482915' }, ifMatch: '"4"' }),
+    ]);
+    expect(calls.every((call) => (call.key ?? '').length > 0)).toBe(true);
+  });
+
+  it('lit_le_dossier_de_preuve', async () => {
+    const id = quoteFixture().id;
+    const file: EvidenceFile = {
+      subjectType: 'QUOTE',
+      subjectId: id,
+      steps: [
+        {
+          sequence: 1,
+          occurredAt: '2027-01-11T09:00:00Z',
+          step: 'DOCUMENTS_PRESENTED',
+          actorName: 'agent',
+          ip: '203.0.113.7',
+          documents: [{ kind: 'QUOTE', title: 'Devis DEV-2027-000001 R1', sha256: 'a'.repeat(64) }],
+          details: { partyName: 'Mamadou DIALLO' },
+          hash: 'b'.repeat(64),
+          seal: 'c2lnbmF0dXJl',
+        },
+      ],
+      integrity: { verified: true },
+      seal: { algorithm: 'Ed25519', keyId: '4f1c2a9b8e7d6c5b', publicKey: 'MCowBQYDK2VwAyEA' },
+    };
+    server.use(http.get(`${BASE}/api/v1/quotes/:id/evidence`, () => HttpResponse.json(file)));
+
+    const read = await client().getQuoteEvidence(id);
+
+    expect(read).toEqual(file);
+    const step: EvidenceStep | undefined = read.steps[0];
+    const document: EvidenceDocument | undefined = step?.documents[0];
+    const integrity: EvidenceIntegrity = read.integrity;
+    const channel: AcceptanceChannel = 'WHATSAPP';
+    expect([document?.kind, integrity.verified, channel]).toEqual(['QUOTE', true, 'WHATSAPP']);
   });
 });

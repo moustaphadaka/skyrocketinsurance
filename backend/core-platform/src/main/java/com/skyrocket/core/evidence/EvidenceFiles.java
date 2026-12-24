@@ -72,6 +72,12 @@ public class EvidenceFiles {
         return view(stored);
     }
 
+    /** Vrai si l'objet a au moins une étape dans son dossier. */
+    @Transactional(readOnly = true)
+    public boolean exists(String subjectType, UUID subjectId) {
+        return repository.last(subjectType, subjectId).isPresent();
+    }
+
     /** Dossier d'un objet (vide s'il n'existe pas), avec son intégrité recalculée. */
     @Transactional(readOnly = true)
     public EvidenceFile file(String subjectType, UUID subjectId) {

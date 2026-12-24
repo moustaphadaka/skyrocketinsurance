@@ -214,6 +214,15 @@ export type QuotePlanComparisonList = quote['schemas']['QuotePlanComparisonList'
 export type QuotePlanComparison = QuotePlanComparisonList['items'][number];
 export type QuoteHistory = quote['schemas']['QuoteHistory'];
 export type QuoteHistoryEntry = QuoteHistory['items'][number];
+export type AcceptanceChannel = quote['schemas']['AcceptanceChannel'];
+export type QuoteAcceptance = quote['schemas']['QuoteAcceptance'];
+export type QuotePendingAcceptance = quote['schemas']['QuotePendingAcceptance'];
+export type QuoteAcceptanceRequest = quote['schemas']['QuoteAcceptanceRequest'];
+export type QuoteAcceptanceCode = quote['schemas']['QuoteAcceptanceCode'];
+export type EvidenceFile = quote['schemas']['EvidenceFile'];
+export type EvidenceStep = quote['schemas']['EvidenceStep'];
+export type EvidenceDocument = quote['schemas']['EvidenceDocument'];
+export type EvidenceIntegrity = quote['schemas']['EvidenceIntegrity'];
 
 /** Devis et son ETag, à renvoyer dans If-Match pour toute action. */
 export interface QuoteWithEtag {
