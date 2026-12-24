@@ -34,6 +34,12 @@ public enum TaskKind {
     PAYMENT_ANOMALY(72, LocalizedMessage.of(
             "rembourser ou régulariser le paiement, puis terminer la tâche avec un commentaire",
             "refund or settle the payment, then complete the task with a comment")),
+    PAYMENT_VALIDATION(72, LocalizedMessage.of(
+            "confirmer la réception du virement ou du chèque sur le relevé bancaire, ou le rejeter, dans la souscription",
+            "confirm receipt of the transfer or cheque on the bank statement, or reject it, in subscription")),
+    CASH_CLOSING(24, LocalizedMessage.of(
+            "vérifier la clôture de caisse et l'approuver dans la souscription",
+            "check the cash desk closing and approve it in subscription")),
     MANUAL(72, null);
 
     private final int defaultDueHours;

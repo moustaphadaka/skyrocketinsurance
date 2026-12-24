@@ -102,6 +102,8 @@ skyrocket:
       PRODUCT_REWORK: 120
       DELEGATION_APPROVAL: 48
       PAYMENT_ANOMALY: 72
+      PAYMENT_VALIDATION: 72
+      CASH_CLOSING: 24
       MANUAL: 72
 
 management:

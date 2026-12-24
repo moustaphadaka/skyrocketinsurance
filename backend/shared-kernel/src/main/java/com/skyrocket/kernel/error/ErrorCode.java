@@ -44,7 +44,9 @@ public enum ErrorCode {
     TOO_MANY_REQUESTS(429, true, "Trop de demandes", "Too many requests"),
     ACCEPTANCE_UNAVAILABLE(503, true, "Acceptation par code indisponible", "Code acceptance unavailable"),
     MERCHANT_ACCOUNT_MISSING(409, false, "Compte marchand absent", "Merchant account missing"),
-    PAYMENT_UNAVAILABLE(503, true, "Paiement mobile indisponible", "Mobile payment unavailable");
+    PAYMENT_UNAVAILABLE(503, true, "Paiement mobile indisponible", "Mobile payment unavailable"),
+    CASH_SESSION_REQUIRED(409, false, "Caisse fermée", "Cash desk closed"),
+    CASH_CEILING_EXCEEDED(409, false, "Plafond de caisse atteint", "Cash desk ceiling reached");
 
     private final int status;
     private final boolean retryable;

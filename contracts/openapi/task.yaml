@@ -604,9 +604,12 @@ components:
         (délégation à approuver), QUOTE_REFERRAL (renvoi de devis à arbitrer), QUOTE_TRANSFER (dossier transmis
         par un courtier, à prendre en charge ou refuser), QUOTE_COMPLEMENT (complément demandé au courtier),
         PAYMENT_ANOMALY (double paiement, confirmation tardive ou montant différent, à régulariser puis terminer à la
-        main), MANUAL (tâche libre).
+        main), PAYMENT_VALIDATION (virement ou chèque déclaré, à confirmer à réception ou rejeter par un second
+        valideur), CASH_CLOSING (clôture de caisse à approuver par un administrateur qui n'est pas le caissier),
+        MANUAL (tâche libre).
       enum: [PRODUCT_LEGAL_REVIEW, PRODUCT_CARRIER_REVIEW, PRODUCT_PUBLICATION, PRODUCT_REWORK, DELEGATION_APPROVAL,
-             QUOTE_REFERRAL, QUOTE_TRANSFER, QUOTE_COMPLEMENT, PAYMENT_ANOMALY, MANUAL]
+             QUOTE_REFERRAL, QUOTE_TRANSFER, QUOTE_COMPLEMENT, PAYMENT_ANOMALY, PAYMENT_VALIDATION, CASH_CLOSING,
+             MANUAL]
     Task:
       type: object
       description: >-
