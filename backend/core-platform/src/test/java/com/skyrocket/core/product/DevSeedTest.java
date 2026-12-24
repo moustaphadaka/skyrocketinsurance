@@ -116,10 +116,18 @@ class DevSeedTest {
             assertThat(agent.getString(1)).isEqualTo("AG-KALOUM");
         }
         try (Connection owner = connectDev();
+                ResultSet underwriter = owner.createStatement().executeQuery("""
+                        select o.code from org.user_account u join org.organization o on o.id = u.organization_id
+                        where u.username = 'souscripteur'
+                        """)) {
+            underwriter.next();
+            assertThat(underwriter.getString(1)).isEqualTo("SIEGE");
+        }
+        try (Connection owner = connectDev();
                 ResultSet delegations = owner.createStatement().executeQuery(
                         "select count(*) from org.delegation where status = 'APPROVED'")) {
             delegations.next();
-            assertThat(delegations.getInt(1)).isEqualTo(4);
+            assertThat(delegations.getInt(1)).isEqualTo(5);
         }
     }
 
