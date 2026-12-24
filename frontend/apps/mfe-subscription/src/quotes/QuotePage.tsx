@@ -1,5 +1,6 @@
 import type { Problem, ProductOffer, Quote, QuoteInput, QuotePlanComparison, QuoteWithEtag } from '@skyrocket/api-client';
 import { Button, PageHeader, StatusBadge } from '@skyrocket/design-system';
+import { displayOrder } from '@skyrocket/questionnaire';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -8,6 +9,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, problemOf } from '../format';
 import { Facts, Section } from '../sections';
+import { DeclarationPanel } from './DeclarationPanel';
 import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
 import { PlanComparison } from './PlanComparison';
 import { PricePanel } from './PricePanel';
@@ -27,7 +29,7 @@ import {
 } from './quote-form-state';
 
 /** Champs du formulaire sous lesquels une erreur de l'API s'affiche ; les autres vont dans l'alerte générale. */
-const SHOWN = [/^\/productCode$/, /^\/plan$/, /^\/options$/, /^\/inputs\/[^/]+$/, /^\/effectiveDate$/];
+const SHOWN = [/^\/productCode$/, /^\/plan$/, /^\/options$/, /^\/inputs\/[^/]+$/, /^\/answers\/[^/]+$/, /^\/effectiveDate$/];
 
 /** Pointeur d'une erreur de l'API rapporté au champ qui l'affiche. */
 function fieldPointer(pointer: string): string {
@@ -54,7 +56,9 @@ function serverErrors(problem: Problem | undefined): { fields: Map<string, strin
 }
 
 function translated(errors: LocalErrors, t: TFunction): Map<string, string> {
-  return new Map([...errors].map(([pointer, key]) => [pointer, t(key)]));
+  return new Map(
+    [...errors].map(([pointer, error]) => [pointer, typeof error === 'string' ? t(error) : t(error.key, error.params)]),
+  );
 }
 
 /** Saisie refusée avant l'envoi (nombre illisible) : rien n'est envoyé. */
@@ -245,10 +249,10 @@ export function NewQuotePage() {
   );
 }
 
-/** Saisie d'un devis qui ne se modifie plus : formule, options, variables et date d'effet. */
+/** Saisie d'un devis qui ne se modifie plus : formule, options, réponses (ou variables) et date d'effet. */
 function QuoteFacts({ quote, offer }: { quote: Quote; offer: ProductOffer | undefined }) {
   const { t, locale } = useTranslation();
-  const codes = offer ? offer.variables.map((variable) => variable.code) : Object.keys(quote.inputs ?? {});
+  const questionnaire = offer?.questionnaire;
   const shown = (value: unknown): string | undefined => {
     if (value === undefined || value === null || value === '') {
       return undefined;
@@ -270,9 +274,17 @@ function QuoteFacts({ quote, offer }: { quote: Quote; offer: ProductOffer | unde
               ? quote.options.map((option) => coverageName(offer, option)).join(', ')
               : t('subscription.quote.noOption'),
           ],
-          ...codes.map(
-            (code) => [variableLabel(offer, code), shown(quote.inputs?.[code])] as [string, string | undefined],
-          ),
+          ...(questionnaire
+            ? displayOrder(questionnaire).map((question) => {
+                const answer = quote.answers?.[question.code];
+                const option = typeof answer === 'string'
+                  ? question.options?.find((candidate) => candidate.value === answer)
+                  : undefined;
+                return [question.label, option ? option.label : shown(answer)] as [string, string | undefined];
+              })
+            : (offer ? offer.variables.map((variable) => variable.code) : Object.keys(quote.inputs ?? {})).map(
+                (code) => [variableLabel(offer, code), shown(quote.inputs?.[code])] as [string, string | undefined],
+              )),
           [t('subscription.quote.effectiveDate'), day(quote.effectiveDate, locale)],
         ]}
       />
@@ -543,6 +555,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       ) : null}
       <RulesPanel rules={quote.rules} />
       {quote.price ? <PricePanel price={quote.price} offer={offer.data} /> : null}
+      {quote.declaration ? <DeclarationPanel declaration={quote.declaration} /> : null}
       <div className="subscription-grid">
         <QuoteHistory quoteId={quote.id} />
         <QuoteRevisions quoteId={quote.id} />

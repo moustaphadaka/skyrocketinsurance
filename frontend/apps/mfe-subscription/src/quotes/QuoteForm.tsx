@@ -1,5 +1,6 @@
 import type { ProductOffer, ProductOfferVariable } from '@skyrocket/api-client';
 import { useTranslation } from '@skyrocket/i18n/react';
+import { QuestionnaireForm } from '@skyrocket/questionnaire';
 import type { TFunction } from 'i18next';
 import { useId, type ReactNode } from 'react';
 import { optionalCoverages, type QuoteDraft } from './quote-form-state';
@@ -36,7 +37,7 @@ interface QuoteFormProps {
   offer: ProductOffer;
   /** Saisie déjà ajustée à l'offre (voir draftForOffer). */
   draft: QuoteDraft;
-  /** Messages d'erreur par pointeur JSON (/plan, /options, /inputs/…, /effectiveDate). */
+  /** Messages d'erreur par pointeur JSON (/plan, /options, /inputs/…, /answers/…, /effectiveDate). */
   errors: ReadonlyMap<string, string>;
   onChange: (draft: QuoteDraft) => void;
   /** Champ du produit, en tête du formulaire à la création. */
@@ -45,8 +46,9 @@ interface QuoteFormProps {
 }
 
 /**
- * Saisie d'un devis : formule et ses garanties (incluses, optionnelles à cocher), une saisie par variable de
- * l'offre (nombre avec ses bornes, liste de valeurs, texte libre ou case) et date d'effet.
+ * Saisie d'un devis : formule et ses garanties (incluses, optionnelles à cocher), le questionnaire de l'offre s'il y
+ * en a un, sinon une saisie par variable de l'offre (nombre avec ses bornes, liste de valeurs, texte libre ou case),
+ * et date d'effet.
  */
 export function QuoteForm({ offer, draft, errors, onChange, product, disabled }: QuoteFormProps) {
   const { t } = useTranslation();
@@ -103,6 +105,16 @@ export function QuoteForm({ offer, draft, errors, onChange, product, disabled }:
         {field.message('/options')}
       </fieldset>
 
+      {offer.questionnaire ? (
+        <QuestionnaireForm
+          model={offer.questionnaire}
+          values={draft.answers}
+          onChange={(code, value) => edit({ answers: { ...draft.answers, [code]: value } })}
+          errors={errors}
+          currency={offer.currency}
+          {...(disabled !== undefined ? { disabled } : {})}
+        />
+      ) : (
       <fieldset className="subscription-group">
         <legend>{t('subscription.quote.variables')}</legend>
         <div className="subscription-columns">
@@ -152,6 +164,7 @@ export function QuoteForm({ offer, draft, errors, onChange, product, disabled }:
           })}
         </div>
       </fieldset>
+      )}
 
       <div className="subscription-field">
         <label>

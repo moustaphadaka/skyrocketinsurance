@@ -4,6 +4,7 @@ import type { MicrofrontendProps } from '@skyrocket/mfe-runtime';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
+import '@skyrocket/questionnaire/questionnaire.css';
 import './subscription.css';
 import { ApiContext } from './api';
 import { CreatePartyPage, EditPartyPage } from './clients/PartyForm';

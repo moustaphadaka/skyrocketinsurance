@@ -1,4 +1,5 @@
 import { commonResources, createI18n, type Locale, type Resources } from '@skyrocket/i18n';
+import { questionnaireResources } from '@skyrocket/questionnaire';
 
 const subscriptionResources = {
   fr: {
@@ -175,6 +176,11 @@ const subscriptionResources = {
         },
       },
       quote: {
+        declaration: {
+          title: 'Déclaration',
+          declaredOn: 'Déclarée le {{date}}',
+          contractual: 'Portée contractuelle',
+        },
         history: {
           title: 'Historique',
           empty: 'Aucun fait journalisé.',
@@ -492,6 +498,11 @@ const subscriptionResources = {
         },
       },
       quote: {
+        declaration: {
+          title: 'Declaration',
+          declaredOn: 'Declared on {{date}}',
+          contractual: 'Contractual',
+        },
         history: {
           title: 'History',
           empty: 'No recorded event.',
@@ -638,8 +649,8 @@ const subscriptionResources = {
 };
 
 const resources: Resources = {
-  fr: { ...commonResources.fr, ...subscriptionResources.fr },
-  en: { ...commonResources.en, ...subscriptionResources.en },
+  fr: { ...commonResources.fr, ...questionnaireResources.fr, ...subscriptionResources.fr },
+  en: { ...commonResources.en, ...questionnaireResources.en, ...subscriptionResources.en },
 };
 
 export function createSubscriptionI18n(locale: Locale) {

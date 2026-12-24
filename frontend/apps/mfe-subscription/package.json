@@ -16,6 +16,7 @@
     "@skyrocket/design-system": "workspace:*",
     "@skyrocket/i18n": "workspace:*",
     "@skyrocket/mfe-runtime": "workspace:*",
+    "@skyrocket/questionnaire": "workspace:*",
     "@tanstack/react-query": "5.108.9",
     "i18next": "27.2.15",
     "react": "19.3.1",

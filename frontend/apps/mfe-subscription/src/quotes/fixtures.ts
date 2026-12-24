@@ -1,5 +1,5 @@
 import type { CatalogProductPage, ProductOffer, Quote } from '@skyrocket/api-client';
-import { quote, quotePrice } from '@skyrocket/api-client/testing';
+import { offerQuestionnaire, quote, quotePrice } from '@skyrocket/api-client/testing';
 import { HttpResponse } from 'msw';
 
 /** Offre de test d'AUTO-PART-GN 0.1 : trois formules, l'option Vol en Tiers Plus, cinq variables. */
@@ -109,3 +109,41 @@ export function problem(status: number, code: string, extra: object = {}) {
 export function text(element: Element): string {
   return (element.textContent ?? '').replace(/[\u00a0\u202f]/g, ' ');
 }
+
+/** Offre d'AUTO-PART-GN 0.1 déclarée par son questionnaire (besoin, véhicule, circulation). */
+export const QUESTIONNAIRE_OFFER: ProductOffer = { ...OFFER, questionnaire: offerQuestionnaire() };
+
+/** Réponses complètes au questionnaire, sans antivol. */
+export const ANSWERS = {
+  usage: 'PRIVE',
+  puissanceFiscale: 7,
+  energie: 'ESSENCE',
+  valeurVenale: 5000000,
+  antivol: false,
+  zone: 'CONAKRY',
+  transportRemunere: false,
+};
+
+/** Devis en brouillon déclaré par le questionnaire. */
+export const ANSWERED: Quote = quote({
+  answers: ANSWERS,
+  inputs: { puissanceFiscale: 7, energie: 'ESSENCE', valeurVenale: 5000000, antivol: false, zone: 'CONAKRY' },
+});
+
+/** Devis émis avec sa déclaration archivée. */
+export const DECLARED: Quote = {
+  ...ISSUED,
+  answers: { ...ANSWERS, antivol: true, antivolMarque: 'Kryptos K2' },
+  declaration: {
+    declaredAt: '2027-01-09T10:00:00Z',
+    answers: [
+      { code: 'usage', purpose: 'NEED', label: 'Usage du véhicule', answer: 'PRIVE', answerLabel: 'Privé', contractual: false },
+      { code: 'puissanceFiscale', purpose: 'RISK', label: 'Puissance fiscale (CV)', answer: 7, contractual: true },
+      { code: 'valeurVenale', purpose: 'RISK', label: 'Valeur vénale (GNF)', answer: 5000000, contractual: true },
+      { code: 'antivol', purpose: 'RISK', label: 'Antivol agréé', answer: true, contractual: true },
+      { code: 'antivolMarque', purpose: 'RISK', label: "Marque de l'antivol", answer: 'Kryptos K2', contractual: true },
+      { code: 'zone', purpose: 'RISK', label: 'Zone de circulation', answer: 'CONAKRY', answerLabel: 'Conakry', contractual: true },
+      { code: 'remise', purpose: 'SALE', label: 'Remise commerciale (%)', answer: -5, contractual: false },
+    ],
+  },
+};

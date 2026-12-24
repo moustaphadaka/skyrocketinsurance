@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DRAFT, OFFER } from './fixtures';
+import { ANSWERED, DRAFT, OFFER, QUESTIONNAIRE_OFFER } from './fixtures';
 import { draftForOffer, draftFromQuote, emptyDraft, isDirty, optionalCoverages, quoteInput } from './quote-form-state';
 
 describe('saisie du devis', () => {
@@ -53,5 +53,39 @@ describe('saisie du devis', () => {
     expect(draft.inputs).toEqual({ puissanceFiscale: '7', energie: 'ESSENCE', zone: 'CONAKRY', valeurVenale: '5000000', antivol: false });
     expect(isDirty(draftForOffer(draft, OFFER), DRAFT, OFFER)).toBe(false);
     expect(isDirty({ ...draft, plan: 'TIERS_PLUS' }, DRAFT, OFFER)).toBe(true);
+  });
+
+  it('quote_input_envoie_les_reponses_posees', () => {
+    const draft = draftForOffer(
+      {
+        ...emptyDraft('2027-01-09'),
+        inputs: { puissanceFiscale: '9' },
+        answers: {
+          usage: 'PRIVE', puissanceFiscale: ' 7 ', energie: 'ESSENCE', valeurVenale: '5 000 000', antivol: false,
+          antivolMarque: 'Kryptos', zone: 'CONAKRY', transportRemunere: '', inconnue: 'x',
+        },
+      },
+      QUESTIONNAIRE_OFFER,
+    );
+
+    const { input, errors } = quoteInput(draft, DRAFT.party.id, QUESTIONNAIRE_OFFER);
+
+    expect(errors.size).toBe(0);
+    expect(input).toEqual({
+      partyId: DRAFT.party.id,
+      productCode: 'AUTO-PART-GN',
+      versionNumber: '0.1',
+      plan: 'TIERS',
+      options: [],
+      answers: { usage: 'PRIVE', puissanceFiscale: 7, energie: 'ESSENCE', valeurVenale: 5000000, antivol: false, zone: 'CONAKRY' },
+      effectiveDate: '2027-01-09',
+    });
+    const wrong = { ...draft, answers: { ...draft.answers, puissanceFiscale: '60' } };
+    expect(quoteInput(wrong, DRAFT.party.id, QUESTIONNAIRE_OFFER).errors.get('/answers/puissanceFiscale'))
+      .toEqual({ key: 'questionnaire.errors.between', params: { minimum: '1', maximum: '50' } });
+    const saved = draftFromQuote(ANSWERED);
+    expect(saved.answers.puissanceFiscale).toBe('7');
+    expect(saved.answers.antivol).toBe(false);
+    expect(isDirty(draftForOffer(saved, QUESTIONNAIRE_OFFER), ANSWERED, QUESTIONNAIRE_OFFER)).toBe(false);
   });
 });

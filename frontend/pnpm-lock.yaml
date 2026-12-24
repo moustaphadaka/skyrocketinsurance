@@ -154,6 +154,9 @@ importers:
       '@skyrocket/mfe-runtime':
         specifier: workspace:*
         version: link:../../packages/mfe-runtime
+      '@skyrocket/questionnaire':
+        specifier: workspace:*
+        version: link:../../packages/questionnaire
       '@tanstack/react-query':
         specifier: 5.108.9
         version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
