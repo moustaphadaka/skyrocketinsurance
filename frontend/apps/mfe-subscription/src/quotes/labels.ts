@@ -5,6 +5,7 @@ import type { StatusTone } from '@skyrocket/design-system';
 export function quoteTone(status: QuoteStatus): StatusTone {
   switch (status) {
     case 'ISSUED':
+    case 'ACCEPTED':
       return 'success';
     case 'PRICED':
       return 'info';

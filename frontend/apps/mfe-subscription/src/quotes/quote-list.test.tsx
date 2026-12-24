@@ -53,6 +53,31 @@ function serveQuote() {
 }
 
 describe('liste et historique des devis', () => {
+  it('le_filtre_propose_l_etat_accepte', async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${API}/api/v1/quotes`, ({ request }) => {
+        queries.push(new URL(request.url).searchParams.toString());
+        return HttpResponse.json({
+          items: [{ ...ISSUED_SUMMARY, status: 'ACCEPTED' }],
+          nextCursor: null,
+          _links: { self: { href: '/api/v1/quotes' } },
+        });
+      }),
+    );
+
+    renderSubscription('/souscription/devis');
+    const table = await screen.findByRole('table', { name: 'Devis' });
+    expect(text(within(table).getAllByRole('row')[1]!)).toContain('Accepté');
+    const filter = screen.getByLabelText('État');
+    expect(within(filter).getByRole('option', { name: 'Accepté' })).toHaveValue('ACCEPTED');
+    await userEvent.selectOptions(filter, 'ACCEPTED');
+
+    expect(await screen.findByRole('table', { name: 'Devis' })).toBeInTheDocument();
+    await screen.findByDisplayValue('Accepté');
+    expect(queries.at(-1)).toBe('status=ACCEPTED&limit=50');
+  });
+
   it('la_liste_filtre_par_statut_et_ouvre_le_devis', async () => {
     const queries: string[] = [];
     serveQuote();

@@ -1,4 +1,4 @@
-import type { CatalogProductPage, ProductOffer, Quote } from '@skyrocket/api-client';
+import type { CatalogProductPage, EvidenceFile, ProductOffer, Quote, QuotePendingAcceptance } from '@skyrocket/api-client';
 import { offerQuestionnaire, quote, quotePrice } from '@skyrocket/api-client/testing';
 import { HttpResponse } from 'msw';
 
@@ -146,4 +146,99 @@ export const DECLARED: Quote = {
       { code: 'remise', purpose: 'SALE', label: 'Remise commerciale (%)', answer: -5, contractual: false },
     ],
   },
+};
+
+/** Devis émis dont le client a un mobile (SMS) et un numéro WhatsApp : il peut recevoir un code d'acceptation. */
+export const ACCEPTABLE: Quote = {
+  ...ISSUED,
+  acceptanceChannels: ['SMS', 'WHATSAPP'],
+  _links: { ...ISSUED._links, requestAcceptance: { href: `${SELF}/acceptance-request` } },
+};
+
+/** Code d'acceptation envoyé maintenant par `channel`, valable dix minutes, renvoyable dans une minute. */
+export function pendingAcceptance(channel: 'SMS' | 'WHATSAPP' = 'SMS', now = Date.now()): QuotePendingAcceptance {
+  return {
+    channel,
+    recipient: '+224621000012',
+    sentAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + 10 * 60_000).toISOString(),
+    resendAfter: new Date(now + 60_000).toISOString(),
+    attemptsLeft: 5,
+  };
+}
+
+/** Devis émis dont le code d'acceptation attend la saisie. */
+export function awaitingCode(pending: QuotePendingAcceptance = pendingAcceptance()): Quote {
+  return {
+    ...ACCEPTABLE,
+    pendingAcceptance: pending,
+    _links: { ...ACCEPTABLE._links, accept: { href: `${SELF}/acceptance` } },
+  };
+}
+
+/** Devis accepté le 11 janvier 2027 à 9 h 03 (UTC) par code envoyé par SMS, saisi par agent. */
+export const ACCEPTED: Quote = {
+  ...ISSUED,
+  status: 'ACCEPTED',
+  acceptance: {
+    channel: 'SMS',
+    recipient: '+224621000012',
+    codeSentAt: '2027-01-11T09:00:00Z',
+    acceptedAt: '2027-01-11T09:03:00Z',
+    acceptedBy: 'agent',
+  },
+  _links: {
+    self: { href: SELF },
+    party: DRAFT._links.party,
+    history: { href: `${SELF}/history` },
+    revisions: { href: `${SELF}/revisions` },
+    evidence: { href: `${SELF}/evidence` },
+  },
+};
+
+/** Dossier de preuve d'ACCEPTED : documents présentés, code envoyé, consentement donné. */
+export const EVIDENCE: EvidenceFile = {
+  subjectType: 'QUOTE',
+  subjectId: DRAFT.id,
+  steps: [
+    {
+      sequence: 1,
+      occurredAt: '2027-01-11T09:00:00Z',
+      step: 'DOCUMENTS_PRESENTED',
+      actorName: 'agent',
+      ip: '203.0.113.7',
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/140.0',
+      documents: [
+        { kind: 'QUOTE', title: 'Devis DEV-2027-000001 R1', sha256: '3f9a1c2b7d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e' },
+        { kind: 'DECLARATION', title: 'Déclaration du risque', sha256: '0a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9f' },
+      ],
+      details: { partyName: 'Mamadou DIALLO' },
+      hash: 'a'.repeat(64),
+      seal: 'c2NlYXUx',
+    },
+    {
+      sequence: 2,
+      occurredAt: '2027-01-11T09:00:01Z',
+      step: 'CODE_SENT',
+      actorName: 'agent',
+      ip: '203.0.113.7',
+      documents: [],
+      details: { channel: 'SMS', recipient: '+224621000012' },
+      hash: 'b'.repeat(64),
+      seal: 'c2NlYXUy',
+    },
+    {
+      sequence: 3,
+      occurredAt: '2027-01-11T09:03:00Z',
+      step: 'CONSENT_GIVEN',
+      actorName: 'agent',
+      ip: '203.0.113.7',
+      documents: [],
+      details: { channel: 'SMS', recipient: '+224621000012', partyName: 'Mamadou DIALLO' },
+      hash: 'c'.repeat(64),
+      seal: 'c2NlYXUz',
+    },
+  ],
+  integrity: { verified: true },
+  seal: { algorithm: 'Ed25519', keyId: '4f1c2a9b8e7d6c5b', publicKey: 'MCowBQYDK2VwAyEAq83vEXi2Y4mBCQ' },
 };

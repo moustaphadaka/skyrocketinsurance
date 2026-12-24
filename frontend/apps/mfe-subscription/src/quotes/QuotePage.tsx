@@ -7,9 +7,11 @@ import type { TFunction } from 'i18next';
 import { useId, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useApi } from '../api';
+import { AcceptancePanel, showsAcceptance } from './AcceptancePanel';
 import { dateTime, day, messageOf, problemOf } from '../format';
 import { Facts, Section } from '../sections';
 import { DeclarationPanel } from './DeclarationPanel';
+import { EvidencePanel } from './EvidencePanel';
 import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
 import { PlanComparison } from './PlanComparison';
 import { PricePanel } from './PricePanel';
@@ -545,6 +547,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
           onReload={() => void reload()}
         />
       ) : null}
+      {showsAcceptance(quote) ? <AcceptancePanel quote={quote} etag={etag} /> : null}
 
       {comparison && comparison.etag === etag ? (
         <PlanComparison
@@ -556,6 +559,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       <RulesPanel rules={quote.rules} />
       {quote.price ? <PricePanel price={quote.price} offer={offer.data} /> : null}
       {quote.declaration ? <DeclarationPanel declaration={quote.declaration} /> : null}
+      {links.evidence ? <EvidencePanel quoteId={quote.id} /> : null}
       <div className="subscription-grid">
         <QuoteHistory quoteId={quote.id} />
         <QuoteRevisions quoteId={quote.id} />
