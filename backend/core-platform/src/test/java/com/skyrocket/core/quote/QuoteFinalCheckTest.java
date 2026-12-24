@@ -131,7 +131,7 @@ class QuoteFinalCheckTest extends IntegrationTest {
         assertThat(ready.acceptance()).isEqualTo(accepted.acceptance());
         assertThat(ready.updatedBy()).isEqualTo("agent");
         assertThat(QuoteFixtures.auditActions(tenant)).contains("quote.final_checked:" + accepted.reference());
-        assertThat(as(() -> service.allowedActions(AGENT, ready))).isEmpty();
+        assertThat(as(() -> service.allowedActions(AGENT, ready))).containsExactly("bind");
         assertThat(refusal(() -> service.finalCheck(AGENT, accepted.id(), ANY)).code())
                 .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
     }

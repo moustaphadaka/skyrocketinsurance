@@ -29,7 +29,7 @@ class QuoteRepository {
     private static final String COLUMNS = "id, number, revision, party_id, product_code, version_number, plan, options,"
             + " inputs, effective_date, status, price, valid_until, issued_at, issued_by, superseded_by, created_at,"
             + " created_by, updated_at, updated_by, version, referral_level, decided_by, decided_at, decision_comment,"
-            + " answers, declaration, acceptance, transfer";
+            + " answers, declaration, acceptance, transfer, binding";
     private static final TypeReference<Map<String, JsonNode>> INPUTS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -101,7 +101,7 @@ class QuoteRepository {
                         + " superseded_by = :supersededBy, referral_level = :referralLevel, decided_by = :decidedBy,"
                         + " decided_at = :decidedAt, decision_comment = :decisionComment, answers = cast(:answers as jsonb),"
                         + " declaration = cast(:declaration as jsonb), acceptance = cast(:acceptance as jsonb),"
-                        + " transfer = cast(:transfer as jsonb),"
+                        + " transfer = cast(:transfer as jsonb), binding = cast(:binding as jsonb),"
                         + " updated_at = now(),"
                         + " updated_by = :updatedBy, version = version + 1 where id = :id and version = :version")
                 .param("plan", quote.plan())
@@ -124,6 +124,7 @@ class QuoteRepository {
                 .param("declaration", declaration(quote))
                 .param("acceptance", quote.acceptance() == null ? null : json.writeValueAsString(quote.acceptance()))
                 .param("transfer", quote.transfer() == null ? null : json.writeValueAsString(quote.transfer()))
+                .param("binding", quote.binding() == null ? null : json.writeValueAsString(quote.binding()))
                 .param("updatedBy", quote.updatedBy())
                 .param("id", quote.id())
                 .param("version", expectedVersion)
@@ -132,6 +133,14 @@ class QuoteRepository {
             throw new OptimisticLockingFailureException("Devis " + quote.reference() + " modifié entre-temps");
         }
         return find(quote.id()).orElseThrow();
+    }
+
+    /** Devis verrouillé jusqu'à la fin de la transaction ({@code for update}) : une seule émission à la fois. */
+    Optional<Quote> lock(UUID id) {
+        return jdbc.sql("select " + COLUMNS + " from quote.quote where id = :id for update")
+                .param("id", id)
+                .query(this::quote)
+                .optional();
     }
 
     Optional<Quote> find(UUID id) {
@@ -188,6 +197,7 @@ class QuoteRepository {
         String declaration = rs.getString("declaration");
         String acceptance = rs.getString("acceptance");
         String transfer = rs.getString("transfer");
+        String binding = rs.getString("binding");
         return new Quote(
                 rs.getObject("id", UUID.class),
                 rs.getString("number"),
@@ -214,7 +224,8 @@ class QuoteRepository {
                 referral(rs),
                 declaration == null ? null : json.readValue(declaration, Quote.Declaration.class),
                 acceptance == null ? null : json.readValue(acceptance, Quote.Acceptance.class),
-                transfer == null ? null : json.readValue(transfer, Quote.Transfer.class));
+                transfer == null ? null : json.readValue(transfer, Quote.Transfer.class),
+                binding == null ? null : json.readValue(binding, Quote.Binding.class));
     }
 
     private String declaration(Quote quote) {

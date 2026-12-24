@@ -3,6 +3,7 @@ package com.skyrocket.core.billing;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.party.PhoneNumbers;
 import com.skyrocket.core.product.SalePrice;
@@ -293,6 +294,18 @@ public class PaymentService {
         actor.requireAnyRole(READERS);
         Quote quote = quotes.find(actor, quoteId);
         return requests.listBySubject(SUBJECT_QUOTE, quote.id());
+    }
+
+    /**
+     * Demande confirmée de la première échéance du devis, dans le locataire courant : la preuve de paiement exigée pour
+     * émettre le contrat (§5.4). Vide tant que rien n'est confirmé (demande en attente, échouée, rejetée ou expirée).
+     */
+    @Transactional(readOnly = true)
+    public Optional<PaymentRequest> confirmedPayment(UUID quoteId) {
+        TenantContext.require();
+        return requests.listBySubject(SUBJECT_QUOTE, quoteId).stream()
+                .filter(request -> request.status() == PaymentStatus.CONFIRMED && request.instalment() == 1)
+                .findFirst();
     }
 
     @Transactional(readOnly = true)

@@ -270,7 +270,7 @@ class QuoteTransferTest extends IntegrationTest {
         assertThat(tasks()).containsExactly(
                 "QUOTE_TRANSFER COMPLETED CLAIMED UNDERWRITER - [courtier] /souscription/devis/" + transferred.id());
         assertThat(QuoteFixtures.auditActions(tenant)).contains("quote.transfer_claimed:" + transferred.reference());
-        assertThat(as(() -> service.allowedActions(AGENT, claimed))).isEmpty();
+        assertThat(as(() -> service.allowedActions(AGENT, claimed))).containsExactly("bind");
         assertThat(as(() -> service.allowedActions(BROKER, claimed))).isEmpty();
         assertThat(refusal(() -> service.claimTransfer(AGENT2, transferred.id(), ANY)).code())
                 .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);

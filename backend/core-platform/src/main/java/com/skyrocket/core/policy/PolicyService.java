@@ -1,0 +1,153 @@
+package com.skyrocket.core.policy;
+
+import com.skyrocket.core.audit.AuditEntry;
+import com.skyrocket.core.audit.AuditRecord;
+import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.billing.Invoice;
+import com.skyrocket.core.billing.Invoices;
+import com.skyrocket.core.billing.PaymentRequest;
+import com.skyrocket.core.billing.PaymentService;
+import com.skyrocket.core.common.web.CursorPage;
+import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.common.tenancy.TenantContext;
+import com.skyrocket.core.party.PartyService;
+import com.skyrocket.core.quote.Quote;
+import com.skyrocket.core.quote.QuoteService;
+import com.skyrocket.kernel.error.BusinessException;
+import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.LocalizedMessage;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongConsumer;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Contrats (§5.6) : émission depuis le devis prêt à émettre et payé (§5.1 étape 11), avec la quittance de la première
+ * échéance dans la même transaction (§8.3), et lecture. La garantie commence au plus tôt au paiement confirmé (§5.4,
+ * règle de la zone CIMA, la règle guinéenne étant à confirmer) : au plus tard de la date d'effet du devis à 00:00 UTC et
+ * de l'horodatage du paiement ; elle court jusqu'au dernier jour couvert, la veille du même jour {@code termMonths}
+ * mois plus tard.
+ */
+@Service
+public class PolicyService {
+
+    static final String OBJECT_TYPE = "POLICY";
+    static final String UNDERWRITER = "UNDERWRITER";
+    static final String TENANT_ADMIN = "TENANT_ADMIN";
+    static final String[] READERS = {UNDERWRITER, "BROKER", TENANT_ADMIN};
+
+    private final PolicyRepository policies;
+    private final QuoteService quotes;
+    private final PaymentService payments;
+    private final Invoices invoices;
+    private final PartyService parties;
+    private final AuditTrail audit;
+    private final Clock clock = Clock.systemUTC();
+
+    PolicyService(PolicyRepository policies, QuoteService quotes, PaymentService payments, Invoices invoices,
+            PartyService parties, AuditTrail audit) {
+        this.policies = policies;
+        this.quotes = quotes;
+        this.payments = payments;
+        this.invoices = invoices;
+        this.parties = parties;
+        this.audit = audit;
+    }
+
+    /**
+     * Émet le contrat du devis : agent souscripteur ou administrateur, devis {@code READY_TO_BIND} (verrouillé pendant
+     * l'émission, version vérifiée par {@code quotePrecondition}), première échéance payée (409 {@code PAYMENT_REQUIRED}
+     * sinon). Le devis devient {@code BOUND} ; journal {@code policy.issued} et {@code quote.bound}.
+     */
+    @Transactional
+    public Policy bind(Actor actor, UUID quoteId, LongConsumer quotePrecondition) {
+        actor.requireAnyRole(UNDERWRITER, TENANT_ADMIN);
+        AtomicReference<Policy> issued = new AtomicReference<>();
+        quotes.bind(actor, quoteId, quotePrecondition, quote -> {
+            Policy policy = issue(actor, quote);
+            issued.set(policy);
+            return new Quote.Binding(policy.id(), policy.number(), policy.issuedAt(), actor.username());
+        });
+        return issued.get();
+    }
+
+    private Policy issue(Actor actor, Quote quote) {
+        PaymentRequest payment = payments.confirmedPayment(quote.id())
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_REQUIRED, LocalizedMessage.of(
+                        "Le devis " + quote.reference() + " n'est pas payé : le contrat s'émet une fois la première"
+                                + " échéance confirmée (espèces encaissées, virement ou chèque validé, Orange Money"
+                                + " confirmé).",
+                        "Quote " + quote.reference() + " is not paid: the policy is issued once the first instalment"
+                                + " is confirmed (cash collected, transfer or cheque validated, Orange Money"
+                                + " confirmed).")));
+        Instant now = clock.instant();
+        Instant effective = quote.effectiveDate().atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant startsAt = payment.confirmedAt().isAfter(effective) ? payment.confirmedAt() : effective;
+        LocalDate start = startsAt.atZone(ZoneOffset.UTC).toLocalDate();
+        LocalDate endsOn = start.plusMonths(quote.price().termMonths()).minusDays(1);
+        String partyName = parties.find(actor, quote.partyId()).displayName();
+        Policy policy = policies.insert(new Policy(null, policies.nextNumber(now.atZone(ZoneOffset.UTC).getYear()),
+                quote.id(), quote.reference(), quote.partyId(), partyName, quote.productCode(), quote.versionNumber(),
+                quote.plan(), quote.options(), quote.inputs(), quote.price(), startsAt, endsOn, PolicyStatus.IN_FORCE,
+                now, actor.username(), payment.id(), 0));
+        Invoice invoice = invoices.issueFirstPaid(OBJECT_TYPE, policy.id(), policy.number(), quote.price(),
+                quote.effectiveDate(), payment, now, actor.username());
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("quote", quote.reference());
+        details.put("payment", payment.reference());
+        details.put("invoice", invoice.number());
+        details.put("startsAt", startsAt.toString());
+        details.put("endsOn", endsOn.toString());
+        details.put("total", policy.total().toPlainString());
+        details.put("currency", policy.currency());
+        audit.record(new AuditRecord("policy.issued", OBJECT_TYPE, policy.id(), policy.number(), actor, details));
+        return policy;
+    }
+
+    /** Contrat du locataire courant : rôles de lecture des devis ; 404 s'il est inconnu. */
+    @Transactional(readOnly = true)
+    public Policy find(Actor actor, UUID id) {
+        actor.requireAnyRole(READERS);
+        return existing(id);
+    }
+
+    /** Contrats du filtre, les plus récents d'abord ; {@code after} est l'identifiant du dernier contrat lu. */
+    @Transactional(readOnly = true)
+    public List<PolicySummary> list(Actor actor, PolicyFilter filter, int limit, String after) {
+        actor.requireAnyRole(READERS);
+        TenantContext.require();
+        return policies.list(filter, limit, after);
+    }
+
+    /** Quittances du contrat, par échéance. */
+    @Transactional(readOnly = true)
+    public List<Invoice> invoices(Actor actor, UUID id) {
+        return invoices.forSubject(OBJECT_TYPE, find(actor, id).id());
+    }
+
+    /** Journal du contrat, du plus récent au plus ancien. */
+    @Transactional(readOnly = true)
+    public List<AuditEntry> history(Actor actor, UUID id) {
+        Policy policy = find(actor, id);
+        return audit.entriesFor(OBJECT_TYPE, policy.id(), CursorPage.Request.of(null, 200, 200, 200));
+    }
+
+    public LocalDate today() {
+        return LocalDate.now(clock);
+    }
+
+    private Policy existing(UUID id) {
+        TenantContext.require();
+        return policies.find(id).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of("Aucun contrat " + id + " dans votre locataire.",
+                        "No policy " + id + " in your tenant.")));
+    }
+}

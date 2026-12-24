@@ -39,6 +39,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.LongConsumer;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -408,6 +409,26 @@ public class QuoteService {
         return ready;
     }
 
+    /**
+     * Convertit le devis prêt à émettre en contrat (§5.1 étape 11) : le devis est verrouillé jusqu'à la fin de la
+     * transaction (une seule émission à la fois), sa version vérifiée et son état contrôlé, puis {@code binder} émet le
+     * contrat (module policy) et rend sa référence ; le devis devient {@code BOUND}, définitif. Agent souscripteur ou
+     * administrateur ; le paiement est vérifié par l'émetteur.
+     */
+    @Transactional
+    public Quote bind(Actor actor, UUID id, LongConsumer precondition, Function<Quote, Quote.Binding> binder) {
+        actor.requireAnyRole(UNDERWRITER, TENANT_ADMIN);
+        TenantContext.require();
+        Quote current = quotes.lock(id).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of("Aucun devis " + id + " dans votre locataire.", "No quote " + id + " in your tenant.")));
+        precondition.accept(current.version());
+        requireState(current, "bind", QuoteStatus.READY_TO_BIND);
+        Quote.Binding binding = Objects.requireNonNull(binder.apply(current), "binding");
+        Quote bound = save(current.bound(binding, actor.username()), current);
+        record("quote.bound", bound, actor, Map.of("policy", binding.policyNumber()));
+        return bound;
+    }
+
     /** Devis transmis traité par un agent : rôle UNDERWRITER, pas l'auteur de la transmission, état TRANSFERRED. */
     private Quote transferHandled(Actor actor, UUID id, String action, LongConsumer precondition) {
         actor.requireAnyRole(UNDERWRITER);
@@ -575,7 +596,8 @@ public class QuoteService {
             case EXPIRED -> Set.of("revise");
             case ACCEPTED -> acceptedActions(actor);
             case TRANSFERRED -> transferActions(actor, quote);
-            case READY_TO_BIND, SUPERSEDED, CANCELLED -> Set.of();
+            case READY_TO_BIND -> actor.has(UNDERWRITER) || actor.has(TENANT_ADMIN) ? Set.of("bind") : Set.of();
+            case BOUND, SUPERSEDED, CANCELLED -> Set.of();
         };
     }
 
@@ -915,6 +937,7 @@ public class QuoteService {
             case "claimTransfer" -> LocalizedMessage.of("être pris en charge", "be taken on");
             case "rejectTransfer" -> LocalizedMessage.of("voir son dossier refusé", "have its file rejected");
             case "finalCheck" -> LocalizedMessage.of("passer le contrôle final", "pass the final check");
+            case "bind" -> LocalizedMessage.of("être converti en contrat", "be bound into a policy");
             default -> LocalizedMessage.of("s'abandonner", "be cancelled");
         };
         LocalizedMessage state = stateLabel(status);
@@ -933,6 +956,7 @@ public class QuoteService {
             case ACCEPTED -> LocalizedMessage.of("accepté", "accepted");
             case TRANSFERRED -> LocalizedMessage.of("transmis à l'agent", "transferred to the agent");
             case READY_TO_BIND -> LocalizedMessage.of("prêt à émettre", "ready to bind");
+            case BOUND -> LocalizedMessage.of("converti en contrat", "bound into a policy");
             case SUPERSEDED -> LocalizedMessage.of("remplacé par une révision", "superseded by a revision");
             case CANCELLED -> LocalizedMessage.of("abandonné", "cancelled");
             case EXPIRED -> LocalizedMessage.of("expiré", "expired");

@@ -22,20 +22,23 @@ import java.util.function.LongConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Locataire avec un compte marchand Orange Money (et un compte bancaire), un client joignable, des devis prêts. */
-final class BillingFixtures {
+/**
+ * Locataire avec un compte marchand Orange Money (et un compte bancaire), un client joignable, des devis prêts. Public :
+ * le contrat (module policy) s'émet depuis ces devis payés.
+ */
+public final class BillingFixtures {
 
-    static final Actor AGENT = new Actor("sub-agent", "agent", Set.of("UNDERWRITER"));
-    static final Actor BROKER = new Actor("sub-courtier", "courtier", Set.of("BROKER"));
-    static final Actor ADMIN = new Actor("sub-adm", "adm", Set.of("TENANT_ADMIN"));
-    static final Actor ADMIN2 = new Actor("sub-adm2", "adm2", Set.of("TENANT_ADMIN"));
-    static final LongConsumer ANY = version -> {};
+    public static final Actor AGENT = new Actor("sub-agent", "agent", Set.of("UNDERWRITER"));
+    public static final Actor BROKER = new Actor("sub-courtier", "courtier", Set.of("BROKER"));
+    public static final Actor ADMIN = new Actor("sub-adm", "adm", Set.of("TENANT_ADMIN"));
+    public static final Actor ADMIN2 = new Actor("sub-adm2", "adm2", Set.of("TENANT_ADMIN"));
+    public static final LongConsumer ANY = version -> {};
     static final ClientContext CONTEXT = new ClientContext("203.0.113.9", "Mozilla/5.0");
     static final Pattern CODE = Pattern.compile("\\b(\\d{6})\\b");
 
-    final UUID tenant;
-    final UUID party;
-    final String phone;
+    public final UUID tenant;
+    public final UUID party;
+    public final String phone;
     private final QuoteService quotes;
     private final MemoryMessageBox box;
 
@@ -48,14 +51,14 @@ final class BillingFixtures {
     }
 
     /** Locataire avec le compte marchand Orange Money du distributeur et Mamadou Diallo, téléphone principal. */
-    static BillingFixtures withMerchant(QuoteService quotes, MemoryMessageBox box) {
+    public static BillingFixtures withMerchant(QuoteService quotes, MemoryMessageBox box) {
         BillingFixtures fixtures = withoutMerchant(quotes, box);
         merchant(fixtures.tenant);
         return fixtures;
     }
 
     /** Locataire avec le compte Orange Money et le compte bancaire du distributeur (espèces, virement, chèque). */
-    static BillingFixtures withBank(QuoteService quotes, MemoryMessageBox box) {
+    public static BillingFixtures withBank(QuoteService quotes, MemoryMessageBox box) {
         BillingFixtures fixtures = withMerchant(quotes, box);
         bank(fixtures.tenant);
         return fixtures;
@@ -86,15 +89,19 @@ final class BillingFixtures {
                 """.formatted(tenant));
     }
 
-    <T> T as(java.util.function.Supplier<T> work) {
+    public <T> T as(java.util.function.Supplier<T> work) {
         return callAs(tenant, work);
     }
 
-    /** Devis établi, émis et accepté par code par l'agent. */
-    Quote accepted() {
+    /** Devis établi, émis et accepté par code par l'agent, avec effet dans 10 jours. */
+    public Quote accepted() {
+        return accepted(LocalDate.now(ZoneOffset.UTC).plusDays(10));
+    }
+
+    /** Devis établi, émis et accepté par code par l'agent, avec effet à la date donnée. */
+    public Quote accepted(LocalDate effectiveDate) {
         Quote created = as(() -> quotes.create(AGENT, new QuoteInput(party, PublishedProducts.AUTO,
-                PublishedProducts.AUTO_VERSION, "TIERS", List.of(), QuoteFixtures.tiersConakry(),
-                LocalDate.now(ZoneOffset.UTC).plusDays(10))));
+                PublishedProducts.AUTO_VERSION, "TIERS", List.of(), QuoteFixtures.tiersConakry(), effectiveDate)));
         as(() -> quotes.price(AGENT, created.id(), ANY));
         Quote issued = as(() -> quotes.issue(AGENT, created.id(), ANY));
         as(() -> quotes.requestAcceptance(AGENT, issued.id(), MessageChannel.SMS, CONTEXT, ANY));
@@ -104,8 +111,13 @@ final class BillingFixtures {
     }
 
     /** Devis accepté puis prêt à émettre par le contrôle final de l'agent. */
-    Quote ready() {
-        Quote accepted = accepted();
+    public Quote ready() {
+        return ready(LocalDate.now(ZoneOffset.UTC).plusDays(10));
+    }
+
+    /** Devis accepté avec effet à la date donnée, puis prêt à émettre. */
+    public Quote ready(LocalDate effectiveDate) {
+        Quote accepted = accepted(effectiveDate);
         return as(() -> quotes.finalCheck(AGENT, accepted.id(), ANY));
     }
 
