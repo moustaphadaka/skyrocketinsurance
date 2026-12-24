@@ -70,6 +70,15 @@ skyrocket:
   # développement, lisible sur GET /dev/messages ; jamais en production).
   messaging:
     provider: none
+  # Acceptation d'un devis par code à usage unique (§5.1 étape 8) : clé HMAC des condensats de code (base64, 32 octets
+  # au moins ; vide : 503 ACCEPTANCE_UNAVAILABLE), validité d'un code, essais avant verrouillage, délai avant un
+  # nouveau code et codes par heure et par devis.
+  acceptance:
+    code-key: ${SKYROCKET_ACCEPTANCE_CODE_KEY:}
+    code-validity: 10m
+    max-attempts: 5
+    resend-after: 60s
+    max-codes-per-hour: 3
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120

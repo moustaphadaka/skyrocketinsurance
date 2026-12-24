@@ -218,6 +218,29 @@ class QuoteRepositoryTest extends IntegrationTest {
     }
 
     @Test
+    void l_acceptation_se_relit() {
+        Quote priced = update(insertDraft(diallo, "agent").priced(QuoteFixtures.price(), "agent"), 0);
+        Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.parse("2027-01-10T10:00:00Z"), "agent",
+                null), 1);
+        Quote.Acceptance acceptance = new Quote.Acceptance("SMS", "+224621000012",
+                Instant.parse("2027-01-11T09:00:00Z"), Instant.parse("2027-01-11T09:03:00Z"), "agent");
+
+        Quote accepted = update(issued.accepted(acceptance, "agent"), issued.version());
+
+        assertThat(accepted.status()).isEqualTo(QuoteStatus.ACCEPTED);
+        assertThat(accepted.acceptance()).isEqualTo(acceptance);
+        assertThat(accepted.effectiveStatus(LocalDate.of(2027, 2, 14))).isEqualTo(QuoteStatus.ACCEPTED);
+        assertThat(accepted.effectiveStatus(LocalDate.of(2027, 2, 15))).isEqualTo(QuoteStatus.EXPIRED);
+        QuoteFilter stillAccepted = new QuoteFilter(null, Set.of(QuoteStatus.ACCEPTED), null);
+        QuoteFilter expired = new QuoteFilter(null, Set.of(QuoteStatus.EXPIRED), null);
+        assertThat(callAs(tenant, () -> quotes.list(stillAccepted, LocalDate.of(2027, 2, 14), 20, null)))
+                .extracting(Quote::id).containsExactly(accepted.id());
+        assertThat(callAs(tenant, () -> quotes.list(stillAccepted, LocalDate.of(2027, 2, 15), 20, null))).isEmpty();
+        assertThat(callAs(tenant, () -> quotes.list(expired, LocalDate.of(2027, 2, 15), 20, null)))
+                .extracting(Quote::id).containsExactly(accepted.id());
+    }
+
+    @Test
     void une_revision_garde_le_numero_et_remplace_la_precedente() {
         Quote priced = update(insertDraft(diallo, "agent").priced(QuoteFixtures.price(), "agent"), 0);
         Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.now(), "agent", null), 1);

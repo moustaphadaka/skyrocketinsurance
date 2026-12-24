@@ -62,5 +62,6 @@ public abstract class IntegrationTest {
                 () -> "MC4CAQAwBQYDK2VwBCIEIBxAyyWhTtOhkDrDrX0+GoirOj3w+R/8betRYxvHLh27");
         // Messages gardés en mémoire, lisibles par les tests.
         registry.add("skyrocket.messaging.provider", () -> "memory");
+        registry.add("skyrocket.acceptance.code-key", () -> "0gBKKwEn3NR71bUVAQAgTaa96bE2mPOHCKr7nQYPki0=");
     }
 }

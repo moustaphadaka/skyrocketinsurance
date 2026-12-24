@@ -98,6 +98,15 @@ final class QuoteFixtures {
         return id;
     }
 
+    /** Téléphone du client, principal ou non, joignable ou non par WhatsApp. */
+    static void phone(UUID tenant, UUID party, String number, boolean primary, boolean whatsapp) {
+        OwnerDatabase.execute(
+                """
+                insert into party.contact (tenant_id, party_id, position, kind, value, is_primary, whatsapp)
+                values ('%s', '%s', (select count(*) from party.contact where party_id = '%s'), 'PHONE', '%s', %s, %s)
+                """.formatted(tenant, party, party, number, primary, whatsapp));
+    }
+
     /** Saisie « Tiers Conakry » : 7 CV, essence, 5 000 000 GNF, sans antivol. */
     static Map<String, JsonNode> tiersConakry() {
         return Map.of(

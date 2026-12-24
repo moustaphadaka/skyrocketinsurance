@@ -92,7 +92,8 @@ class StudioProductOffers implements ProductOffers {
                 variables,
                 pricing == null || pricing.term() == null ? null : pricing.term().variable(),
                 pricing == null || pricing.instalments() == null ? null : pricing.instalments().variable(),
-                questionnaire(definition));
+                questionnaire(definition),
+                sale.fingerprint());
     }
 
     /** Questionnaire de l'offre : questions dans l'ordre d'affichage, bornes des variables liées reprises. */

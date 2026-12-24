@@ -83,6 +83,14 @@ class ProductOffersTest extends IntegrationTest {
     }
 
     @Test
+    void l_offre_porte_l_empreinte_de_la_version() {
+        Offer offer = callAs(tenant, () -> offers.offer(AUTO, AUTO_VERSION));
+
+        assertThat(offer.fingerprint()).matches("[0-9a-f]{64}");
+        assertThat(callAs(tenant, () -> offers.offer(AUTO, AUTO_VERSION)).fingerprint()).isEqualTo(offer.fingerprint());
+    }
+
+    @Test
     void tarifer_une_version_publiee_rend_la_quittance_du_pack_a_la_date_d_effet() {
         SalePrice price = callAs(tenant, () -> offers.price(AUTO, AUTO_VERSION,
                 new SaleRequest("TIERS", List.of(), tiersConakry(), EFFECT)));

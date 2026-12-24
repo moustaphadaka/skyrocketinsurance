@@ -73,6 +73,11 @@ public final class EvidenceHashes {
         return sha256(JSON.writeValueAsString(fields));
     }
 
+    /** SHA-256 hexadécimal du JSON canonique (clés triées à toute profondeur) d'un contenu. */
+    public static String contentSha256(JsonNode content) {
+        return sha256(JSON.writeValueAsString(canonical(content)));
+    }
+
     /** SHA-256 hexadécimal d'un texte en UTF-8. */
     public static String sha256(String text) {
         try {

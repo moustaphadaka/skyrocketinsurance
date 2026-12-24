@@ -6,9 +6,13 @@ import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.common.web.CursorPage;
+import com.skyrocket.core.evidence.EvidenceFile;
+import com.skyrocket.core.evidence.EvidenceFiles;
+import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.org.PermissionAction;
 import com.skyrocket.core.org.PermissionDecision;
 import com.skyrocket.core.org.PermissionService;
+import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
@@ -31,7 +35,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.LongConsumer;
 import org.springframework.dao.DuplicateKeyException;
@@ -63,6 +69,8 @@ public class QuoteService {
     private final QuoteProperties properties;
     private final PermissionService permissions;
     private final Tasks tasks;
+    private final QuoteAcceptance acceptance;
+    private final EvidenceFiles evidence;
     private final Clock clock = Clock.systemUTC();
 
     QuoteService(
@@ -72,7 +80,9 @@ public class QuoteService {
             AuditTrail audit,
             QuoteProperties properties,
             PermissionService permissions,
-            Tasks tasks) {
+            Tasks tasks,
+            QuoteAcceptance acceptance,
+            EvidenceFiles evidence) {
         this.quotes = quotes;
         this.offers = offers;
         this.parties = parties;
@@ -80,7 +90,13 @@ public class QuoteService {
         this.properties = properties;
         this.permissions = permissions;
         this.tasks = tasks;
+        this.acceptance = acceptance;
+        this.evidence = evidence;
     }
+
+    /** Code d'acceptation en attente : canal, numéro, envoi, expiration, nouveau code possible, essais restants. */
+    public record PendingAcceptance(MessageChannel channel, String recipient, Instant sentAt, Instant expiresAt,
+            Instant resendAfter, int attemptsLeft) {}
 
     /** Date du jour (UTC, heure de Conakry). */
     public LocalDate today() {
@@ -384,10 +400,108 @@ public class QuoteService {
                     ? Set.of("update", "compare", "cancel", "approveReferral", "rejectReferral")
                     : Set.of("update", "compare", "cancel");
             case DECLINED -> quote.declinedByArbitrator() ? Set.of() : Set.of("update", "compare");
-            case ISSUED -> Set.of("compare", "revise", "cancel");
+            case ISSUED -> issuedActions(actor, quote);
             case EXPIRED -> Set.of("revise");
-            case SUPERSEDED, CANCELLED -> Set.of();
+            case ACCEPTED, SUPERSEDED, CANCELLED -> Set.of();
         };
+    }
+
+    /** Devis émis : demander l'acceptation si le client est joignable, saisir le code si un code est en attente. */
+    private Set<String> issuedActions(Actor actor, Quote quote) {
+        Set<String> actions = new TreeSet<>(List.of("compare", "revise", "cancel"));
+        if (!acceptanceChannels(actor, quote).isEmpty()) {
+            actions.add("requestAcceptance");
+        }
+        if (acceptance.pending(quote).isPresent()) {
+            actions.add("accept");
+        }
+        return Set.copyOf(actions);
+    }
+
+    /**
+     * Envoie au client un code à usage unique qui vaut acceptation du devis émis (§5.1 étape 8) : le code en attente est
+     * remplacé, le devis touché (nouvelle version), le dossier de preuve complété des documents présentés (première
+     * demande) et de l'envoi du code.
+     */
+    @Transactional
+    public Quote requestAcceptance(Actor actor, UUID id, MessageChannel channel, ClientContext context,
+            LongConsumer precondition) {
+        actor.requireAnyRole(ROLES);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "requestAcceptance", QuoteStatus.ISSUED);
+        acceptance.requireAvailable();
+        if (channel == null) {
+            QuoteRequests.Violations violations = new QuoteRequests.Violations();
+            violations.required("/channel");
+            violations.throwIfAny();
+        }
+        Party party = parties.find(actor, current.partyId());
+        String recipient = acceptance.recipient(party, channel);
+        acceptance.checkRate(current);
+        Quote touched = save(current.touched(actor.username()), current);
+        acceptance.send(actor, touched, party, channel, recipient, context);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("channel", channel.name());
+        details.put("recipient", recipient);
+        record("quote.acceptance_requested", touched, actor, details);
+        return touched;
+    }
+
+    /**
+     * Accepte le devis émis avec le code dicté par le client : un code faux compte un essai, qui reste compté malgré
+     * l'erreur ; le bon code est consommé, le devis passe {@code ACCEPTED} et le consentement entre au dossier.
+     */
+    @Transactional(noRollbackFor = InvalidAcceptanceCodeException.class)
+    public Quote accept(Actor actor, UUID id, String code, ClientContext context, LongConsumer precondition) {
+        actor.requireAnyRole(ROLES);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "accept", QuoteStatus.ISSUED);
+        acceptance.requireAvailable();
+        if (code == null || !code.matches("[0-9]{6}")) {
+            QuoteRequests.Violations violations = new QuoteRequests.Violations();
+            violations.add("/code", "INVALID_VALUE", "Le code compte 6 chiffres.", "The code has 6 digits.");
+            violations.throwIfAny();
+        }
+        QuoteAcceptance.Verdict verdict = acceptance.verify(current, code);
+        if (!verdict.accepted()) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("attemptsLeft", verdict.attemptsLeft());
+            details.put("locked", verdict.attemptsLeft() == 0);
+            record("quote.acceptance_failed", current, actor, details);
+            throw new InvalidAcceptanceCodeException(current, verdict.attemptsLeft());
+        }
+        Party party = parties.find(actor, current.partyId());
+        Quote.Acceptance trace = new Quote.Acceptance(verdict.code().channel().name(), verdict.code().recipient(),
+                verdict.code().sentAt(), Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor.username());
+        Quote accepted = save(current.accepted(trace, actor.username()), current);
+        acceptance.consent(actor, accepted, party, verdict.code(), context);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("channel", trace.channel());
+        details.put("recipient", trace.recipient());
+        record("quote.accepted", accepted, actor, details);
+        return accepted;
+    }
+
+    /** Code d'acceptation en attente et valable d'un devis émis non expiré ; vide sinon. */
+    @Transactional(readOnly = true)
+    public Optional<PendingAcceptance> pendingAcceptance(Quote quote) {
+        return quote.effectiveStatus(today()) == QuoteStatus.ISSUED ? acceptance.pending(quote) : Optional.empty();
+    }
+
+    /** Canaux par lesquels le client du devis peut recevoir un code. */
+    @Transactional(readOnly = true)
+    public List<MessageChannel> acceptanceChannels(Actor actor, Quote quote) {
+        return QuoteAcceptance.channels(parties.find(actor, quote.partyId()));
+    }
+
+    /** Dossier de preuve du devis, avec la vérification de son intégrité et la clé publique du cachet. */
+    @Transactional(readOnly = true)
+    public EvidenceFile evidence(Actor actor, UUID id) {
+        actor.requireAnyRole(ROLES);
+        Quote quote = existing(id);
+        return evidence.file(OBJECT_TYPE, quote.id());
     }
 
     /**
@@ -562,6 +676,8 @@ public class QuoteService {
             case "revise" -> LocalizedMessage.of("se réviser", "be revised");
             case "approveReferral" -> LocalizedMessage.of("voir son renvoi accordé", "have its referral approved");
             case "rejectReferral" -> LocalizedMessage.of("voir son renvoi refusé", "have its referral rejected");
+            case "requestAcceptance" -> LocalizedMessage.of("se faire accepter", "be accepted");
+            case "accept" -> LocalizedMessage.of("s'accepter", "be accepted");
             default -> LocalizedMessage.of("s'abandonner", "be cancelled");
         };
         LocalizedMessage state = stateLabel(status);
@@ -577,6 +693,7 @@ public class QuoteService {
             case REFERRED -> LocalizedMessage.of("renvoyé pour arbitrage", "referred for arbitration");
             case DECLINED -> LocalizedMessage.of("refusé", "declined");
             case ISSUED -> LocalizedMessage.of("émis", "issued");
+            case ACCEPTED -> LocalizedMessage.of("accepté", "accepted");
             case SUPERSEDED -> LocalizedMessage.of("remplacé par une révision", "superseded by a revision");
             case CANCELLED -> LocalizedMessage.of("abandonné", "cancelled");
             case EXPIRED -> LocalizedMessage.of("expiré", "expired");

@@ -38,7 +38,11 @@ public enum ErrorCode {
     PRODUCT_NOT_SELLABLE(409, false, "Produit non commercialisable", "Product not for sale"),
     QUOTE_PRICE_CHANGED(409, false, "Prix modifié depuis la tarification", "Price changed since pricing"),
     EVIDENCE_SEAL_UNAVAILABLE(503, true, "Cachet du dossier de preuve indisponible", "Evidence seal unavailable"),
-    MESSAGING_UNAVAILABLE(503, true, "Envoi des messages indisponible", "Messaging unavailable");
+    MESSAGING_UNAVAILABLE(503, true, "Envoi des messages indisponible", "Messaging unavailable"),
+    ACCEPTANCE_CODE_EXPIRED(409, false, "Code d'acceptation expiré", "Acceptance code expired"),
+    CONTACT_CHANNEL_UNAVAILABLE(409, false, "Canal de contact indisponible", "Contact channel unavailable"),
+    TOO_MANY_REQUESTS(429, true, "Trop de demandes", "Too many requests"),
+    ACCEPTANCE_UNAVAILABLE(503, true, "Acceptation par code indisponible", "Code acceptance unavailable");
 
     private final int status;
     private final boolean retryable;
