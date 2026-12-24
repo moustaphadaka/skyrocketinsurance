@@ -73,6 +73,10 @@ final class QuoteRequests {
             list.add(new FieldViolation(pointer, code, LocalizedMessage.of(fr, en)));
         }
 
+        void add(FieldViolation violation) {
+            list.add(violation);
+        }
+
         void required(String pointer) {
             add(pointer, "REQUIRED", "Champ obligatoire.", "Required field.");
         }

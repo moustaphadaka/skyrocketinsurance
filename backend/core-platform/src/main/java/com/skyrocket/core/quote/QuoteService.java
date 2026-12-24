@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -99,10 +100,11 @@ public class QuoteService {
         }
         Offer offer = offer(input, violations);
         QuoteRequests.checkRisk(input, offer, today(), violations);
+        QuoteAnswers.Declared declared = QuoteAnswers.declare(input, offer, violations);
         violations.throwIfAny();
         Quote created = quotes.insert(Quote.draft(quotes.nextNumber(today().getYear()), 1, input.partyId(),
-                input.productCode(), input.versionNumber(), input.plan(), input.options(), input.inputs(),
-                input.effectiveDate(), actor.username()));
+                input.productCode(), input.versionNumber(), input.plan(), input.options(), declared.inputs(),
+                declared.answers(), input.effectiveDate(), actor.username()));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("partyId", created.partyId().toString());
         details.put("product", created.productCode() + " " + created.versionNumber());
@@ -140,10 +142,12 @@ public class QuoteService {
                     "A quote's product version cannot change.");
         }
         violations.throwIfAny();
-        QuoteRequests.checkRisk(input, offers.offer(current.productCode(), current.versionNumber()), today(), violations);
+        Offer offer = offers.offer(current.productCode(), current.versionNumber());
+        QuoteRequests.checkRisk(input, offer, today(), violations);
+        QuoteAnswers.Declared declared = QuoteAnswers.declare(input, offer, violations);
         violations.throwIfAny();
-        Quote updated = save(current.withRisk(input.plan(), input.options(), input.inputs(), input.effectiveDate(),
-                actor.username()), current);
+        Quote updated = save(current.withRisk(input.plan(), input.options(), declared.inputs(), declared.answers(),
+                input.effectiveDate(), actor.username()), current);
         if (current.status() == QuoteStatus.REFERRED) {
             tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), "WITHDRAWN", actor);
         }
@@ -167,8 +171,10 @@ public class QuoteService {
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, "price", QuoteStatus.DRAFT, QuoteStatus.PRICED);
-        checkDiscounts(actor, current, offers.offer(current.productCode(), current.versionNumber()));
-        SalePrice price = salePrice(current, current.plan(), current.options());
+        Offer offer = offers.offer(current.productCode(), current.versionNumber());
+        QuoteAnswers.requireAnswers(current, offer);
+        checkDiscounts(actor, current, offer);
+        SalePrice price = salePrice(current, offer, current.plan(), current.options());
         Integer level = referralLevel(price.rules());
         Map<String, Object> details = priceDetails(price);
         if (!price.rules().isEmpty()) {
@@ -244,12 +250,14 @@ public class QuoteService {
         actor.requireAnyRole(ROLES);
         Quote current = existing(id);
         Offer offer = offers.offer(current.productCode(), current.versionNumber());
+        QuoteAnswers.requireAnswers(current, offer);
         List<PlanComparison> comparisons = new ArrayList<>();
         for (Offer.OfferPlan plan : offer.plans()) {
             List<String> optional = QuoteRequests.optional(plan);
             List<String> options = current.options().stream().filter(optional::contains).toList();
             try {
-                comparisons.add(new PlanComparison(plan.code(), plan.name(), salePrice(current, plan.code(), options), null));
+                comparisons.add(new PlanComparison(plan.code(), plan.name(), salePrice(current, offer, plan.code(), options),
+                        null));
             } catch (BusinessException refused) {
                 if (refused.code() != ErrorCode.VALIDATION_FAILED && refused.code() != ErrorCode.PRICING_FAILED) {
                     throw refused;
@@ -270,7 +278,9 @@ public class QuoteService {
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, "issue", QuoteStatus.PRICED);
-        SalePrice fresh = salePrice(current, current.plan(), current.options());
+        Offer offer = offers.offer(current.productCode(), current.versionNumber());
+        QuoteAnswers.requireAnswers(current, offer);
+        SalePrice fresh = salePrice(current, offer, current.plan(), current.options());
         if (fresh.invoice().total().compareTo(current.total()) != 0) {
             Quote repriced = save(current.priced(fresh, actor.username()), current);
             Map<String, Object> details = priceDetails(fresh);
@@ -286,7 +296,9 @@ public class QuoteService {
                             + fresh.currency() + "): check the new price, then issue again."));
         }
         LocalDate until = today().plusDays(properties.validityDays());
-        Quote issued = save(current.priced(fresh, actor.username()).issued(until, Instant.now(clock), actor.username()),
+        Instant at = Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
+        Quote repriced = current.priced(fresh, actor.username());
+        Quote issued = save(repriced.issued(until, at, actor.username(), QuoteAnswers.declaration(repriced, offer, at)),
                 current);
         Map<String, Object> details = priceDetails(issued.price());
         details.put("validUntil", until.toString());
@@ -395,7 +407,7 @@ public class QuoteService {
                     PermissionAction.GRANT_DISCOUNT, quote.productCode(), discount, today());
             if (!decision.allowed()) {
                 String percent = discount.stripTrailingZeros().toPlainString();
-                violations.add("/inputs/" + variable.code(), "DISCOUNT_ABOVE_DELEGATION",
+                violations.add(QuoteAnswers.pointer(offer, variable.code()), "DISCOUNT_ABOVE_DELEGATION",
                         "Remise de " + percent + " % refusée : " + decision.reason().in("fr"),
                         "Discount of " + percent + "% refused: " + decision.reason().in("en"));
             }
@@ -510,9 +522,14 @@ public class QuoteService {
         }
     }
 
-    private SalePrice salePrice(Quote quote, String plan, List<String> options) {
-        return offers.price(quote.productCode(), quote.versionNumber(),
-                new SaleRequest(plan, options, quote.inputs(), quote.effectiveDate()));
+    /** Prix de vente de la saisie ; les erreurs d'une variable sont rapportées sous sa question. */
+    private SalePrice salePrice(Quote quote, Offer offer, String plan, List<String> options) {
+        try {
+            return offers.price(quote.productCode(), quote.versionNumber(),
+                    new SaleRequest(plan, options, quote.inputs(), quote.effectiveDate()));
+        } catch (BusinessException refused) {
+            throw QuoteAnswers.underQuestions(refused, offer);
+        }
     }
 
     private Quote save(Quote changed, Quote current) {

@@ -4,6 +4,7 @@ import static com.skyrocket.core.common.tenancy.TenantContext.callAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.skyrocket.core.product.LocalizedText;
 import com.skyrocket.core.product.SalePrice;
 import com.skyrocket.core.support.IntegrationTest;
 import java.math.BigDecimal;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import tools.jackson.databind.JsonNode;
 
 /** Devis (§5.2) : numérotation par locataire et par année, une ligne par révision, verrou optimiste, isolation. */
 class QuoteRepositoryTest extends IntegrationTest {
@@ -109,6 +111,32 @@ class QuoteRepositoryTest extends IntegrationTest {
     }
 
     @Test
+    void les_reponses_et_la_declaration_se_relisent() {
+        Map<String, JsonNode> answers = Map.of(
+                "usage", QuoteFixtures.NODES.stringNode("PRIVE"), "puissanceFiscale", QuoteFixtures.NODES.numberNode(7));
+        Quote created = callAs(tenant, () -> quotes.insert(Quote.draft(quotes.nextNumber(2027), 1, diallo,
+                "AUTO-PART-GN", "0.1", "TIERS", List.of(), Map.of("puissanceFiscale", QuoteFixtures.NODES.numberNode(7)),
+                answers, QuoteFixtures.EFFECT, "agent")));
+        assertThat(created.answers()).isEqualTo(answers);
+        assertThat(created.declaration()).isNull();
+
+        Instant at = Instant.parse("2027-01-10T09:30:00Z");
+        Quote.Declaration declaration = new Quote.Declaration(at, List.of(
+                new Quote.DeclaredAnswer("usage", "NEED", new LocalizedText("Usage du véhicule", "Vehicle use"),
+                        QuoteFixtures.NODES.stringNode("PRIVE"), new LocalizedText("Usage privé", "Private use"), false),
+                new Quote.DeclaredAnswer("puissanceFiscale", "RISK", new LocalizedText("Puissance fiscale", "Horsepower"),
+                        QuoteFixtures.NODES.numberNode(7), null, true)));
+        Quote priced = update(created.priced(QuoteFixtures.price(), "agent"), created.version());
+        update(priced.issued(LocalDate.of(2027, 2, 9), at, "agent", declaration), priced.version());
+
+        Quote read = callAs(tenant, () -> quotes.find(created.id()).orElseThrow());
+        assertThat(read.declaration()).isEqualTo(declaration);
+        assertThat(read.answers()).isEqualTo(answers);
+        assertThat(read.nextRevision("agent").declaration()).isNull();
+        assertThat(read.nextRevision("agent").answers()).isEqualTo(answers);
+    }
+
+    @Test
     void les_regles_et_la_decision_se_relisent() {
         Quote created = insertDraft(diallo, "agent");
         SalePrice withRules = QuoteFixtures.priceWithRules();
@@ -168,7 +196,8 @@ class QuoteRepositoryTest extends IntegrationTest {
     @Test
     void un_devis_emis_se_lit_expire_apres_sa_validite() {
         Quote priced = update(insertDraft(diallo, "agent").priced(QuoteFixtures.price(), "agent"), 0);
-        Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.parse("2027-01-10T10:00:00Z"), "agent"), 1);
+        Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.parse("2027-01-10T10:00:00Z"), "agent",
+                null), 1);
 
         assertThat(issued.status()).isEqualTo(QuoteStatus.ISSUED);
         assertThat(issued.validUntil()).isEqualTo(LocalDate.of(2027, 2, 14));
@@ -191,7 +220,7 @@ class QuoteRepositoryTest extends IntegrationTest {
     @Test
     void une_revision_garde_le_numero_et_remplace_la_precedente() {
         Quote priced = update(insertDraft(diallo, "agent").priced(QuoteFixtures.price(), "agent"), 0);
-        Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.now(), "agent"), 1);
+        Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.now(), "agent", null), 1);
 
         Quote second = callAs(tenant, () -> quotes.insert(issued.nextRevision("courtier")));
         Quote superseded = update(issued.superseded(second.id(), "courtier"), issued.version());

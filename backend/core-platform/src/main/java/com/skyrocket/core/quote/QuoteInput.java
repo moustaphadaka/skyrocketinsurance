@@ -1,12 +1,17 @@
 package com.skyrocket.core.quote;
 
 import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 
-/** Saisie d'un devis : client, version de produit, formule, garanties optionnelles, variables, date d'effet. */
+/**
+ * Saisie d'un devis : client, version de produit, formule, garanties optionnelles, variables (version sans
+ * questionnaire) ou réponses au questionnaire, date d'effet. Une réponse JSON null est une question sans réponse.
+ */
 public record QuoteInput(
         UUID partyId,
         String productCode,
@@ -14,10 +19,24 @@ public record QuoteInput(
         String plan,
         List<String> options,
         Map<String, JsonNode> inputs,
+        Map<String, JsonNode> answers,
         LocalDate effectiveDate) {
 
     public QuoteInput {
         options = options == null ? List.of() : List.copyOf(options);
         inputs = inputs == null ? Map.of() : Map.copyOf(inputs);
+        answers = answers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(answers));
+    }
+
+    /** Saisie par variables, sans réponses. */
+    public QuoteInput(
+            UUID partyId,
+            String productCode,
+            String versionNumber,
+            String plan,
+            List<String> options,
+            Map<String, JsonNode> inputs,
+            LocalDate effectiveDate) {
+        this(partyId, productCode, versionNumber, plan, options, inputs, Map.of(), effectiveDate);
     }
 }

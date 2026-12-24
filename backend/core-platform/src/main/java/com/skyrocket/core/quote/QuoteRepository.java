@@ -28,7 +28,8 @@ class QuoteRepository {
 
     private static final String COLUMNS = "id, number, revision, party_id, product_code, version_number, plan, options,"
             + " inputs, effective_date, status, price, valid_until, issued_at, issued_by, superseded_by, created_at,"
-            + " created_by, updated_at, updated_by, version, referral_level, decided_by, decided_at, decision_comment";
+            + " created_by, updated_at, updated_by, version, referral_level, decided_by, decided_at, decision_comment,"
+            + " answers, declaration";
     private static final TypeReference<Map<String, JsonNode>> INPUTS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -53,11 +54,12 @@ class QuoteRepository {
     Quote insert(Quote quote) {
         UUID id = jdbc.sql("insert into quote.quote (tenant_id, number, revision, party_id, product_code, version_number,"
                         + " plan, options, inputs, effective_date, status, price, total, currency, valid_until, issued_at,"
-                        + " issued_by, superseded_by, created_by, referral_level, decided_by, decided_at, decision_comment)"
+                        + " issued_by, superseded_by, created_by, referral_level, decided_by, decided_at, decision_comment,"
+                        + " answers, declaration)"
                         + " values (:tenant, :number, :revision, :party, :product, :versionNumber, :plan, :options,"
                         + " cast(:inputs as jsonb), :effect, :status, cast(:price as jsonb), :total, :currency, :validUntil,"
                         + " :issuedAt, :issuedBy, :supersededBy, :createdBy, :referralLevel, :decidedBy, :decidedAt,"
-                        + " :decisionComment) returning id")
+                        + " :decisionComment, cast(:answers as jsonb), cast(:declaration as jsonb)) returning id")
                 .param("tenant", TenantContext.require())
                 .param("number", quote.number())
                 .param("revision", quote.revision())
@@ -81,6 +83,8 @@ class QuoteRepository {
                 .param("decidedBy", quote.referral() == null ? null : quote.referral().decidedBy())
                 .param("decidedAt", decidedAt(quote))
                 .param("decisionComment", quote.referral() == null ? null : quote.referral().comment())
+                .param("answers", json.writeValueAsString(quote.answers()))
+                .param("declaration", declaration(quote))
                 .query(UUID.class)
                 .single();
         return find(id).orElseThrow();
@@ -95,7 +99,8 @@ class QuoteRepository {
                         + " effective_date = :effect, status = :status, price = cast(:price as jsonb), total = :total,"
                         + " currency = :currency, valid_until = :validUntil, issued_at = :issuedAt, issued_by = :issuedBy,"
                         + " superseded_by = :supersededBy, referral_level = :referralLevel, decided_by = :decidedBy,"
-                        + " decided_at = :decidedAt, decision_comment = :decisionComment, updated_at = now(),"
+                        + " decided_at = :decidedAt, decision_comment = :decisionComment, answers = cast(:answers as jsonb),"
+                        + " declaration = cast(:declaration as jsonb), updated_at = now(),"
                         + " updated_by = :updatedBy, version = version + 1 where id = :id and version = :version")
                 .param("plan", quote.plan())
                 .param("options", quote.options().toArray(String[]::new))
@@ -113,6 +118,8 @@ class QuoteRepository {
                 .param("decidedBy", quote.referral() == null ? null : quote.referral().decidedBy())
                 .param("decidedAt", decidedAt(quote))
                 .param("decisionComment", quote.referral() == null ? null : quote.referral().comment())
+                .param("answers", json.writeValueAsString(quote.answers()))
+                .param("declaration", declaration(quote))
                 .param("updatedBy", quote.updatedBy())
                 .param("id", quote.id())
                 .param("version", expectedVersion)
@@ -171,6 +178,7 @@ class QuoteRepository {
 
     private Quote quote(ResultSet rs, int row) throws SQLException {
         String price = rs.getString("price");
+        String declaration = rs.getString("declaration");
         return new Quote(
                 rs.getObject("id", UUID.class),
                 rs.getString("number"),
@@ -181,6 +189,7 @@ class QuoteRepository {
                 rs.getString("plan"),
                 strings(rs.getArray("options")),
                 new LinkedHashMap<>(json.readValue(rs.getString("inputs"), INPUTS)),
+                new LinkedHashMap<>(json.readValue(rs.getString("answers"), INPUTS)),
                 rs.getObject("effective_date", LocalDate.class),
                 QuoteStatus.valueOf(rs.getString("status")),
                 price == null ? null : json.readValue(price, SalePrice.class),
@@ -193,7 +202,12 @@ class QuoteRepository {
                 instant(rs.getTimestamp("updated_at")),
                 rs.getString("updated_by"),
                 rs.getLong("version"),
-                referral(rs));
+                referral(rs),
+                declaration == null ? null : json.readValue(declaration, Quote.Declaration.class));
+    }
+
+    private String declaration(Quote quote) {
+        return quote.declaration() == null ? null : json.writeValueAsString(quote.declaration());
     }
 
     private static Quote.Referral referral(ResultSet rs) throws SQLException {

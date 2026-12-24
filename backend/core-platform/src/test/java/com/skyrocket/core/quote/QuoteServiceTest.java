@@ -3,6 +3,7 @@ package com.skyrocket.core.quote;
 import static com.skyrocket.core.common.tenancy.TenantContext.callAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.product.studio.Fixtures;
@@ -82,6 +83,38 @@ class QuoteServiceTest extends IntegrationTest {
         }));
         assertThat(thrown).isInstanceOf(BusinessException.class);
         return (BusinessException) thrown;
+    }
+
+    @Test
+    void sans_questionnaire_la_declaration_reprend_les_variables() {
+        UUID other = QuoteFixtures.tenantWithRules();
+        UUID client = QuoteFixtures.party(other, "Aïssatou", "Barry");
+        Quote created = callAs(other, () -> service.create(AGENT, new QuoteInput(client, PublishedProducts.AUTO,
+                PublishedProducts.AUTO_VERSION, "TIERS", List.of(), QuoteFixtures.risk(7, 5000000, 0), effect)));
+        callAs(other, () -> service.price(AGENT, created.id(), ANY));
+
+        Quote issued = callAs(other, () -> service.issue(AGENT, created.id(), ANY));
+
+        assertThat(issued.answers()).isEmpty();
+        assertThat(issued.declaration().declaredAt()).isEqualTo(issued.issuedAt());
+        assertThat(issued.declaration().answers())
+                .extracting(Quote.DeclaredAnswer::code, Quote.DeclaredAnswer::purpose, Quote.DeclaredAnswer::contractual)
+                .containsExactly(
+                        tuple("puissanceFiscale", "RISK", true), tuple("energie", "RISK", true),
+                        tuple("zone", "RISK", true), tuple("valeurVenale", "RISK", true),
+                        tuple("antivol", "RISK", true), tuple("remise", "SALE", false),
+                        tuple("dureeMois", "SALE", false), tuple("fractionnement", "SALE", false));
+        assertThat(issued.declaration().answers().getFirst().label().fr()).isEqualTo("Puissance fiscale");
+        assertThat(issued.declaration().answers().getFirst().answer().asInt()).isEqualTo(7);
+    }
+
+    @Test
+    void une_version_sans_questionnaire_refuse_des_reponses() {
+        BusinessException refused = refusal(() -> service.create(AGENT, new QuoteInput(diallo,
+                PublishedProducts.AUTO, PublishedProducts.AUTO_VERSION, "TIERS", List.of(), QuoteFixtures.tiersConakry(),
+                Map.of("usage", QuoteFixtures.NODES.stringNode("PRIVE")), effect)));
+
+        assertThat(refused.violations()).extracting(FieldViolation::pointer).containsExactly("/answers");
     }
 
     @Test
