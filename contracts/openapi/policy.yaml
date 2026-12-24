@@ -1,0 +1,852 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Contrats
+  version: 1.0.0
+  summary: >-
+    Émission du contrat depuis un devis prêt à émettre et payé, quittance de la première échéance, conditions
+    particulières et quittance en PDF, lecture des contrats.
+  description: >-
+    Contrats (§5.6 du plan directeur, ADR-0038). L'agent souscripteur (ou l'administrateur) émet le contrat d'un devis
+    prêt à émettre (READY_TO_BIND) dont la première échéance est payée — espèces encaissées, virement ou chèque
+    validé, Orange Money confirmé ; sans paiement confirmé, 409 PAYMENT_REQUIRED. L'émission se fait sous If-Match du
+    devis (verrouillé pendant l'émission : deux émissions simultanées ne créent qu'un contrat). Le contrat
+    POL-année-n reprend le prix, la formule, les options et la saisie figés du devis ; la garantie commence au plus
+    tôt au paiement confirmé (au plus tard de la date d'effet à 00:00 UTC et de l'horodatage du paiement) et court
+    jusqu'au dernier jour couvert, la veille du même jour termMonths mois plus tard. Dans la même transaction : la
+    quittance QUI-année-n de la première échéance, payée et lettrée sur la demande de paiement ; les conditions
+    particulières et la quittance rendues en PDF dans la langue préférée du client, à la marque du locataire, avec
+    leurs empreintes SHA-256 au dossier de preuve du devis (étape POLICY_ISSUED). Le devis devient BOUND et porte la
+    référence du contrat. Un contrat se lit IN_FORCE, puis EXPIRED après son dernier jour couvert. Le courtier lit
+    les contrats sans en émettre. Journalisé (policy.issued, quote.bound).
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: policies
+    description: Émission du contrat, quittance, conditions particulières et lecture des contrats (§5.6, ADR-0038).
+paths:
+  /api/v1/quotes/{id}/bind:
+    post:
+      operationId: bindQuote
+      summary: Émettre le contrat d'un devis payé
+      description: >-
+        Émet, sous If-Match du devis, le contrat d'un devis READY_TO_BIND dont la première échéance est payée : le
+        devis devient BOUND, le contrat naît IN_FORCE avec sa quittance payée et ses deux documents PDF (conditions
+        particulières, quittance). Rôles UNDERWRITER ou TENANT_ADMIN (403 pour le courtier). 404 pour un devis d'un
+        autre locataire ; 409 PAYMENT_REQUIRED sans paiement confirmé ; 409 INVALID_STATE_TRANSITION pour un devis
+        qui n'est pas prêt à émettre ou déjà converti ; 409 PRODUCT_NOT_SELLABLE si la version n'est plus
+        commercialisée. Journalisé (policy.issued, quote.bound).
+      tags: [policies]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/PolicyQuoteId'
+        - $ref: '#/components/parameters/PolicyQuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '201':
+          description: Contrat émis, avec sa quittance et ses documents.
+          headers:
+            Location:
+              $ref: '#/components/headers/PolicyLocation'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Policy'
+              examples:
+                issued:
+                  $ref: '#/components/examples/PolicyIssued'
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
+        '409':
+          $ref: '#/components/responses/PolicyConflict'
+        '412':
+          $ref: '#/components/responses/PolicyPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PolicyPreconditionRequired'
+  /api/v1/policies:
+    get:
+      operationId: listPolicies
+      summary: Lister les contrats
+      description: >-
+        Contrats du locataire, les plus récents d'abord, paginés par curseur ; partyId filtre par client et quoteId
+        par devis d'origine. Chaque contrat porte son état du jour (IN_FORCE, ou EXPIRED après son dernier jour
+        couvert), sa période et sa prime TTC, sans quittances ni documents. Rôles UNDERWRITER, BROKER ou
+        TENANT_ADMIN.
+      tags: [policies]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PolicyPartyId'
+        - $ref: '#/components/parameters/PolicyQuoteFilter'
+        - $ref: '#/components/parameters/PolicyCursor'
+        - $ref: '#/components/parameters/PolicyLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de contrats.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyPage'
+              example:
+                items:
+                  - id: 0194e5f6-0000-7000-8000-0000000000a1
+                    number: POL-2027-000001
+                    status: IN_FORCE
+                    quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
+                    party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO }
+                    product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+                    plan: TIERS
+                    startsAt: '2027-01-15T00:00:00Z'
+                    endsOn: '2028-01-14'
+                    total: { amount: '162000', currency: GNF }
+                    issuedAt: '2027-01-11T10:00:00Z'
+                    issuedBy: agent
+                    _links:
+                      self: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+                nextCursor: null
+                _links:
+                  self: { href: '/api/v1/policies?partyId=0194a1b2-0000-7000-8000-0000000000c1' }
+        '400':
+          $ref: '#/components/responses/PolicyBadRequest'
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+  /api/v1/policies/{id}:
+    get:
+      operationId: getPolicy
+      summary: Lire un contrat
+      description: >-
+        Contrat complet avec son ETag : état du jour, devis d'origine, client, produit, formule, options et saisie
+        figées, période de garantie, prime détaillée, quittances (payées et lettrées) et documents PDF avec leur
+        empreinte et leur lien de téléchargement. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat d'un
+        autre locataire.
+      tags: [policies]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Contrat.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Policy'
+              examples:
+                policy:
+                  $ref: '#/components/examples/PolicyIssued'
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
+  /api/v1/policies/{id}/documents/{documentId}:
+    get:
+      operationId: getPolicyDocument
+      summary: Télécharger un document du contrat
+      description: >-
+        Octets PDF d'un document du contrat (conditions particulières ou quittance), en pièce jointe sous son nom de
+        fichier ; leur empreinte SHA-256 est celle du document lu dans le contrat et du dossier de preuve du devis.
+        Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un document inconnu ou d'un autre contrat.
+      tags: [policies]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/PolicyDocumentId'
+      responses:
+        '200':
+          description: Document PDF (pièce jointe nommée comme fileName).
+          headers:
+            Content-Disposition:
+              description: Pièce jointe et nom du fichier proposé.
+              schema:
+                type: string
+              example: attachment; filename="POL-2027-000001-conditions-particulieres.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+              example: (conditions particulières du contrat POL-2027-000001)
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    PolicyQuoteId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du devis à émettre en contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194b2c3-0000-7000-8000-0000000000d1
+    PolicyQuoteIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+      schema:
+        type: string
+      example: '"6"'
+    PolicyId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-0000000000a1
+    PolicyDocumentId:
+      name: documentId
+      in: path
+      required: true
+      description: Identifiant du document du contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-0000000000b1
+    PolicyPartyId:
+      name: partyId
+      in: query
+      description: Seulement les contrats de ce client.
+      schema:
+        type: string
+        format: uuid
+      example: 0194a1b2-0000-7000-8000-0000000000c1
+    PolicyQuoteFilter:
+      name: quoteId
+      in: query
+      description: Seulement le contrat émis depuis ce devis.
+      schema:
+        type: string
+        format: uuid
+      example: 0194b2c3-0000-7000-8000-0000000000d1
+    PolicyCursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+    PolicyLimit:
+      name: limit
+      in: query
+      description: Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+  headers:
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+    PolicyLocation:
+      description: Adresse du contrat émis.
+      schema:
+        type: string
+      example: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1
+  examples:
+    PolicyIssued:
+      summary: Contrat émis depuis un devis payé en espèces
+      value:
+        id: 0194e5f6-0000-7000-8000-0000000000a1
+        number: POL-2027-000001
+        status: IN_FORCE
+        quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        startsAt: '2027-01-15T00:00:00Z'
+        endsOn: '2028-01-14'
+        termMonths: 12
+        total: { amount: '162000', currency: GNF }
+        premium:
+          netPremium: { amount: '135000', currency: GNF }
+          policyFee: { amount: '2000', currency: GNF }
+          taxes: { amount: '24660', currency: GNF }
+          rounding: { amount: '340', currency: GNF }
+          total: { amount: '162000', currency: GNF }
+        issuedAt: '2027-01-11T10:00:00Z'
+        issuedBy: agent
+        invoices:
+          - id: 0194e5f6-0000-7000-8000-0000000000c1
+            number: QUI-2027-000001
+            instalment: 1
+            instalments: 1
+            dueDate: '2027-01-15'
+            status: PAID
+            netPremium: { amount: '135000', currency: GNF }
+            policyFee: { amount: '2000', currency: GNF }
+            taxes: { amount: '24660', currency: GNF }
+            rounding: { amount: '340', currency: GNF }
+            total: { amount: '162000', currency: GNF }
+            paymentReference: PAI-7K2M9QX4TB
+            paymentMethod: CASH
+            paidAt: '2027-01-11T09:50:00Z'
+            issuedAt: '2027-01-11T10:00:00Z'
+        documents:
+          - id: 0194e5f6-0000-7000-8000-0000000000b1
+            kind: POLICY_SCHEDULE
+            fileName: POL-2027-000001-conditions-particulieres.pdf
+            mediaType: application/pdf
+            size: 4821
+            sha256: 9f2c4e1a7b3d5f60812a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a0c2e4b6d
+            createdAt: '2027-01-11T10:00:00Z'
+            _links:
+              download:
+                href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000b1
+          - id: 0194e5f6-0000-7000-8000-0000000000b2
+            kind: INVOICE
+            fileName: QUI-2027-000001-quittance.pdf
+            mediaType: application/pdf
+            size: 3107
+            sha256: 1b3d5f7a9c0e2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d
+            createdAt: '2027-01-11T10:00:00Z'
+            _links:
+              download:
+                href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000b2
+        version: 0
+        _links:
+          self: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+          quote: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+  responses:
+    PolicyBadRequest:
+      description: 'Requête invalide : toutes les erreurs de saisie, chacune avec le pointeur JSON du paramètre.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'La demande est invalide (1 erreur(s)) : voir errors.'
+            instance: /api/v1/policies
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /limit
+                code: OUT_OF_RANGE
+                message: 'La limite doit être comprise entre 1 et 200 (reçu : 0).'
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PolicyUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/policies
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PolicyForbidden:
+      description: >-
+        Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; émission UNDERWRITER ou TENANT_ADMIN. Ou
+        locataire absent du jeton.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : UNDERWRITER, TENANT_ADMIN).'
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/bind
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PolicyNotFound:
+      description: Devis, contrat ou document introuvable dans le locataire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucun contrat 0194e5f6-0000-7000-8000-0000000000a1 dans votre locataire.
+            instance: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PolicyConflict:
+      description: >-
+        Conflit : première échéance non payée (PAYMENT_REQUIRED) ; devis pas prêt à émettre ou déjà converti en
+        contrat (INVALID_STATE_TRANSITION) ; version du produit plus commercialisée (PRODUCT_NOT_SELLABLE) ; même clé
+        d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/payment-required
+            title: Paiement requis
+            status: 409
+            detail: >-
+              Le devis DEV-2027-000001 R1 n'est pas payé : le contrat s'émet une fois la première échéance confirmée
+              (espèces encaissées, virement ou chèque validé, Orange Money confirmé).
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/bind
+            code: PAYMENT_REQUIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PolicyPreconditionFailed:
+      description: Le devis a changé depuis la lecture (If-Match périmé) ; relire le devis.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: La ressource a changé depuis votre lecture (version actuelle "7") ; relisez-la puis recommencez.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/bind
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PolicyPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est obligatoire : renvoyez l'ETag de la version lue."
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/bind
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    PolicyStatus:
+      type: string
+      description: >-
+        État du jour : IN_FORCE (en vigueur, de l'émission à la fin du dernier jour couvert, même si la garantie ne
+        commence qu'à la date d'effet), EXPIRED (dernier jour couvert passé).
+      enum: [IN_FORCE, EXPIRED]
+    PolicyAmount:
+      type: object
+      description: Montant en texte décimal (sans zéros superflus) et sa devise.
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+          pattern: '^-?\d+(\.\d+)?$'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    PolicyQuoteRef:
+      type: object
+      description: Devis d'origine.
+      required: [id, reference]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+    PolicyPartyRef:
+      type: object
+      description: Client souscripteur, avec son nom à l'émission.
+      required: [id, displayName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+    PolicyProductRef:
+      type: object
+      description: Produit (nom dans la langue de la réponse) et version.
+      required: [code, name, version]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+    PolicyPremium:
+      type: object
+      description: Prime figée du contrat (quittance de toute la prime).
+      required: [netPremium, policyFee, taxes, rounding, total]
+      properties:
+        netPremium:
+          $ref: '#/components/schemas/PolicyAmount'
+        policyFee:
+          $ref: '#/components/schemas/PolicyAmount'
+        taxes:
+          $ref: '#/components/schemas/PolicyAmount'
+        rounding:
+          $ref: '#/components/schemas/PolicyAmount'
+        total:
+          $ref: '#/components/schemas/PolicyAmount'
+    PolicyInvoice:
+      type: object
+      description: >-
+        Quittance d'une échéance : numéro QUI-année-n, échéance n/N, montants, état (PAID au P0) et lettrage sur la
+        demande de paiement confirmée.
+      required: [id, number, instalment, instalments, dueDate, status, netPremium, policyFee, taxes, rounding, total,
+                 paymentReference, paymentMethod, issuedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^QUI-\d{4}-\d{6}$'
+        instalment:
+          type: integer
+          minimum: 1
+        instalments:
+          type: integer
+          minimum: 1
+        dueDate:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [PAID]
+        netPremium:
+          $ref: '#/components/schemas/PolicyAmount'
+        policyFee:
+          $ref: '#/components/schemas/PolicyAmount'
+        taxes:
+          $ref: '#/components/schemas/PolicyAmount'
+        rounding:
+          $ref: '#/components/schemas/PolicyAmount'
+        total:
+          $ref: '#/components/schemas/PolicyAmount'
+        paymentReference:
+          type: string
+          pattern: '^PAI-[0-9A-HJKMNP-TV-Z]{10}$'
+        paymentMethod:
+          type: string
+          enum: [ORANGE_MONEY, CASH, BANK_TRANSFER, CHEQUE]
+        transactionId:
+          type: string
+          description: Identifiant de la transaction chez l'opérateur, s'il y en a un.
+        paidAt:
+          type: string
+          format: date-time
+        issuedAt:
+          type: string
+          format: date-time
+    PolicyDocument:
+      type: object
+      description: >-
+        Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance), nom de
+        fichier, taille, empreinte SHA-256 et lien de téléchargement.
+      required: [id, kind, fileName, mediaType, size, sha256, createdAt, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [POLICY_SCHEDULE, INVOICE]
+        fileName:
+          type: string
+        mediaType:
+          type: string
+          enum: [application/pdf]
+        size:
+          type: integer
+          minimum: 1
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        createdAt:
+          type: string
+          format: date-time
+        _links:
+          type: object
+          required: [download]
+          properties:
+            download:
+              $ref: '#/components/schemas/Link'
+    Policy:
+      type: object
+      description: Contrat émis, avec sa prime, ses quittances et ses documents.
+      required: [id, number, status, quote, party, product, plan, options, inputs, startsAt, endsOn, termMonths, total,
+                 premium, issuedAt, issuedBy, invoices, documents, version, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^POL-\d{4}-\d{6}$'
+        status:
+          $ref: '#/components/schemas/PolicyStatus'
+        quote:
+          $ref: '#/components/schemas/PolicyQuoteRef'
+        party:
+          $ref: '#/components/schemas/PolicyPartyRef'
+        product:
+          $ref: '#/components/schemas/PolicyProductRef'
+        plan:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        inputs:
+          type: object
+          description: Saisie du risque figée du devis.
+          additionalProperties: true
+        startsAt:
+          type: string
+          format: date-time
+          description: Début de la garantie, au plus tôt au paiement confirmé.
+        endsOn:
+          type: string
+          format: date
+          description: Dernier jour couvert (inclus).
+        termMonths:
+          type: integer
+          minimum: 1
+        total:
+          $ref: '#/components/schemas/PolicyAmount'
+        premium:
+          $ref: '#/components/schemas/PolicyPremium'
+        issuedAt:
+          type: string
+          format: date-time
+        issuedBy:
+          type: string
+        invoices:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyInvoice'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyDocument'
+        version:
+          type: integer
+        _links:
+          type: object
+          description: self, quote (devis d'origine) et party (client).
+          required: [self, quote, party]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            quote:
+              $ref: '#/components/schemas/Link'
+            party:
+              $ref: '#/components/schemas/Link'
+    PolicySummary:
+      type: object
+      description: Contrat dans une liste, sans quittances ni documents.
+      required: [id, number, status, quote, party, product, plan, startsAt, endsOn, total, issuedAt, issuedBy, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^POL-\d{4}-\d{6}$'
+        status:
+          $ref: '#/components/schemas/PolicyStatus'
+        quote:
+          $ref: '#/components/schemas/PolicyQuoteRef'
+        party:
+          $ref: '#/components/schemas/PolicyPartyRef'
+        product:
+          $ref: '#/components/schemas/PolicyProductRef'
+        plan:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsOn:
+          type: string
+          format: date
+        total:
+          $ref: '#/components/schemas/PolicyAmount'
+        issuedAt:
+          type: string
+          format: date-time
+        issuedBy:
+          type: string
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    PolicyPage:
+      type: object
+      description: Page de contrats.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicySummary'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête
+            Retry-After).

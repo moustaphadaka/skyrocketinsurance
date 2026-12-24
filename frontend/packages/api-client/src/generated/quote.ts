@@ -405,11 +405,20 @@ export interface components {
             /** @description Cible du lien, relative à la racine de l'API ou absolue. */
             href: string;
         };
+        /** @description Contrat émis depuis le devis (BOUND) : identifiant, numéro, émission et auteur. */
+        QuotePolicyRef: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: date-time */
+            boundAt: string;
+            boundBy: string;
+        };
         /**
-         * @description État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique, valable), TRANSFERRED (transmis par le courtier à la corbeille des agents, n'expire pas), READY_TO_BIND (pris en charge par un agent ou contrôle final fait, prêt à émettre, n'expire pas), EXPIRED (émis ou accepté, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné). DECLINED couvre aussi un dossier transmis refusé par l'agent, définitivement.
+         * @description État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique, valable), TRANSFERRED (transmis par le courtier à la corbeille des agents, n'expire pas), READY_TO_BIND (pris en charge par un agent ou contrôle final fait, prêt à émettre, n'expire pas), BOUND (converti en contrat, définitivement), EXPIRED (émis ou accepté, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné). DECLINED couvre aussi un dossier transmis refusé par l'agent, définitivement.
          * @enum {string}
          */
-        QuoteStatus: "DRAFT" | "PRICED" | "REFERRED" | "DECLINED" | "ISSUED" | "ACCEPTED" | "TRANSFERRED" | "READY_TO_BIND" | "EXPIRED" | "SUPERSEDED" | "CANCELLED";
+        QuoteStatus: "DRAFT" | "PRICED" | "REFERRED" | "DECLINED" | "ISSUED" | "ACCEPTED" | "TRANSFERRED" | "READY_TO_BIND" | "BOUND" | "EXPIRED" | "SUPERSEDED" | "CANCELLED";
         /** @description Montant en chaîne décimale et sa devise ISO 4217. */
         QuoteAmount: {
             amount: string;
@@ -538,7 +547,8 @@ export interface components {
             /** @description Canaux par lesquels le client d'un devis émis peut recevoir un code (vide s'il n'a pas de téléphone). */
             acceptanceChannels?: components["schemas"]["AcceptanceChannel"][];
             transfer?: components["schemas"]["QuoteTransfer"];
-            /** @description self, party, history, revisions, supersededBy (révision qui le remplace), evidence (dès qu'un dossier de preuve existe) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi), requestAcceptance (devis émis dont le client est joignable), accept (un code attend sa saisie), transfer (devis accepté, courtier), requestComplement, claimTransfer et rejectTransfer (devis transmis, agent qui n'en est pas l'auteur ; ni demande ni prise en charge pendant un complément attendu) et sendComplement (complément attendu, courtier). */
+            policy?: components["schemas"]["QuotePolicyRef"];
+            /** @description self, party, history, revisions, supersededBy (révision qui le remplace), evidence (dès qu'un dossier de preuve existe), policy (contrat émis) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi), requestAcceptance (devis émis dont le client est joignable), accept (un code attend sa saisie), transfer (devis accepté, courtier), requestComplement, claimTransfer et rejectTransfer (devis transmis, agent qui n'en est pas l'auteur ; ni demande ni prise en charge pendant un complément attendu), sendComplement (complément attendu, courtier), finalCheck (devis accepté, agent seul) et bind (devis prêt à émettre, agent ou administrateur ; l'émission exige en plus la première échéance payée). */
             _links: {
                 self: components["schemas"]["Link"];
                 party: components["schemas"]["Link"];
@@ -560,6 +570,8 @@ export interface components {
                 sendComplement?: components["schemas"]["Link"];
                 claimTransfer?: components["schemas"]["Link"];
                 rejectTransfer?: components["schemas"]["Link"];
+                bind?: components["schemas"]["Link"];
+                policy?: components["schemas"]["Link"];
                 finalCheck?: components["schemas"]["Link"];
                 evidence?: components["schemas"]["Link"];
             };

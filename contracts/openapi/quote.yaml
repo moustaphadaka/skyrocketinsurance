@@ -12,7 +12,7 @@ info:
     par un code à usage unique envoyé au client par SMS ou WhatsApp (ACCEPTED), avec un dossier de preuve chaîné
     et cacheté (ADR-0034). Le courtier transmet un devis accepté à la corbeille des agents souscripteurs
     (TRANSFERRED) ; l'agent demande des compléments, prend le dossier en charge (READY_TO_BIND) ou le refuse
-    (ADR-0035). L'agent qui travaille seul fait le contrôle final d'un devis accepté (READY_TO_BIND). Un devis émis ou accepté dont la date de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
+    (ADR-0035). L'agent qui travaille seul fait le contrôle final d'un devis accepté (READY_TO_BIND). Un devis prêt à émettre et payé est émis en contrat (POST /api/v1/quotes/{id}/bind, contrat policy.yaml, ADR-0038) : il devient BOUND et porte la référence du contrat (policy). Un devis émis ou accepté dont la date de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
     nouveau prix est enregistré et l'émission est refusée (409 QUOTE_PRICE_CHANGED) ; une version suspendue ou
     retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE). Les liens _links d'un devis annoncent les actions permises
     dans son état. Ouvert aux rôles UNDERWRITER, BROKER et TENANT_ADMIN ; chaque transition est journalisée.
@@ -1425,6 +1425,7 @@ components:
           history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
           revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
           evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
+          bind: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/bind }
     QuoteTransferred:
       summary: Devis transmis à l'agent, vu d'un agent
       value:
@@ -1569,6 +1570,7 @@ components:
           history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
           revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
           evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
+          bind: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/bind }
     QuoteTransferRejected:
       summary: Dossier refusé par l'agent
       value:
@@ -1956,6 +1958,22 @@ components:
         href:
           type: string
           description: Cible du lien, relative à la racine de l'API ou absolue.
+    QuotePolicyRef:
+      type: object
+      description: 'Contrat émis depuis le devis (BOUND) : identifiant, numéro, émission et auteur.'
+      required: [id, number, boundAt, boundBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^POL-\d{4}-\d{6}$'
+        boundAt:
+          type: string
+          format: date-time
+        boundBy:
+          type: string
     QuoteStatus:
       type: string
       description: >-
@@ -1963,11 +1981,12 @@ components:
         habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par
         l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique,
         valable), TRANSFERRED (transmis par le courtier à la corbeille des agents, n'expire pas), READY_TO_BIND
-        (pris en charge par un agent ou contrôle final fait, prêt à émettre, n'expire pas), EXPIRED (émis ou accepté, validité passée),
+        (pris en charge par un agent ou contrôle final fait, prêt à émettre, n'expire pas), BOUND (converti en contrat,
+        définitivement), EXPIRED (émis ou accepté, validité passée),
         SUPERSEDED (remplacé par une révision), CANCELLED (abandonné). DECLINED couvre aussi un dossier transmis
         refusé par l'agent, définitivement.
-      enum: [DRAFT, PRICED, REFERRED, DECLINED, ISSUED, ACCEPTED, TRANSFERRED, READY_TO_BIND, EXPIRED, SUPERSEDED,
-             CANCELLED]
+      enum: [DRAFT, PRICED, REFERRED, DECLINED, ISSUED, ACCEPTED, TRANSFERRED, READY_TO_BIND, BOUND, EXPIRED,
+             SUPERSEDED, CANCELLED]
     QuoteAmount:
       type: object
       description: Montant en chaîne décimale et sa devise ISO 4217.
@@ -2206,16 +2225,19 @@ components:
             $ref: '#/components/schemas/AcceptanceChannel'
         transfer:
           $ref: '#/components/schemas/QuoteTransfer'
+        policy:
+          $ref: '#/components/schemas/QuotePolicyRef'
         _links:
           type: object
           description: >-
             self, party, history, revisions, supersededBy (révision qui le remplace), evidence (dès qu'un dossier de
-            preuve existe) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price,
+            preuve existe), policy (contrat émis) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price,
             compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le
             niveau du renvoi), requestAcceptance (devis émis dont le client est joignable), accept (un code attend
             sa saisie), transfer (devis accepté, courtier), requestComplement, claimTransfer et rejectTransfer
             (devis transmis, agent qui n'en est pas l'auteur ; ni demande ni prise en charge pendant un complément
-            attendu) et sendComplement (complément attendu, courtier).
+            attendu), sendComplement (complément attendu, courtier), finalCheck (devis accepté, agent seul) et bind
+            (devis prêt à émettre, agent ou administrateur ; l'émission exige en plus la première échéance payée).
           required: [self, party, history, revisions]
           properties:
             self:
@@ -2257,6 +2279,10 @@ components:
             claimTransfer:
               $ref: '#/components/schemas/Link'
             rejectTransfer:
+              $ref: '#/components/schemas/Link'
+            bind:
+              $ref: '#/components/schemas/Link'
+            policy:
               $ref: '#/components/schemas/Link'
             finalCheck:
               $ref: '#/components/schemas/Link'

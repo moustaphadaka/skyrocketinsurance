@@ -80,6 +80,10 @@ import type {
   CashSessionPage,
   CashSessionQuery,
   CashSessionWithEtag,
+  Policy,
+  PolicyPage,
+  PolicyQuery,
+  PolicyWithEtag,
   QuoteWithEtag,
 } from './types';
 
@@ -272,6 +276,14 @@ export interface ApiClient {
   closeCashSession(id: string, etag: string, input: CashClosureInput, idempotencyKey?: string): Promise<CashSessionWithEtag>;
   /** Approuve une clôture de caisse (administrateur qui n'est pas le caissier). */
   approveCashSession(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<CashSessionWithEtag>;
+  /** Émet, sous If-Match du devis, le contrat d'un devis prêt à émettre et payé (agent, administrateur). */
+  bindQuote(quoteId: string, etag: string, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Contrats, les plus récents d'abord, d'un client ou d'un devis. */
+  listPolicies(query?: PolicyQuery, page?: PageRequest): Promise<PolicyPage>;
+  /** Contrat, ses quittances et ses documents. */
+  getPolicy(id: string): Promise<PolicyWithEtag>;
+  /** Octets PDF d'un document du contrat (conditions particulières, quittance). */
+  policyDocument(policyId: string, documentId: string): Promise<Blob>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -351,6 +363,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { session: (await response.json()) as CashSession, etag: response.headers.get('ETag') ?? '' };
   }
 
+  async function policyOf(response: Response): Promise<PolicyWithEtag> {
+    return { policy: (await response.json()) as Policy, etag: response.headers.get('ETag') ?? '' };
+  }
+
   async function paymentOf(response: Response): Promise<PaymentRequestWithEtag> {
     return { payment: (await response.json()) as PaymentRequest, etag: response.headers.get('ETag') ?? '' };
   }
@@ -403,6 +419,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const partyPath = (id: string) => `/api/v1/parties/${encodeURIComponent(id)}`;
   const quotePath = (id: string) => `/api/v1/quotes/${encodeURIComponent(id)}`;
   const PAYMENTS = '/api/v1/payment-requests';
+  const POLICIES = '/api/v1/policies';
+  const policyPath = (id: string) => `${POLICIES}/${encodeURIComponent(id)}`;
   const paymentPath = (id: string) => `${PAYMENTS}/${encodeURIComponent(id)}`;
   const CASH_SESSIONS = '/api/v1/cash-sessions';
   const cashPath = (id: string) => `${CASH_SESSIONS}/${encodeURIComponent(id)}`;
@@ -699,5 +717,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers: guarded(etag, idempotencyKey),
         }),
       ),
+    bindQuote: async (quoteId, etag, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`/api/v1/quotes/${encodeURIComponent(quoteId)}/bind`, {
+          method: 'POST',
+          headers: guarded(etag, idempotencyKey),
+        }),
+      ),
+    listPolicies: (query = {}, page = {}) =>
+      get<PolicyPage>(POLICIES, { partyId: query.partyId, quoteId: query.quoteId, cursor: page.cursor, limit: page.limit }),
+    getPolicy: async (id) => policyOf(await send(policyPath(id), {})),
+    policyDocument: async (policyId, documentId) =>
+      (await send(`${policyPath(policyId)}/documents/${encodeURIComponent(documentId)}`, { accept: 'application/pdf' })).blob(),
   };
 }

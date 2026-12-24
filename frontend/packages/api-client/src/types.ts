@@ -1,4 +1,5 @@
 import type { components as billing } from './generated/billing';
+import type { components as policy } from './generated/policy';
 import type { components as catalog } from './generated/catalog';
 import type { components as organization } from './generated/organization';
 import type { components as party } from './generated/party';
@@ -249,6 +250,26 @@ export interface CashSessionQuery {
 /** Session de caisse et son ETag, à renvoyer dans If-Match pour la clôturer ou l'approuver. */
 export interface CashSessionWithEtag {
   session: CashSession;
+  etag: string;
+}
+
+export type PolicyStatus = policy['schemas']['PolicyStatus'];
+export type Policy = policy['schemas']['Policy'];
+export type PolicySummary = policy['schemas']['PolicySummary'];
+export type PolicyPage = policy['schemas']['PolicyPage'];
+export type PolicyInvoice = policy['schemas']['PolicyInvoice'];
+export type PolicyDocument = policy['schemas']['PolicyDocument'];
+export type PolicyAmount = policy['schemas']['PolicyAmount'];
+
+/** Filtre des contrats : client, devis d'origine. */
+export interface PolicyQuery {
+  partyId?: string | undefined;
+  quoteId?: string | undefined;
+}
+
+/** Contrat et son ETag. */
+export interface PolicyWithEtag {
+  policy: Policy;
   etag: string;
 }
 

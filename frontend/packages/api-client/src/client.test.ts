@@ -8,6 +8,11 @@ import {
   type EvidenceDocument,
   type EvidenceFile,
   type CashSession,
+  type Policy,
+  type PolicyStatus,
+  type PolicyInvoice,
+  type PolicyDocument,
+  type PolicySummary,
   type PaymentRequest,
   type PaymentRequestList,
   type EvidenceIntegrity,
@@ -1542,5 +1547,131 @@ describe('devis', () => {
     const integrity: EvidenceIntegrity = read.integrity;
     const channel: AcceptanceChannel = 'WHATSAPP';
     expect([document?.kind, integrity.verified, channel]).toEqual(['QUOTE', true, 'WHATSAPP']);
+  });
+
+  it('emet_un_contrat_et_telecharge_ses_documents', async () => {
+    const quoteId = '0194b2c3-0000-7000-8000-0000000000d1';
+    const id = '0194e5f6-0000-7000-8000-0000000000a1';
+    const documentId = '0194e5f6-0000-7000-8000-0000000000b1';
+    const amount = { amount: '162000', currency: 'GNF' };
+    const invoice: PolicyInvoice = {
+      id: '0194e5f6-0000-7000-8000-0000000000c1',
+      number: 'QUI-2027-000001',
+      instalment: 1,
+      instalments: 1,
+      dueDate: '2027-01-15',
+      status: 'PAID',
+      netPremium: { amount: '135000', currency: 'GNF' },
+      policyFee: { amount: '2000', currency: 'GNF' },
+      taxes: { amount: '24660', currency: 'GNF' },
+      rounding: { amount: '340', currency: 'GNF' },
+      total: amount,
+      paymentReference: 'PAI-7K2M9QX4TB',
+      paymentMethod: 'CASH',
+      issuedAt: '2027-01-11T10:00:00Z',
+    };
+    const document: PolicyDocument = {
+      id: documentId,
+      kind: 'POLICY_SCHEDULE',
+      fileName: 'POL-2027-000001-conditions-particulieres.pdf',
+      mediaType: 'application/pdf',
+      size: 4,
+      sha256: '0'.repeat(64),
+      createdAt: '2027-01-11T10:00:00Z',
+      _links: { download: { href: `/api/v1/policies/${id}/documents/${documentId}` } },
+    };
+    const status: PolicyStatus = 'IN_FORCE';
+    const policy: Policy = {
+      id,
+      number: 'POL-2027-000001',
+      status,
+      quote: { id: quoteId, reference: 'DEV-2027-000001 R1' },
+      party: { id: '0194a1b2-0000-7000-8000-0000000000c1', displayName: 'Mamadou DIALLO' },
+      product: { code: 'AUTO-PART-GN', name: 'Auto Particulier Guinée', version: '0.1' },
+      plan: 'TIERS',
+      options: [],
+      inputs: {},
+      startsAt: '2027-01-15T00:00:00Z',
+      endsOn: '2028-01-14',
+      termMonths: 12,
+      total: amount,
+      premium: { netPremium: invoice.netPremium, policyFee: invoice.policyFee, taxes: invoice.taxes, rounding: invoice.rounding, total: amount },
+      issuedAt: '2027-01-11T10:00:00Z',
+      issuedBy: 'agent',
+      invoices: [invoice],
+      documents: [document],
+      version: 0,
+      _links: {
+        self: { href: `/api/v1/policies/${id}` },
+        quote: { href: `/api/v1/quotes/${quoteId}` },
+        party: { href: '/api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1' },
+      },
+    };
+    const summary: PolicySummary = {
+      id,
+      number: policy.number,
+      status,
+      quote: policy.quote,
+      party: policy.party,
+      product: policy.product,
+      plan: 'TIERS',
+      startsAt: policy.startsAt,
+      endsOn: policy.endsOn,
+      total: amount,
+      issuedAt: policy.issuedAt,
+      issuedBy: 'agent',
+      _links: { self: { href: `/api/v1/policies/${id}` } },
+    };
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; key: string | null; accept: string | null }[] =
+      [];
+    const record = (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key'),
+        accept: request.headers.get('Accept'),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/bind`, ({ request }) => {
+        record(request);
+        return HttpResponse.json(policy, { status: 201, headers: { ETag: '"0"', Location: `/api/v1/policies/${id}` } });
+      }),
+      http.get(`${BASE}/api/v1/policies`, ({ request }) => {
+        record(request);
+        return HttpResponse.json({ items: [summary], nextCursor: null, _links: { self: { href: '/api/v1/policies' } } });
+      }),
+      http.get(`${BASE}/api/v1/policies/:id`, ({ request }) => {
+        record(request);
+        return HttpResponse.json(policy, { headers: { ETag: '"0"' } });
+      }),
+      http.get(`${BASE}/api/v1/policies/:id/documents/:documentId`, ({ request }) => {
+        record(request);
+        return new HttpResponse(new Uint8Array([37, 80, 68, 70]), {
+          headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${document.fileName}"` },
+        });
+      }),
+    );
+
+    const bound = await client().bindQuote(quoteId, '"6"');
+    const page = await client().listPolicies({ partyId: policy.party.id }, { limit: 20 });
+    const read = await client().getPolicy(id);
+    const pdf = await client().policyDocument(id, documentId);
+
+    expect(bound.etag).toBe('"0"');
+    expect(bound.policy.number).toBe('POL-2027-000001');
+    expect(bound.policy.invoices[0]?.status).toBe('PAID');
+    expect(page.items[0]?.number).toBe('POL-2027-000001');
+    expect(read.policy.documents[0]?.kind).toBe('POLICY_SCHEDULE');
+    expect(Array.from(new Uint8Array(await pdf.arrayBuffer()))).toEqual([37, 80, 68, 70]);
+    expect(calls.map(({ key, ...call }) => ({ ...call, key: key === null ? null : 'set' }))).toEqual([
+      { method: 'POST', path: `/api/v1/quotes/${quoteId}/bind`, search: '', ifMatch: '"6"', key: 'set', accept: 'application/json' },
+      { method: 'GET', path: '/api/v1/policies', search: `?partyId=${policy.party.id}&limit=20`, ifMatch: null, key: null, accept: 'application/json' },
+      { method: 'GET', path: `/api/v1/policies/${id}`, search: '', ifMatch: null, key: null, accept: 'application/json' },
+      { method: 'GET', path: `/api/v1/policies/${id}/documents/${documentId}`, search: '', ifMatch: null, key: null, accept: 'application/pdf' },
+    ]);
   });
 });

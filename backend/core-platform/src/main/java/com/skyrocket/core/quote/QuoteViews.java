@@ -49,6 +49,7 @@ final class QuoteViews {
             Map.entry("sendComplement", "/complement"),
             Map.entry("claimTransfer", "/transfer-claim"),
             Map.entry("finalCheck", "/final-check"),
+            Map.entry("bind", "/bind"),
             Map.entry("rejectTransfer", "/transfer-rejection"));
 
     /**
@@ -75,6 +76,16 @@ final class QuoteViews {
 
         static Amount of(BigDecimal amount, String currency) {
             return amount == null ? null : new Amount(amount.toPlainString(), currency);
+        }
+    }
+
+    /** Contrat émis depuis le devis : identifiant, numéro, émission et auteur. */
+    record PolicyRef(UUID id, String number, Instant boundAt, String boundBy) {
+
+        static PolicyRef of(Quote.Binding binding) {
+            return binding == null
+                    ? null
+                    : new PolicyRef(binding.policyId(), binding.policyNumber(), binding.boundAt(), binding.boundBy());
         }
     }
 
@@ -108,6 +119,7 @@ final class QuoteViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) PendingAcceptanceView pendingAcceptance,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<String> acceptanceChannels,
             @JsonInclude(JsonInclude.Include.NON_NULL) TransferView transfer,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PolicyRef policy,
             Map<String, Link> _links) {
 
         static QuoteView of(
@@ -134,6 +146,9 @@ final class QuoteViews {
                     .forEach(action -> links.put(action, new Link(self + ACTIONS.get(action))));
             if (acceptance.evidence()) {
                 links.put("evidence", new Link(self + "/evidence"));
+            }
+            if (quote.binding() != null) {
+                links.put("policy", new Link("/api/v1/policies/" + quote.binding().policyId()));
             }
             return new QuoteView(
                     quote.id(),
@@ -164,6 +179,7 @@ final class QuoteViews {
                     acceptance.pending().map(PendingAcceptanceView::of).orElse(null),
                     acceptance.channels() == null ? null : acceptance.channels().stream().map(Enum::name).toList(),
                     TransferView.of(quote.transfer()),
+                    PolicyRef.of(quote.binding()),
                     links);
         }
     }
