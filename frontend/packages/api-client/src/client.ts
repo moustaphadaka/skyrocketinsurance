@@ -201,6 +201,10 @@ export interface ApiClient {
   createQuoteRevision(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   getQuoteRevisions(id: string): Promise<QuoteSummaryList>;
   cancelQuote(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Accorde le renvoi d'un devis REFERRED (commentaire facultatif) ; 403 DELEGATION_EXCEEDED hors délégation. */
+  approveQuoteReferral(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Refuse le renvoi d'un devis REFERRED, motif obligatoire : le devis est refusé définitivement. */
+  rejectQuoteReferral(id: string, etag: string, comment: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   getQuoteHistory(id: string): Promise<QuoteHistory>;
 }
 
@@ -284,6 +288,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   /** Action sur un devis : POST sans corps, sous If-Match, avec une clé d'idempotence. */
   async function quoteAction(path: string, etag: string, idempotencyKey: string): Promise<QuoteWithEtag> {
     return quoteOf(await send(path, { method: 'POST', headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }));
+  }
+
+  /** Décision d'arbitrage d'un renvoi : corps { comment } (vide sans commentaire), If-Match et clé d'idempotence. */
+  async function quoteDecision(
+    path: string,
+    etag: string,
+    comment: string | undefined,
+    idempotencyKey: string,
+  ): Promise<QuoteWithEtag> {
+    const body = comment === undefined ? {} : { comment };
+    return quoteOf(
+      await send(path, { method: 'POST', body, headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }),
+    );
   }
 
   async function brandOf(response: Response): Promise<BrandWithEtag> {
@@ -510,5 +527,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     cancelQuote: (id, etag, idempotencyKey = newIdempotencyKey()) =>
       quoteAction(`${quotePath(id)}/cancellation`, etag, idempotencyKey),
     getQuoteHistory: (id) => get<QuoteHistory>(`${quotePath(id)}/history`),
+    approveQuoteReferral: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+      quoteDecision(`${quotePath(id)}/referral-approval`, etag, comment, idempotencyKey),
+    rejectQuoteReferral: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+      quoteDecision(`${quotePath(id)}/referral-rejection`, etag, comment, idempotencyKey),
   };
 }

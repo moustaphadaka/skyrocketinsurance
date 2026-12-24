@@ -118,6 +118,100 @@ class QuoteApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.errors[1].pointer").value("/plan"));
     }
 
+    /** Locataire à règles ; délégations : agent (remise 10 %, niveau 1), souscripteur (25 %, tous niveaux). */
+    void tenantWithRules() {
+        tenant = QuoteFixtures.tenantWithRules();
+        diallo = QuoteFixtures.party(tenant, "Mamadou", "Diallo");
+        QuoteFixtures.delegate(tenant, "agent", 10, 1);
+        QuoteFixtures.delegate(tenant, "souscripteur", 25, 3);
+    }
+
+    JwtRequestPostProcessor underwriter() {
+        return user("souscripteur", tenant, "UNDERWRITER");
+    }
+
+    /** Devis Tiers renvoyé au niveau 2 (valeur vénale 200 000 000 GNF), tarifé par l'agent ; ETag "1". */
+    String referred() throws Exception {
+        String body = """
+                {"partyId": "%s", "productCode": "AUTO-PART-GN", "versionNumber": "0.1", "plan": "TIERS", "options": [],
+                 "inputs": {"puissanceFiscale": 7, "energie": "ESSENCE", "zone": "CONAKRY", "valeurVenale": 200000000,
+                            "antivol": false, "remise": 0, "dureeMois": 12, "fractionnement": "ANNUEL"},
+                 "effectiveDate": "%s"}
+                """.formatted(diallo, effect);
+        String quote = mvc.perform(postJson(QUOTES, body).with(agent()))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location");
+        perform(action(quote + "/pricing", "\"0\""))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"1\""))
+                .andExpect(jsonPath("$.status").value("REFERRED"))
+                .andExpect(jsonPath("$.referral.level").value(2))
+                .andExpect(jsonPath("$.referral.decidedBy").doesNotExist())
+                .andExpect(jsonPath("$.rules[0].code").value("VALEUR_ELEVEE"))
+                .andExpect(jsonPath("$.rules[0].effect").value("REFERRAL"))
+                .andExpect(jsonPath("$.rules[0].message").value("Valeur vénale supérieure à 150 000 000 GNF."))
+                .andExpect(jsonPath("$.rules[0].level").value(2))
+                .andExpect(jsonPath("$.rules[1].code").value("SANS_ANTIVOL"))
+                .andExpect(jsonPath("$.rules[1].level").doesNotExist())
+                .andExpect(jsonPath("$._links.approveReferral").doesNotExist())
+                .andExpect(jsonPath("$._links.issue").doesNotExist());
+        return quote;
+    }
+
+    @Test
+    void un_renvoi_s_accorde_sous_if_match() throws Exception {
+        tenantWithRules();
+        String quote = referred();
+
+        mvc.perform(get(quote).header("Accept-Language", "en").with(underwriter()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rules[0].message").value("Market value above GNF 150,000,000."))
+                .andExpect(jsonPath("$._links.approveReferral.href").value(quote + "/referral-approval"))
+                .andExpect(jsonPath("$._links.rejectReferral.href").value(quote + "/referral-rejection"));
+        mvc.perform(action(quote + "/referral-approval", null).with(underwriter()))
+                .andExpect(status().isPreconditionRequired());
+
+        mvc.perform(action(quote + "/referral-approval", "\"1\"").with(underwriter()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"2\""))
+                .andExpect(jsonPath("$.status").value("PRICED"))
+                .andExpect(jsonPath("$.referral.level").value(2))
+                .andExpect(jsonPath("$.referral.decidedBy").value("souscripteur"))
+                .andExpect(jsonPath("$.referral.decidedAt").value(notNullValue()))
+                .andExpect(jsonPath("$.referral.comment").doesNotExist())
+                .andExpect(jsonPath("$._links.issue.href").value(quote + "/issue"));
+
+        String other = referred();
+        mvc.perform(action(other + "/referral-rejection", "\"1\"").with(underwriter())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/comment"));
+        mvc.perform(action(other + "/referral-rejection", "\"1\"").with(underwriter())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\": \"Risque trop élevé.\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"))
+                .andExpect(jsonPath("$.referral.comment").value("Risque trop élevé."))
+                .andExpect(jsonPath("$._links.update").doesNotExist());
+        mvc.perform(action(other + "/referral-approval", "\"2\"").with(underwriter()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE_TRANSITION"));
+    }
+
+    @Test
+    void un_renvoi_au_dela_de_la_delegation_rend_403() throws Exception {
+        tenantWithRules();
+        String quote = referred();
+
+        perform(action(quote + "/referral-approval", "\"1\"").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\": \"Je valide.\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("DELEGATION_EXCEEDED"));
+        mvc.perform(action(quote + "/referral-rejection", "\"1\"").with(broker())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"comment\": \"Non.\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    }
+
     @Test
     void les_liens_d_action_suivent_l_etat() throws Exception {
         String quote = create(diallo, agent());

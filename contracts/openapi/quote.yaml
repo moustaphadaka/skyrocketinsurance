@@ -192,10 +192,11 @@ paths:
       operationId: updateQuote
       summary: Modifier la saisie d'un devis
       description: >-
-        Remplace la formule, les options, la saisie des variables et la date d'effet d'un devis en brouillon ou
-        tarifé, sous If-Match ; le devis repasse en brouillon et perd son prix. Le client et la version de produit
-        ne changent pas (400 NOT_ALLOWED). Un devis émis ne se modifie plus (409, à réviser). Journalisé
-        (quote.updated).
+        Remplace la formule, les options, la saisie des variables et la date d'effet d'un devis en brouillon,
+        tarifé, renvoyé (sa tâche d'arbitrage se ferme) ou refusé par une règle d'exclusion, sous If-Match ; le
+        devis repasse en brouillon et perd son prix. Le client et la version de produit ne changent pas (400
+        NOT_ALLOWED). Un devis émis ne se modifie plus (409, à réviser), ni un devis refusé par l'arbitre (409).
+        Journalisé (quote.updated).
       tags: [quotes]
       x-agent-risk: low
       parameters:
@@ -249,9 +250,14 @@ paths:
       summary: Tarifer un devis
       description: >-
         Tarifie le devis en brouillon ou tarifé à sa date d'effet, avec le pack juridictionnel en vigueur à cette
-        date, et fige le prix (prime par garantie, quittance, échéancier) : le devis passe tarifé. Une saisie de
-        variable fausse rend 400 ; une version qui ne se vend plus, 409 PRODUCT_NOT_SELLABLE ; un modèle qui ne
-        s'exécute pas, 422 PRICING_FAILED. Journalisé (quote.priced).
+        date, et fige le prix (prime par garantie, quittance, échéancier, règles déclenchées). Une remise (valeur
+        négative d'une variable dont adjustment est vrai dans l'offre) au-delà de la délégation de l'appelant rend
+        400, erreur DISCOUNT_ABOVE_DELEGATION sous /inputs/<variable>. Puis les règles décident : une exclusion
+        refuse le devis (DECLINED, journalisé quote.declined) ; un renvoi le met en attente d'arbitrage au niveau
+        le plus élevé demandé (REFERRED, tâche de 24 h dans la file UNDERWRITER, journalisé quote.referred) ;
+        sinon il passe tarifé (PRICED, journalisé quote.priced), avertissements compris. Une saisie de variable
+        fausse rend 400 ; une version qui ne se vend plus, 409 PRODUCT_NOT_SELLABLE ; un modèle qui ne s'exécute
+        pas, 422 PRICING_FAILED.
       tags: [quotes]
       x-agent-risk: low
       parameters:
@@ -272,6 +278,8 @@ paths:
               examples:
                 issued:
                   $ref: '#/components/examples/QuoteIssued'
+                referred:
+                  $ref: '#/components/examples/QuoteReferred'
         '400':
           $ref: '#/components/responses/QuoteBadRequest'
         '401':
@@ -472,8 +480,9 @@ paths:
       operationId: cancelQuote
       summary: Abandonner un devis
       description: >-
-        Abandonne un devis en brouillon, tarifé ou émis, sous If-Match : il ne se tarifie, ne s'émet ni ne se
-        révise plus. Un devis expiré ou remplacé ne s'abandonne pas (409). Journalisé (quote.cancelled).
+        Abandonne un devis en brouillon, tarifé, renvoyé (sa tâche d'arbitrage se ferme) ou émis, sous If-Match :
+        il ne se tarifie, ne s'émet ni ne se révise plus. Un devis expiré, remplacé ou refusé ne s'abandonne pas
+        (409). Journalisé (quote.cancelled).
       tags: [quotes]
       x-agent-risk: low
       parameters:
@@ -498,6 +507,106 @@ paths:
           $ref: '#/components/responses/QuoteUnauthorized'
         '403':
           $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/referral-approval:
+    post:
+      operationId: approveQuoteReferral
+      summary: Accorder le renvoi d'un devis
+      description: >-
+        Accorde le renvoi d'un devis REFERRED, sous If-Match, avec un commentaire facultatif : le devis redevient
+        tarifé (PRICED), émettable, et la tâche d'arbitrage se ferme. L'appelant doit pouvoir arbitrer au niveau
+        demandé (« puis-je ? » ARBITRATE_REFERRAL) : sinon 403 DELEGATION_EXCEEDED avec la raison (ACCESS_DENIED
+        pour un rôle qui n'arbitre pas). Hors REFERRED, 409. Journalisé (quote.referral_approved).
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteReferralDecision'
+      responses:
+        '200':
+          description: Renvoi accordé, devis tarifé.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                decided:
+                  $ref: '#/components/examples/QuoteReferralApproved'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteDelegationExceeded'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/referral-rejection:
+    post:
+      operationId: rejectQuoteReferral
+      summary: Refuser le renvoi d'un devis
+      description: >-
+        Refuse le renvoi d'un devis REFERRED, sous If-Match, avec un motif obligatoire (400 sous /comment s'il
+        manque) : le devis est refusé (DECLINED) définitivement et la tâche d'arbitrage se ferme. Même contrôle de
+        délégation que l'accord (403 DELEGATION_EXCEEDED). Hors REFERRED, 409. Journalisé
+        (quote.referral_rejected).
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteReferralDecision'
+            example:
+              comment: Valeur déclarée sans justificatif ; risque hors appétit.
+      responses:
+        '200':
+          description: Renvoi refusé, devis refusé.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                decided:
+                  $ref: '#/components/examples/QuoteReferralRejected'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteDelegationExceeded'
         '404':
           $ref: '#/components/responses/QuoteNotFound'
         '409':
@@ -619,6 +728,7 @@ components:
         effectiveDate: '2027-01-15'
         createdAt: '2027-01-09T09:40:00Z'
         createdBy: agent
+        rules: []
         _links:
           self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
           party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
@@ -678,6 +788,7 @@ components:
         createdBy: agent
         updatedAt: '2027-01-09T10:00:00Z'
         updatedBy: agent
+        rules: []
         _links:
           self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
           party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
@@ -686,6 +797,113 @@ components:
           cancel: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/cancellation }
           compare: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/plan-comparisons }
           revise: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+    QuoteReferred:
+      summary: Devis renvoyé pour arbitrage au niveau 2
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d2
+        number: DEV-2027-000002
+        revision: 1
+        reference: DEV-2027-000002 R1
+        status: REFERRED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 200000000, antivol: true,
+                  remise: 0 }
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: agent
+        updatedAt: '2027-01-09T09:45:00Z'
+        updatedBy: agent
+        rules:
+          - code: VALEUR_ELEVEE
+            effect: REFERRAL
+            message: Valeur vénale supérieure à 150 000 000 GNF.
+            level: 2
+        referral: { level: 2 }
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/revisions }
+          update: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2 }
+          compare: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/plan-comparisons }
+          cancel: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/cancellation }
+          approveReferral: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/referral-approval }
+          rejectReferral: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/referral-rejection }
+    QuoteReferralApproved:
+      summary: Renvoi accordé par le souscripteur du siège
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d2
+        number: DEV-2027-000002
+        revision: 1
+        reference: DEV-2027-000002 R1
+        status: PRICED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 200000000, antivol: true,
+                  remise: 0 }
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: agent
+        rules:
+          - code: VALEUR_ELEVEE
+            effect: REFERRAL
+            message: Valeur vénale supérieure à 150 000 000 GNF.
+            level: 2
+        updatedAt: '2027-01-09T11:05:00Z'
+        updatedBy: souscripteur
+        referral: { level: 2, decidedBy: souscripteur, decidedAt: '2027-01-09T11:05:00Z', comment: Véhicule expertisé. }
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/revisions }
+          update: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2 }
+          price: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/pricing }
+          compare: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/plan-comparisons }
+          issue: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/issue }
+          cancel: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/cancellation }
+    QuoteReferralRejected:
+      summary: Renvoi refusé, motif à l'appui
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d2
+        number: DEV-2027-000002
+        revision: 1
+        reference: DEV-2027-000002 R1
+        status: DECLINED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 200000000, antivol: true,
+                  remise: 0 }
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: agent
+        rules:
+          - code: VALEUR_ELEVEE
+            effect: REFERRAL
+            message: Valeur vénale supérieure à 150 000 000 GNF.
+            level: 2
+        updatedAt: '2027-01-09T11:05:00Z'
+        updatedBy: souscripteur
+        referral:
+          level: 2
+          decidedBy: souscripteur
+          decidedAt: '2027-01-09T11:05:00Z'
+          comment: Valeur déclarée sans justificatif ; risque hors appétit.
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/revisions }
   responses:
     QuoteBadRequest:
       description: 'Requête invalide : toutes les erreurs de saisie, chacune avec le pointeur JSON du champ.'
@@ -748,6 +966,25 @@ components:
             errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteDelegationExceeded:
+      description: >-
+        L'appelant ne peut pas arbitrer ce renvoi : DELEGATION_EXCEEDED (niveau de renvoi de sa délégation
+        inférieur au niveau demandé, aucune délégation en vigueur ou produit hors délégation, avec la raison) ou
+        ACCESS_DENIED (rôle qui n'arbitre pas).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/delegation-exceeded
+            title: Au-delà de la délégation
+            status: 403
+            detail: >-
+              Le renvoi du devis DEV-2027-000002 R1 demande un arbitre de niveau 2 : Niveau de renvoi 2 au-delà du
+              plafond de 1 de votre délégation (organisation AG-KALOUM).
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/referral-approval
+            code: DELEGATION_EXCEEDED
+            retryable: false
     QuoteNotFound:
       description: Devis introuvable dans le locataire.
       content:
@@ -853,9 +1090,11 @@ components:
     QuoteStatus:
       type: string
       description: >-
-        État du jour : DRAFT (brouillon), PRICED (tarifé), ISSUED (émis, valable), EXPIRED (émis, validité
-        passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné).
-      enum: [DRAFT, PRICED, ISSUED, EXPIRED, SUPERSEDED, CANCELLED]
+        État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur
+        habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par
+        l'arbitre, définitivement), ISSUED (émis, valable), EXPIRED (émis, validité passée), SUPERSEDED (remplacé
+        par une révision), CANCELLED (abandonné).
+      enum: [DRAFT, PRICED, REFERRED, DECLINED, ISSUED, EXPIRED, SUPERSEDED, CANCELLED]
     QuoteAmount:
       type: object
       description: Montant en chaîne décimale et sa devise ISO 4217.
@@ -1003,7 +1242,7 @@ components:
       type: object
       description: Révision d'un devis.
       required: [id, number, revision, reference, status, party, product, plan, options, inputs, effectiveDate,
-                 createdAt, createdBy, _links]
+                 createdAt, createdBy, rules, _links]
       properties:
         id:
           type: string
@@ -1058,11 +1297,21 @@ components:
           format: date-time
         updatedBy:
           type: string
+        rules:
+          type: array
+          description: >-
+            Règles de souscription déclenchées à la dernière tarification, dans l'ordre de la définition ; vide en
+            brouillon ou si aucune ne s'applique.
+          items:
+            $ref: '#/components/schemas/QuoteRule'
+        referral:
+          $ref: '#/components/schemas/QuoteReferral'
         _links:
           type: object
           description: >-
             self, party, history, revisions, supersededBy (révision qui le remplace) et une entrée par action
-            permise dans l'état du jour : update, price, compare, issue, revise, cancel.
+            permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel,
+            approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi).
           required: [self, party, history, revisions]
           properties:
             self:
@@ -1087,6 +1336,59 @@ components:
               $ref: '#/components/schemas/Link'
             cancel:
               $ref: '#/components/schemas/Link'
+            approveReferral:
+              $ref: '#/components/schemas/Link'
+            rejectReferral:
+              $ref: '#/components/schemas/Link'
+    QuoteRule:
+      type: object
+      description: >-
+        Règle de souscription déclenchée : EXCLUSION (le devis est refusé), REFERRAL (il attend un arbitrage au
+        niveau « level »), WARNING (information, sans blocage).
+      required: [code, effect, message]
+      properties:
+        code:
+          type: string
+          example: VALEUR_ELEVEE
+        effect:
+          type: string
+          enum: [EXCLUSION, REFERRAL, WARNING]
+        message:
+          type: string
+          description: Message dans la langue de la réponse.
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
+          description: Niveau de délégation requis pour arbitrer, pour un renvoi.
+    QuoteReferral:
+      type: object
+      description: >-
+        Renvoi pour arbitrage : niveau de délégation demandé et, une fois arbitré, l'arbitre, l'instant et son
+        commentaire (motif obligatoire d'un refus). Conservé après la décision.
+      required: [level]
+      properties:
+        level:
+          type: integer
+          minimum: 1
+          maximum: 3
+        decidedBy:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+        comment:
+          type: string
+          maxLength: 1000
+    QuoteReferralDecision:
+      type: object
+      description: Commentaire de l'arbitre ; obligatoire pour un refus (motif), facultatif pour un accord.
+      additionalProperties: false
+      properties:
+        comment:
+          type: string
+          maxLength: 1000
+          example: Véhicule expertisé, antivol posé.
     QuoteSummary:
       type: object
       required: [id, number, revision, reference, status, party, product, plan, createdAt, createdBy, _links]

@@ -42,7 +42,7 @@ export interface paths {
         get: operations["getQuote"];
         /**
          * Modifier la saisie d'un devis
-         * @description Remplace la formule, les options, la saisie des variables et la date d'effet d'un devis en brouillon ou tarifé, sous If-Match ; le devis repasse en brouillon et perd son prix. Le client et la version de produit ne changent pas (400 NOT_ALLOWED). Un devis émis ne se modifie plus (409, à réviser). Journalisé (quote.updated).
+         * @description Remplace la formule, les options, la saisie des variables et la date d'effet d'un devis en brouillon, tarifé, renvoyé (sa tâche d'arbitrage se ferme) ou refusé par une règle d'exclusion, sous If-Match ; le devis repasse en brouillon et perd son prix. Le client et la version de produit ne changent pas (400 NOT_ALLOWED). Un devis émis ne se modifie plus (409, à réviser), ni un devis refusé par l'arbitre (409). Journalisé (quote.updated).
          */
         put: operations["updateQuote"];
         post?: never;
@@ -63,7 +63,7 @@ export interface paths {
         put?: never;
         /**
          * Tarifer un devis
-         * @description Tarifie le devis en brouillon ou tarifé à sa date d'effet, avec le pack juridictionnel en vigueur à cette date, et fige le prix (prime par garantie, quittance, échéancier) : le devis passe tarifé. Une saisie de variable fausse rend 400 ; une version qui ne se vend plus, 409 PRODUCT_NOT_SELLABLE ; un modèle qui ne s'exécute pas, 422 PRICING_FAILED. Journalisé (quote.priced).
+         * @description Tarifie le devis en brouillon ou tarifé à sa date d'effet, avec le pack juridictionnel en vigueur à cette date, et fige le prix (prime par garantie, quittance, échéancier, règles déclenchées). Une remise (valeur négative d'une variable dont adjustment est vrai dans l'offre) au-delà de la délégation de l'appelant rend 400, erreur DISCOUNT_ABOVE_DELEGATION sous /inputs/<variable>. Puis les règles décident : une exclusion refuse le devis (DECLINED, journalisé quote.declined) ; un renvoi le met en attente d'arbitrage au niveau le plus élevé demandé (REFERRED, tâche de 24 h dans la file UNDERWRITER, journalisé quote.referred) ; sinon il passe tarifé (PRICED, journalisé quote.priced), avertissements compris. Une saisie de variable fausse rend 400 ; une version qui ne se vend plus, 409 PRODUCT_NOT_SELLABLE ; un modèle qui ne s'exécute pas, 422 PRICING_FAILED.
          */
         post: operations["priceQuote"];
         delete?: never;
@@ -147,9 +147,49 @@ export interface paths {
         put?: never;
         /**
          * Abandonner un devis
-         * @description Abandonne un devis en brouillon, tarifé ou émis, sous If-Match : il ne se tarifie, ne s'émet ni ne se révise plus. Un devis expiré ou remplacé ne s'abandonne pas (409). Journalisé (quote.cancelled).
+         * @description Abandonne un devis en brouillon, tarifé, renvoyé (sa tâche d'arbitrage se ferme) ou émis, sous If-Match : il ne se tarifie, ne s'émet ni ne se révise plus. Un devis expiré, remplacé ou refusé ne s'abandonne pas (409). Journalisé (quote.cancelled).
          */
         post: operations["cancelQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/referral-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accorder le renvoi d'un devis
+         * @description Accorde le renvoi d'un devis REFERRED, sous If-Match, avec un commentaire facultatif : le devis redevient tarifé (PRICED), émettable, et la tâche d'arbitrage se ferme. L'appelant doit pouvoir arbitrer au niveau demandé (« puis-je ? » ARBITRATE_REFERRAL) : sinon 403 DELEGATION_EXCEEDED avec la raison (ACCESS_DENIED pour un rôle qui n'arbitre pas). Hors REFERRED, 409. Journalisé (quote.referral_approved).
+         */
+        post: operations["approveQuoteReferral"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/referral-rejection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuser le renvoi d'un devis
+         * @description Refuse le renvoi d'un devis REFERRED, sous If-Match, avec un motif obligatoire (400 sous /comment s'il manque) : le devis est refusé (DECLINED) définitivement et la tâche d'arbitrage se ferme. Même contrôle de délégation que l'accord (403 DELEGATION_EXCEEDED). Hors REFERRED, 409. Journalisé (quote.referral_rejected).
+         */
+        post: operations["rejectQuoteReferral"];
         delete?: never;
         options?: never;
         head?: never;
@@ -186,10 +226,10 @@ export interface components {
             href: string;
         };
         /**
-         * @description État du jour : DRAFT (brouillon), PRICED (tarifé), ISSUED (émis, valable), EXPIRED (émis, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné).
+         * @description État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par l'arbitre, définitivement), ISSUED (émis, valable), EXPIRED (émis, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné).
          * @enum {string}
          */
-        QuoteStatus: "DRAFT" | "PRICED" | "ISSUED" | "EXPIRED" | "SUPERSEDED" | "CANCELLED";
+        QuoteStatus: "DRAFT" | "PRICED" | "REFERRED" | "DECLINED" | "ISSUED" | "EXPIRED" | "SUPERSEDED" | "CANCELLED";
         /** @description Montant en chaîne décimale et sa devise ISO 4217. */
         QuoteAmount: {
             amount: string;
@@ -300,7 +340,10 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
             updatedBy?: string;
-            /** @description self, party, history, revisions, supersededBy (révision qui le remplace) et une entrée par action permise dans l'état du jour : update, price, compare, issue, revise, cancel. */
+            /** @description Règles de souscription déclenchées à la dernière tarification, dans l'ordre de la définition ; vide en brouillon ou si aucune ne s'applique. */
+            rules: components["schemas"]["QuoteRule"][];
+            referral?: components["schemas"]["QuoteReferral"];
+            /** @description self, party, history, revisions, supersededBy (révision qui le remplace) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi). */
             _links: {
                 self: components["schemas"]["Link"];
                 party: components["schemas"]["Link"];
@@ -313,7 +356,33 @@ export interface components {
                 issue?: components["schemas"]["Link"];
                 revise?: components["schemas"]["Link"];
                 cancel?: components["schemas"]["Link"];
+                approveReferral?: components["schemas"]["Link"];
+                rejectReferral?: components["schemas"]["Link"];
             };
+        };
+        /** @description Règle de souscription déclenchée : EXCLUSION (le devis est refusé), REFERRAL (il attend un arbitrage au niveau « level »), WARNING (information, sans blocage). */
+        QuoteRule: {
+            /** @example VALEUR_ELEVEE */
+            code: string;
+            /** @enum {string} */
+            effect: "EXCLUSION" | "REFERRAL" | "WARNING";
+            /** @description Message dans la langue de la réponse. */
+            message: string;
+            /** @description Niveau de délégation requis pour arbitrer, pour un renvoi. */
+            level?: number;
+        };
+        /** @description Renvoi pour arbitrage : niveau de délégation demandé et, une fois arbitré, l'arbitre, l'instant et son commentaire (motif obligatoire d'un refus). Conservé après la décision. */
+        QuoteReferral: {
+            level: number;
+            decidedBy?: string;
+            /** Format: date-time */
+            decidedAt?: string;
+            comment?: string;
+        };
+        /** @description Commentaire de l'arbitre ; obligatoire pour un refus (motif), facultatif pour un accord. */
+        QuoteReferralDecision: {
+            /** @example Véhicule expertisé, antivol posé. */
+            comment?: string;
         };
         QuoteSummary: {
             /** Format: uuid */
@@ -491,6 +560,26 @@ export interface components {
                  *       "errors": [],
                  *       "remediation": [],
                  *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description L'appelant ne peut pas arbitrer ce renvoi : DELEGATION_EXCEEDED (niveau de renvoi de sa délégation inférieur au niveau demandé, aucune délégation en vigueur ou produit hors délégation, avec la raison) ou ACCESS_DENIED (rôle qui n'arbitre pas). */
+        QuoteDelegationExceeded: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/delegation-exceeded",
+                 *       "title": "Au-delà de la délégation",
+                 *       "status": 403,
+                 *       "detail": "Le renvoi du devis DEV-2027-000002 R1 demande un arbitre de niveau 2 : Niveau de renvoi 2 au-delà du plafond de 1 de votre délégation (organisation AG-KALOUM).",
+                 *       "instance": "/api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/referral-approval",
+                 *       "code": "DELEGATION_EXCEEDED",
+                 *       "retryable": false
                  *     }
                  */
                 "application/problem+json": components["schemas"]["Problem"];
@@ -1266,6 +1355,119 @@ export interface operations {
             };
             401: components["responses"]["QuoteUnauthorized"];
             403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    approveQuoteReferral: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["QuoteReferralDecision"];
+            };
+        };
+        responses: {
+            /** @description Renvoi accordé, devis tarifé. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteDelegationExceeded"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    rejectQuoteReferral: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "comment": "Valeur déclarée sans justificatif ; risque hors appétit."
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuoteReferralDecision"];
+            };
+        };
+        responses: {
+            /** @description Renvoi refusé, devis refusé. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteDelegationExceeded"];
             404: components["responses"]["QuoteNotFound"];
             409: components["responses"]["QuoteConflict"];
             412: components["responses"]["QuotePreconditionFailed"];

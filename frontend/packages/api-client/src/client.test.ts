@@ -999,4 +999,51 @@ describe('devis', () => {
     expect(calls[10]?.ifMatch).toBe('"0"');
     expect(calls.filter((call) => call.method === 'POST').every((call) => (call.key ?? '').length > 0)).toBe(true);
   });
+
+  it('accorde_et_refuse_un_renvoi', async () => {
+    const referred = quoteFixture({ status: 'REFERRED', referral: { level: 2 } });
+    const calls: { path: string; body: unknown; key: string | null; ifMatch: string | null; type: string | null }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      const text = await request.text();
+      calls.push({
+        path: new URL(request.url).pathname,
+        body: text ? JSON.parse(text) : undefined,
+        key: request.headers.get('Idempotency-Key'),
+        ifMatch: request.headers.get('If-Match'),
+        type: request.headers.get('Content-Type'),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/referral-approval`, async (info) => {
+        await record(info);
+        return HttpResponse.json(
+          { ...referred, status: 'PRICED', referral: { level: 2, decidedBy: 'souscripteur' } },
+          { headers: { ETag: '"2"' } },
+        );
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/referral-rejection`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ ...referred, status: 'DECLINED' }, { headers: { ETag: '"3"' } });
+      }),
+    );
+
+    const approved = await client().approveQuoteReferral(referred.id, '"1"');
+    const commented = await client().approveQuoteReferral(referred.id, '"1"', 'Véhicule expertisé.');
+    const rejected = await client().rejectQuoteReferral(referred.id, '"2"', 'Risque trop élevé.');
+
+    expect(approved).toEqual({
+      quote: { ...referred, status: 'PRICED', referral: { level: 2, decidedBy: 'souscripteur' } },
+      etag: '"2"',
+    });
+    expect(commented.quote.status).toBe('PRICED');
+    expect(rejected).toEqual({ quote: { ...referred, status: 'DECLINED' }, etag: '"3"' });
+    expect(calls.map((call) => call.path)).toEqual([
+      `/api/v1/quotes/${referred.id}/referral-approval`,
+      `/api/v1/quotes/${referred.id}/referral-approval`,
+      `/api/v1/quotes/${referred.id}/referral-rejection`,
+    ]);
+    expect(calls.map((call) => call.body)).toEqual([{}, { comment: 'Véhicule expertisé.' }, { comment: 'Risque trop élevé.' }]);
+    expect(calls.map((call) => call.ifMatch)).toEqual(['"1"', '"1"', '"2"']);
+    expect(calls.every((call) => (call.key ?? '').length > 0 && call.type === 'application/json')).toBe(true);
+  });
 });

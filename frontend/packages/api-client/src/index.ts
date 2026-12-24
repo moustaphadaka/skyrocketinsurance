@@ -54,6 +54,8 @@ export type {
   QuotePlanComparisonList,
   QuotePrice,
   QuoteQuery,
+  QuoteReferral,
+  QuoteRule,
   QuoteStatus,
   QuoteSummary,
   QuoteSummaryList,

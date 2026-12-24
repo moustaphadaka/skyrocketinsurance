@@ -30,6 +30,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 /** Devis (§5.1 étapes 5 et 7, §5.2, contrat {@code quote.yaml}). */
 @RestController
@@ -120,6 +121,18 @@ class QuoteController {
         return ok(service.issue(Actor.current(), id, ifMatch(request, id)), request);
     }
 
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/referral-approval", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> approveQuoteReferral(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.approveReferral(Actor.current(), id, comment(body), ifMatch(request, id)), request);
+    }
+
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/referral-rejection", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> rejectQuoteReferral(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.rejectReferral(Actor.current(), id, comment(body), ifMatch(request, id)), request);
+    }
+
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/revisions", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<QuoteViews.QuoteView> createQuoteRevision(@PathVariable UUID id, HttpServletRequest request) {
         return created(service.revise(Actor.current(), id, ifMatch(request, id)), request);
@@ -159,6 +172,12 @@ class QuoteController {
                 .body(QuoteViews.Items.of(items, QuoteViews.quote(id) + "/history"));
     }
 
+    /** Commentaire de la décision ; null sans corps ou sans champ texte {@code comment}. */
+    private static String comment(JsonNode body) {
+        JsonNode comment = body == null ? null : body.get("comment");
+        return comment == null || !comment.isString() ? null : comment.asString();
+    }
+
     private static LongConsumer ifMatch(HttpServletRequest request, UUID id) {
         return current -> EntityTags.requireMatch(request, current, QuoteViews.quote(id));
     }
@@ -184,7 +203,7 @@ class QuoteController {
         PartyMatch summary = parties.summaries(actor, List.of(quote.partyId())).get(quote.partyId());
         return QuoteViews.QuoteView.of(quote, quote.effectiveStatus(service.today()),
                 QuoteViews.PartyRef.of(quote.partyId(), summary), product(quote, language, new HashMap<>()),
-                service.allowedActions(actor, quote));
+                service.allowedActions(actor, quote), language);
     }
 
     /** Produit du devis ; le nom est lu une fois par version et par réponse. */

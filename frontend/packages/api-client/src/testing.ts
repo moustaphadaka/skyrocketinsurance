@@ -125,6 +125,7 @@ export function quote(overrides: Partial<Quote> = {}): Quote {
     effectiveDate: '2027-01-15',
     createdAt: '2027-01-09T09:40:00Z',
     createdBy: 'agent',
+    rules: [],
     _links: {
       self: { href: self },
       party: { href: '/api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1' },

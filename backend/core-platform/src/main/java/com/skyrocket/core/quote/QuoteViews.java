@@ -34,7 +34,9 @@ final class QuoteViews {
             "compare", "/plan-comparisons",
             "issue", "/issue",
             "revise", "/revisions",
-            "cancel", "/cancellation");
+            "cancel", "/cancellation",
+            "approveReferral", "/referral-approval",
+            "rejectReferral", "/referral-rejection");
 
     /** Client du devis : identifiant, nom affiché, KYC du jour. */
     record PartyRef(UUID id, String displayName, @JsonInclude(JsonInclude.Include.NON_NULL) String kycLevel) {
@@ -78,9 +80,17 @@ final class QuoteViews {
             String createdBy,
             @JsonInclude(JsonInclude.Include.NON_NULL) Instant updatedAt,
             @JsonInclude(JsonInclude.Include.NON_NULL) String updatedBy,
+            List<RuleView> rules,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ReferralView referral,
             Map<String, Link> _links) {
 
-        static QuoteView of(Quote quote, QuoteStatus status, PartyRef party, ProductRef product, Set<String> actions) {
+        static QuoteView of(
+                Quote quote,
+                QuoteStatus status,
+                PartyRef party,
+                ProductRef product,
+                Set<String> actions,
+                String language) {
             String currency = quote.price() == null ? null : quote.price().currency();
             String self = quote(quote.id());
             Map<String, Link> links = new LinkedHashMap<>();
@@ -116,7 +126,32 @@ final class QuoteViews {
                     quote.createdBy(),
                     quote.updatedAt(),
                     quote.updatedBy(),
+                    quote.rules().stream().map(rule -> RuleView.of(rule, language)).toList(),
+                    ReferralView.of(quote.referral()),
                     links);
+        }
+    }
+
+    /** Règle de souscription déclenchée à la tarification : message dans la langue de la réponse. */
+    record RuleView(
+            String code, String effect, String message, @JsonInclude(JsonInclude.Include.NON_NULL) Integer level) {
+
+        static RuleView of(SalePrice.SaleRule rule, String language) {
+            return new RuleView(rule.code(), rule.effect(), rule.message().in(language), rule.level());
+        }
+    }
+
+    /** Renvoi : niveau demandé et, une fois arbitré, l'arbitre, le moment et son commentaire. */
+    record ReferralView(
+            int level,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String decidedBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant decidedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String comment) {
+
+        static ReferralView of(Quote.Referral referral) {
+            return referral == null
+                    ? null
+                    : new ReferralView(referral.level(), referral.decidedBy(), referral.decidedAt(), referral.comment());
         }
     }
 
