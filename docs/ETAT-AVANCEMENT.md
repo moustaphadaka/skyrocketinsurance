@@ -1,8 +1,8 @@
 # État d'avancement de l'implémentation
 
 - **Date** : 24 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.14, feuille de route du §15.2
-- **Dernier incrément** : 2A (clients et KYC), sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.15, feuille de route du §15.2
+- **Dernier incrément** : 2B (devis et révisions), sur la branche `claude/suite-plan-directeur`, empilée sur 1D (pull request pas
   encore ouverte)
 
 ## En bref
@@ -27,14 +27,17 @@
     classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
   - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
     référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
-- **Phase 2, souscription** : commencée, environ 8 %.
+- **Phase 2, souscription** : commencée, environ 15 %.
   - « Clients et KYC » est livré (2A) : recherche tolérante aux fautes et à la phonétique, alerte de doublon
     avant création, consentements tracés, niveau de KYC calculé, dans un nouveau microfrontend de souscription.
+  - « Devis et révisions » est livré (2B) : devis établi depuis la fiche du client sur un produit publié,
+    tarifé avec le pack en vigueur, comparaison des formules, prix figé et re-vérifié à l'émission, validité
+    de 30 jours, révisions R2, R3… qui remplacent la précédente, liste et historique des devis.
 - **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **27 % du lot 1** du P0 ;
-  - environ **21 % du P0 complet** (lots 1 et 2) ;
-  - environ **12 %** du programme jusqu'à la phase 6.
+  - environ **29 % du lot 1** du P0 ;
+  - environ **22 % du P0 complet** (lots 1 et 2) ;
+  - environ **13 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -57,14 +60,15 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 1H — corbeille de tâches | branche `claude/suite-plan-directeur` | Module `task` (schéma `task`) : tâches du circuit de visas et des délégations ouvertes et fermées dans la transaction de la décision, files par rôle, exclusions de l'auteur (403 `SEPARATION_OF_DUTIES`), prise concurrente (409), délais configurables et retard calculé à la lecture, tâches libres ; contrat `task` ; microfrontend `mfe-tasks` et compteur « Tâches (n) » du shell ; ADR-0016 | Poussée, à fusionner |
 | 1I — devis de référence (outillage) | branche `claude/suite-plan-directeur` | Export et import Excel des jeux de tests (remplacement complet, erreurs par cellule) ; tests de propriétés monotones dans le contrôle `TESTS` ; onglet Tests et éditeur des propriétés ; ADR-0029. Les trois produits réels restent à configurer : outillage livré, produits réels bloqués par l'actuariat | Poussée, à fusionner |
 | 2A — clients et KYC | branche `claude/suite-plan-directeur` | Module `party` (schéma `party`) : personnes et organisations, téléphones en E.164, pièces uniques par locataire ; recherche par trigrammes et clés phonétiques avec les raisons de chaque correspondance ; doublons possibles signalés et reconnus explicitement (409 `PARTY_DUPLICATE_SUSPECTED`) ; consentements en ajout seul ; KYC calculé à la lecture ; contrat `party` ; microfrontend `mfe-subscription` (recherche, fiche, création, modification) ; ADR-0030 | Poussée, à fusionner |
+| 2B — devis et révisions | branche `claude/suite-plan-directeur` | Port de vente `ProductOffers` (offre d'une version publiée, prix avec le pack en vigueur à la date d'effet) ; module `quote` (schéma `quote`) : numéro `DEV-<année>-<n>` par locataire et par année, une ligne par révision, instantané du prix figé, re-tarification à l'émission (409 `QUOTE_PRICE_CHANGED`), validité configurable et expiration calculée à la lecture ; contrat `quote` ; éditeur de devis, comparaison des formules, panneau du prix et de l'échéancier, liste et historique dans `mfe-subscription` ; ADR-0031 | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
 - les tests du backend (Testcontainers sur PostgreSQL 18) ;
 - les tests du frontend et les budgets de taille ;
-- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2A, le parcours du produit compte
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2B, le parcours du produit compte
   22 étapes, de la création du produit à la comparaison de sa version suivante, corbeilles de `dt`, `dj` et
-  `adm` comprises ; celui de l'organisation en compte 10 et celui des clients 7.
+  `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 12 (clients puis devis).
 
 ## Phase par phase (§15.2)
 
@@ -120,7 +124,7 @@ Critères de sortie de la phase 1 :
 
 ### Phase 2 — Souscription de bout en bout
 
-🟡 Commencée (2A). Elle réutilise directement :
+🟡 Commencée (2A, 2B). Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
@@ -130,11 +134,11 @@ Critères de sortie de la phase 1 :
 | Livrable | État | Ce qui reste |
 |---|---|---|
 | Clients et KYC | ✅ Livré (2A) | Fusion de fiches ; périmètre par organisation (un courtier ne voit que ses clients) ; plusieurs adresses ; liste des divisions administratives dans le formulaire ; phonétique adaptée aux langues de la région ; niveau « Vérifié » (avec l'IA documentaire) ; droits des personnes et rétention |
+| Devis et révisions | ✅ Livré (2B) | Document PDF, lien de consultation, QR code et envoi au client (documents et notifications) ; acceptation par code à usage unique ; règles de souscription, renvois et remise bornée par délégation ; date de début de commercialisation imposée à la date d'effet ; périmètre par organisation dans la liste ; filtre sur plusieurs états |
 
 Livrables suivants :
 
-- devis et révisions ;
-- questionnaire dynamique ;
+- questionnaire dynamique et règles de souscription (renvois, remise bornée) ;
 - transmission courtier → agent ;
 - pièces et IA documentaire v1, avec la console de revue ;
 - paiements : Orange Money, caisse agence, virement et chèque ;
@@ -146,7 +150,7 @@ Livrables suivants :
 - serveur MCP (outils `read` et `low`) ;
 - workflows Arazzo.
 
-Ordre de grandeur : 11 à 14 incréments restants.
+Ordre de grandeur : 10 à 13 incréments restants.
 
 ### Phase 3 — Gestion des contrats et sinistres
 
@@ -188,15 +192,15 @@ Elle se termine par la **mise en production du lot 1**.
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
-| 2 — Souscription | 14 semaines | ≈ 8 % | 1,1 semaine |
+| 2 — Souscription | 14 semaines | ≈ 15 % | 2,2 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 27 %** | **13,5 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 29 %** | **14,6 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 21 %** | **13,5 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 22 %** | **14,6 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 12 %** | **13,5 semaines** |
+| **Programme** | **109 semaines** | **≈ 13 %** | **14,6 semaines** |
 
 **Méthode et limites**
 
@@ -206,7 +210,7 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 25 à 30 pour les phases 2 et 3.
+  produits réels attend l'actuariat. Il en reste 24 à 29 pour les phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
 

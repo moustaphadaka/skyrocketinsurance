@@ -2,6 +2,9 @@
 // (souscripteur) crée Mamadou DIALLO avec une pièce d'identité valide et le retrouve par un nom mal orthographié
 // puis par son téléphone ; un courtier qui saisit le même client reçoit l'alerte de doublon, ouvre la fiche
 // existante et y retire le consentement à la prospection, que l'historique garde après l'accord initial.
+// Puis les devis (§5.1) : l'agent établit un devis Auto Particulier pour ce client, le tarife, compare les
+// formules et l'émet (prix figé, validité) ; il le révise, change la puissance fiscale, tarife et émet la
+// révision R2 ; la liste des devis montre R1 « Remplacé » et R2 « Émis ».
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -19,6 +22,7 @@ const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
 const TIMEOUT = Number(process.env.E2E_TIMEOUT ?? 20000);
 const CLIENT = 'Mamadou DIALLO';
 const MARKETING = 'Communications commerciales';
+const PRODUCT = 'Auto Particulier Guinée (0.1)';
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -92,6 +96,20 @@ async function search(page, text) {
   return row;
 }
 
+/** Attend la page d'un devis et rend sa référence (« DEV-2026-000001 R1 »). */
+async function quoteHeading(page, revision) {
+  const heading = page.getByRole('heading', { level: 1, name: new RegExp(`^Devis DEV-\\d{4}-\\d{6} R${revision}$`) });
+  await heading.waitFor();
+  return ((await heading.textContent()) ?? '').trim().replace(/^Devis /, '');
+}
+
+/** État affiché sous l'en-tête du devis. */
+async function expectStatus(page, expected) {
+  const status = page.locator('.subscription-quote-status');
+  await status.getByText(expected, { exact: true }).waitFor();
+  return status;
+}
+
 const sessions = [];
 let page;
 try {
@@ -163,6 +181,68 @@ try {
     }
     await expectText(history.nth(0), ['Accordé', 'agent'], 'historique, accord');
     await expectText(history.nth(1), ['Refusé', 'courtier'], 'historique, retrait');
+  });
+
+  let agent;
+  let r1;
+  await step(`agent ouvre la fiche de ${CLIENT} et crée un devis ${PRODUCT}`, async () => {
+    agent = sessions[0].page;
+    const row = await search(agent, '622 12 34 56');
+    await row.getByRole('link', { name: CLIENT }).click();
+    await agent.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await agent.getByRole('link', { name: 'Nouveau devis' }).click();
+    await agent.getByRole('heading', { level: 1, name: 'Nouveau devis' }).waitFor();
+    await agent.getByLabel('Produit').selectOption({ label: PRODUCT });
+    await agent.getByLabel('Formule').selectOption({ label: 'Tiers' });
+    await agent.getByLabel('Puissance fiscale').fill('7');
+    await agent.getByLabel('Énergie').selectOption('ESSENCE');
+    await agent.getByLabel('Zone de circulation').selectOption('CONAKRY');
+    await agent.getByLabel('Valeur vénale').fill('5 000 000');
+    await agent.getByRole('button', { name: 'Enregistrer' }).click();
+    r1 = await quoteHeading(agent, 1);
+    await expectStatus(agent, 'Brouillon');
+  });
+
+  await step('agent tarife : la prime TTC et l’échéancier s’affichent ; la comparaison montre chaque formule', async () => {
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(agent, 'Tarifé');
+    await expectText(agent.getByRole('region', { name: 'Prix du devis' }), ['Responsabilité civile', 'Prime TTC', 'Échéancier'], 'prix');
+    await agent.getByRole('button', { name: 'Comparer les formules' }).click();
+    const comparison = agent.getByRole('region', { name: 'Comparaison des formules' });
+    await comparison.waitFor();
+    await expectText(comparison, ['Tiers', 'Formule du devis', 'Tiers Plus', 'Tous Risques'], 'comparaison');
+  });
+
+  await step('agent émet : la référence R1 et la date de validité s’affichent ; la saisie est figée', async () => {
+    await agent.getByRole('button', { name: 'Émettre le devis' }).click();
+    const status = await expectStatus(agent, 'Émis');
+    await expectText(status, ['Valable jusqu’au'], 'validité');
+    await agent.getByRole('region', { name: 'Saisie' }).waitFor();
+    if ((await agent.getByRole('button', { name: 'Enregistrer' }).count()) !== 0) {
+      throw new Error('un devis émis reste modifiable');
+    }
+    await expectText(agent.getByRole('region', { name: 'Historique' }), ['Création', 'Tarification', 'Émission'], 'historique');
+  });
+
+  await step('agent révise : la révision R2 s’ouvre en brouillon et R1 est remplacée', async () => {
+    await agent.getByRole('button', { name: 'Réviser' }).click();
+    await quoteHeading(agent, 2);
+    await expectStatus(agent, 'Brouillon');
+    const previous = agent.getByRole('region', { name: 'Révisions' }).getByRole('row').filter({ hasText: r1 });
+    await previous.getByText('Remplacé').waitFor();
+  });
+
+  await step('agent passe à 9 CV, tarife et émet R2 ; la liste des devis montre R1 « Remplacé » et R2 « Émis »', async () => {
+    await agent.getByLabel('Puissance fiscale').fill('9');
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(agent, 'Tarifé');
+    await agent.getByRole('button', { name: 'Émettre le devis' }).click();
+    await expectStatus(agent, 'Émis');
+    await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Devis' }).click();
+    const table = agent.getByRole('table', { name: 'Devis' });
+    const r2 = r1.replace(/R1$/, 'R2');
+    await table.getByRole('row').filter({ hasText: r2 }).getByText('Émis').waitFor();
+    await expectText(table.getByRole('row').filter({ hasText: r1 }), ['Remplacé', CLIENT], 'liste, R1');
   });
 } finally {
   for (const session of sessions) {
