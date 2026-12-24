@@ -25,6 +25,12 @@ public enum TaskKind {
     QUOTE_REFERRAL(24, LocalizedMessage.of(
             "accorder ou refuser le renvoi du devis dans la souscription",
             "approve or reject the quote referral in subscription")),
+    QUOTE_TRANSFER(72, LocalizedMessage.of(
+            "prendre en charge le dossier transmis ou le refuser dans la souscription",
+            "take on or reject the transferred file in subscription")),
+    QUOTE_COMPLEMENT(72, LocalizedMessage.of(
+            "répondre à la demande de complément de l'agent dans la souscription",
+            "answer the agent's complement request in subscription")),
     MANUAL(72, null);
 
     private final int defaultDueHours;

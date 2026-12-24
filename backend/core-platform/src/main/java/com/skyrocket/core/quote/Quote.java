@@ -1,10 +1,12 @@
 package com.skyrocket.core.quote;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.skyrocket.core.product.LocalizedText;
 import com.skyrocket.core.product.SalePrice;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,7 +45,8 @@ public record Quote(
         long version,
         Referral referral,
         Declaration declaration,
-        Acceptance acceptance) {
+        Acceptance acceptance,
+        Transfer transfer) {
 
     public Quote {
         options = List.copyOf(options);
@@ -80,6 +83,64 @@ public record Quote(
      */
     public record Acceptance(String channel, String recipient, Instant codeSentAt, Instant acceptedAt, String acceptedBy) {}
 
+    /**
+     * Transmission du devis accepté à l'agent (§5.1 étape 9) : auteur, date et mot du courtier, échanges de compléments
+     * dans l'ordre, prise en charge par un agent ou refus motivé.
+     */
+    public record Transfer(
+            Instant transferredAt,
+            String transferredBy,
+            String comment,
+            List<Exchange> exchanges,
+            Instant claimedAt,
+            String claimedBy,
+            Instant rejectedAt,
+            String rejectedBy,
+            String reason) {
+
+        public Transfer {
+            exchanges = exchanges == null ? List.of() : List.copyOf(exchanges);
+        }
+
+        /** Transmission ouverte, sans échange. */
+        public static Transfer start(Instant at, String by, String comment) {
+            return new Transfer(at, by, comment, List.of(), null, null, null, null, null);
+        }
+
+        /** Un complément est demandé tant que le dernier échange est une demande de l'agent. */
+        @JsonIgnore
+        public boolean complementRequested() {
+            return !exchanges.isEmpty() && Exchange.REQUEST.equals(exchanges.getLast().kind());
+        }
+
+        /** Avec un échange de plus. */
+        public Transfer with(Exchange exchange) {
+            List<Exchange> next = new ArrayList<>(exchanges);
+            next.add(exchange);
+            return new Transfer(transferredAt, transferredBy, comment, next, claimedAt, claimedBy, rejectedAt,
+                    rejectedBy, reason);
+        }
+
+        /** Pris en charge par l'agent {@code by}. */
+        public Transfer claimed(Instant at, String by) {
+            return new Transfer(transferredAt, transferredBy, comment, exchanges, at, by, rejectedAt, rejectedBy, reason);
+        }
+
+        /** Refusé par l'agent {@code by} avec son motif. */
+        public Transfer rejected(Instant at, String by, String motive) {
+            return new Transfer(transferredAt, transferredBy, comment, exchanges, claimedAt, claimedBy, at, by, motive);
+        }
+
+        /**
+         * Échange : {@code REQUEST} de l'agent ou {@code RESPONSE} du courtier, date, auteur et message.
+         */
+        public record Exchange(String kind, Instant at, String by, String message) {
+
+            public static final String REQUEST = "REQUEST";
+            public static final String RESPONSE = "RESPONSE";
+        }
+    }
+
     public record Referral(int level, String decidedBy, Instant decidedAt, String comment) {
 
         /** L'arbitre a décidé (accord ou refus). */
@@ -103,7 +164,7 @@ public record Quote(
             String createdBy) {
         return new Quote(null, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, QuoteStatus.DRAFT, null, null, null, null, null, null, createdBy, null, null, 0, null,
-                null, null);
+                null, null, null);
     }
 
     /** Brouillon neuf saisi par variables, sans réponses. */
@@ -142,6 +203,11 @@ public record Quote(
         return status == QuoteStatus.DECLINED && referral != null && referral.decided();
     }
 
+    /** Dossier transmis refusé par l'agent : le devis est terminé. */
+    public boolean transferRejected() {
+        return status == QuoteStatus.DECLINED && transfer != null && transfer.rejectedBy() != null;
+    }
+
     /** Renvoi accordé à un niveau au moins égal à {@code level} : la saisie jugée n'a pas à être renvoyée à nouveau. */
     public boolean referralApprovedFor(int level) {
         return status == QuoteStatus.PRICED && referral != null && referral.decided() && referral.level() >= level;
@@ -160,7 +226,7 @@ public record Quote(
             Map<String, JsonNode> newAnswers, LocalDate newEffect, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, newPlan, newOptions, newInputs,
                 newAnswers, newEffect, QuoteStatus.DRAFT, null, null, null, null, null, createdAt, createdBy, null, by,
-                version, null, null, null);
+                version, null, null, null, null);
     }
 
     /** Nouvelle saisie du risque par variables, sans réponses. */
@@ -174,7 +240,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.PRICED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version, referral,
-                declaration, acceptance);
+                declaration, acceptance, transfer);
     }
 
     /** Prix figé en attente d'arbitrage au niveau {@code level} : {@code REFERRED}. */
@@ -182,7 +248,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.REFERRED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version,
-                new Referral(level, null, null, null), null, acceptance);
+                new Referral(level, null, null, null), null, acceptance, null);
     }
 
     /** Prix figé refusé par une règle d'exclusion : {@code DECLINED}, sans renvoi. */
@@ -190,7 +256,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.DECLINED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version, null,
-                declaration, acceptance);
+                declaration, acceptance, transfer);
     }
 
     /** Renvoi accordé par {@code arbitrator} : {@code PRICED}, émettable. */
@@ -198,7 +264,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.PRICED, price, null, null, null, null, createdAt, createdBy, null, arbitrator, version,
-                new Referral(referral.level(), arbitrator, at, comment), declaration, acceptance);
+                new Referral(referral.level(), arbitrator, at, comment), declaration, acceptance, transfer);
     }
 
     /** Renvoi refusé par {@code arbitrator} avec son motif : {@code DECLINED}, définitif. */
@@ -206,28 +272,49 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.DECLINED, price, null, null, null, null, createdAt, createdBy, null, arbitrator, version,
-                new Referral(referral.level(), arbitrator, at, comment), declaration, acceptance);
+                new Referral(referral.level(), arbitrator, at, comment), declaration, acceptance, transfer);
     }
 
     /** Émis jusqu'à la date de validité incluse, avec la déclaration archivée. */
     public Quote issued(LocalDate until, Instant at, String by, Declaration newDeclaration) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, QuoteStatus.ISSUED, price, until, at, by, null, createdAt, createdBy, null, by, version,
-                referral, newDeclaration, acceptance);
+                referral, newDeclaration, acceptance, transfer);
     }
 
     /** Touché par {@code by} sans autre changement : la nouvelle version signale un fait nouveau (code envoyé). */
     public Quote touched(String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, status, price, validUntil, issuedAt, issuedBy, supersededBy, createdAt, createdBy, null,
-                by, version, referral, declaration, acceptance);
+                by, version, referral, declaration, acceptance, transfer);
     }
 
     /** Accepté par le client, avec la trace de l'acceptation ; la validité reste celle de l'émission. */
     public Quote accepted(Acceptance newAcceptance, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, QuoteStatus.ACCEPTED, price, validUntil, issuedAt, issuedBy, null, createdAt, createdBy,
-                null, by, version, referral, declaration, newAcceptance);
+                null, by, version, referral, declaration, newAcceptance, transfer);
+    }
+
+    /** Transmis à l'agent ({@code TRANSFERRED}), ou toujours transmis avec un échange de plus. */
+    public Quote transferred(Transfer newTransfer, String by) {
+        return withTransfer(QuoteStatus.TRANSFERRED, newTransfer, by);
+    }
+
+    /** Pris en charge par l'agent : prêt à émettre ({@code READY_TO_BIND}). */
+    public Quote transferClaimed(Transfer newTransfer, String by) {
+        return withTransfer(QuoteStatus.READY_TO_BIND, newTransfer, by);
+    }
+
+    /** Dossier refusé par l'agent : {@code DECLINED}, définitif. */
+    public Quote transferRejected(Transfer newTransfer, String by) {
+        return withTransfer(QuoteStatus.DECLINED, newTransfer, by);
+    }
+
+    private Quote withTransfer(QuoteStatus newStatus, Transfer newTransfer, String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate, newStatus, price, validUntil, issuedAt, issuedBy, null, createdAt, createdBy, null, by,
+                version, referral, declaration, acceptance, newTransfer);
     }
 
     /** Remplacé par la révision {@code next}. */
@@ -235,7 +322,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.SUPERSEDED, price, validUntil, issuedAt, issuedBy, next, createdAt, createdBy, null, by,
-                version, referral, declaration, acceptance);
+                version, referral, declaration, acceptance, transfer);
     }
 
     /** Abandonné. */
@@ -243,7 +330,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.CANCELLED, price, validUntil, issuedAt, issuedBy, supersededBy, createdAt, createdBy, null,
-                by, version, referral, declaration, acceptance);
+                by, version, referral, declaration, acceptance, transfer);
     }
 
     /**

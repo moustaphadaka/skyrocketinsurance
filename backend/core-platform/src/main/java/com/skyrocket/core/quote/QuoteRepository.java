@@ -29,7 +29,7 @@ class QuoteRepository {
     private static final String COLUMNS = "id, number, revision, party_id, product_code, version_number, plan, options,"
             + " inputs, effective_date, status, price, valid_until, issued_at, issued_by, superseded_by, created_at,"
             + " created_by, updated_at, updated_by, version, referral_level, decided_by, decided_at, decision_comment,"
-            + " answers, declaration, acceptance";
+            + " answers, declaration, acceptance, transfer";
     private static final TypeReference<Map<String, JsonNode>> INPUTS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -101,6 +101,7 @@ class QuoteRepository {
                         + " superseded_by = :supersededBy, referral_level = :referralLevel, decided_by = :decidedBy,"
                         + " decided_at = :decidedAt, decision_comment = :decisionComment, answers = cast(:answers as jsonb),"
                         + " declaration = cast(:declaration as jsonb), acceptance = cast(:acceptance as jsonb),"
+                        + " transfer = cast(:transfer as jsonb),"
                         + " updated_at = now(),"
                         + " updated_by = :updatedBy, version = version + 1 where id = :id and version = :version")
                 .param("plan", quote.plan())
@@ -122,6 +123,7 @@ class QuoteRepository {
                 .param("answers", json.writeValueAsString(quote.answers()))
                 .param("declaration", declaration(quote))
                 .param("acceptance", quote.acceptance() == null ? null : json.writeValueAsString(quote.acceptance()))
+                .param("transfer", quote.transfer() == null ? null : json.writeValueAsString(quote.transfer()))
                 .param("updatedBy", quote.updatedBy())
                 .param("id", quote.id())
                 .param("version", expectedVersion)
@@ -185,6 +187,7 @@ class QuoteRepository {
         String price = rs.getString("price");
         String declaration = rs.getString("declaration");
         String acceptance = rs.getString("acceptance");
+        String transfer = rs.getString("transfer");
         return new Quote(
                 rs.getObject("id", UUID.class),
                 rs.getString("number"),
@@ -210,7 +213,8 @@ class QuoteRepository {
                 rs.getLong("version"),
                 referral(rs),
                 declaration == null ? null : json.readValue(declaration, Quote.Declaration.class),
-                acceptance == null ? null : json.readValue(acceptance, Quote.Acceptance.class));
+                acceptance == null ? null : json.readValue(acceptance, Quote.Acceptance.class),
+                transfer == null ? null : json.readValue(transfer, Quote.Transfer.class));
     }
 
     private String declaration(Quote quote) {

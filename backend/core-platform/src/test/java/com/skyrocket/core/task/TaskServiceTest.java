@@ -115,6 +115,21 @@ class TaskServiceTest extends IntegrationTest {
     }
 
     @Test
+    void une_tache_confiee_a_une_personne_n_a_pas_de_file() {
+        UUID id = as(() -> tasks.open(new OpenTask(
+                TaskKind.QUOTE_COMPLEMENT,
+                LocalizedMessage.of("Complément pour DEV-2027-000001 R1", "Complement for DEV-2027-000001 R1"),
+                "QUOTE", UUID.randomUUID(), "DEV-2027-000001 R1", "/souscription/devis/x",
+                null, "dj2", Set.of(), Set.of()), DJ));
+
+        Task task = as(() -> service.find(DJ2, id));
+        assertThat(task.queue()).isNull();
+        assertThat(task.assignee()).isEqualTo("dj2");
+        assertThat(ids(as(() -> service.inbox(DJ2, TaskService.Scope.ASSIGNED, TaskStatus.OPEN)))).containsExactly(id);
+        assertThat(ids(as(() -> service.inbox(DJ, TaskService.Scope.INBOX, TaskStatus.OPEN)))).doesNotContain(id);
+    }
+
+    @Test
     void prendre_une_tache_deja_prise_rend_409() {
         UUID id = legalReview(UUID.randomUUID());
 

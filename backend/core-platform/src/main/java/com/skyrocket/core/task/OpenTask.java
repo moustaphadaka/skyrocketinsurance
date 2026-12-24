@@ -14,8 +14,10 @@ import java.util.UUID;
  * @param subjectId identifiant de l'objet concerné
  * @param subjectLabel libellé lisible de l'objet
  * @param link chemin de l'écran où faire l'action : {@code /produits/atelier/AUTO-PART-GN/1.0}
- * @param queue file (rôle métier) dont chaque titulaire peut prendre la tâche ; {@code null} pour une tâche libre
- *     confiée directement à une personne
+ * @param queue file (rôle métier) dont chaque titulaire peut prendre la tâche ; {@code null} pour une tâche confiée
+ *     directement à une personne
+ * @param assignee identifiant de la personne à qui la tâche est confiée dès l'ouverture ; {@code null} pour une tâche
+ *     de file
  * @param excludedSubjects sujets ({@code sub}) écartés par la séparation des tâches
  * @param excludedUsernames identifiants écartés par la séparation des tâches
  */
@@ -27,6 +29,7 @@ public record OpenTask(
         String subjectLabel,
         String link,
         String queue,
+        String assignee,
         Set<String> excludedSubjects,
         Set<String> excludedUsernames) {
 
@@ -35,5 +38,14 @@ public record OpenTask(
         Objects.requireNonNull(title, "title");
         excludedSubjects = excludedSubjects == null ? Set.of() : Set.copyOf(excludedSubjects);
         excludedUsernames = excludedUsernames == null ? Set.of() : Set.copyOf(excludedUsernames);
+        if (queue == null && assignee == null) {
+            throw new IllegalArgumentException("Une tâche a une file ou une personne");
+        }
+    }
+
+    /** Tâche de file, sans personne désignée. */
+    public OpenTask(TaskKind kind, LocalizedMessage title, String subjectType, UUID subjectId, String subjectLabel,
+            String link, String queue, Set<String> excludedSubjects, Set<String> excludedUsernames) {
+        this(kind, title, subjectType, subjectId, subjectLabel, link, queue, null, excludedSubjects, excludedUsernames);
     }
 }
