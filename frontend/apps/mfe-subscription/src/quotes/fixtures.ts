@@ -1,6 +1,9 @@
 import type {
   CatalogProductPage,
   EvidenceFile,
+  PaymentProposal,
+  PaymentRequest,
+  PaymentRequestList,
   ProductOffer,
   Quote,
   QuotePendingAcceptance,
@@ -311,3 +314,64 @@ export const TRANSFER_REJECTED: Quote = {
   status: 'DECLINED',
   transfer: { ...TRANSFER, rejectedAt: '2027-01-11T12:00:00Z', rejectedBy: 'agent', reason: 'Hors délégation.' },
 };
+
+/** Compte marchand du distributeur sur lequel le client paie. */
+export const MERCHANT: PaymentProposal['merchant'] = {
+  holderKind: 'DISTRIBUTOR',
+  holderName: 'SkyRocket Insurance',
+  accountCode: 'OM-GN-0001',
+};
+
+/** Paiement que l'agent peut demander sur le devis prêt à émettre : première échéance sur quatre. */
+export const PAYMENT_PROPOSAL: PaymentProposal = {
+  amount: 437500,
+  currency: 'GNF',
+  instalment: 1,
+  instalments: 4,
+  payerPhone: '+224622123456',
+  methods: ['ORANGE_MONEY'],
+  merchant: MERCHANT,
+};
+
+/** Demande de paiement du devis prêt à émettre ; en attente sur le téléphone du client sauf `extra`. */
+export function payment(extra: Partial<PaymentRequest> = {}): PaymentRequest {
+  const id = extra.id ?? '0194c3d4-0000-7000-8000-0000000000e1';
+  const self = `/api/v1/payment-requests/${id}`;
+  const open = (extra.status ?? 'PENDING') === 'PENDING';
+  return {
+    id,
+    reference: 'PAI-7K2M9QX4TB',
+    quote: { id: READY_TO_BIND.id, reference: READY_TO_BIND.reference },
+    method: 'ORANGE_MONEY',
+    provider: 'simulator',
+    amount: 437500,
+    currency: 'GNF',
+    instalment: 1,
+    instalments: 4,
+    payerPhone: '+224622123456',
+    merchant: MERCHANT,
+    status: 'PENDING',
+    createdAt: '2027-01-11T12:30:00Z',
+    createdBy: 'agent',
+    expiresAt: '2027-01-11T12:45:00Z',
+    version: 1,
+    _links: {
+      self: { href: self },
+      quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` },
+      ...(open ? { cancel: { href: `${self}/cancellation` }, check: { href: `${self}/status-check` } } : {}),
+    },
+    ...extra,
+  };
+}
+
+/** Demandes de paiement du devis, les plus récentes d'abord, et proposition éventuelle. */
+export function payments(items: PaymentRequest[], proposal?: PaymentProposal): PaymentRequestList {
+  return {
+    items,
+    ...(proposal ? { proposal } : {}),
+    _links: {
+      self: { href: `/api/v1/payment-requests?quoteId=${READY_TO_BIND.id}` },
+      ...(proposal ? { request: { href: '/api/v1/payment-requests' } } : {}),
+    },
+  };
+}

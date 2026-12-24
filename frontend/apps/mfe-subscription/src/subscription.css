@@ -275,3 +275,24 @@
   margin: var(--sr-space-2) 0;
   padding-left: var(--sr-space-4);
 }
+
+.subscription-payment p,
+.subscription-payment-proposal {
+  margin: 0 0 var(--sr-space-1);
+}
+
+.subscription-payment-proposal {
+  padding-left: var(--sr-space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.subscription-payment-history-title {
+  margin: var(--sr-space-3) 0 var(--sr-space-1);
+  font-size: var(--sr-font-size-md, 1rem);
+}
+
+.subscription-payment-history {
+  margin: 0;
+  padding-left: var(--sr-space-4);
+  font-size: var(--sr-font-size-sm);
+}

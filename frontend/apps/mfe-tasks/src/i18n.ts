@@ -44,6 +44,7 @@ const tasksResources = {
         QUOTE_REFERRAL: 'Renvoi de devis',
         QUOTE_TRANSFER: 'Dossier transmis',
         QUOTE_COMPLEMENT: 'Complément demandé',
+        PAYMENT_ANOMALY: 'Anomalie de paiement',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -130,6 +131,7 @@ const tasksResources = {
         QUOTE_REFERRAL: 'Quote referral',
         QUOTE_TRANSFER: 'Transferred file',
         QUOTE_COMPLEMENT: 'Complement requested',
+        PAYMENT_ANOMALY: 'Payment anomaly',
         MANUAL: 'Free task',
       },
       outcomes: {
