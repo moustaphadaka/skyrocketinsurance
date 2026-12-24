@@ -11,7 +11,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Révision d'un devis (§5.2) : numéro et révision, client, version de produit, saisie du risque, date d'effet, état
- * stocké, prix figé à la tarification (nul en brouillon), validité et émission, révision qui la remplace.
+ * stocké, prix figé à la tarification (nul en brouillon, règles déclenchées comprises), validité et émission, révision
+ * qui la remplace, renvoi et décision de l'arbitre.
  */
 public record Quote(
         UUID id,
@@ -34,11 +35,24 @@ public record Quote(
         String createdBy,
         Instant updatedAt,
         String updatedBy,
-        long version) {
+        long version,
+        Referral referral) {
 
     public Quote {
         options = List.copyOf(options);
         inputs = Map.copyOf(inputs);
+    }
+
+    /**
+     * Renvoi pour arbitrage : niveau de délégation demandé (1 à 3) et, une fois décidé, l'arbitre, le moment et son
+     * commentaire (motif obligatoire d'un refus).
+     */
+    public record Referral(int level, String decidedBy, Instant decidedAt, String comment) {
+
+        /** L'arbitre a décidé (accord ou refus). */
+        public boolean decided() {
+            return decidedBy != null;
+        }
     }
 
     /** Brouillon neuf, à insérer. */
@@ -54,7 +68,7 @@ public record Quote(
             LocalDate effectiveDate,
             String createdBy) {
         return new Quote(null, number, revision, partyId, productCode, versionNumber, plan, options, inputs,
-                effectiveDate, QuoteStatus.DRAFT, null, null, null, null, null, null, createdBy, null, null, 0);
+                effectiveDate, QuoteStatus.DRAFT, null, null, null, null, null, null, createdBy, null, null, 0, null);
     }
 
     /** « DEV-2027-000001 R1 ». */
@@ -67,6 +81,21 @@ public record Quote(
         return price == null ? null : price.invoice().total();
     }
 
+    /** Règles de souscription déclenchées à la dernière tarification ; vide sans prix. */
+    public List<SalePrice.SaleRule> rules() {
+        return price == null ? List.of() : price.rules();
+    }
+
+    /** Refusé par un arbitre (et non par une règle d'exclusion) : le devis est terminé. */
+    public boolean declinedByArbitrator() {
+        return status == QuoteStatus.DECLINED && referral != null && referral.decided();
+    }
+
+    /** Renvoi accordé à un niveau au moins égal à {@code level} : la saisie jugée n'a pas à être renvoyée à nouveau. */
+    public boolean referralApprovedFor(int level) {
+        return status == QuoteStatus.PRICED && referral != null && referral.decided() && referral.level() >= level;
+    }
+
     /** État lu à la date donnée : un devis émis dont la validité est passée est {@code EXPIRED}. */
     public QuoteStatus effectiveStatus(LocalDate today) {
         return status == QuoteStatus.ISSUED && validUntil != null && validUntil.isBefore(today)
@@ -74,40 +103,68 @@ public record Quote(
                 : status;
     }
 
-    /** Nouvelle saisie du risque : retour au brouillon, prix effacé. */
+    /** Nouvelle saisie du risque : retour au brouillon, prix et renvoi effacés. */
     public Quote withRisk(String newPlan, List<String> newOptions, Map<String, JsonNode> newInputs, LocalDate newEffect,
             String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, newPlan, newOptions, newInputs,
-                newEffect, QuoteStatus.DRAFT, null, null, null, null, null, createdAt, createdBy, null, by, version);
+                newEffect, QuoteStatus.DRAFT, null, null, null, null, null, createdAt, createdBy, null, by, version,
+                null);
     }
 
-    /** Prix figé : {@code PRICED}. */
+    /** Prix figé : {@code PRICED} ; un renvoi déjà accordé est conservé. */
     public Quote priced(SalePrice newPrice, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate,
-                QuoteStatus.PRICED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version);
+                QuoteStatus.PRICED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version, referral);
+    }
+
+    /** Prix figé en attente d'arbitrage au niveau {@code level} : {@code REFERRED}. */
+    public Quote referred(SalePrice newPrice, int level, String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate,
+                QuoteStatus.REFERRED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version,
+                new Referral(level, null, null, null));
+    }
+
+    /** Prix figé refusé par une règle d'exclusion : {@code DECLINED}, sans renvoi. */
+    public Quote declined(SalePrice newPrice, String by) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate,
+                QuoteStatus.DECLINED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version, null);
+    }
+
+    /** Renvoi accordé par {@code arbitrator} : {@code PRICED}, émettable. */
+    public Quote approved(String arbitrator, Instant at, String comment) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate,
+                QuoteStatus.PRICED, price, null, null, null, null, createdAt, createdBy, null, arbitrator, version,
+                new Referral(referral.level(), arbitrator, at, comment));
+    }
+
+    /** Renvoi refusé par {@code arbitrator} avec son motif : {@code DECLINED}, définitif. */
+    public Quote rejected(String arbitrator, Instant at, String comment) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate,
+                QuoteStatus.DECLINED, price, null, null, null, null, createdAt, createdBy, null, arbitrator, version,
+                new Referral(referral.level(), arbitrator, at, comment));
     }
 
     /** Émis jusqu'à la date de validité incluse. */
     public Quote issued(LocalDate until, Instant at, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate,
-                QuoteStatus.ISSUED, price, until, at, by, null, createdAt, createdBy, null, by, version);
+                QuoteStatus.ISSUED, price, until, at, by, null, createdAt, createdBy, null, by, version, referral);
     }
 
     /** Remplacé par la révision {@code next}. */
     public Quote superseded(UUID next, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate,
                 QuoteStatus.SUPERSEDED, price, validUntil, issuedAt, issuedBy, next, createdAt, createdBy, null, by,
-                version);
+                version, referral);
     }
 
     /** Abandonné. */
     public Quote cancelled(String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate,
                 QuoteStatus.CANCELLED, price, validUntil, issuedAt, issuedBy, supersededBy, createdAt, createdBy, null,
-                by, version);
+                by, version, referral);
     }
 
-    /** Révision suivante, en brouillon, avec la même saisie. */
+    /** Révision suivante, en brouillon, avec la même saisie ; elle sera tarifée, et ses règles jugées, à nouveau. */
     public Quote nextRevision(String by) {
         return draft(number, revision + 1, partyId, productCode, versionNumber, plan, options, inputs, effectiveDate, by);
     }

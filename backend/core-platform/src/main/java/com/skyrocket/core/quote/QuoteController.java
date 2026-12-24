@@ -184,7 +184,7 @@ class QuoteController {
         PartyMatch summary = parties.summaries(actor, List.of(quote.partyId())).get(quote.partyId());
         return QuoteViews.QuoteView.of(quote, quote.effectiveStatus(service.today()),
                 QuoteViews.PartyRef.of(quote.partyId(), summary), product(quote, language, new HashMap<>()),
-                service.allowedActions(quote));
+                service.allowedActions(actor, quote));
     }
 
     /** Produit du devis ; le nom est lu une fois par version et par réponse. */

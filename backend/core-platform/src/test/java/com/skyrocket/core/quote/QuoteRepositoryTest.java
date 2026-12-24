@@ -4,12 +4,14 @@ import static com.skyrocket.core.common.tenancy.TenantContext.callAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.skyrocket.core.product.SalePrice;
 import com.skyrocket.core.support.IntegrationTest;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -18,6 +20,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 
 /** Devis (§5.2) : numérotation par locataire et par année, une ligne par révision, verrou optimiste, isolation. */
@@ -103,6 +106,33 @@ class QuoteRepositoryTest extends IntegrationTest {
         assertThat(priced.updatedBy()).isEqualTo("courtier");
         assertThat(priced.updatedAt()).isNotNull();
         assertThat(priced.version()).isEqualTo(1);
+    }
+
+    @Test
+    void les_regles_et_la_decision_se_relisent() {
+        Quote created = insertDraft(diallo, "agent");
+        SalePrice withRules = QuoteFixtures.priceWithRules();
+
+        Quote referred = update(created.referred(withRules, 2, "agent"), created.version());
+
+        assertThat(referred.status()).isEqualTo(QuoteStatus.REFERRED);
+        assertThat(referred.referral()).isEqualTo(new Quote.Referral(2, null, null, null));
+        assertThat(referred.rules()).extracting(SalePrice.SaleRule::code).containsExactly("VALEUR_ELEVEE", "SANS_ANTIVOL");
+        assertThat(referred.rules().getFirst().message().fr()).startsWith("Valeur vénale");
+        assertThat(referred.rules().getFirst().level()).isEqualTo(2);
+
+        Instant at = Instant.parse("2027-01-10T09:30:00Z");
+        Quote rejected = update(referred.rejected("souscripteur", at, "Risque trop élevé."), referred.version());
+
+        Quote read = callAs(tenant, () -> quotes.find(created.id()).orElseThrow());
+        assertThat(read.status()).isEqualTo(QuoteStatus.DECLINED);
+        assertThat(read.referral()).isEqualTo(new Quote.Referral(2, "souscripteur", at, "Risque trop élevé."));
+        assertThat(read.price()).isEqualTo(withRules);
+        assertThat(read.version()).isEqualTo(rejected.version());
+
+        assertThatThrownBy(() -> update(read.withRisk("TIERS", List.of(), Map.of(), QuoteFixtures.EFFECT, "agent")
+                        .referred(null, 2, "agent"), read.version()))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

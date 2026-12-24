@@ -22,6 +22,9 @@ public enum TaskKind {
     DELEGATION_APPROVAL(48, LocalizedMessage.of(
             "approuver ou rejeter la délégation dans l'administration",
             "approve or reject the delegation in the administration")),
+    QUOTE_REFERRAL(24, LocalizedMessage.of(
+            "accorder ou refuser le renvoi du devis dans la souscription",
+            "approve or reject the quote referral in subscription")),
     MANUAL(72, null);
 
     private final int defaultDueHours;

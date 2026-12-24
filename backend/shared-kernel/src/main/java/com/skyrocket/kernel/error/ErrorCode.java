@@ -28,6 +28,7 @@ public enum ErrorCode {
     RESOURCE_IN_USE(409, false, "Ressource encore utilisée", "Resource still in use"),
     PRODUCT_CHECKS_FAILED(422, false, "Contrôles du produit non satisfaits", "Product checks not satisfied"),
     SEPARATION_OF_DUTIES(403, false, "Séparation des tâches", "Separation of duties"),
+    DELEGATION_EXCEEDED(403, false, "Au-delà de la délégation", "Beyond delegation"),
     PRICING_FAILED(422, false, "Tarification impossible", "Pricing failed"),
     APPROVAL_FINGERPRINT_MISMATCH(
             409, false, "Définition modifiée depuis le visa", "Definition changed since approval"),

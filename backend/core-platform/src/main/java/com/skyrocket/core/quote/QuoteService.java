@@ -6,15 +6,22 @@ import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.common.web.CursorPage;
+import com.skyrocket.core.org.PermissionAction;
+import com.skyrocket.core.org.PermissionDecision;
+import com.skyrocket.core.org.PermissionService;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
 import com.skyrocket.core.product.SalePrice;
 import com.skyrocket.core.product.SaleRequest;
+import com.skyrocket.core.task.OpenTask;
+import com.skyrocket.core.task.TaskKind;
+import com.skyrocket.core.task.Tasks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,6 +37,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Cycle de vie du devis (§5.2) : création en brouillon, modification du risque, tarification (prix figé),
@@ -41,12 +49,19 @@ public class QuoteService {
 
     static final String[] ROLES = {"UNDERWRITER", "BROKER", "TENANT_ADMIN"};
     static final String OBJECT_TYPE = "QUOTE";
+    /** File des tâches de renvoi : les souscripteurs, chacun dans la limite de sa délégation. */
+    static final String REFERRAL_QUEUE = "UNDERWRITER";
+    static final int MAX_COMMENT = 1000;
+    private static final String EXCLUSION = "EXCLUSION";
+    private static final String REFERRAL = "REFERRAL";
 
     private final QuoteRepository quotes;
     private final ProductOffers offers;
     private final PartyService parties;
     private final AuditTrail audit;
     private final QuoteProperties properties;
+    private final PermissionService permissions;
+    private final Tasks tasks;
     private final Clock clock = Clock.systemUTC();
 
     QuoteService(
@@ -54,12 +69,16 @@ public class QuoteService {
             ProductOffers offers,
             PartyService parties,
             AuditTrail audit,
-            QuoteProperties properties) {
+            QuoteProperties properties,
+            PermissionService permissions,
+            Tasks tasks) {
         this.quotes = quotes;
         this.offers = offers;
         this.parties = parties;
         this.audit = audit;
         this.properties = properties;
+        this.permissions = permissions;
+        this.tasks = tasks;
     }
 
     /** Date du jour (UTC, heure de Conakry). */
@@ -92,13 +111,21 @@ public class QuoteService {
         return created;
     }
 
-    /** Nouvelle saisie du risque (brouillon ou tarifé) : le devis repasse en brouillon, sans prix. */
+    /**
+     * Nouvelle saisie du risque (brouillon, tarifé, renvoyé ou refusé par une règle) : le devis repasse en brouillon,
+     * sans prix ; la tâche d'un renvoi en attente se ferme ({@code WITHDRAWN}). Un devis refusé par l'arbitre ne se
+     * modifie plus.
+     */
     @Transactional
     public Quote update(Actor actor, UUID id, QuoteInput input, LongConsumer precondition) {
         actor.requireAnyRole(ROLES);
         Quote current = existing(id);
         precondition.accept(current.version());
-        requireState(current, "update", QuoteStatus.DRAFT, QuoteStatus.PRICED);
+        if (current.declinedByArbitrator()) {
+            throw declinedByArbitrator(current, LocalizedMessage.of("se modifier", "be updated"));
+        }
+        requireState(current, "update", QuoteStatus.DRAFT, QuoteStatus.PRICED, QuoteStatus.REFERRED,
+                QuoteStatus.DECLINED);
         QuoteRequests.Violations violations = new QuoteRequests.Violations();
         if (!Objects.equals(input.partyId(), current.partyId())) {
             violations.add("/partyId", "NOT_ALLOWED", "Le client d'un devis ne change pas.",
@@ -117,6 +144,9 @@ public class QuoteService {
         violations.throwIfAny();
         Quote updated = save(current.withRisk(input.plan(), input.options(), input.inputs(), input.effectiveDate(),
                 actor.username()), current);
+        if (current.status() == QuoteStatus.REFERRED) {
+            tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), "WITHDRAWN", actor);
+        }
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("plan", updated.plan());
         details.put("options", updated.options());
@@ -125,17 +155,87 @@ public class QuoteService {
         return updated;
     }
 
-    /** Tarifie à la date d'effet et fige le prix : {@code PRICED}. */
+    /**
+     * Tarifie à la date d'effet et fige le prix. Une remise au-delà de la délégation de l'appelant est refusée (400
+     * {@code DISCOUNT_ABOVE_DELEGATION} sous la variable) ; puis les règles déclenchées décident : une exclusion refuse
+     * le devis ({@code DECLINED}), un renvoi le met en attente d'arbitrage au niveau le plus élevé demandé
+     * ({@code REFERRED}, tâche {@code QUOTE_REFERRAL}) sauf s'il est déjà accordé à ce niveau, sinon {@code PRICED}.
+     */
     @Transactional
     public Quote price(Actor actor, UUID id, LongConsumer precondition) {
         actor.requireAnyRole(ROLES);
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, "price", QuoteStatus.DRAFT, QuoteStatus.PRICED);
-        Quote priced = save(current.priced(salePrice(current, current.plan(), current.options()), actor.username()),
-                current);
-        record("quote.priced", priced, actor, priceDetails(priced.price()));
+        checkDiscounts(actor, current, offers.offer(current.productCode(), current.versionNumber()));
+        SalePrice price = salePrice(current, current.plan(), current.options());
+        Integer level = referralLevel(price.rules());
+        Map<String, Object> details = priceDetails(price);
+        if (!price.rules().isEmpty()) {
+            details.put("rules", price.rules().stream().map(SalePrice.SaleRule::code).toList());
+        }
+        if (price.rules().stream().anyMatch(rule -> EXCLUSION.equals(rule.effect()))) {
+            Quote declined = save(current.declined(price, actor.username()), current);
+            record("quote.declined", declined, actor, details);
+            return declined;
+        }
+        if (level != null && !current.referralApprovedFor(level)) {
+            Quote referred = save(current.referred(price, level, actor.username()), current);
+            tasks.open(new OpenTask(
+                    TaskKind.QUOTE_REFERRAL,
+                    LocalizedMessage.of(
+                            "Renvoi du devis " + referred.reference() + " (niveau " + level + ")",
+                            "Referral of quote " + referred.reference() + " (level " + level + ")"),
+                    OBJECT_TYPE,
+                    referred.id(),
+                    referred.reference(),
+                    "/souscription/devis/" + referred.id(),
+                    REFERRAL_QUEUE,
+                    Set.of(),
+                    Set.of()), actor);
+            details.put("level", level);
+            record("quote.referred", referred, actor, details);
+            return referred;
+        }
+        Quote priced = save(current.priced(price, actor.username()), current);
+        record("quote.priced", priced, actor, details);
         return priced;
+    }
+
+    /**
+     * Accorde le renvoi : l'appelant doit pouvoir arbitrer au niveau demandé ({@code ARBITRATE_REFERRAL}) ; le devis
+     * redevient {@code PRICED}, émettable, et la tâche se ferme ({@code APPROVED}).
+     */
+    @Transactional
+    public Quote approveReferral(Actor actor, UUID id, String comment, LongConsumer precondition) {
+        actor.requireAnyRole(ROLES);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "approveReferral", QuoteStatus.REFERRED);
+        requireArbitrator(actor, current);
+        String text = comment(comment, false);
+        Quote approved = save(current.approved(actor.username(), Instant.now(clock), text), current);
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), "APPROVED", actor);
+        record("quote.referral_approved", approved, actor, decisionDetails(approved));
+        return approved;
+    }
+
+    /**
+     * Refuse le renvoi, motif obligatoire : même contrôle que l'accord ; le devis est refusé ({@code DECLINED}),
+     * définitivement, et la tâche se ferme ({@code REJECTED}).
+     */
+    @Transactional
+    public Quote rejectReferral(Actor actor, UUID id, String comment, LongConsumer precondition) {
+        actor.requireAnyRole(ROLES);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "rejectReferral", QuoteStatus.REFERRED);
+        requireArbitrator(actor, current);
+        String text = comment(comment, true);
+        Quote rejected = save(current.rejected(actor.username(), Instant.now(clock), text), current);
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), "REJECTED", actor);
+        record("quote.referral_rejected", rejected, actor, decisionDetails(rejected));
+        return rejected;
     }
 
     /** Tarifie chaque formule de l'offre avec la saisie du devis, sans rien enregistrer ni journaliser. */
@@ -214,15 +314,19 @@ public class QuoteService {
         return next;
     }
 
-    /** Abandonne un devis en brouillon, tarifé ou émis. */
+    /** Abandonne un devis en brouillon, tarifé, renvoyé (sa tâche se ferme) ou émis. */
     @Transactional
     public Quote cancel(Actor actor, UUID id, LongConsumer precondition) {
         actor.requireAnyRole(ROLES);
         Quote current = existing(id);
         precondition.accept(current.version());
         QuoteStatus before = current.effectiveStatus(today());
-        requireState(current, "cancel", QuoteStatus.DRAFT, QuoteStatus.PRICED, QuoteStatus.ISSUED);
+        requireState(current, "cancel", QuoteStatus.DRAFT, QuoteStatus.PRICED, QuoteStatus.REFERRED,
+                QuoteStatus.ISSUED);
         Quote cancelled = save(current.cancelled(actor.username()), current);
+        if (before == QuoteStatus.REFERRED) {
+            tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), "CANCELLED", actor);
+        }
         record("quote.cancelled", cancelled, actor, Map.of("previousStatus", before.name()));
         return cancelled;
     }
@@ -256,15 +360,113 @@ public class QuoteService {
         return audit.entriesFor(OBJECT_TYPE, quote.id(), CursorPage.Request.of(null, 200, 200, 200));
     }
 
-    /** Actions permises au devis dans son état du jour. */
-    public Set<String> allowedActions(Quote quote) {
+    /**
+     * Actions permises au devis dans son état du jour ; l'accord et le refus d'un renvoi seulement si l'appelant peut
+     * arbitrer à son niveau.
+     */
+    public Set<String> allowedActions(Actor actor, Quote quote) {
         return switch (quote.effectiveStatus(today())) {
             case DRAFT -> Set.of("update", "price", "compare", "cancel");
             case PRICED -> Set.of("update", "price", "compare", "issue", "cancel");
+            case REFERRED -> arbitration(actor, quote).allowed()
+                    ? Set.of("update", "compare", "cancel", "approveReferral", "rejectReferral")
+                    : Set.of("update", "compare", "cancel");
+            case DECLINED -> quote.declinedByArbitrator() ? Set.of() : Set.of("update", "compare");
             case ISSUED -> Set.of("compare", "revise", "cancel");
             case EXPIRED -> Set.of("revise");
             case SUPERSEDED, CANCELLED -> Set.of();
         };
+    }
+
+    /**
+     * Refuse (400, sous la variable) toute remise que l'appelant ne peut pas accorder : chaque variable lue par une
+     * étape d'ajustement dont la valeur est négative est une remise en pourcentage, vérifiée par « puis-je ? »
+     * ({@code GRANT_DISCOUNT}) au jour, sur le produit du devis.
+     */
+    private void checkDiscounts(Actor actor, Quote quote, Offer offer) {
+        QuoteRequests.Violations violations = new QuoteRequests.Violations();
+        for (Offer.OfferVariable variable : offer.variables()) {
+            JsonNode value = quote.inputs().get(variable.code());
+            if (!variable.adjustment() || value == null || !value.isNumber() || value.decimalValue().signum() >= 0) {
+                continue;
+            }
+            BigDecimal discount = value.decimalValue().abs();
+            PermissionDecision decision = permissions.check(TenantContext.require(), actor.username(), actor.roles(),
+                    PermissionAction.GRANT_DISCOUNT, quote.productCode(), discount, today());
+            if (!decision.allowed()) {
+                String percent = discount.stripTrailingZeros().toPlainString();
+                violations.add("/inputs/" + variable.code(), "DISCOUNT_ABOVE_DELEGATION",
+                        "Remise de " + percent + " % refusée : " + decision.reason().in("fr"),
+                        "Discount of " + percent + "% refused: " + decision.reason().in("en"));
+            }
+        }
+        violations.throwIfAny();
+    }
+
+    /** Niveau le plus élevé des renvois déclenchés ; null sans renvoi. */
+    private static Integer referralLevel(List<SalePrice.SaleRule> rules) {
+        return rules.stream()
+                .filter(rule -> REFERRAL.equals(rule.effect()) && rule.level() != null)
+                .map(SalePrice.SaleRule::level)
+                .max(Integer::compare)
+                .orElse(null);
+    }
+
+    /** « Puis-je arbitrer ce renvoi ? » au niveau demandé, sur le produit du devis, au jour. */
+    private PermissionDecision arbitration(Actor actor, Quote quote) {
+        return permissions.check(TenantContext.require(), actor.username(), actor.roles(),
+                PermissionAction.ARBITRATE_REFERRAL, quote.productCode(), BigDecimal.valueOf(quote.referral().level()),
+                today());
+    }
+
+    /** 403 si l'appelant ne peut pas arbitrer : {@code ACCESS_DENIED} pour son rôle, sinon {@code DELEGATION_EXCEEDED}. */
+    private void requireArbitrator(Actor actor, Quote quote) {
+        PermissionDecision decision = arbitration(actor, quote);
+        if (decision.allowed()) {
+            return;
+        }
+        int level = quote.referral().level();
+        throw new BusinessException(
+                decision.source() == PermissionDecision.DecisionSource.ROLE
+                        ? ErrorCode.ACCESS_DENIED
+                        : ErrorCode.DELEGATION_EXCEEDED,
+                LocalizedMessage.of(
+                        "Le renvoi du devis " + quote.reference() + " demande un arbitre de niveau " + level + " : "
+                                + decision.reason().in("fr"),
+                        "The referral of quote " + quote.reference() + " needs an arbitrator of level " + level + ": "
+                                + decision.reason().in("en")));
+    }
+
+    /** Commentaire nettoyé (null s'il est vide) ; 400 sous {@code /comment} s'il manque alors qu'exigé ou dépasse 1000. */
+    private static String comment(String comment, boolean required) {
+        String text = comment == null || comment.isBlank() ? null : comment.strip();
+        QuoteRequests.Violations violations = new QuoteRequests.Violations();
+        if (text == null && required) {
+            violations.required("/comment");
+        } else if (text != null && text.length() > MAX_COMMENT) {
+            violations.add("/comment", "TOO_LONG", MAX_COMMENT + " caractères au plus.",
+                    MAX_COMMENT + " characters at most.");
+        }
+        violations.throwIfAny();
+        return text;
+    }
+
+    private static Map<String, Object> decisionDetails(Quote quote) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("level", quote.referral().level());
+        if (quote.referral().comment() != null) {
+            details.put("comment", quote.referral().comment());
+        }
+        return details;
+    }
+
+    /** 409 : un devis refusé par l'arbitre est définitif. */
+    private static BusinessException declinedByArbitrator(Quote quote, LocalizedMessage verb) {
+        return new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                "Le devis " + quote.reference() + " a été refusé par l'arbitre " + quote.referral().decidedBy()
+                        + " : il ne peut plus " + verb.in("fr") + ".",
+                "Quote " + quote.reference() + " was declined by arbitrator " + quote.referral().decidedBy()
+                        + ": it can no longer " + verb.in("en") + "."));
     }
 
     private Quote existing(UUID id) {
@@ -341,6 +543,8 @@ public class QuoteService {
             case "price" -> LocalizedMessage.of("se tarifer", "be priced");
             case "issue" -> LocalizedMessage.of("s'émettre", "be issued");
             case "revise" -> LocalizedMessage.of("se réviser", "be revised");
+            case "approveReferral" -> LocalizedMessage.of("voir son renvoi accordé", "have its referral approved");
+            case "rejectReferral" -> LocalizedMessage.of("voir son renvoi refusé", "have its referral rejected");
             default -> LocalizedMessage.of("s'abandonner", "be cancelled");
         };
         LocalizedMessage state = stateLabel(status);
@@ -353,6 +557,8 @@ public class QuoteService {
         return switch (status) {
             case DRAFT -> LocalizedMessage.of("en brouillon", "a draft");
             case PRICED -> LocalizedMessage.of("tarifé", "priced");
+            case REFERRED -> LocalizedMessage.of("renvoyé pour arbitrage", "referred for arbitration");
+            case DECLINED -> LocalizedMessage.of("refusé", "declined");
             case ISSUED -> LocalizedMessage.of("émis", "issued");
             case SUPERSEDED -> LocalizedMessage.of("remplacé par une révision", "superseded by a revision");
             case CANCELLED -> LocalizedMessage.of("abandonné", "cancelled");

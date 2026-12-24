@@ -27,7 +27,7 @@ final class QuoteViews {
         return QUOTES + "/" + id;
     }
 
-    /** Lien de chaque action permise, nommée comme dans {@link QuoteService#allowedActions(Quote)}. */
+    /** Lien de chaque action permise, nommée comme dans {@link QuoteService#allowedActions(com.skyrocket.core.common.security.Actor, Quote)}. */
     private static final Map<String, String> ACTIONS = Map.of(
             "update", "",
             "price", "/pricing",
