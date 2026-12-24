@@ -18,17 +18,20 @@ export function SearchPage() {
   const query = (params.get('q') ?? '').trim();
   const [text, setText] = useState(params.get('q') ?? '');
   const [tooShort, setTooShort] = useState(false);
+  const [submittedQuery, setSubmittedQuery] = useState(query);
   const results = useQuery({
     queryKey: ['parties', 'search', query],
     queryFn: () => api.searchParties({ text: query }),
     enabled: query.length >= 2,
   });
+  const currentResults = submittedQuery === query;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = text.trim();
     setTooShort(value.length < 2);
     if (value.length >= 2) {
+      setSubmittedQuery(value);
       setParams({ q: value });
     }
   };
@@ -52,14 +55,14 @@ export function SearchPage() {
         <Button type="submit">{t('subscription.search.submit')}</Button>
       </form>
       {tooShort ? <p className="subscription-hint">{t('subscription.search.tooShort')}</p> : null}
-      {results.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
-      {results.isError ? (
+      {currentResults && results.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
+      {currentResults && results.isError ? (
         <p role="alert" className="subscription-error">
           {t('subscription.loadFailed', { message: messageOf(results.error) })}
         </p>
       ) : null}
-      {results.data && results.data.items.length === 0 ? <p>{t('subscription.search.empty')}</p> : null}
-      {results.data && results.data.items.length > 0 ? (
+      {currentResults && results.data && results.data.items.length === 0 ? <p>{t('subscription.search.empty')}</p> : null}
+      {currentResults && results.data && results.data.items.length > 0 ? (
         <table className="subscription-table" aria-label={t('subscription.search.results')}>
           <thead>
             <tr>

@@ -11,6 +11,37 @@ afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
 describe('recherche de clients', () => {
+  it('une nouvelle recherche remplace les raisons de correspondance de la précédente', async () => {
+    server.use(
+      http.post(`${API}/api/v1/parties/search`, async ({ request }) => {
+        const body = await request.json() as { text: string };
+        if (body.text === '622 12 34 56') {
+          return HttpResponse.json({
+            items: [summary({ matchedOn: ['PHONE'] })],
+            _links: { self: { href: '/api/v1/parties/search' } },
+          });
+        }
+        return HttpResponse.json({
+          items: [summary({ matchedOn: ['NAME', 'PHONETIC'] })],
+          _links: { self: { href: '/api/v1/parties/search' } },
+        });
+      }),
+    );
+
+    renderSubscription('/souscription/clients');
+    const input = await screen.findByLabelText('Rechercher un client (nom, téléphone, pièce)');
+    await userEvent.type(input, 'Mamadou Dialo');
+    await userEvent.click(screen.getByRole('button', { name: 'Rechercher' }));
+    expect(await screen.findByText('nom approché, nom qui se prononce pareil')).toBeInTheDocument();
+
+    await userEvent.clear(input);
+    await userEvent.type(input, '622 12 34 56');
+    await userEvent.click(screen.getByRole('button', { name: 'Rechercher' }));
+
+    const table = await screen.findByRole('table', { name: 'Clients trouvés' });
+    expect(within(table).getByRole('row', { name: /Mamadou DIALLO/ })).toHaveTextContent('téléphone');
+  });
+
   it('chercher_affiche_les_clients_et_pourquoi_ils_correspondent', async () => {
     const bodies: unknown[] = [];
     server.use(
