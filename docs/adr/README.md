@@ -51,6 +51,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0035](0035-transmission-courtier-agent.md) | Transmission du devis accepté du courtier vers l'agent souscripteur | Acceptée |
 | [ADR-0036](0036-paiement-mobile-money.md) | Demande de paiement Orange Money du devis prêt à émettre | Acceptée |
 | [ADR-0037](0037-caisse-virement-cheque.md) | Caisse agence, virement et chèque | Acceptée |
+| [ADR-0038](0038-emission-contrat.md) | Émission du contrat, conditions particulières et quittance | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.

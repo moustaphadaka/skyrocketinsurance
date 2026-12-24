@@ -36,6 +36,7 @@
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:subscription
 //
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { dists, openInbox, requireBuilds, serve, stop, subscriptionOrigin, tasksOrigin } from './browser-support.mjs';
 
@@ -699,6 +700,76 @@ try {
     await region.getByLabel('Commentaire (facultatif)').fill('Conforme au bordereau.');
     await region.getByRole('button', { name: 'Approuver la clôture' }).click();
     await region.getByText(/^Approuvée le .+ par adm\.$/).waitFor();
+  });
+
+  let policyNumber;
+  await step('agent émet le contrat de R2 payé en espèces : il arrive sur le contrat en vigueur, quittance payée', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    const panel = agent.getByRole('region', { name: 'Émission' });
+    await panel.getByText(/^Prime réglée : paiement PAI-\S+ de .+ confirmé le /).waitFor();
+    await panel.getByRole('button', { name: 'Émettre le contrat' }).click();
+    await panel.getByText(/^L’émission est définitive/).waitFor();
+    await panel.getByRole('button', { name: 'Confirmer l’émission' }).click();
+    const heading = agent.getByRole('heading', { level: 1, name: /^Contrat POL-\d{4}-\d{6}$/ });
+    await heading.waitFor();
+    policyNumber = ((await heading.textContent()) ?? '').trim().replace(/^Contrat /, '');
+    await expectText(agent.locator('.subscription-quote-status'), ['En vigueur', 'par agent'], 'état du contrat');
+    await expectText(agent.getByRole('region', { name: 'Période' }), ['12 mois'], 'période du contrat');
+    const invoices = agent.getByRole('table', { name: 'Quittances' });
+    await expectText(invoices, ['Payée', 'Espèces', '1 sur 1'], 'quittances');
+    if (!/QUI-\d{4}-\d{6}/.test((await invoices.textContent()) ?? '')) {
+      throw new Error('la quittance n’a pas de numéro QUI-…');
+    }
+    await expectText(
+      agent.getByRole('region', { name: 'Documents' }),
+      ['Conditions particulières', 'Quittance de prime', `${policyNumber}-conditions-particulieres.pdf`],
+      'documents du contrat',
+    );
+  });
+
+  await step('agent télécharge les conditions particulières : un PDF au nom du contrat', async () => {
+    const documents = agent.getByRole('region', { name: 'Documents' });
+    const [download] = await Promise.all([
+      agent.waitForEvent('download'),
+      documents.getByRole('button', { name: 'Télécharger Conditions particulières' }).click(),
+    ]);
+    const name = download.suggestedFilename();
+    if (name !== `${policyNumber}-conditions-particulieres.pdf`) {
+      throw new Error(`fichier téléchargé « ${name} »`);
+    }
+    const pdf = await readFile(await download.path());
+    if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-' || pdf.length < 1000) {
+      throw new Error(`le fichier téléchargé n’est pas un PDF (${pdf.length} octets)`);
+    }
+  });
+
+  await step('R2 est « Converti en contrat », sans panneau de paiement, et renvoie à son contrat', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    await agent.getByText(new RegExp(`^Converti en contrat ${policyNumber} le .+ par agent\\.`)).waitFor();
+    if ((await agent.getByRole('region', { name: 'Paiement' }).count()) !== 0) {
+      throw new Error('le devis converti propose encore le paiement');
+    }
+    await agent.getByRole('link', { name: `Ouvrir le contrat ${policyNumber}` }).click();
+    await agent.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
+  });
+
+  await step('courtier ne peut pas émettre son devis payé ; il lit le contrat depuis la fiche du client', async () => {
+    await broker.reload();
+    await quoteHeading(broker, 1);
+    await broker.getByRole('region', { name: 'Paiement' }).getByText(/^Paiement confirmé le /).waitFor();
+    if ((await broker.getByRole('region', { name: 'Émission' }).count()) !== 0) {
+      throw new Error('le courtier peut émettre un contrat');
+    }
+    await broker.getByRole('link', { name: 'Retour à la fiche du client' }).click();
+    const policies = broker.getByRole('region', { name: 'Contrats' });
+    await policies.getByRole('link', { name: policyNumber }).click();
+    await broker.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
+    const documents = broker.getByRole('region', { name: 'Documents' });
+    if ((await documents.getByRole('button', { name: /^Télécharger / }).count()) !== 2) {
+      throw new Error('le courtier ne voit pas les deux documents du contrat');
+    }
   });
 } finally {
   for (const session of sessions) {
