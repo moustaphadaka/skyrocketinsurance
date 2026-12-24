@@ -102,14 +102,14 @@ class DevSeedTest {
                         .value(contains("BESOIN", "VEHICULE", "CIRCULATION", "CONDITIONS")))
                 .andExpect(jsonPath("$.questionnaire.steps[*].purpose").value(contains("NEED", "RISK", "RISK", "SALE")))
                 .andExpect(jsonPath("$.questionnaire.questions[*].code").value(contains(
-                        "usage", "protectionVol", "puissanceFiscale", "energie", "valeurVenale", "antivol",
+                        "usage", "protectionVol", "immatriculation", "puissanceFiscale", "energie", "valeurVenale", "antivol",
                         "antivolMarque", "zone", "transportRemunere", "remise")))
-                .andExpect(jsonPath("$.questionnaire.questions[4].type").value("AMOUNT"))
-                .andExpect(jsonPath("$.questionnaire.questions[6].label").value("Marque et modèle de l’antivol"))
-                .andExpect(jsonPath("$.questionnaire.questions[6].showIf[0].question").value("antivol"))
-                .andExpect(jsonPath("$.questionnaire.questions[6].showIf[0].values[0]").value(true))
-                .andExpect(jsonPath("$.questionnaire.questions[8].contractual").value(true))
-                .andExpect(jsonPath("$.questionnaire.questions[9].contractual").value(false));
+                .andExpect(jsonPath("$.questionnaire.questions[5].type").value("AMOUNT"))
+                .andExpect(jsonPath("$.questionnaire.questions[7].label").value("Marque et modèle de l’antivol"))
+                .andExpect(jsonPath("$.questionnaire.questions[7].showIf[0].question").value("antivol"))
+                .andExpect(jsonPath("$.questionnaire.questions[7].showIf[0].values[0]").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[9].contractual").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[10].contractual").value(false));
     }
 
     @Test
