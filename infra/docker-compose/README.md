@@ -51,6 +51,7 @@ ancien). Hors du profil `dev`, la configuration suivante est exigée :
 |---|---|---|
 | `SKYROCKET_ACCEPTANCE_CODE_KEY` | Clé HMAC des empreintes des codes d'acceptation (base64, 32 octets au moins) | 503 `ACCEPTANCE_UNAVAILABLE` sur la demande et la saisie d'un code |
 | `SKYROCKET_EVIDENCE_SEAL_KEY` | Clé privée Ed25519 du cachet du dossier de preuve (PKCS#8, base64) | 503 `EVIDENCE_SEAL_UNAVAILABLE` : aucune étape ne s'enregistre |
+| `SKYROCKET_ATTESTATION_VERIFICATION_KEY` | Clé HMAC de la signature des adresses de vérification des attestations, portées par le QR code (base64, 32 octets au moins) | 503 `ATTESTATION_UNAVAILABLE` : aucune attestation ne se délivre, donc aucun contrat ne s'émet ; toute vérification répond 404 |
 | `skyrocket.messaging.provider` | `none` (défaut : refus 503 en attendant les fournisseurs SMS et WhatsApp) ou `memory` (boîte de développement, jamais en production) | — |
 
 Générer des clés : `openssl rand -base64 32` pour le code ; pour le cachet,

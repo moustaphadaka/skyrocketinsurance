@@ -14,6 +14,7 @@ spring:
       - classpath:db/migration/billing
       - classpath:db/migration/document
       - classpath:db/migration/policy
+      - classpath:db/migration/attestation
       - classpath:db/dev-seed
 
 logging:
@@ -34,6 +35,9 @@ skyrocket:
   # Clé de développement des condensats de code d'acceptation (jamais en production).
   acceptance:
     code-key: Uz/JFmTrkNYtNIYeNap3Wkrvf+J4eDSIMiFurGJwCVA=
+  # Clé de développement de la signature des adresses de vérification des attestations (jamais en production).
+  attestation:
+    verification-key: 3q0sD7m3cUuJ0tq7oTq0Hk2v8iVq3n1mYkC5b0P4xHs=
   # Messages gardés en mémoire et lisibles sur GET /dev/messages?recipient=+224… (aucun envoi réel).
   messaging:
     provider: memory

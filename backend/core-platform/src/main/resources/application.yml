@@ -31,6 +31,7 @@ spring:
       - classpath:db/migration/billing
       - classpath:db/migration/document
       - classpath:db/migration/policy
+      - classpath:db/migration/attestation
     default-schema: flyway
     schemas: flyway
     placeholders:
@@ -69,6 +70,11 @@ skyrocket:
   # se cachette (503 EVIDENCE_SEAL_UNAVAILABLE).
   evidence:
     seal-key: ${SKYROCKET_EVIDENCE_SEAL_KEY:}
+  # Attestations d'assurance (§5.9, ADR-0039) : clé HMAC de la signature des adresses de vérification portées par
+  # le QR code (base64, 32 octets au moins). Vide : aucune attestation ne se délivre, donc aucun contrat ne s'émet
+  # (503 ATTESTATION_UNAVAILABLE), et toute vérification répond 404.
+  attestation:
+    verification-key: ${SKYROCKET_ATTESTATION_VERIFICATION_KEY:}
   # Envoi des SMS et messages WhatsApp : none (refus 503, en attendant les fournisseurs) ou memory (boîte de
   # développement, lisible sur GET /dev/messages ; jamais en production).
   messaging:
