@@ -42,6 +42,8 @@ const tasksResources = {
         PRODUCT_REWORK: 'Corrections',
         DELEGATION_APPROVAL: 'Approbation de délégation',
         QUOTE_REFERRAL: 'Renvoi de devis',
+        QUOTE_TRANSFER: 'Dossier transmis',
+        QUOTE_COMPLEMENT: 'Complément demandé',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -52,6 +54,8 @@ const tasksResources = {
         PUBLISHED: 'Publiée',
         DONE: 'Terminée',
         WITHDRAWN: 'Retirée',
+        CLAIMED: 'Prise en charge',
+        PROVIDED: 'Fourni',
         CANCELLED: 'Annulée',
       },
       roles: {
@@ -124,6 +128,8 @@ const tasksResources = {
         PRODUCT_REWORK: 'Corrections',
         DELEGATION_APPROVAL: 'Delegation approval',
         QUOTE_REFERRAL: 'Quote referral',
+        QUOTE_TRANSFER: 'Transferred file',
+        QUOTE_COMPLEMENT: 'Complement requested',
         MANUAL: 'Free task',
       },
       outcomes: {
@@ -134,6 +140,8 @@ const tasksResources = {
         PUBLISHED: 'Published',
         DONE: 'Done',
         WITHDRAWN: 'Withdrawn',
+        CLAIMED: 'Taken on',
+        PROVIDED: 'Provided',
         CANCELLED: 'Cancelled',
       },
       roles: {

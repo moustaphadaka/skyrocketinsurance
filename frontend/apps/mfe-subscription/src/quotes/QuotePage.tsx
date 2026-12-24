@@ -19,6 +19,7 @@ import { QuoteHistory, QuoteRevisions } from './QuoteHistory';
 import { QuoteForm, useFieldErrors } from './QuoteForm';
 import { ReferralDecision, ReferralNotice } from './ReferralDecision';
 import { RulesPanel } from './RulesPanel';
+import { showsTransfer, TransferPanel } from './TransferPanel';
 import {
   draftForOffer,
   draftFromQuote,
@@ -548,6 +549,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
         />
       ) : null}
       {showsAcceptance(quote) ? <AcceptancePanel quote={quote} etag={etag} /> : null}
+      {showsTransfer(quote) ? <TransferPanel quote={quote} etag={etag} /> : null}
 
       {comparison && comparison.etag === etag ? (
         <PlanComparison

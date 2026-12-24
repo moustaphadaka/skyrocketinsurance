@@ -55,6 +55,12 @@ export function QuoteTable({
             </td>
             <td>
               <StatusBadge tone={quoteTone(quote.status)}>{t(`subscription.quote.statuses.${quote.status}`)}</StatusBadge>
+              {quote.complementRequested ? (
+                <>
+                  {' '}
+                  <StatusBadge tone="warning">{t('subscription.quotes.complementRequested')}</StatusBadge>
+                </>
+              ) : null}
             </td>
             <td>{quote.total ? <MoneyText money={quote.total} locale={locale} /> : t('subscription.none')}</td>
             <td>{quote.validUntil ? day(quote.validUntil, locale) : t('subscription.none')}</td>

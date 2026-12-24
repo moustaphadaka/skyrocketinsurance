@@ -6,8 +6,10 @@ export function quoteTone(status: QuoteStatus): StatusTone {
   switch (status) {
     case 'ISSUED':
     case 'ACCEPTED':
+    case 'READY_TO_BIND':
       return 'success';
     case 'PRICED':
+    case 'TRANSFERRED':
       return 'info';
     case 'EXPIRED':
     case 'REFERRED':

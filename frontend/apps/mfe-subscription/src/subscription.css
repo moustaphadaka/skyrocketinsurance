@@ -264,3 +264,14 @@
 .subscription-evidence code {
   font-size: var(--sr-font-size-sm);
 }
+
+.subscription-transfer p {
+  margin: 0 0 var(--sr-space-2);
+}
+
+.subscription-exchanges {
+  display: grid;
+  gap: var(--sr-space-2);
+  margin: var(--sr-space-2) 0;
+  padding-left: var(--sr-space-4);
+}

@@ -1,4 +1,12 @@
-import type { CatalogProductPage, EvidenceFile, ProductOffer, Quote, QuotePendingAcceptance } from '@skyrocket/api-client';
+import type {
+  CatalogProductPage,
+  EvidenceFile,
+  ProductOffer,
+  Quote,
+  QuotePendingAcceptance,
+  QuoteTransfer,
+  QuoteTransferExchange,
+} from '@skyrocket/api-client';
 import { offerQuestionnaire, quote, quotePrice } from '@skyrocket/api-client/testing';
 import { HttpResponse } from 'msw';
 
@@ -241,4 +249,65 @@ export const EVIDENCE: EvidenceFile = {
   ],
   integrity: { verified: true },
   seal: { algorithm: 'Ed25519', keyId: '4f1c2a9b8e7d6c5b', publicKey: 'MCowBQYDK2VwAyEAq83vEXi2Y4mBCQ' },
+};
+
+/** Transmission ouverte par le courtier, sans échange. */
+const TRANSFER: QuoteTransfer = {
+  transferredAt: '2027-01-11T09:05:00Z',
+  transferredBy: 'courtier',
+  comment: 'Client pressé.',
+  exchanges: [],
+  complementRequested: false,
+};
+
+/** Demande de complément de l'agent. */
+export const COMPLEMENT_REQUEST: QuoteTransferExchange = {
+  kind: 'REQUEST',
+  at: '2027-01-11T10:00:00Z',
+  by: 'agent',
+  message: 'Photo de la carte grise ?',
+};
+
+/** Devis accepté vu du courtier : il peut le transmettre. */
+export const TRANSFERABLE: Quote = {
+  ...ACCEPTED,
+  _links: { ...ACCEPTED._links, transfer: { href: `${SELF}/transfer` } },
+};
+
+/** Devis transmis vu d'un agent : prendre en charge, demander un complément ou refuser. */
+export const TRANSFERRED: Quote = {
+  ...ACCEPTED,
+  status: 'TRANSFERRED',
+  transfer: TRANSFER,
+  _links: {
+    ...ACCEPTED._links,
+    claimTransfer: { href: `${SELF}/transfer-claim` },
+    requestComplement: { href: `${SELF}/complement-request` },
+    rejectTransfer: { href: `${SELF}/transfer-rejection` },
+  },
+};
+
+/** Devis transmis en attente de complément, vu de l'agent (`broker` faux) ou du courtier. */
+export function complementAsked(broker: boolean): Quote {
+  return {
+    ...TRANSFERRED,
+    transfer: { ...TRANSFER, exchanges: [COMPLEMENT_REQUEST], complementRequested: true },
+    _links: broker
+      ? { ...ACCEPTED._links, sendComplement: { href: `${SELF}/complement` } }
+      : { ...ACCEPTED._links, rejectTransfer: { href: `${SELF}/transfer-rejection` } },
+  };
+}
+
+/** Devis pris en charge par l'agent : prêt à émettre. */
+export const READY_TO_BIND: Quote = {
+  ...ACCEPTED,
+  status: 'READY_TO_BIND',
+  transfer: { ...TRANSFER, claimedAt: '2027-01-11T12:00:00Z', claimedBy: 'agent' },
+};
+
+/** Dossier transmis refusé par l'agent. */
+export const TRANSFER_REJECTED: Quote = {
+  ...ACCEPTED,
+  status: 'DECLINED',
+  transfer: { ...TRANSFER, rejectedAt: '2027-01-11T12:00:00Z', rejectedBy: 'agent', reason: 'Hors délégation.' },
 };
