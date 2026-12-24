@@ -26,6 +26,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -200,7 +201,13 @@ public class QuoteService {
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, "revise", QuoteStatus.ISSUED, QuoteStatus.EXPIRED);
-        Quote next = quotes.insert(current.nextRevision(actor.username()));
+        Quote next;
+        try {
+            next = quotes.insert(current.nextRevision(actor.username()));
+        } catch (DuplicateKeyException concurrent) {
+            // Une autre révision de la même révision a été écrite entre la lecture et l'insertion.
+            throw changedMeanwhile(current);
+        }
         save(current.superseded(next.id(), actor.username()), current);
         record("quote.revised", current, actor, Map.of("next", next.reference(), "nextId", next.id().toString()));
         record("quote.created", next, actor, Map.of("revisionOf", current.reference()));
@@ -310,10 +317,15 @@ public class QuoteService {
         try {
             return quotes.update(changed, current.version());
         } catch (OptimisticLockingFailureException concurrent) {
-            throw new BusinessException(ErrorCode.PRECONDITION_FAILED, LocalizedMessage.of(
-                    "Le devis " + current.reference() + " a été modifié entre-temps : relisez-le.",
-                    "Quote " + current.reference() + " changed in the meantime: read it again."));
+            throw changedMeanwhile(current);
         }
+    }
+
+    /** 412 : le devis a changé depuis sa lecture. */
+    private static BusinessException changedMeanwhile(Quote current) {
+        return new BusinessException(ErrorCode.PRECONDITION_FAILED, LocalizedMessage.of(
+                "Le devis " + current.reference() + " a été modifié entre-temps : relisez-le.",
+                "Quote " + current.reference() + " changed in the meantime: read it again."));
     }
 
     /** 409 {@code INVALID_STATE_TRANSITION} si l'état du jour du devis n'est pas l'un de {@code allowed}. */

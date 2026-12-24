@@ -15,10 +15,17 @@ import com.skyrocket.kernel.error.FieldViolation;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.LongConsumer;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -188,6 +195,40 @@ class QuoteServiceTest extends IntegrationTest {
                 .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
         assertThat(QuoteFixtures.auditActions(tenant)).contains(
                 "quote.revised:" + issued.number() + " R1", "quote.created:" + issued.number() + " R2");
+    }
+
+    @Test
+    void deux_revisions_simultanees_n_en_creent_qu_une() throws Exception {
+        Quote issued = issued();
+        // Les deux révisions lisent le devis émis avant que l'une ou l'autre n'écrive.
+        CyclicBarrier bothRead = new CyclicBarrier(2);
+        LongConsumer meet = version -> {
+            try {
+                bothRead.await(10, TimeUnit.SECONDS);
+            } catch (Exception interrupted) {
+                throw new IllegalStateException(interrupted);
+            }
+        };
+        List<Throwable> failures = new ArrayList<>();
+        int created = 0;
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            List<Future<Quote>> attempts = List.of(
+                    pool.submit(() -> as(() -> service.revise(AGENT, issued.id(), meet))),
+                    pool.submit(() -> as(() -> service.revise(BROKER, issued.id(), meet))));
+            for (Future<Quote> attempt : attempts) {
+                try {
+                    attempt.get(30, TimeUnit.SECONDS);
+                    created++;
+                } catch (ExecutionException failed) {
+                    failures.add(failed.getCause());
+                }
+            }
+        }
+
+        assertThat(created).isEqualTo(1);
+        assertThat(failures).singleElement().isInstanceOfSatisfying(BusinessException.class,
+                refused -> assertThat(refused.code()).isEqualTo(ErrorCode.PRECONDITION_FAILED));
+        assertThat(as(() -> service.revisions(AGENT, issued.id()))).extracting(Quote::revision).containsExactly(2, 1);
     }
 
     @Test
