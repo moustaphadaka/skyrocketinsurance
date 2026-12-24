@@ -101,6 +101,7 @@ skyrocket:
       PRODUCT_PUBLICATION: 48
       PRODUCT_REWORK: 120
       DELEGATION_APPROVAL: 48
+      PAYMENT_ANOMALY: 72
       MANUAL: 72
 
 management:

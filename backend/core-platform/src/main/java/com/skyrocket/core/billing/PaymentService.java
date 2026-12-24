@@ -61,6 +61,7 @@ public class PaymentService {
     private static final Logger LOG = LoggerFactory.getLogger(PaymentService.class);
 
     private final PaymentRequestRepository requests;
+    private final PaymentNotifications notifications;
     private final QuoteService quotes;
     private final PartyService parties;
     private final MobileMoneyGateway gateway;
@@ -69,9 +70,10 @@ public class PaymentService {
     private final SecureRandom random = new SecureRandom();
     private final Clock clock = Clock.systemUTC();
 
-    PaymentService(PaymentRequestRepository requests, QuoteService quotes, PartyService parties,
-            MobileMoneyGateway gateway, AuditTrail audit, PaymentProperties properties) {
+    PaymentService(PaymentRequestRepository requests, PaymentNotifications notifications, QuoteService quotes,
+            PartyService parties, MobileMoneyGateway gateway, AuditTrail audit, PaymentProperties properties) {
         this.requests = requests;
+        this.notifications = notifications;
         this.quotes = quotes;
         this.parties = parties;
         this.gateway = gateway;
@@ -126,7 +128,7 @@ public class PaymentService {
             if (active.get().effectiveStatus(now) != PaymentStatus.EXPIRED) {
                 throw activeExists(quote, active.get());
             }
-            expire(active.get(), now);
+            notifications.expireLocked(active.get(), now);
         }
         if (requests.listBySubject(SUBJECT_QUOTE, quote.id()).stream()
                 .anyMatch(request -> request.status() == PaymentStatus.CONFIRMED)) {
@@ -147,7 +149,7 @@ public class PaymentService {
                     quote.reference(), ORANGE_MONEY, gateway.provider(), due.amount(), due.currency(), 1,
                     due.instalments(), phone, merchant, PaymentStatus.CREATED, now, actor.username(),
                     now.plus(properties.expiry()), null, null, null, null, null, null, null, null, null, null, null,
-                    0));
+                    0), now.plus(properties.poller().after()));
         } catch (DuplicateKeyException concurrent) {
             throw activeExists(quote, null);
         }
@@ -205,6 +207,33 @@ public class PaymentService {
         return cancelled;
     }
 
+    /**
+     * Interroge l'opérateur sur une demande ouverte et applique sa réponse (paiement confirmé, refus, échéance) ; une
+     * demande déjà close est rendue telle quelle. 503 {@code PAYMENT_UNAVAILABLE} si l'opérateur ne répond pas.
+     */
+    @Transactional
+    public PaymentRequest check(Actor actor, UUID id) {
+        actor.requireAnyRole(REQUESTERS);
+        PaymentRequest current = requests.findForUpdate(id).orElseThrow(() -> new BusinessException(
+                ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of("Demande de paiement introuvable.", "Payment request not found.")));
+        if (!current.status().open()) {
+            return current;
+        }
+        GatewayStatus status;
+        try {
+            status = gateway.status(current.reference());
+        } catch (PaymentGatewayException failure) {
+            LOG.warn("Demande de paiement {} : interrogation de {} impossible", current.reference(),
+                    gateway.provider(), failure);
+            throw new BusinessException(ErrorCode.PAYMENT_UNAVAILABLE, LocalizedMessage.of(
+                    "Orange Money ne répond pas : la demande " + current.reference() + " reste en attente, réessayez.",
+                    "Orange Money is not answering: request " + current.reference() + " stays pending, try again."));
+        }
+        notifications.applyStatus(current, status, now());
+        return existing(id);
+    }
+
     /** Actions de l'acteur sur la demande : annuler et interroger l'opérateur tant qu'elle est en attente. */
     public List<String> allowedActions(Actor actor, PaymentRequest request) {
         return requests(actor) && request.effectiveStatus(now()).open() ? List.of("cancel", "check") : List.of();
@@ -212,12 +241,6 @@ public class PaymentService {
 
     private boolean requests(Actor actor) {
         return actor.has(UNDERWRITER) || actor.has(TENANT_ADMIN);
-    }
-
-    private void expire(PaymentRequest request, Instant now) {
-        PaymentRequest expired = save(request.expired(now), request);
-        audit.record(new AuditRecord("payment.expired", OBJECT_TYPE, expired.id(), expired.reference(),
-                systemActor(expired.provider()), Map.of()));
     }
 
     PaymentRequest existing(UUID id) {

@@ -95,14 +95,15 @@ $$;
 
 -- Correspondance référence → locataire, hors isolation : seule porte des notifications de l'opérateur et de
 -- l'interrogation planifiée, qui n'ont pas de locataire de requête. Aucune donnée personnelle.
+-- next_check_at : prochaine interrogation de l'opérateur par le planificateur, tant que la demande est ouverte.
 create table billing.payment_lookup (
-    reference       text        primary key,
-    tenant_id       uuid        not null references org.tenant (id),
-    request_id      uuid        not null unique references billing.payment_request (id),
-    open            boolean     not null default true,
-    last_checked_at timestamptz
+    reference     text        primary key,
+    tenant_id     uuid        not null references org.tenant (id),
+    request_id    uuid        not null unique references billing.payment_request (id),
+    open          boolean     not null default true,
+    next_check_at timestamptz not null
 );
-create index payment_lookup_open on billing.payment_lookup (last_checked_at nulls first) where open;
+create index payment_lookup_due on billing.payment_lookup (next_check_at) where open;
 
 -- Notifications signées dont la référence est inconnue : gardées pour l'exploitation, jamais appliquées.
 create table billing.orphan_notification (

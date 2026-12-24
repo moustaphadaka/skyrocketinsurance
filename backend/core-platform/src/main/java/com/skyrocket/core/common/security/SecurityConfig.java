@@ -31,7 +31,16 @@ public class SecurityConfig {
         "/.well-known/**", "/llms.txt", "/openapi/**", "/api/v1/glossary", "/api/v1/jurisdiction-packs/*", "/api/v1/referentials", "/api/v1/referentials/**",
         "/actuator/health/**", "/error",
         // Boîte des messages de développement : la route n'existe qu'avec skyrocket.messaging.provider=memory.
-        "/dev/messages"
+        "/dev/messages",
+        // Téléphone du payeur simulé : la route n'existe qu'avec skyrocket.payments.provider=simulator.
+        "/dev/payments"
+    };
+
+    private static final String[] PUBLIC_POST = {
+        // Notifications de l'opérateur de paiement : authentifiées par leur signature, pas par un jeton.
+        "/webhooks/payments/*",
+        // Réponse du payeur simulé : la route n'existe qu'avec skyrocket.payments.provider=simulator.
+        "/dev/payments/**"
     };
 
     @Bean
@@ -48,6 +57,8 @@ public class SecurityConfig {
                 .cors(withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests.requestMatchers(HttpMethod.GET, PUBLIC_GET)
+                        .permitAll()
+                        .requestMatchers(HttpMethod.POST, PUBLIC_POST)
                         .permitAll()
                         .anyRequest()
                         .authenticated())

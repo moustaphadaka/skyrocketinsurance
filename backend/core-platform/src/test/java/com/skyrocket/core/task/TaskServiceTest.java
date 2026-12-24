@@ -186,6 +186,21 @@ class TaskServiceTest extends IntegrationTest {
     }
 
     @Test
+    void une_anomalie_de_paiement_se_termine_a_la_main_apres_traitement() {
+        UUID id = as(() -> tasks.open(new OpenTask(
+                TaskKind.PAYMENT_ANOMALY,
+                LocalizedMessage.of("Anomalie de paiement PAI-0000000001", "Payment anomaly PAI-0000000001"),
+                "PAYMENT_REQUEST", UUID.randomUUID(), "PAI-0000000001", "/souscription/devis/" + UUID.randomUUID(),
+                "TENANT_ADMIN", Set.of(), Set.of()), DT));
+        as(() -> service.claim(ADM, id));
+
+        Task done = as(() -> service.complete(ADM, id, "Remboursé au payeur."));
+
+        assertThat(done.status()).isEqualTo(TaskStatus.COMPLETED);
+        assertThat(done.dueAt()).isEqualTo(done.createdAt().plus(java.time.Duration.ofHours(72)));
+    }
+
+    @Test
     void fermer_pour_un_sujet_ferme_les_taches_ouvertes_de_ces_types() throws SQLException {
         UUID version = UUID.randomUUID();
         UUID other = UUID.randomUUID();

@@ -18,4 +18,10 @@ public interface MobileMoneyGateway {
 
     /** Retire la demande chez l'opérateur, si elle y est encore en attente. */
     void cancel(String reference);
+
+    /**
+     * Lit une notification reçue : en-têtes (noms sans casse) et corps brut. 401 {@code AUTHENTICATION_REQUIRED} si la
+     * signature ou l'horodatage ne sont pas valides ; 400 si le corps signé est mal formé.
+     */
+    PaymentNotification parse(java.util.Map<String, String> headers, byte[] body);
 }

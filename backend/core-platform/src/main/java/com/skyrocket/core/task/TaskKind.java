@@ -4,8 +4,8 @@ import com.skyrocket.kernel.error.LocalizedMessage;
 
 /**
  * Types de tâches : délai par défaut en heures calendaires (surchargé par {@code skyrocket.tasks.due-hours}) et
- * action qui ferme la tâche. Seule la tâche libre ({@code MANUAL}) se termine à la main ; les autres se ferment
- * quand l'action attendue est faite dans l'atelier ou l'administration.
+ * action qui ferme la tâche. La tâche libre ({@code MANUAL}) et l'anomalie de paiement, traitée hors de l'application,
+ * se terminent à la main ; les autres se ferment quand l'action attendue est faite dans l'atelier ou l'administration.
  */
 public enum TaskKind {
     PRODUCT_LEGAL_REVIEW(120, LocalizedMessage.of(
@@ -31,6 +31,9 @@ public enum TaskKind {
     QUOTE_COMPLEMENT(72, LocalizedMessage.of(
             "répondre à la demande de complément de l'agent dans la souscription",
             "answer the agent's complement request in subscription")),
+    PAYMENT_ANOMALY(72, LocalizedMessage.of(
+            "rembourser ou régulariser le paiement, puis terminer la tâche avec un commentaire",
+            "refund or settle the payment, then complete the task with a comment")),
     MANUAL(72, null);
 
     private final int defaultDueHours;
@@ -41,9 +44,9 @@ public enum TaskKind {
         this.closingAction = closingAction;
     }
 
-    /** Vrai pour la tâche libre, qui se termine à la main. */
+    /** Vrai pour les tâches qui se terminent à la main : la tâche libre et l'anomalie de paiement. */
     public boolean manual() {
-        return this == MANUAL;
+        return this == MANUAL || this == PAYMENT_ANOMALY;
     }
 
     int defaultDueHours() {

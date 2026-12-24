@@ -21,7 +21,7 @@ import org.springframework.stereotype.Repository;
 class PaymentRequestRepository {
 
     /** Locataire et demande d'une référence ; {@code open} tant que la demande attend une réponse. */
-    record Lookup(String reference, UUID tenantId, UUID requestId, boolean open, Instant lastCheckedAt) {}
+    record Lookup(String reference, UUID tenantId, UUID requestId, boolean open, Instant nextCheckAt) {}
 
     private static final String COLUMNS = "id, reference, subject_type, subject_id, subject_label, method, provider,"
             + " amount, currency, instalment, instalments, payer_phone, merchant_holder_kind, merchant_holder_name,"
@@ -35,8 +35,11 @@ class PaymentRequestRepository {
         this.jdbc = jdbc;
     }
 
-    /** Enregistre la demande et sa correspondance ; {@code DuplicateKeyException} si une demande est déjà active. */
-    PaymentRequest insert(PaymentRequest request) {
+    /**
+     * Enregistre la demande et sa correspondance, à interroger à partir de {@code nextCheckAt} ;
+     * {@code DuplicateKeyException} si une demande est déjà active.
+     */
+    PaymentRequest insert(PaymentRequest request, Instant nextCheckAt) {
         UUID id = jdbc.sql("insert into billing.payment_request (tenant_id, reference, subject_type, subject_id,"
                         + " subject_label, method, provider, amount, currency, instalment, instalments, payer_phone,"
                         + " merchant_holder_kind, merchant_holder_name, merchant_account_code, status, created_at,"
@@ -64,12 +67,13 @@ class PaymentRequestRepository {
                 .param("expiresAt", Timestamp.from(request.expiresAt()))
                 .query(UUID.class)
                 .single();
-        jdbc.sql("insert into billing.payment_lookup (reference, tenant_id, request_id, open)"
-                        + " values (:reference, :tenant, :id, :open)")
+        jdbc.sql("insert into billing.payment_lookup (reference, tenant_id, request_id, open, next_check_at)"
+                        + " values (:reference, :tenant, :id, :open, :next)")
                 .param("reference", request.reference())
                 .param("tenant", TenantContext.require())
                 .param("id", id)
                 .param("open", request.status().open())
+                .param("next", Timestamp.from(nextCheckAt))
                 .update();
         return find(id).orElseThrow();
     }
@@ -113,10 +117,55 @@ class PaymentRequestRepository {
                 .param("at", Timestamp.from(at))
                 .param("id", request.id())
                 .update();
-        jdbc.sql("update billing.payment_lookup set last_checked_at = :at where request_id = :id")
-                .param("at", Timestamp.from(at))
-                .param("id", request.id())
+    }
+
+    /** Heure de la prochaine interrogation planifiée d'une référence. */
+    void scheduleNext(String reference, Instant next) {
+        jdbc.sql("update billing.payment_lookup set next_check_at = :next where reference = :reference")
+                .param("next", Timestamp.from(next))
+                .param("reference", reference)
                 .update();
+    }
+
+    /**
+     * Garde la réponse de l'opérateur ; faux si le même {@code eventId} de ce fournisseur a déjà été reçu (rejeu).
+     */
+    boolean recordEvent(PaymentRequest request, PaymentNotification notification) {
+        return jdbc.sql("insert into billing.payment_event (provider, event_id, tenant_id, request_id, source, status,"
+                        + " transaction_id, amount, currency, occurred_at, reason) values (:provider, :eventId, :tenant,"
+                        + " :request, :source, :status, :transactionId, :amount, :currency, :occurredAt, :reason)"
+                        + " on conflict (provider, event_id) do nothing")
+                .param("provider", notification.provider())
+                .param("eventId", notification.eventId())
+                .param("tenant", TenantContext.require())
+                .param("request", request.id())
+                .param("source", notification.source())
+                .param("status", notification.status())
+                .param("transactionId", notification.transactionId())
+                .param("amount", notification.amount())
+                .param("currency", notification.currency())
+                .param("occurredAt", timestamp(notification.occurredAt()))
+                .param("reason", notification.reason())
+                .update() == 1;
+    }
+
+    /** Garde une notification signée dont la référence est inconnue ; un rejeu ne la double pas. */
+    void insertOrphan(PaymentNotification notification) {
+        jdbc.sql("insert into billing.orphan_notification (provider, event_id, reference, payload)"
+                        + " values (:provider, :eventId, :reference, :payload) on conflict (provider, event_id) do nothing")
+                .param("provider", notification.provider())
+                .param("eventId", notification.eventId())
+                .param("reference", notification.reference())
+                .param("payload", notification.payload() == null ? "" : notification.payload())
+                .update();
+    }
+
+    /** La demande, verrouillée jusqu'à la fin de la transaction. */
+    Optional<PaymentRequest> findForUpdate(UUID id) {
+        return jdbc.sql("select " + COLUMNS + " from billing.payment_request where id = :id for update")
+                .param("id", id)
+                .query(PaymentRequestRepository::request)
+                .optional();
     }
 
     Optional<PaymentRequest> find(UUID id) {
@@ -157,19 +206,18 @@ class PaymentRequestRepository {
 
     /** Correspondance d'une référence, tous locataires confondus. */
     Optional<Lookup> lookup(String reference) {
-        return jdbc.sql("select reference, tenant_id, request_id, open, last_checked_at from billing.payment_lookup"
+        return jdbc.sql("select reference, tenant_id, request_id, open, next_check_at from billing.payment_lookup"
                         + " where reference = :reference")
                 .param("reference", reference)
                 .query(PaymentRequestRepository::lookup)
                 .optional();
     }
 
-    /** Demandes actives à interroger : jamais interrogées ou pas depuis {@code before}, les plus anciennes d'abord. */
-    List<Lookup> openLookups(Instant before, int limit) {
-        return jdbc.sql("select reference, tenant_id, request_id, open, last_checked_at from billing.payment_lookup"
-                        + " where open and (last_checked_at is null or last_checked_at < :before)"
-                        + " order by last_checked_at nulls first limit :limit")
-                .param("before", Timestamp.from(before))
+    /** Demandes ouvertes dont l'interrogation est due à {@code now}, les plus en retard d'abord. */
+    List<Lookup> dueLookups(Instant now, int limit) {
+        return jdbc.sql("select reference, tenant_id, request_id, open, next_check_at from billing.payment_lookup"
+                        + " where open and next_check_at <= :now order by next_check_at limit :limit")
+                .param("now", Timestamp.from(now))
                 .param("limit", limit)
                 .query(PaymentRequestRepository::lookup)
                 .list();
@@ -177,7 +225,7 @@ class PaymentRequestRepository {
 
     private static Lookup lookup(ResultSet rs, int row) throws SQLException {
         return new Lookup(rs.getString("reference"), rs.getObject("tenant_id", UUID.class),
-                rs.getObject("request_id", UUID.class), rs.getBoolean("open"), instant(rs.getTimestamp("last_checked_at")));
+                rs.getObject("request_id", UUID.class), rs.getBoolean("open"), instant(rs.getTimestamp("next_check_at")));
     }
 
     private static PaymentRequest request(ResultSet rs, int row) throws SQLException {
