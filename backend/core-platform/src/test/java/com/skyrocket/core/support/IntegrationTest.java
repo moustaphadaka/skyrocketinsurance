@@ -57,5 +57,8 @@ public abstract class IntegrationTest {
         registry.add("spring.flyway.password", POSTGRES::getPassword);
         // Packs de test aux valeurs fictives et datés hors du temps réel (2000 et 2999) : aucun test ne dépend du jour.
         registry.add("skyrocket.jurisdiction-packs.locations", () -> "classpath*:jurisdiction-packs-test/*/*.json");
+        // Clé de cachet du dossier de preuve, générée pour les tests.
+        registry.add("skyrocket.evidence.seal-key",
+                () -> "MC4CAQAwBQYDK2VwBCIEIBxAyyWhTtOhkDrDrX0+GoirOj3w+R/8betRYxvHLh27");
     }
 }

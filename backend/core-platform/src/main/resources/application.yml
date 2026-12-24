@@ -27,6 +27,7 @@ spring:
       - classpath:db/migration/party
       - classpath:db/migration/quote
       - classpath:db/migration/audit
+      - classpath:db/migration/evidence
     default-schema: flyway
     schemas: flyway
     placeholders:
@@ -61,6 +62,10 @@ skyrocket:
   quotes:
     # Validité d'un devis émis, en jours calendaires (§5.2).
     validity-days: 30
+  # Dossier de preuve (§5.5, R4) : clé privée Ed25519 (PKCS#8, base64) du cachet de chaque étape. Vide : rien ne
+  # se cachette (503 EVIDENCE_SEAL_UNAVAILABLE).
+  evidence:
+    seal-key: ${SKYROCKET_EVIDENCE_SEAL_KEY:}
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120

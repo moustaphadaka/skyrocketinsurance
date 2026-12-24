@@ -36,7 +36,8 @@ public enum ErrorCode {
     IDENTITY_PROVIDER_UNAVAILABLE(503, true, "Annuaire des identités indisponible", "Identity provider unavailable"),
     PARTY_DUPLICATE_SUSPECTED(409, false, "Doublon possible", "Possible duplicate"),
     PRODUCT_NOT_SELLABLE(409, false, "Produit non commercialisable", "Product not for sale"),
-    QUOTE_PRICE_CHANGED(409, false, "Prix modifié depuis la tarification", "Price changed since pricing");
+    QUOTE_PRICE_CHANGED(409, false, "Prix modifié depuis la tarification", "Price changed since pricing"),
+    EVIDENCE_SEAL_UNAVAILABLE(503, true, "Cachet du dossier de preuve indisponible", "Evidence seal unavailable");
 
     private final int status;
     private final boolean retryable;

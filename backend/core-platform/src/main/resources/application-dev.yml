@@ -10,6 +10,7 @@ spring:
       - classpath:db/migration/party
       - classpath:db/migration/quote
       - classpath:db/migration/audit
+      - classpath:db/migration/evidence
       - classpath:db/dev-seed
 
 logging:
@@ -24,3 +25,6 @@ skyrocket:
   jurisdiction-packs:
     locations:
       - classpath*:jurisdiction-packs-dev/*/*.json
+  # Clé de cachet du dossier de preuve, générée pour le développement : sans valeur, jamais utilisée ailleurs.
+  evidence:
+    seal-key: MC4CAQAwBQYDK2VwBCIEIOm91WkN1DezBVIlVMtfVHwAshikTopTIhZGTdtuIykY
