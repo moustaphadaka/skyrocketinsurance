@@ -12,6 +12,9 @@
 // de sa délégation (10 %) — refus sous la question — puis 10 % ; une valeur vénale de 200 000 000 renvoie le devis
 // au niveau 2, que l'agent (niveau 1) ne peut pas arbitrer ; le souscripteur du siège trouve la tâche dans sa
 // corbeille, ouvre le devis et accorde le renvoi ; l'agent émet le devis.
+// L'acceptation du client (§5.1, ADR-0034) : sur R2 émise, l'agent envoie le code par SMS, le lit dans la boîte de
+// développement du backend (GET /dev/messages), saisit d'abord un code faux — refusé sous le champ, un essai
+// compté — puis le bon : le devis passe « Accepté » et son dossier de preuve compte trois étapes, intégrité vérifiée.
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -32,6 +35,8 @@ const MARKETING = 'Communications commerciales';
 const PRODUCT = 'Auto Particulier Guinée (0.1)';
 const DISCOUNT = 'Remise commerciale (%)';
 const LOCK_BRAND = 'Marque et modèle de l’antivol';
+const API_URL = process.env.E2E_API_URL ?? 'http://localhost:8080';
+const CLIENT_PHONE = '+224622123456';
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -142,6 +147,20 @@ async function describedText(page, field) {
     texts.push((await page.locator(`[id="${id}"]`).textContent()) ?? '');
   }
   return texts.join(' ');
+}
+
+/** Dernier code d'acceptation envoyé à `recipient`, lu dans la boîte de développement du backend. */
+async function lastCode(recipient) {
+  const response = await fetch(`${API_URL}/dev/messages?recipient=${encodeURIComponent(recipient)}`);
+  if (!response.ok) {
+    throw new Error(`boîte de développement : HTTP ${response.status}`);
+  }
+  const [latest] = await response.json();
+  const code = /code (\d{6})/.exec(latest?.text ?? '')?.[1];
+  if (!code) {
+    throw new Error(`aucun code dans le dernier message : « ${latest?.text ?? '(aucun)'} »`);
+  }
+  return code;
 }
 
 /** État affiché sous l'en-tête du devis. */
@@ -303,6 +322,43 @@ try {
     const r2 = r1.replace(/R1$/, 'R2');
     await table.getByRole('row').filter({ hasText: r2 }).getByText('Émis').waitFor();
     await expectText(table.getByRole('row').filter({ hasText: r1 }), ['Remplacé', CLIENT], 'liste, R1');
+  });
+
+  let code;
+  await step('agent demande l’acceptation de R2 par SMS : le code part au +224 622 12 34 56', async () => {
+    const r2 = r1.replace(/R1$/, 'R2');
+    await agent.getByRole('table', { name: 'Devis' }).getByRole('link', { name: r2 }).click();
+    await agent.getByRole('heading', { level: 1, name: `Devis ${r2}` }).waitFor();
+    const panel = agent.getByRole('region', { name: 'Acceptation du client' });
+    await panel.getByRole('radio', { name: 'SMS' }).check();
+    await panel.getByRole('button', { name: 'Envoyer le code' }).click();
+    await panel.getByText(/^Code envoyé par SMS au \+224 622 12 34 56 à /).waitFor();
+    code = await lastCode(CLIENT_PHONE);
+  });
+
+  await step('un code faux est refusé sous le champ ; un essai est compté', async () => {
+    const panel = agent.getByRole('region', { name: 'Acceptation du client' });
+    const wrong = String((Number(code) + 1) % 1000000).padStart(6, '0');
+    await panel.getByLabel('Code reçu par le client').fill(wrong);
+    await panel.getByRole('button', { name: 'Valider l’acceptation' }).click();
+    await panel.getByText('Code incorrect : encore 4 essais.').waitFor();
+    await expectStatus(agent, 'Émis');
+  });
+
+  await step('le bon code accepte le devis ; le dossier de preuve compte trois étapes, intégrité vérifiée', async () => {
+    const panel = agent.getByRole('region', { name: 'Acceptation du client' });
+    await panel.getByLabel('Code reçu par le client').fill(code);
+    await panel.getByRole('button', { name: 'Valider l’acceptation' }).click();
+    await expectStatus(agent, 'Accepté');
+    await panel.getByText(/par code envoyé par SMS au \+224 622 12 34 56, saisi par agent\.$/).waitFor();
+    const file = agent.getByRole('region', { name: 'Dossier de preuve' });
+    await file.getByText('Intégrité vérifiée').waitFor();
+    const steps = file.getByRole('listitem', { name: /^Étape/ });
+    const names = await steps.getByRole('heading').allTextContents();
+    if (names.join(' / ') !== 'Documents présentés / Code envoyé / Consentement donné') {
+      throw new Error(`étapes du dossier : ${names.join(' / ')}`);
+    }
+    await agent.getByRole('region', { name: 'Historique' }).getByText('Acceptation du client').waitFor();
   });
 
   let referred;

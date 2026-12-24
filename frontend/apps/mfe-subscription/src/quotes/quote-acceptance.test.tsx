@@ -121,7 +121,7 @@ describe('acceptation du devis par code', () => {
         current = { quote: awaitingCode({ ...pendingAcceptance(), attemptsLeft: 4 }), etag: '"4"' };
         return problem(400, 'VALIDATION_FAILED', {
           detail: 'La saisie est invalide.',
-          errors: [{ pointer: '/code', code: 'INVALID_CODE', message: 'Code incorrect : encore 4 essai(s).' }],
+          errors: [{ pointer: '/code', code: 'INVALID_CODE', message: 'Code incorrect : encore 4 essais.' }],
         });
       }),
     );
@@ -132,9 +132,9 @@ describe('acceptation du devis par code', () => {
     await userEvent.type(field, '111111');
     await userEvent.click(within(panel).getByRole('button', { name: 'Valider l’acceptation' }));
 
-    expect(await within(panel).findByText('Code incorrect : encore 4 essai(s).')).toBeInTheDocument();
+    expect(await within(panel).findByText('Code incorrect : encore 4 essais.')).toBeInTheDocument();
     expect(field).toHaveAttribute('aria-invalid', 'true');
-    expect(field).toHaveAccessibleDescription(/Code incorrect : encore 4 essai\(s\)\./);
+    expect(field).toHaveAccessibleDescription(/Code incorrect : encore 4 essais\./);
     expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
   });
 

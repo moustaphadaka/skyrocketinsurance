@@ -1,8 +1,8 @@
 # État d'avancement de l'implémentation
 
 - **Date** : 24 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.17, feuille de route du §15.2
-- **Dernier incrément** : 2D (questionnaire dynamique), sur la branche `claude/suite-plan-directeur`,
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.18, feuille de route du §15.2
+- **Dernier incrément** : 2E (acceptation par code et dossier de preuve), sur la branche `claude/suite-plan-directeur`,
   empilée sur 1D (pull request pas encore ouverte)
 
 ## En bref
@@ -27,7 +27,7 @@
     classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
   - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
     référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
-- **Phase 2, souscription** : commencée, environ 29 %.
+- **Phase 2, souscription** : commencée, environ 36 %.
   - « Clients et KYC » est livré (2A) : recherche tolérante aux fautes et à la phonétique, alerte de doublon
     avant création, consentements tracés, niveau de KYC calculé, dans un nouveau microfrontend de souscription.
   - « Devis et révisions » est livré (2B) : devis établi depuis la fiche du client sur un produit publié,
@@ -39,11 +39,15 @@
   - « Questionnaire dynamique » est livré (2D) : le produit décrit ses questions par étape (besoin, risque,
     conditions de vente), certaines posées selon une réponse précédente ; le devis se déclare par ces réponses,
     et l'émission archive la déclaration avec le libellé exact de chaque question et sa portée contractuelle.
+  - « Acceptation par code et dossier de preuve » est livré (2E) : le client reçoit un code à usage unique par
+    SMS ou WhatsApp et le dicte à l'agent ; le devis passe « Accepté ». Un dossier de preuve chaîné et cacheté
+    garde les documents présentés (empreintes), l'envoi du code et le consentement, avec l'heure, le poste et
+    l'adresse IP ; toute retouche se voit à la lecture.
 - **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **33 % du lot 1** du P0 ;
-  - environ **25 % du P0 complet** (lots 1 et 2) ;
-  - environ **15 %** du programme jusqu'à la phase 6.
+  - environ **35 % du lot 1** du P0 ;
+  - environ **27 % du P0 complet** (lots 1 et 2) ;
+  - environ **16 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -69,15 +73,17 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2B — devis et révisions | branche `claude/suite-plan-directeur` | Port de vente `ProductOffers` (offre d'une version publiée, prix avec le pack en vigueur à la date d'effet) ; module `quote` (schéma `quote`) : numéro `DEV-<année>-<n>` par locataire et par année, une ligne par révision, instantané du prix figé, re-tarification à l'émission (409 `QUOTE_PRICE_CHANGED`), validité configurable et expiration calculée à la lecture ; contrat `quote` ; éditeur de devis, comparaison des formules, panneau du prix et de l'échéancier, liste et historique dans `mfe-subscription` ; ADR-0031 | Poussée, à fusionner |
 | 2C — règles de souscription, renvois et remise bornée | branche `claude/suite-plan-directeur` | Règles du modèle tarifaire (exclusion, renvoi de niveau 1 à 3, avertissement ; condition CEL) compilées et évaluées à chaque tarification ; devis renvoyé ou refusé ; tâche de renvoi et arbitrage selon « puis-je ? » (403 `DELEGATION_EXCEEDED`) ; remise bornée par la délégation (400 `DISCOUNT_ABOVE_DELEGATION`) ; règles dans l'atelier (lecture, éditeur, simulateur) et dans la souscription (état du renvoi, arbitrage) ; ADR-0032 | Poussée, à fusionner |
 | 2D — questionnaire dynamique | branche `claude/suite-plan-directeur` | Questionnaire dans la définition (étapes, questions typées, conditions structurées, liaison aux variables) et contrôle n°8 ; questionnaire dans l'offre ; devis déclaré par ses réponses (contrôle, réponses obligatoires avant la tarification) ; déclaration archivée à l'émission ; paquet `@skyrocket/questionnaire` ; atelier : onglet, aperçu mobile, éditeur ; souscription : saisie par questionnaire et déclaration ; ADR-0033 | Poussée, à fusionner |
+| 2E — acceptation par code et dossier de preuve | branche `claude/suite-plan-directeur` | Code à usage unique par SMS ou WhatsApp (empreinte HMAC, 10 minutes, 5 essais, débit limité avec 429 et `Retry-After`) ; état `ACCEPTED` du devis ; module `evidence` : étapes chaînées par empreinte SHA-256 et cachetées Ed25519, intégrité recalculée à la lecture ; module `messaging` : port d'envoi et boîte de développement ; API et client front ; souscription : panneaux d'acceptation et de dossier de preuve ; ADR-0034 | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
 - les tests du backend (Testcontainers sur PostgreSQL 18) ;
 - les tests du frontend et les budgets de taille ;
-- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2D, le parcours du produit compte
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2E, le parcours du produit compte
   23 étapes, de la création du produit à la comparaison de sa version suivante, questionnaire et corbeilles de
-  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 17 (clients,
-  devis déclaré par questionnaire, puis remise bornée et renvoi arbitré depuis la corbeille du souscripteur).
+  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 20 (clients,
+  devis déclaré par questionnaire, acceptation par code lu dans la boîte de développement et dossier de preuve,
+  puis remise bornée et renvoi arbitré depuis la corbeille du souscripteur).
 
 ## Phase par phase (§15.2)
 
@@ -133,7 +139,7 @@ Critères de sortie de la phase 1 :
 
 ### Phase 2 — Souscription de bout en bout
 
-🟡 Commencée (2A, 2B, 2C, 2D). Elle réutilise directement :
+🟡 Commencée (2A, 2B, 2C, 2D, 2E). Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
@@ -143,8 +149,9 @@ Critères de sortie de la phase 1 :
 | Livrable | État | Ce qui reste |
 |---|---|---|
 | Clients et KYC | ✅ Livré (2A) | Fusion de fiches ; périmètre par organisation (un courtier ne voit que ses clients) ; plusieurs adresses ; liste des divisions administratives dans le formulaire ; phonétique adaptée aux langues de la région ; niveau « Vérifié » (avec l'IA documentaire) ; droits des personnes et rétention |
-| Devis et révisions | ✅ Livré (2B) | Document PDF, lien de consultation, QR code et envoi au client (documents et notifications) ; acceptation par code à usage unique ; date de début de commercialisation imposée à la date d'effet ; périmètre par organisation dans la liste ; filtre sur plusieurs états |
+| Devis et révisions | ✅ Livré (2B) | Document PDF, lien de consultation, QR code et envoi au client (documents et notifications) ; date de début de commercialisation imposée à la date d'effet ; périmètre par organisation dans la liste ; filtre sur plusieurs états |
 | Règles de souscription, renvois et remise bornée | ✅ Livré (2C) | Accord avec ajustements imposés (surprime, franchise) ; pièces exigées par une règle ; cotation manuelle ; files de renvoi par niveau ou par organisation ; double regard sur un renvoi |
+| Acceptation par code à usage unique et dossier de preuve | ✅ Livré (2E) | Documents PDF/A et cachet X.509 PAdES ; stockage à verrouillage d'objets (Alfresco) ; envoi réel par SMS et WhatsApp ; géolocalisation consentie ; acceptation depuis l'espace client ou par lien ; refus explicite du client ; signature qualifiée (P1) |
 | Questionnaire dynamique | ✅ Livré (2D) | Types photo, géolocalisation et signature ; préremplissage depuis le client ou un devis précédent ; glisser-déposer dans l'éditeur ; questionnaire exigé pour publier ; bibliothèque de questionnaires ; recommandation de produit à l'étape « besoin » ; questionnaires des deux autres produits de démonstration |
 
 Livrables suivants :
@@ -153,14 +160,13 @@ Livrables suivants :
 - pièces et IA documentaire v1, avec la console de revue ;
 - paiements : Orange Money, caisse agence, virement et chèque ;
 - émission : contrat, conditions particulières, quittance, attestation à QR code ;
-- acceptation par code à usage unique et dossier de preuve ;
 - SMS et WhatsApp ;
 - espace client ;
 - parcours mobile hors-ligne ;
 - serveur MCP (outils `read` et `low`) ;
 - workflows Arazzo.
 
-Ordre de grandeur : 8 à 11 incréments restants.
+Ordre de grandeur : 7 à 10 incréments restants.
 
 ### Phase 3 — Gestion des contrats et sinistres
 
@@ -202,15 +208,15 @@ Elle se termine par la **mise en production du lot 1**.
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
-| 2 — Souscription | 14 semaines | ≈ 29 % | 4,0 semaines |
+| 2 — Souscription | 14 semaines | ≈ 36 % | 5,0 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 33 %** | **16,4 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 35 %** | **17,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 25 %** | **16,4 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 27 %** | **17,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 15 %** | **16,4 semaines** |
+| **Programme** | **109 semaines** | **≈ 16 %** | **17,4 semaines** |
 
 **Méthode et limites**
 

@@ -42,6 +42,20 @@ juridictionnels de production (`jurisdiction-packs/`, encore sans taux ni frais)
 développement aux valeurs fictives (`backend/core-platform/src/main/resources/jurisdiction-packs-dev/`), lisible
 sans jeton : `curl http://localhost:8080/api/v1/jurisdiction-packs/GN` (ADR-0005).
 
+Le profil `dev` fournit aussi des clés de développement pour l'acceptation des devis (ADR-0034) et garde les SMS
+et messages WhatsApp dans une boîte en mémoire au lieu de les envoyer : le code d'acceptation envoyé à un client
+se lit sans jeton sur `curl 'http://localhost:8080/dev/messages?recipient=%2B224622123456'` (du plus récent au plus
+ancien). Hors du profil `dev`, la configuration suivante est exigée :
+
+| Variable | Rôle | Sans elle |
+|---|---|---|
+| `SKYROCKET_ACCEPTANCE_CODE_KEY` | Clé HMAC des empreintes des codes d'acceptation (base64, 32 octets au moins) | 503 `ACCEPTANCE_UNAVAILABLE` sur la demande et la saisie d'un code |
+| `SKYROCKET_EVIDENCE_SEAL_KEY` | Clé privée Ed25519 du cachet du dossier de preuve (PKCS#8, base64) | 503 `EVIDENCE_SEAL_UNAVAILABLE` : aucune étape ne s'enregistre |
+| `skyrocket.messaging.provider` | `none` (défaut : refus 503 en attendant les fournisseurs SMS et WhatsApp) ou `memory` (boîte de développement, jamais en production) | — |
+
+Générer des clés : `openssl rand -base64 32` pour le code ; pour le cachet,
+`openssl genpkey -algorithm ed25519 -outform DER | base64 -w0`.
+
 ## Realm `skyrocket`
 
 | Client | Usage |

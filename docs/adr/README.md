@@ -47,6 +47,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0031](0031-devis-revisions-prix-fige.md) | Devis : une ligne par révision, prix figé, re-tarification à l'émission et expiration calculée | Acceptée |
 | [ADR-0032](0032-regles-de-souscription-renvois-remise.md) | Règles de souscription dans le modèle tarifaire, renvoi arbitré par tâche et remise bornée par délégation | Acceptée |
 | [ADR-0033](0033-questionnaire-dynamique.md) | Questionnaire dynamique dans la définition du produit, réponses du devis et déclaration archivée | Acceptée |
+| [ADR-0034](0034-acceptation-code-unique-dossier-de-preuve.md) | Acceptation du devis par code à usage unique et dossier de preuve chaîné et cacheté | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.
