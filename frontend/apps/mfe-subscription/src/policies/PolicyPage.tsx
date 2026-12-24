@@ -8,8 +8,9 @@ import { useApi } from '../api';
 import { dateTime, day, messageOf } from '../format';
 import { Facts, Section } from '../sections';
 import { coverageName, planName, policyTone } from '../quotes/labels';
+import { AttestationPanel } from './AttestationPanel';
 
-/** Page d'un contrat (/contrats/:id) : contrat, période, prime, quittances et documents à télécharger. */
+/** Page d'un contrat (/contrats/:id) : contrat, période, attestation, prime, quittances et documents à télécharger. */
 export function PolicyPage() {
   const { id = '' } = useParams();
   const { t } = useTranslation();
@@ -74,6 +75,7 @@ function PolicyView({ policy }: { policy: Policy }) {
           ]}
         />
       </Section>
+      <AttestationPanel policyId={policy.id} />
       <Section title={t('subscription.policy.premium')}>
         <Facts
           facts={[
@@ -142,7 +144,7 @@ function Documents({ policy }: { policy: Policy }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const kind = (document: PolicyDocument) =>
-    document.kind === 'POLICY_SCHEDULE' || document.kind === 'INVOICE'
+    document.kind === 'POLICY_SCHEDULE' || document.kind === 'INVOICE' || document.kind === 'ATTESTATION'
       ? t(`subscription.policy.kinds.${document.kind}`)
       : document.kind;
 

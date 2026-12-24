@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { API, DIALLO, renderSubscription } from '../clients/test-support';
 import { CATALOG, EVIDENCE, OFFER, payment, payments, READY_TO_BIND, text } from '../quotes/fixtures';
 import {
+  attestation,
   BINDABLE,
   BOUND,
   CONFIRMED_CASH,
@@ -44,6 +45,7 @@ function servePolicy() {
   server.use(
     http.get(`${API}/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer`, () => HttpResponse.json(OFFER)),
     http.get(POLICY, () => HttpResponse.json(policy(), { headers: { ETag: '"0"' } })),
+    http.get(`${POLICY}/attestation`, () => HttpResponse.json(attestation(), { headers: { ETag: '"0"' } })),
   );
 }
 
@@ -129,7 +131,8 @@ describe('page Contrat', () => {
     const documents = screen.getByRole('region', { name: 'Documents' });
     expect(text(documents)).toContain('Conditions particulières');
     expect(text(documents)).toContain('Quittance de prime');
-    expect(within(documents).getAllByRole('button', { name: /^Télécharger/ })).toHaveLength(2);
+    expect(text(documents)).toContain('Attestation d’assurance');
+    expect(within(documents).getAllByRole('button', { name: /^Télécharger/ })).toHaveLength(3);
   });
 
   it('le_document_se_telecharge', async () => {

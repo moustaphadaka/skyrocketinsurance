@@ -1,10 +1,12 @@
-import type { Policy, PolicyPage, PolicySummary, Quote } from '@skyrocket/api-client';
+import type { Attestation, Policy, PolicyPage, PolicySummary, Quote } from '@skyrocket/api-client';
 import { DIALLO } from '../clients/test-support';
 import { offline, READY_TO_BIND } from '../quotes/fixtures';
 
 export const POLICY_ID = '0194e5f6-0000-7000-8000-0000000000a1';
 export const SCHEDULE_ID = '0194e5f6-0000-7000-8000-0000000000b1';
 export const RECEIPT_ID = '0194e5f6-0000-7000-8000-0000000000b2';
+export const ATTESTATION_DOCUMENT_ID = '0194e5f6-0000-7000-8000-0000000000b3';
+export const ATTESTATION_ID = '0194f7a8-0000-7000-8000-0000000000a1';
 const SELF = `/api/v1/policies/${POLICY_ID}`;
 const QUOTE_SELF = `/api/v1/quotes/${READY_TO_BIND.id}`;
 
@@ -105,6 +107,16 @@ export function policy(extra: Partial<Policy> = {}): Policy {
         createdAt: '2027-01-11T12:45:00Z',
         _links: { download: { href: `${SELF}/documents/${RECEIPT_ID}` } },
       },
+      {
+        id: ATTESTATION_DOCUMENT_ID,
+        kind: 'ATTESTATION',
+        fileName: 'ATT-2027-000001-attestation-assurance.pdf',
+        mediaType: 'application/pdf',
+        size: 30720,
+        sha256: 'c'.repeat(64),
+        createdAt: '2027-01-11T12:45:00Z',
+        _links: { download: { href: `${SELF}/documents/${ATTESTATION_DOCUMENT_ID}` } },
+      },
     ],
     version: 0,
     _links: { self: { href: SELF }, quote: { href: QUOTE_SELF }, party: { href: `/api/v1/parties/${DIALLO.id}` } },
@@ -135,4 +147,45 @@ export function policySummary(n = 1): PolicySummary {
 
 export function policyPage(items: PolicySummary[], nextCursor: string | null = null): PolicyPage {
   return { items, nextCursor, _links: { self: { href: '/api/v1/policies' } } };
+}
+
+const ATTESTATION_SELF = `/api/v1/attestations/${ATTESTATION_ID}`;
+export const VERIFICATION_URL = `http://localhost:8080/verify/attestations/${ATTESTATION_ID}?s=q3J9cT0pXnV2a1R4eWlQZw`;
+
+/** Attestation du contrat, valide ; avec {@code revocable}, le lien d'annulation que reçoit l'administrateur. */
+export function attestation(extra: Partial<Attestation> = {}, revocable = false): Attestation {
+  return {
+    id: ATTESTATION_ID,
+    number: 'ATT-2027-000001',
+    status: 'VALID',
+    policy: { id: POLICY_ID, number: 'POL-2027-000001' },
+    holder: 'Mamadou DIALLO',
+    plate: 'RC-4521-AB',
+    product: 'Auto Particulier Guinée',
+    startsAt: '2027-01-15T00:00:00Z',
+    endsOn: '2028-01-14',
+    insurer: 'SkyRocket Guinée',
+    issuedAt: '2027-01-11T12:45:00Z',
+    issuedBy: 'agent',
+    verificationUrl: VERIFICATION_URL,
+    version: 0,
+    _links: {
+      self: { href: ATTESTATION_SELF },
+      policy: { href: SELF },
+      verification: { href: VERIFICATION_URL },
+      ...(revocable ? { revoke: { href: `${ATTESTATION_SELF}/revocation` } } : {}),
+    },
+    ...extra,
+  };
+}
+
+/** Attestation annulée par l'administrateur, avec son motif. */
+export function revokedAttestation(): Attestation {
+  return attestation({
+    status: 'REVOKED',
+    revokedAt: '2027-01-12T08:30:00Z',
+    revokedBy: 'adm',
+    revocationReason: 'Émise sur le mauvais véhicule',
+    version: 1,
+  });
 }
