@@ -113,6 +113,18 @@ class DevSeedTest {
     }
 
     @Test
+    void le_profil_dev_amorce_le_compte_marchand_orange_money_du_distributeur() throws Exception {
+        try (Connection owner = connectDev();
+                ResultSet merchant = owner.createStatement().executeQuery(
+                        "select method || ':' || holder_kind || ':' || account_code from billing.merchant_account"
+                                + " where tenant_id = '" + DEV_TENANT + "'")) {
+            assertThat(merchant.next()).isTrue();
+            assertThat(merchant.getString(1)).isEqualTo("ORANGE_MONEY:DISTRIBUTOR:OM-GN-DEV-0001");
+            assertThat(merchant.next()).isFalse();
+        }
+    }
+
+    @Test
     void le_profil_dev_amorce_l_organisation_de_skyrocket_guinee() throws Exception {
         try (Connection owner = connectDev();
                 ResultSet entities = owner.createStatement().executeQuery(

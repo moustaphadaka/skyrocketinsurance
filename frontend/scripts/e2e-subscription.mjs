@@ -19,6 +19,10 @@
 // client, le fait accepter par code et le transmet avec un message ; l'agent trouve « Dossier transmis » dans sa
 // corbeille et demande un complément ; le courtier trouve « Complément demandé » dans la sienne et le fournit ;
 // l'agent prend le dossier en charge et le courtier voit le devis « Prêt à émettre ».
+// Le paiement Orange Money (§5.4, ADR-0036), par le simulateur du profil dev : l'agent fait le contrôle final de
+// R2 ; sur le devis du courtier, il demande le paiement au téléphone du client ; le client refuse (échec simulé par
+// POST /dev/payments/{référence}/failure) et le motif s'affiche sans recharger ; une nouvelle demande est confirmée
+// par le simulateur : « Paiement confirmé » avec la transaction ; le courtier voit le paiement confirmé.
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -165,6 +169,24 @@ async function lastCode(recipient) {
     throw new Error(`aucun code dans le dernier message : « ${latest?.text ?? '(aucun)'} »`);
   }
   return code;
+}
+
+/** Référence PAI-… de la demande de paiement la plus récente, lue dans le panneau. */
+async function paymentReference(panel) {
+  const sent = (await panel.getByText(/^Demande PAI-/).first().textContent()) ?? '';
+  const reference = /^Demande (PAI-[0-9A-Z]{10}) /.exec(sent)?.[1];
+  if (!reference) {
+    throw new Error(`référence de paiement illisible : « ${sent} »`);
+  }
+  return reference;
+}
+
+/** Joue le client sur le simulateur d'Orange Money : `action` est « confirmation » ou « failure?reason=… ». */
+async function simulate(reference, action) {
+  const response = await fetch(`${API_URL}/dev/payments/${reference}/${action}`, { method: 'POST' });
+  if (!response.ok) {
+    throw new Error(`simulateur : HTTP ${response.status} pour ${reference}`);
+  }
 }
 
 /** État affiché sous l'en-tête du devis. */
@@ -365,6 +387,13 @@ try {
     await agent.getByRole('region', { name: 'Historique' }).getByText('Acceptation du client').waitFor();
   });
 
+  await step('agent fait le contrôle final de R2 : le devis est « Prêt à émettre » ; le paiement se propose', async () => {
+    await agent.getByRole('button', { name: 'Contrôle final' }).click();
+    await expectStatus(agent, 'Prêt à émettre');
+    await agent.getByRole('region', { name: 'Historique' }).getByText('Contrôle final').waitFor();
+    await agent.getByRole('region', { name: 'Paiement' }).getByRole('button', { name: 'Demander le paiement' }).waitFor();
+  });
+
   let referred;
   await step('agent demande 12 % de remise : refus sous la question (sa délégation : 10 %) ; 10 % passe', async () => {
     await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Clients' }).click();
@@ -530,6 +559,58 @@ try {
       ['Acceptation du client', 'Transmission à un agent', 'Complément demandé', 'Complément fourni', 'Prise en charge'],
       'historique',
     );
+  });
+
+  let firstPayment;
+  await step('agent demande le paiement du devis du courtier au +224 622 12 34 56 : la demande attend le client', async () => {
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    const phone = panel.getByLabel('Téléphone Orange Money du payeur');
+    await phone.waitFor();
+    await expectText(
+      panel,
+      ['Montant à payer : ', 'Échéance 1 sur ', 'Compte marchand du distributeur : SkyRocket Guinée (OM-GN-DEV-0001)'],
+      'proposition de paiement',
+    );
+    if ((await phone.inputValue()) !== CLIENT_PHONE) {
+      throw new Error(`téléphone proposé : « ${await phone.inputValue()} »`);
+    }
+    await panel.getByRole('button', { name: 'Demander le paiement' }).click();
+    await panel.getByText(/^En attente de la validation du client sur son téléphone/).waitFor();
+    firstPayment = await paymentReference(panel);
+    const received = await (await fetch(`${API_URL}/dev/payments?phone=${encodeURIComponent(CLIENT_PHONE)}`)).json();
+    if (!received.some((item) => item.reference === firstPayment && item.state === 'PENDING')) {
+      throw new Error(`demande ${firstPayment} absente du simulateur`);
+    }
+  });
+
+  await step('le client refuse sur son téléphone (échec simulé) : le motif s’affiche sans recharger la page', async () => {
+    await simulate(firstPayment, 'failure?reason=Solde%20insuffisant');
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    await panel.getByText(/^Paiement refusé le .+ : Solde insuffisant$/).waitFor();
+    await panel.getByRole('button', { name: 'Envoyer une nouvelle demande' }).waitFor();
+  });
+
+  await step('nouvelle demande, confirmée par le simulateur : « Paiement confirmé » avec la transaction', async () => {
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    await panel.getByRole('button', { name: 'Envoyer une nouvelle demande' }).click();
+    await panel.getByText(/^En attente de la validation du client sur son téléphone/).waitFor();
+    const second = await paymentReference(panel);
+    if (second === firstPayment) {
+      throw new Error('la nouvelle demande reprend la référence de la première');
+    }
+    await simulate(second, 'confirmation');
+    await panel.getByText(/^Paiement confirmé le .+, transaction .+, encaissé sur le compte SkyRocket Guinée/).waitFor();
+    await expectText(panel.getByRole('list', { name: 'Demandes précédentes' }), [firstPayment, 'Refusée'], 'demandes précédentes');
+  });
+
+  await step('courtier voit le paiement confirmé, sans rien à demander', async () => {
+    await broker.reload();
+    await quoteHeading(broker, 1);
+    const panel = broker.getByRole('region', { name: 'Paiement' });
+    await panel.getByText(/^Paiement confirmé le /).waitFor();
+    if ((await panel.getByRole('button').count()) !== 0) {
+      throw new Error('le courtier a des actions de paiement');
+    }
   });
 } finally {
   for (const session of sessions) {

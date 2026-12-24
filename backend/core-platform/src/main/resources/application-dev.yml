@@ -35,3 +35,11 @@ skyrocket:
   # Messages gardés en mémoire et lisibles sur GET /dev/messages?recipient=+224… (aucun envoi réel).
   messaging:
     provider: memory
+  # Paiements par le simulateur d'Orange Money : GET /dev/payments?phone=+224… pour voir les demandes, POST
+  # /dev/payments/{référence}/confirmation ou /failure pour jouer le client. Secret de signature sans valeur réelle.
+  payments:
+    provider: simulator
+    simulator:
+      webhook-secret: secret-de-developpement-des-notifications-0123456789
+    poller:
+      enabled: true
