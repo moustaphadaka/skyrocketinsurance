@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
 import java.util.stream.Collectors;
@@ -103,6 +104,16 @@ public class PartyService {
         actor.requireAnyRole(ROLES);
         TenantContext.require();
         return existing(id);
+    }
+
+    /** Résumés (nom, téléphone principal, KYC) des clients demandés du locataire, par identifiant. */
+    @Transactional(readOnly = true)
+    public Map<UUID, PartyMatch> summaries(Actor actor, java.util.Collection<UUID> ids) {
+        actor.requireAnyRole(ROLES);
+        TenantContext.require();
+        Map<UUID, PartyMatch> summaries = new LinkedHashMap<>();
+        parties.summaries(Set.copyOf(ids)).forEach(summary -> summaries.put(summary.id(), summary));
+        return summaries;
     }
 
     @Transactional

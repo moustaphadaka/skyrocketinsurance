@@ -60,6 +60,15 @@ import type {
   StudioVersionPage,
   TestResults,
   VersionWithEtag,
+  ProductOffer,
+  Quote,
+  QuoteHistory,
+  QuoteInput,
+  QuotePage,
+  QuotePlanComparisonList,
+  QuoteQuery,
+  QuoteSummaryList,
+  QuoteWithEtag,
 } from './types';
 
 export interface ApiClientOptions {
@@ -174,6 +183,25 @@ export interface ApiClient {
   updateParty(id: string, request: PartyInput, etag: string): Promise<PartyWithEtag>;
   /** Consentement accordé ou refusé, ajouté à l'historique. */
   addPartyConsent(id: string, request: PartyConsentInput, etag: string, idempotencyKey?: string): Promise<PartyWithEtag>;
+  /** Offre de vente d'une version publiée : formules, garanties, variables à saisir. */
+  getProductOffer(code: string, version: string): Promise<ProductOffer>;
+  /** Devis du locataire, les plus récents d'abord ; filtres client, états et « mes devis ». */
+  listQuotes(query?: QuoteQuery, page?: PageRequest): Promise<QuotePage>;
+  createQuote(request: QuoteInput, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  getQuote(id: string): Promise<QuoteWithEtag>;
+  /** Nouvelle saisie d'un devis en brouillon ou tarifé ; il repasse en brouillon. */
+  updateQuote(id: string, request: QuoteInput, etag: string): Promise<QuoteWithEtag>;
+  /** Tarifie et fige le prix (409 si la version ne se vend plus). */
+  priceQuote(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Tarif de chaque formule avec la saisie du devis, sans rien enregistrer. */
+  compareQuotePlans(id: string, idempotencyKey?: string): Promise<QuotePlanComparisonList>;
+  /** Émet le devis ; 409 QUOTE_PRICE_CHANGED si la prime TTC a changé (nouveau prix enregistré). */
+  issueQuote(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Révision suivante d'un devis émis ou expiré, en brouillon. */
+  createQuoteRevision(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  getQuoteRevisions(id: string): Promise<QuoteSummaryList>;
+  cancelQuote(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  getQuoteHistory(id: string): Promise<QuoteHistory>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -249,6 +277,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { party: (await response.json()) as PartyWithEtag['party'], etag: response.headers.get('ETag') ?? '' };
   }
 
+  async function quoteOf(response: Response): Promise<QuoteWithEtag> {
+    return { quote: (await response.json()) as Quote, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  /** Action sur un devis : POST sans corps, sous If-Match, avec une clé d'idempotence. */
+  async function quoteAction(path: string, etag: string, idempotencyKey: string): Promise<QuoteWithEtag> {
+    return quoteOf(await send(path, { method: 'POST', headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }));
+  }
+
   async function brandOf(response: Response): Promise<BrandWithEtag> {
     return { brand: (await response.json()) as Brand, etag: response.headers.get('ETag') ?? '' };
   }
@@ -262,6 +299,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== ''));
 
   const partyPath = (id: string) => `/api/v1/parties/${encodeURIComponent(id)}`;
+  const quotePath = (id: string) => `/api/v1/quotes/${encodeURIComponent(id)}`;
   const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
   const delegationPath = (id: string) => `/api/v1/delegations/${encodeURIComponent(id)}`;
   const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
@@ -443,5 +481,34 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
         }),
       ),
+    getProductOffer: (code, version) =>
+      get<ProductOffer>(
+        `/api/v1/catalog/products/${encodeURIComponent(code)}/versions/${encodeURIComponent(version)}/offer`,
+      ),
+    listQuotes: (query = {}, page = {}) =>
+      get<QuotePage>('/api/v1/quotes', {
+        party: query.party,
+        mine: query.mine === undefined ? undefined : String(query.mine),
+        status: query.status,
+        cursor: page.cursor,
+        limit: page.limit,
+      }),
+    createQuote: async (request, idempotencyKey = newIdempotencyKey()) =>
+      quoteOf(await send('/api/v1/quotes', { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } })),
+    getQuote: async (id) => quoteOf(await send(quotePath(id), {})),
+    updateQuote: async (id, request, etag) =>
+      quoteOf(await send(quotePath(id), { method: 'PUT', body: request, headers: { 'If-Match': etag } })),
+    priceQuote: (id, etag, idempotencyKey = newIdempotencyKey()) => quoteAction(`${quotePath(id)}/pricing`, etag, idempotencyKey),
+    compareQuotePlans: async (id, idempotencyKey = newIdempotencyKey()) =>
+      (await (
+        await send(`${quotePath(id)}/plan-comparisons`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } })
+      ).json()) as QuotePlanComparisonList,
+    issueQuote: (id, etag, idempotencyKey = newIdempotencyKey()) => quoteAction(`${quotePath(id)}/issue`, etag, idempotencyKey),
+    createQuoteRevision: (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      quoteAction(`${quotePath(id)}/revisions`, etag, idempotencyKey),
+    getQuoteRevisions: (id) => get<QuoteSummaryList>(`${quotePath(id)}/revisions`),
+    cancelQuote: (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      quoteAction(`${quotePath(id)}/cancellation`, etag, idempotencyKey),
+    getQuoteHistory: (id) => get<QuoteHistory>(`${quotePath(id)}/history`),
   };
 }

@@ -2,6 +2,7 @@ import type { components as catalog } from './generated/catalog';
 import type { components as organization } from './generated/organization';
 import type { components as party } from './generated/party';
 import type { components as platform } from './generated/platform';
+import type { components as quote } from './generated/quote';
 import type { components as studio } from './generated/product-studio';
 import type { components as task } from './generated/task';
 
@@ -11,6 +12,10 @@ export type CatalogProduct = catalog['schemas']['CatalogProduct'];
 export type CatalogProductPage = catalog['schemas']['CatalogProductPage'];
 export type CatalogProductVersion = catalog['schemas']['CatalogProductVersion'];
 export type CatalogVersionStatus = catalog['schemas']['CatalogVersionStatus'];
+export type ProductOffer = catalog['schemas']['ProductOffer'];
+export type ProductOfferPlan = catalog['schemas']['ProductOfferPlan'];
+export type ProductOfferCoverage = catalog['schemas']['ProductOfferCoverage'];
+export type ProductOfferVariable = catalog['schemas']['ProductOfferVariable'];
 export type GlossaryTerm = platform['schemas']['GlossaryTerm'];
 export type GlossaryTermPage = platform['schemas']['GlossaryTermPage'];
 export type JurisdictionPack = platform['schemas']['JurisdictionPack'];
@@ -179,4 +184,30 @@ export type Party = party['schemas']['Party'];
 export interface PartyWithEtag {
   party: Party;
   etag: string;
+}
+
+export type QuoteStatus = quote['schemas']['QuoteStatus'];
+export type QuoteAmount = quote['schemas']['QuoteAmount'];
+export type QuoteInput = quote['schemas']['QuoteInput'];
+export type QuotePrice = quote['schemas']['QuotePrice'];
+export type Quote = quote['schemas']['Quote'];
+export type QuoteSummary = quote['schemas']['QuoteSummary'];
+export type QuotePage = quote['schemas']['QuotePage'];
+export type QuoteSummaryList = quote['schemas']['QuoteSummaryList'];
+export type QuotePlanComparisonList = quote['schemas']['QuotePlanComparisonList'];
+export type QuotePlanComparison = QuotePlanComparisonList['items'][number];
+export type QuoteHistory = quote['schemas']['QuoteHistory'];
+export type QuoteHistoryEntry = QuoteHistory['items'][number];
+
+/** Devis et son ETag, à renvoyer dans If-Match pour toute action. */
+export interface QuoteWithEtag {
+  quote: Quote;
+  etag: string;
+}
+
+/** Filtres de la liste des devis : un client, des états, ses propres devis. */
+export interface QuoteQuery {
+  party?: string;
+  status?: QuoteStatus[];
+  mine?: boolean;
 }

@@ -115,6 +115,17 @@ class PartyRepository {
                 .map(this::withChildren);
     }
 
+    /** Résumés des clients demandés (score nul, sans raison) ; les identifiants inconnus sont ignorés. */
+    List<PartyMatch> summaries(java.util.Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("select " + SUMMARY + " from party.party p where p.id = any(:ids)")
+                .param("ids", ids.toArray(UUID[]::new))
+                .query((rs, row) -> match(rs, 0, Set.of()))
+                .list();
+    }
+
     /**
      * Clients qui correspondent au texte : un téléphone ou un identifiant exact (score 1) passe avant un nom
      * approché (similarité trigramme d'au moins 0,3) ou phonétique (score 0,8 × part des clés communes).

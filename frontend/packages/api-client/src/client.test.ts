@@ -14,6 +14,8 @@ import {
   type PermissionDecision,
   type JurisdictionPack,
   type Problem,
+  type ProductOffer,
+  type Quote,
   type ReferentialItemPage,
   type ReferentialPage,
   type ReferentialScope,
@@ -24,7 +26,7 @@ import {
   type TestResults,
   XLSX_MEDIA_TYPE,
 } from './index';
-import { party as partyFixture, studioVersion } from './testing';
+import { party as partyFixture, quote as quoteFixture, studioVersion } from './testing';
 
 const BASE = 'http://api.test';
 const server = setupServer();
@@ -864,6 +866,136 @@ describe('tâches', () => {
     expect(calls[0]?.body).toEqual({ text: 'Mamadou Dialo' });
     expect(calls[4]?.ifMatch).toBe('"0"');
     expect(calls[5]?.ifMatch).toBe('"1"');
+    expect(calls.filter((call) => call.method === 'POST').every((call) => (call.key ?? '').length > 0)).toBe(true);
+  });
+});
+
+describe('devis', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+  it('cree_tarife_emet_et_revise_un_devis_sous_if_match', async () => {
+    const quote: Quote = quoteFixture();
+    const priced: Quote = quoteFixture({ status: 'PRICED' });
+    const offer: ProductOffer = {
+      productCode: 'AUTO-PART-GN', productName: 'Auto Particulier Guinée', versionNumber: '0.1', jurisdiction: 'GN',
+      currency: 'GNF', plans: [], variables: [],
+      _links: {
+        self: { href: '/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer' },
+        version: { href: '/api/v1/catalog/products/AUTO-PART-GN/versions/0.1' },
+      },
+    };
+    const calls: { method: string; path: string; search: string; body: unknown; key: string | null; ifMatch: string | null }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      const text = request.method === 'GET' ? '' : await request.text();
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        body: text ? JSON.parse(text) : undefined,
+        key: request.headers.get('Idempotency-Key'),
+        ifMatch: request.headers.get('If-Match'),
+      });
+    };
+    const reply = (body: unknown, etag: string, status = 200) =>
+      HttpResponse.json(body as object, { status, headers: { ETag: etag } });
+    server.use(
+      http.get(`${BASE}/api/v1/catalog/products/:code/versions/:version/offer`, async (info) => {
+        await record(info);
+        return HttpResponse.json(offer);
+      }),
+      http.get(`${BASE}/api/v1/quotes`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/api/v1/quotes' } } });
+      }),
+      http.post(`${BASE}/api/v1/quotes`, async (info) => {
+        await record(info);
+        return reply(quote, '"0"', 201);
+      }),
+      http.get(`${BASE}/api/v1/quotes/:id`, async (info) => {
+        await record(info);
+        return reply(quote, '"0"');
+      }),
+      http.put(`${BASE}/api/v1/quotes/:id`, async (info) => {
+        await record(info);
+        return reply(quote, '"1"');
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/pricing`, async (info) => {
+        await record(info);
+        return reply(priced, '"2"');
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/plan-comparisons`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [{ plan: 'TIERS', name: 'Tiers' }], _links: { self: { href: '/x' } } });
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/issue`, async (info) => {
+        await record(info);
+        return reply({ ...priced, status: 'ISSUED' }, '"3"');
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/revisions`, async (info) => {
+        await record(info);
+        return reply({ ...quote, revision: 2 }, '"0"', 201);
+      }),
+      http.get(`${BASE}/api/v1/quotes/:id/revisions`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [], _links: { self: { href: '/x' } } });
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/cancellation`, async (info) => {
+        await record(info);
+        return reply({ ...quote, status: 'CANCELLED' }, '"1"');
+      }),
+      http.get(`${BASE}/api/v1/quotes/:id/history`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ items: [], _links: { self: { href: '/x' } } });
+      }),
+    );
+    const input = {
+      partyId: quote.party.id, productCode: 'AUTO-PART-GN', versionNumber: '0.1', plan: 'TIERS',
+      options: [], inputs: { puissanceFiscale: 7 }, effectiveDate: '2027-01-15',
+    };
+
+    const read = await client().getProductOffer('AUTO-PART-GN', '0.1');
+    await client().listQuotes({ party: quote.party.id, mine: true, status: ['PRICED', 'ISSUED'] }, { limit: 2 });
+    const created = await client().createQuote(input);
+    const fetched = await client().getQuote(quote.id);
+    const updated = await client().updateQuote(quote.id, { ...input, plan: 'TIERS_PLUS' }, fetched.etag);
+    const pricing = await client().priceQuote(quote.id, updated.etag);
+    const comparisons = await client().compareQuotePlans(quote.id);
+    const issued = await client().issueQuote(quote.id, pricing.etag);
+    const revision = await client().createQuoteRevision(quote.id, issued.etag);
+    await client().getQuoteRevisions(quote.id);
+    const cancelled = await client().cancelQuote(revision.quote.id, revision.etag);
+    await client().getQuoteHistory(quote.id);
+
+    expect(read.productName).toBe('Auto Particulier Guinée');
+    expect(created).toEqual({ quote, etag: '"0"' });
+    expect(pricing).toEqual({ quote: priced, etag: '"2"' });
+    expect(comparisons.items[0]?.plan).toBe('TIERS');
+    expect(issued.quote.status).toBe('ISSUED');
+    expect(revision).toEqual({ quote: { ...quote, revision: 2 }, etag: '"0"' });
+    expect(cancelled.quote.status).toBe('CANCELLED');
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'GET /api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer',
+      'GET /api/v1/quotes',
+      'POST /api/v1/quotes',
+      `GET /api/v1/quotes/${quote.id}`,
+      `PUT /api/v1/quotes/${quote.id}`,
+      `POST /api/v1/quotes/${quote.id}/pricing`,
+      `POST /api/v1/quotes/${quote.id}/plan-comparisons`,
+      `POST /api/v1/quotes/${quote.id}/issue`,
+      `POST /api/v1/quotes/${quote.id}/revisions`,
+      `GET /api/v1/quotes/${quote.id}/revisions`,
+      `POST /api/v1/quotes/${quote.id}/cancellation`,
+      `GET /api/v1/quotes/${quote.id}/history`,
+    ]);
+    expect(calls[1]?.search).toBe(`?party=${quote.party.id}&mine=true&status=PRICED&status=ISSUED&limit=2`);
+    expect(calls[2]?.body).toEqual(input);
+    expect(calls[4]?.ifMatch).toBe('"0"');
+    expect(calls[5]?.ifMatch).toBe('"1"');
+    expect(calls[6]?.ifMatch).toBeNull();
+    expect(calls[7]?.ifMatch).toBe('"2"');
+    expect(calls[8]?.ifMatch).toBe('"3"');
+    expect(calls[10]?.ifMatch).toBe('"0"');
     expect(calls.filter((call) => call.method === 'POST').every((call) => (call.key ?? '').length > 0)).toBe(true);
   });
 });

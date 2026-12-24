@@ -1,5 +1,6 @@
 package com.skyrocket.core.product.studio;
 
+import com.skyrocket.core.product.LocalizedText;
 import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
 import com.skyrocket.core.product.SalePrice;
@@ -17,6 +18,7 @@ import com.skyrocket.kernel.error.LocalizedMessage;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -116,6 +118,12 @@ class StudioProductOffers implements ProductOffers {
                         result.invoice().total()),
                 result.termMonths(),
                 result.schedule().stream().map(StudioProductOffers::instalment).toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<LocalizedText> productName(String code, String version) {
+        return studio.versionRow(code, version).map(StudioRepository.VersionRow::productName);
     }
 
     private static SalePrice.SaleInstalment instalment(Instalment instalment) {

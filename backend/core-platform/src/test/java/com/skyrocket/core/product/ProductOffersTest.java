@@ -123,6 +123,15 @@ class ProductOffersTest extends IntegrationTest {
                 .contains("/options/0", "/inputs/puissanceFiscale", "/inputs/energie");
     }
 
+    @Test
+    void le_nom_du_produit_se_lit_meme_si_la_version_ne_se_vend_plus() {
+        PublishedProducts.setStatus(tenant, "SUSPENDED");
+
+        assertThat(callAs(tenant, () -> offers.productName(AUTO, AUTO_VERSION)))
+                .hasValueSatisfying(name -> assertThat(name.in("en")).isEqualTo("Private Car Guinea"));
+        assertThat(callAs(tenant, () -> offers.productName(AUTO, "9.9"))).isEmpty();
+    }
+
     private BusinessException refusal(Runnable action) {
         Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> callAs(tenant, () -> {
             action.run();

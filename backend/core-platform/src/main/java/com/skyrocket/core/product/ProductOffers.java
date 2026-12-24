@@ -23,4 +23,7 @@ public interface ProductOffers {
      *     si le modèle ne s'exécute pas ou si aucun pack n'est en vigueur à cette date
      */
     SalePrice price(String code, String version, SaleRequest request);
+
+    /** Nom du produit d'une version, quel que soit son statut ; vide si la version est inconnue. */
+    java.util.Optional<LocalizedText> productName(String code, String version);
 }

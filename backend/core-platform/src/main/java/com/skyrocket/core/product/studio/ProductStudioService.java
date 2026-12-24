@@ -53,6 +53,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
@@ -224,6 +225,11 @@ class ProductStudioService {
         PricingContext context = context(version.row(), request.date());
         PricingCache.Evaluation evaluation = pricing.evaluate(version.fingerprint(), context, version.definition());
         return execute(version.row().code(), version.row().number(), context, evaluation, version.definition(), request);
+    }
+
+    /** Version du locataire courant, quel que soit son statut. */
+    Optional<VersionRow> versionRow(String code, String number) {
+        return repository.version(TenantContext.require(), code, number);
     }
 
     /** Version publiée, sa définition lue et son empreinte. */

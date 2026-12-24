@@ -1,0 +1,1269 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Devis
+  version: 1.0.0
+  summary: Devis sur une version de produit publiée, tarification, comparaison des formules, émission et révisions.
+  description: >-
+    Devis (§5.1 étapes 5 et 7, §5.2 du plan directeur, ADR-0031). Un devis est établi pour un client sur une
+    version publiée d'un produit (voir getProductOffer pour les formules, garanties et variables). Il naît en
+    brouillon, se tarife à sa date d'effet avec le pack juridictionnel en vigueur (prix figé), s'émet (numéro
+    DEV-AAAA-NNNNNN par locataire et par année, validité de 30 jours par défaut) puis ne se modifie plus : il se
+    révise (révision suivante, même numéro ; l'ancienne est remplacée) ou s'abandonne. Un devis émis dont la date
+    de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
+    nouveau prix est enregistré et l'émission est refusée (409 QUOTE_PRICE_CHANGED) ; une version suspendue ou
+    retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE). Les liens _links d'un devis annoncent les actions permises
+    dans son état. Ouvert aux rôles UNDERWRITER, BROKER et TENANT_ADMIN ; chaque transition est journalisée.
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: quotes
+    description: Devis, tarification, émission et révisions (§5.1, §5.2, ADR-0031).
+paths:
+  /api/v1/quotes:
+    get:
+      operationId: listQuotes
+      summary: Lister les devis
+      description: >-
+        Devis du locataire, les plus récents d'abord, toutes révisions comprises : référence, état du jour, client,
+        produit, formule, prime TTC et validité. Filtres facultatifs : un client (party), un ou plusieurs états
+        (status, EXPIRED compris), les devis de l'appelant (mine=true). Pagination par curseur.
+      tags: [quotes]
+      x-agent-risk: read
+      parameters:
+        - name: party
+          in: query
+          description: Identifiant du client.
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          description: États retenus (répétable, ou séparés par des virgules).
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/QuoteStatus'
+        - name: mine
+          in: query
+          description: Seulement les devis créés par l'appelant.
+          schema:
+            type: boolean
+        - name: cursor
+          in: query
+          description: Curseur opaque rendu par la page précédente (nextCursor).
+          schema:
+            type: string
+        - name: limit
+          in: query
+          description: Nombre de devis par page (1 à 200, 50 par défaut).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Une page de devis.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuotePage'
+              example:
+                items:
+                  - id: 0194b2c3-0000-7000-8000-0000000000d1
+                    number: DEV-2027-000001
+                    revision: 1
+                    reference: DEV-2027-000001 R1
+                    status: ISSUED
+                    party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+                    product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+                    plan: TIERS
+                    total: { amount: '162000', currency: GNF }
+                    validUntil: '2027-02-08'
+                    createdAt: '2027-01-09T09:40:00Z'
+                    createdBy: agent
+                    _links:
+                      self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+                nextCursor: null
+                _links:
+                  self: { href: '/api/v1/quotes?mine=true' }
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+    post:
+      operationId: createQuote
+      summary: Créer un devis
+      description: >-
+        Ouvre un devis en brouillon (révision 1, numéro neuf) pour un client du locataire sur une version publiée :
+        formule et options de l'offre, saisie des variables tarifaires, date d'effet (pas avant aujourd'hui). La
+        saisie des variables n'est vérifiée qu'à la tarification. Toutes les erreurs de saisie sont rendues d'un
+        coup (400, un pointeur par champ). Journalisé (quote.created).
+      tags: [quotes]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteInput'
+            example:
+              partyId: 0194a1b2-0000-7000-8000-0000000000c1
+              productCode: AUTO-PART-GN
+              versionNumber: '0.1'
+              plan: TIERS
+              options: []
+              inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+              effectiveDate: '2027-01-15'
+      responses:
+        '201':
+          description: Devis créé, en brouillon.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Location:
+              $ref: '#/components/headers/QuoteLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                draft:
+                  $ref: '#/components/examples/QuoteDraft'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '422':
+          $ref: '#/components/responses/QuoteUnprocessable'
+  /api/v1/quotes/{id}:
+    get:
+      operationId: getQuote
+      summary: Lire un devis
+      description: >-
+        Devis complet : état du jour, client, produit, saisie, prix figé (après tarification), validité et
+        émission, auteur et dates, liens vers l'historique, les révisions et les actions permises. L'ETag est la
+        version à renvoyer dans If-Match pour toute action. Un devis d'un autre locataire rend 404.
+      tags: [quotes]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Le devis.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                issued:
+                  $ref: '#/components/examples/QuoteIssued'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+    put:
+      operationId: updateQuote
+      summary: Modifier la saisie d'un devis
+      description: >-
+        Remplace la formule, les options, la saisie des variables et la date d'effet d'un devis en brouillon ou
+        tarifé, sous If-Match ; le devis repasse en brouillon et perd son prix. Le client et la version de produit
+        ne changent pas (400 NOT_ALLOWED). Un devis émis ne se modifie plus (409, à réviser). Journalisé
+        (quote.updated).
+      tags: [quotes]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteInput'
+            example:
+              partyId: 0194a1b2-0000-7000-8000-0000000000c1
+              productCode: AUTO-PART-GN
+              versionNumber: '0.1'
+              plan: TIERS_PLUS
+              options: [VOL]
+              inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+              effectiveDate: '2027-01-15'
+      responses:
+        '200':
+          description: Saisie enregistrée ; le devis est en brouillon.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                draft:
+                  $ref: '#/components/examples/QuoteDraft'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/pricing:
+    post:
+      operationId: priceQuote
+      summary: Tarifer un devis
+      description: >-
+        Tarifie le devis en brouillon ou tarifé à sa date d'effet, avec le pack juridictionnel en vigueur à cette
+        date, et fige le prix (prime par garantie, quittance, échéancier) : le devis passe tarifé. Une saisie de
+        variable fausse rend 400 ; une version qui ne se vend plus, 409 PRODUCT_NOT_SELLABLE ; un modèle qui ne
+        s'exécute pas, 422 PRICING_FAILED. Journalisé (quote.priced).
+      tags: [quotes]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Devis tarifé, prix figé.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                issued:
+                  $ref: '#/components/examples/QuoteIssued'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '422':
+          $ref: '#/components/responses/QuoteUnprocessable'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/plan-comparisons:
+    post:
+      operationId: compareQuotePlans
+      summary: Comparer les formules d'un devis
+      description: >-
+        Tarifie chaque formule de l'offre avec la saisie du devis (et celles de ses options que la formule propose),
+        sans rien enregistrer ni journaliser. Une formule qui ne se tarifie pas porte la raison au lieu du prix.
+      tags: [quotes]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Une ligne par formule, dans l'ordre de l'offre.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuotePlanComparisonList'
+              example:
+                items:
+                  - plan: TIERS
+                    name: Tiers
+                    price:
+                      currency: GNF
+                      plan: TIERS
+                      coverages:
+                        - { coverage: RC, premium: { amount: '120000', currency: GNF } }
+                      total: { amount: '120000', currency: GNF }
+                      pack: { jurisdiction: GN, version: '2026.1', effectiveFrom: '2026-01-01' }
+                      invoice:
+                        netPremium: { amount: '120000', currency: GNF }
+                        policyFee: { amount: '5000', currency: GNF }
+                        taxes: []
+                        rounding: { amount: '0', currency: GNF }
+                        total: { amount: '125000', currency: GNF }
+                      termMonths: 12
+                      schedule: []
+                  - plan: TOUS_RISQUES
+                    name: Tous Risques
+                    error: '/inputs/valeurVenale : valeur attendue.'
+                _links:
+                  self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/plan-comparisons }
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '422':
+          $ref: '#/components/responses/QuoteUnprocessable'
+  /api/v1/quotes/{id}/issue:
+    post:
+      operationId: issueQuote
+      summary: Émettre un devis
+      description: >-
+        Émet le devis tarifé, sous If-Match : il est re-tarifé ; si la prime TTC a changé, le nouveau prix est
+        enregistré, le devis reste tarifé et la réponse est 409 QUOTE_PRICE_CHANGED (relire le devis, vérifier puis
+        émettre à nouveau). Sinon le devis est émis, valable 30 jours (paramétrable) et ne se modifie plus. Une
+        version qui ne se vend plus rend 409 PRODUCT_NOT_SELLABLE. Journalisé (quote.issued).
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Devis émis.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                issued:
+                  $ref: '#/components/examples/QuoteIssued'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '422':
+          $ref: '#/components/responses/QuoteUnprocessable'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/revisions:
+    get:
+      operationId: getQuoteRevisions
+      summary: Lire les révisions d'un devis
+      description: >-
+        Toutes les révisions du numéro du devis, la plus récente d'abord, avec leur état du jour, leur prime TTC et
+        leur validité.
+      tags: [quotes]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Révisions du devis.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteSummaryList'
+              example:
+                items:
+                  - id: 0194b2c3-0000-7000-8000-0000000000d2
+                    number: DEV-2027-000001
+                    revision: 2
+                    reference: DEV-2027-000001 R2
+                    status: DRAFT
+                    party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+                    product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+                    plan: TIERS
+                    createdAt: '2027-01-10T08:00:00Z'
+                    createdBy: courtier
+                    _links:
+                      self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2 }
+                _links:
+                  self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d2/revisions }
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+    post:
+      operationId: createQuoteRevision
+      summary: Réviser un devis
+      description: >-
+        Crée la révision suivante d'un devis émis ou expiré, sous If-Match : même numéro, révision + 1, même
+        saisie, en brouillon ; l'ancienne révision est remplacée (SUPERSEDED, lien supersededBy) et garde son prix
+        figé. Journalisé (quote.revised sur l'ancienne, quote.created sur la nouvelle).
+      tags: [quotes]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '201':
+          description: Révision créée, en brouillon.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Location:
+              $ref: '#/components/headers/QuoteLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                draft:
+                  $ref: '#/components/examples/QuoteDraft'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/cancellation:
+    post:
+      operationId: cancelQuote
+      summary: Abandonner un devis
+      description: >-
+        Abandonne un devis en brouillon, tarifé ou émis, sous If-Match : il ne se tarifie, ne s'émet ni ne se
+        révise plus. Un devis expiré ou remplacé ne s'abandonne pas (409). Journalisé (quote.cancelled).
+      tags: [quotes]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Devis abandonné.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                draft:
+                  $ref: '#/components/examples/QuoteDraft'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/history:
+    get:
+      operationId: getQuoteHistory
+      summary: Lire l'historique d'un devis
+      description: >-
+        Faits journalisés de cette révision du devis, dans l'ordre : création, saisie, tarifications, émission,
+        révision, abandon, avec l'auteur, l'instant et les détails (prime TTC, pack, validité…).
+      tags: [quotes]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Historique du devis.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuoteHistory'
+              example:
+                items:
+                  - sequence: 41
+                    occurredAt: '2027-01-09T09:40:00Z'
+                    action: QUOTE_CREATED
+                    actorName: agent
+                    details: { partyId: 0194a1b2-0000-7000-8000-0000000000c1, product: AUTO-PART-GN 0.1, plan: TIERS }
+                  - sequence: 42
+                    occurredAt: '2027-01-09T09:45:00Z'
+                    action: QUOTE_PRICED
+                    actorName: agent
+                    details: { total: '162000', currency: GNF, pack: GN 2026.1 }
+                _links:
+                  self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    QuoteIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+      schema:
+        type: string
+      example: '"1"'
+    QuoteId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du devis (d'une révision).
+      schema:
+        type: string
+        format: uuid
+      example: 0194b2c3-0000-7000-8000-0000000000d1
+  headers:
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+    QuoteLocation:
+      description: Adresse du devis créé.
+      schema:
+        type: string
+      example: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1
+  examples:
+    QuoteDraft:
+      summary: Devis en brouillon
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: DRAFT
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        effectiveDate: '2027-01-15'
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: agent
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          cancel: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/cancellation }
+          compare: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/plan-comparisons }
+          price: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/pricing }
+          update: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+    QuoteIssued:
+      summary: Devis émis
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: ISSUED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        effectiveDate: '2027-01-15'
+        price:
+          currency: GNF
+          plan: TIERS
+          coverages:
+            - { coverage: RC, premium: { amount: '120000', currency: GNF } }
+            - { coverage: DEFENSE_RECOURS, premium: { amount: '15000', currency: GNF } }
+          total: { amount: '135000', currency: GNF }
+          pack: { jurisdiction: GN, version: '2026.1', effectiveFrom: '2026-01-01' }
+          invoice:
+            netPremium: { amount: '135000', currency: GNF }
+            policyFee: { amount: '5000', currency: GNF }
+            taxes:
+              - code: TCA
+                label: { fr: Taxe sur les contrats d'assurance, en: Insurance premium tax }
+                rate: '0.12'
+                base: { amount: '140000', currency: GNF }
+                amount: { amount: '16800', currency: GNF }
+            rounding: { amount: '200', currency: GNF }
+            total: { amount: '162000', currency: GNF }
+          termMonths: 12
+          schedule:
+            - number: 1
+              dueDate: '2027-01-15'
+              netPremium: { amount: '135000', currency: GNF }
+              policyFee: { amount: '5000', currency: GNF }
+              taxes: { amount: '16800', currency: GNF }
+              rounding: { amount: '200', currency: GNF }
+              amount: { amount: '162000', currency: GNF }
+        total: { amount: '162000', currency: GNF }
+        validUntil: '2027-02-08'
+        issuedAt: '2027-01-09T10:00:00Z'
+        issuedBy: agent
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: agent
+        updatedAt: '2027-01-09T10:00:00Z'
+        updatedBy: agent
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          cancel: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/cancellation }
+          compare: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/plan-comparisons }
+          revise: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+  responses:
+    QuoteBadRequest:
+      description: 'Requête invalide : toutes les erreurs de saisie, chacune avec le pointeur JSON du champ.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'La demande est invalide (2 erreur(s)) : voir errors.'
+            instance: /api/v1/quotes
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /plan
+                code: UNKNOWN_VALUE
+                message: 'Formule inconnue : PREMIUM (attendu : TIERS, TIERS_PLUS, TOUS_RISQUES).'
+              - pointer: /effectiveDate
+                code: IN_THE_PAST
+                message: La date d'effet ne peut pas précéder aujourd'hui (2027-01-09).
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/quotes
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteForbidden:
+      description: Rôle insuffisant (UNDERWRITER, BROKER ou TENANT_ADMIN) ou locataire absent du jeton.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: Vos rôles ne permettent pas cette action.
+            instance: /api/v1/quotes
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteNotFound:
+      description: Devis introuvable dans le locataire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucun devis 0194b2c3-0000-7000-8000-0000000000d1 dans votre locataire.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteConflict:
+      description: >-
+        Conflit : action impossible dans l'état du devis (INVALID_STATE_TRANSITION), prix modifié depuis la
+        tarification (QUOTE_PRICE_CHANGED), version de produit non commercialisée (PRODUCT_NOT_SELLABLE), ou même
+        clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/quote-price-changed
+            title: Prix modifié depuis la tarification
+            status: 409
+            detail: >-
+              Le prix du devis DEV-2027-000001 R1 a changé depuis la tarification (162000 → 171000 GNF) : vérifiez
+              le nouveau prix puis émettez à nouveau.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/issue
+            code: QUOTE_PRICE_CHANGED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuotePreconditionFailed:
+      description: Le devis a changé depuis la lecture (If-Match périmé) ; relire le devis.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: La ressource a changé depuis votre lecture (version actuelle "2") ; relisez-la puis recommencez.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/issue
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuotePreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est obligatoire : renvoyez l'ETag de la version lue."
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/pricing
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteUnprocessable:
+      description: >-
+        Tarification impossible (PRICING_FAILED : modèle non exécutable, aucun pack en vigueur à la date d'effet)
+        ou clé d'idempotence réutilisée pour une autre requête (IDEMPOTENCY_KEY_REUSED).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/pricing-failed
+            title: Tarification impossible
+            status: 422
+            detail: >-
+              Aucun pack juridictionnel GN en GNF n'est en vigueur au 2027-01-15 : la prime TTC ne se calcule pas.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/pricing
+            code: PRICING_FAILED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    QuoteStatus:
+      type: string
+      description: >-
+        État du jour : DRAFT (brouillon), PRICED (tarifé), ISSUED (émis, valable), EXPIRED (émis, validité
+        passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné).
+      enum: [DRAFT, PRICED, ISSUED, EXPIRED, SUPERSEDED, CANCELLED]
+    QuoteAmount:
+      type: object
+      description: Montant en chaîne décimale et sa devise ISO 4217.
+      required: [amount, currency]
+      properties:
+        amount:
+          type: string
+        currency:
+          type: string
+    QuoteInput:
+      type: object
+      description: Saisie d'un devis.
+      required: [partyId, productCode, versionNumber, plan, effectiveDate]
+      properties:
+        partyId:
+          type: string
+          format: uuid
+        productCode:
+          type: string
+        versionNumber:
+          type: string
+        plan:
+          type: string
+          description: Code d'une formule de l'offre.
+        options:
+          type: array
+          description: Garanties optionnelles de la formule demandées.
+          items:
+            type: string
+        inputs:
+          type: object
+          additionalProperties: true
+          description: Valeur de chaque variable tarifaire de l'offre (nombre, texte ou booléen).
+        effectiveDate:
+          type: string
+          format: date
+    QuotePartyRef:
+      type: object
+      required: [id, displayName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        kycLevel:
+          type: string
+          enum: [NONE, BASIC, IDENTIFIED]
+    QuoteProductRef:
+      type: object
+      required: [code, name, version]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+    QuotePrice:
+      type: object
+      description: Prix figé à la tarification (même forme que la simulation de l'atelier, sans la trace).
+      required: [currency, plan, coverages, total, pack, invoice, termMonths, schedule]
+      properties:
+        currency:
+          type: string
+        plan:
+          type: string
+        coverages:
+          type: array
+          items:
+            type: object
+            required: [coverage, premium]
+            properties:
+              coverage:
+                type: string
+              premium:
+                $ref: '#/components/schemas/QuoteAmount'
+        total:
+          $ref: '#/components/schemas/QuoteAmount'
+        pack:
+          type: object
+          required: [jurisdiction, version, effectiveFrom]
+          properties:
+            jurisdiction:
+              type: string
+            version:
+              type: string
+            effectiveFrom:
+              type: string
+              format: date
+        invoice:
+          type: object
+          required: [netPremium, policyFee, taxes, rounding, total]
+          properties:
+            netPremium:
+              $ref: '#/components/schemas/QuoteAmount'
+            policyFee:
+              $ref: '#/components/schemas/QuoteAmount'
+            taxes:
+              type: array
+              items:
+                type: object
+                required: [code, label, rate, base, amount]
+                properties:
+                  code:
+                    type: string
+                  label:
+                    type: object
+                    additionalProperties:
+                      type: string
+                  rate:
+                    type: string
+                  base:
+                    $ref: '#/components/schemas/QuoteAmount'
+                  amount:
+                    $ref: '#/components/schemas/QuoteAmount'
+            rounding:
+              $ref: '#/components/schemas/QuoteAmount'
+            total:
+              $ref: '#/components/schemas/QuoteAmount'
+        termMonths:
+          type: integer
+        schedule:
+          type: array
+          items:
+            type: object
+            required: [number, dueDate, netPremium, policyFee, taxes, rounding, amount]
+            properties:
+              number:
+                type: integer
+              dueDate:
+                type: string
+                format: date
+              netPremium:
+                $ref: '#/components/schemas/QuoteAmount'
+              policyFee:
+                $ref: '#/components/schemas/QuoteAmount'
+              taxes:
+                $ref: '#/components/schemas/QuoteAmount'
+              rounding:
+                $ref: '#/components/schemas/QuoteAmount'
+              amount:
+                $ref: '#/components/schemas/QuoteAmount'
+    Quote:
+      type: object
+      description: Révision d'un devis.
+      required: [id, number, revision, reference, status, party, product, plan, options, inputs, effectiveDate,
+                 createdAt, createdBy, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^DEV-[0-9]{4}-[0-9]{6,}$'
+        revision:
+          type: integer
+          minimum: 1
+        reference:
+          type: string
+          description: Numéro et révision, « DEV-2027-000001 R1 ».
+        status:
+          $ref: '#/components/schemas/QuoteStatus'
+        party:
+          $ref: '#/components/schemas/QuotePartyRef'
+        product:
+          $ref: '#/components/schemas/QuoteProductRef'
+        plan:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        inputs:
+          type: object
+          additionalProperties: true
+        effectiveDate:
+          type: string
+          format: date
+        price:
+          $ref: '#/components/schemas/QuotePrice'
+        total:
+          $ref: '#/components/schemas/QuoteAmount'
+        validUntil:
+          type: string
+          format: date
+          description: Dernier jour de validité d'un devis émis.
+        issuedAt:
+          type: string
+          format: date-time
+        issuedBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+        _links:
+          type: object
+          description: >-
+            self, party, history, revisions, supersededBy (révision qui le remplace) et une entrée par action
+            permise dans l'état du jour : update, price, compare, issue, revise, cancel.
+          required: [self, party, history, revisions]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            party:
+              $ref: '#/components/schemas/Link'
+            history:
+              $ref: '#/components/schemas/Link'
+            revisions:
+              $ref: '#/components/schemas/Link'
+            supersededBy:
+              $ref: '#/components/schemas/Link'
+            update:
+              $ref: '#/components/schemas/Link'
+            price:
+              $ref: '#/components/schemas/Link'
+            compare:
+              $ref: '#/components/schemas/Link'
+            issue:
+              $ref: '#/components/schemas/Link'
+            revise:
+              $ref: '#/components/schemas/Link'
+            cancel:
+              $ref: '#/components/schemas/Link'
+    QuoteSummary:
+      type: object
+      required: [id, number, revision, reference, status, party, product, plan, createdAt, createdBy, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        revision:
+          type: integer
+        reference:
+          type: string
+        status:
+          $ref: '#/components/schemas/QuoteStatus'
+        party:
+          $ref: '#/components/schemas/QuotePartyRef'
+        product:
+          $ref: '#/components/schemas/QuoteProductRef'
+        plan:
+          type: string
+        total:
+          $ref: '#/components/schemas/QuoteAmount'
+        validUntil:
+          type: string
+          format: date
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    QuotePage:
+      type: object
+      required: [items, nextCursor, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuoteSummary'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    QuoteSummaryList:
+      type: object
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuoteSummary'
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    QuotePlanComparisonList:
+      type: object
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [plan, name]
+            properties:
+              plan:
+                type: string
+              name:
+                type: string
+              price:
+                $ref: '#/components/schemas/QuotePrice'
+              error:
+                type: string
+                description: Raison pour laquelle la formule ne se tarifie pas avec cette saisie.
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    QuoteHistory:
+      type: object
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [sequence, occurredAt, action, actorName, details]
+            properties:
+              sequence:
+                type: integer
+                format: int64
+              occurredAt:
+                type: string
+                format: date-time
+              action:
+                type: string
+                enum: [QUOTE_CREATED, QUOTE_UPDATED, QUOTE_PRICED, QUOTE_ISSUED, QUOTE_REVISED, QUOTE_CANCELLED]
+              actorName:
+                type: string
+              details:
+                type: object
+                additionalProperties: true
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string

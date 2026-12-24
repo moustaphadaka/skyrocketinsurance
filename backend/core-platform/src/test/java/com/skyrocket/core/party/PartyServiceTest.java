@@ -21,6 +21,7 @@ import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
@@ -229,5 +230,24 @@ class PartyServiceTest extends IntegrationTest {
         assertThatThrownBy(() -> callAs(tenant, () -> service.find(AGENT, UUID.randomUUID())))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND));
+    }
+
+    @Test
+    void les_resumes_des_clients_se_lisent_par_identifiant() {
+        Party diallo = create(AGENT, create(diallo("622123456"), List.of()));
+        UUID unknown = UUID.randomUUID();
+
+        Map<UUID, PartyMatch> summaries =
+                callAs(tenant, () -> service.summaries(BROKER, List.of(diallo.id(), unknown)));
+
+        assertThat(summaries).containsOnlyKeys(diallo.id());
+        assertThat(summaries.get(diallo.id()).displayName()).isEqualTo("Mamadou DIALLO");
+        assertThat(summaries.get(diallo.id()).primaryPhone()).isEqualTo("+224622123456");
+        assertThat(summaries.get(diallo.id()).kycLevel()).isEqualTo(KycLevel.BASIC);
+        assertThat(callAs(tenant, () -> service.summaries(BROKER, List.of()))).isEmpty();
+        assertThatThrownBy(() -> callAs(tenant, () -> service.summaries(
+                new Actor("sub-dt", "dt", Set.of("PRODUCT_DESIGNER")), List.of(diallo.id()))))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.ACCESS_DENIED));
     }
 }

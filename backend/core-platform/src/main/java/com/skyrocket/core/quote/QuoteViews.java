@@ -1,0 +1,242 @@
+package com.skyrocket.core.quote;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.skyrocket.core.audit.AuditEntry;
+import com.skyrocket.core.common.web.Link;
+import com.skyrocket.core.party.PartyMatch;
+import com.skyrocket.core.product.SalePrice;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+
+/** Vues JSON des devis (contrat {@code quote.yaml}) : montants en chaînes décimales avec leur devise. */
+final class QuoteViews {
+
+    static final String QUOTES = "/api/v1/quotes";
+
+    private QuoteViews() {}
+
+    static String quote(UUID id) {
+        return QUOTES + "/" + id;
+    }
+
+    /** Lien de chaque action permise, nommée comme dans {@link QuoteService#allowedActions(Quote)}. */
+    private static final Map<String, String> ACTIONS = Map.of(
+            "update", "",
+            "price", "/pricing",
+            "compare", "/plan-comparisons",
+            "issue", "/issue",
+            "revise", "/revisions",
+            "cancel", "/cancellation");
+
+    /** Client du devis : identifiant, nom affiché, KYC du jour. */
+    record PartyRef(UUID id, String displayName, @JsonInclude(JsonInclude.Include.NON_NULL) String kycLevel) {
+
+        static PartyRef of(UUID id, PartyMatch summary) {
+            return summary == null
+                    ? new PartyRef(id, id.toString(), null)
+                    : new PartyRef(id, summary.displayName(), summary.kycLevel().name());
+        }
+    }
+
+    /** Produit du devis : code, nom dans la langue de la réponse, numéro de version. */
+    record ProductRef(String code, String name, String version) {}
+
+    record Amount(String amount, String currency) {
+
+        static Amount of(BigDecimal amount, String currency) {
+            return amount == null ? null : new Amount(amount.toPlainString(), currency);
+        }
+    }
+
+    /** Devis complet. */
+    record QuoteView(
+            UUID id,
+            String number,
+            int revision,
+            String reference,
+            String status,
+            PartyRef party,
+            ProductRef product,
+            String plan,
+            List<String> options,
+            Map<String, JsonNode> inputs,
+            LocalDate effectiveDate,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PriceView price,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Amount total,
+            @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate validUntil,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant issuedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String issuedBy,
+            Instant createdAt,
+            String createdBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant updatedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String updatedBy,
+            Map<String, Link> _links) {
+
+        static QuoteView of(Quote quote, QuoteStatus status, PartyRef party, ProductRef product, Set<String> actions) {
+            String currency = quote.price() == null ? null : quote.price().currency();
+            String self = quote(quote.id());
+            Map<String, Link> links = new LinkedHashMap<>();
+            links.put("self", new Link(self));
+            links.put("party", new Link("/api/v1/parties/" + quote.partyId()));
+            links.put("history", new Link(self + "/history"));
+            links.put("revisions", new Link(self + "/revisions"));
+            if (quote.supersededBy() != null) {
+                links.put("supersededBy", new Link(quote(quote.supersededBy())));
+            }
+            ACTIONS.keySet().stream()
+                    .sorted()
+                    .filter(actions::contains)
+                    .forEach(action -> links.put(action, new Link(self + ACTIONS.get(action))));
+            return new QuoteView(
+                    quote.id(),
+                    quote.number(),
+                    quote.revision(),
+                    quote.reference(),
+                    status.name(),
+                    party,
+                    product,
+                    quote.plan(),
+                    quote.options(),
+                    quote.inputs(),
+                    quote.effectiveDate(),
+                    quote.price() == null ? null : PriceView.of(quote.price()),
+                    Amount.of(quote.total(), currency),
+                    quote.validUntil(),
+                    quote.issuedAt(),
+                    quote.issuedBy(),
+                    quote.createdAt(),
+                    quote.createdBy(),
+                    quote.updatedAt(),
+                    quote.updatedBy(),
+                    links);
+        }
+    }
+
+    /** Ligne de la liste des devis. */
+    record QuoteSummaryView(
+            UUID id,
+            String number,
+            int revision,
+            String reference,
+            String status,
+            PartyRef party,
+            ProductRef product,
+            String plan,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Amount total,
+            @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate validUntil,
+            Instant createdAt,
+            String createdBy,
+            Map<String, Link> _links) {
+
+        static QuoteSummaryView of(Quote quote, QuoteStatus status, PartyRef party, ProductRef product) {
+            return new QuoteSummaryView(quote.id(), quote.number(), quote.revision(), quote.reference(), status.name(),
+                    party, product, quote.plan(),
+                    Amount.of(quote.total(), quote.price() == null ? null : quote.price().currency()),
+                    quote.validUntil(), quote.createdAt(), quote.createdBy(),
+                    Map.of("self", new Link(quote(quote.id()))));
+        }
+    }
+
+    /** Prix figé : même forme que la simulation de l'atelier, sans la trace. */
+    record PriceView(
+            String currency,
+            String plan,
+            List<CoverageView> coverages,
+            Amount total,
+            PackView pack,
+            InvoiceView invoice,
+            int termMonths,
+            List<InstalmentView> schedule) {
+
+        static PriceView of(SalePrice price) {
+            String currency = price.currency();
+            return new PriceView(
+                    currency,
+                    price.plan(),
+                    price.coverages().stream()
+                            .map(coverage -> new CoverageView(coverage.code(), Amount.of(coverage.premium(), currency)))
+                            .toList(),
+                    Amount.of(price.netPremium(), currency),
+                    new PackView(price.pack().jurisdiction(), price.pack().version(),
+                            price.pack().effectiveFrom().toString()),
+                    new InvoiceView(
+                            Amount.of(price.invoice().netPremium(), currency),
+                            Amount.of(price.invoice().policyFee(), currency),
+                            price.invoice().taxes().stream()
+                                    .map(tax -> new TaxView(tax.code(), tax.label(),
+                                            tax.rate().stripTrailingZeros().toPlainString(),
+                                            Amount.of(tax.base(), currency), Amount.of(tax.amount(), currency)))
+                                    .toList(),
+                            Amount.of(price.invoice().rounding(), currency),
+                            Amount.of(price.invoice().total(), currency)),
+                    price.termMonths(),
+                    price.schedule().stream()
+                            .map(instalment -> new InstalmentView(
+                                    instalment.number(),
+                                    instalment.dueDate(),
+                                    Amount.of(instalment.netPremium(), currency),
+                                    Amount.of(instalment.policyFee(), currency),
+                                    Amount.of(instalment.taxes(), currency),
+                                    Amount.of(instalment.rounding(), currency),
+                                    Amount.of(instalment.amount(), currency)))
+                            .toList());
+        }
+    }
+
+    record CoverageView(String coverage, Amount premium) {}
+
+    record PackView(String jurisdiction, String version, String effectiveFrom) {}
+
+    record InvoiceView(Amount netPremium, Amount policyFee, List<TaxView> taxes, Amount rounding, Amount total) {}
+
+    record TaxView(String code, Map<String, String> label, String rate, Amount base, Amount amount) {}
+
+    record InstalmentView(
+            int number,
+            LocalDate dueDate,
+            Amount netPremium,
+            Amount policyFee,
+            Amount taxes,
+            Amount rounding,
+            Amount amount) {}
+
+    /** Formule comparée : prix, ou raison du refus. */
+    record ComparisonView(
+            String plan,
+            String name,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PriceView price,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String error) {
+
+        static ComparisonView of(PlanComparison comparison, String language) {
+            return new ComparisonView(
+                    comparison.plan(),
+                    comparison.name().in(language),
+                    comparison.price() == null ? null : PriceView.of(comparison.price()),
+                    comparison.error() == null ? null : comparison.error().in(language));
+        }
+    }
+
+    /** Entrée de l'historique : action en nom d'API (QUOTE_CREATED…), auteur, détails. */
+    record HistoryEntry(long sequence, Instant occurredAt, String action, String actorName, Map<String, Object> details) {
+
+        static HistoryEntry of(AuditEntry entry) {
+            return new HistoryEntry(entry.sequence(), entry.occurredAt(),
+                    entry.action().replace('.', '_').toUpperCase(Locale.ROOT), entry.actorName(), entry.details());
+        }
+    }
+
+    record Items<T>(List<T> items, Map<String, Link> _links) {
+
+        static <T> Items<T> of(List<T> items, String self) {
+            return new Items<>(items, Map.of("self", new Link(self)));
+        }
+    }
+}
