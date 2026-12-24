@@ -6,7 +6,9 @@ import java.util.UUID;
 
 /**
  * Demande de paiement d'une échéance d'un objet (au P0, un devis prêt à émettre) : montant et devise figés à la
- * demande, téléphone du payeur, compte marchand crédité, état et horodatages de l'opérateur.
+ * demande, moyen, téléphone du payeur (Orange Money), compte crédité, détails des moyens hors ligne, état et
+ * horodatages. Seul Orange Money a une échéance ({@code expiresAt}) ; les espèces naissent confirmées, le virement et le
+ * chèque attendent la confirmation d'un second valideur.
  */
 public record PaymentRequest(
         UUID id,
@@ -22,6 +24,7 @@ public record PaymentRequest(
         int instalments,
         String payerPhone,
         MerchantAccount merchant,
+        PaymentDetails details,
         PaymentStatus status,
         Instant createdAt,
         String createdBy,
@@ -41,7 +44,26 @@ public record PaymentRequest(
 
     /** État à l'instant donné : une demande active dont l'échéance est passée se lit {@code EXPIRED}. */
     public PaymentStatus effectiveStatus(Instant now) {
-        return status.open() && now.isAfter(expiresAt) ? PaymentStatus.EXPIRED : status;
+        return status.open() && expiresAt != null && now.isAfter(expiresAt) ? PaymentStatus.EXPIRED : status;
+    }
+
+    /** Vrai pour le virement et le chèque, déclarés puis confirmés ou rejetés par un second valideur. */
+    public boolean declared() {
+        return PaymentService.BANK_TRANSFER.equals(method) || PaymentService.CHEQUE.equals(method);
+    }
+
+    /** Vrai pour Orange Money, seul moyen qui passe par l'opérateur. */
+    public boolean mobile() {
+        return PaymentService.ORANGE_MONEY.equals(method);
+    }
+
+    PaymentRequest confirmedBy(Instant at, String transaction, String username) {
+        PaymentRequest confirmed = confirmed(at, transaction);
+        return new PaymentRequest(id, reference, subjectType, subjectId, subjectLabel, method, provider, amount,
+                currency, instalment, instalments, payerPhone, merchant, details.confirmedBy(username),
+                confirmed.status, createdAt, createdBy, expiresAt, notifiedAt, confirmed.confirmedAt,
+                confirmed.transactionId, failedAt, failureReason, cancelledAt, cancelledBy, expiredAt, anomaly,
+                lastCheckedAt, updatedAt, version);
     }
 
     PaymentRequest pending(Instant at) {
@@ -77,8 +99,8 @@ public record PaymentRequest(
     private PaymentRequest with(PaymentStatus newStatus, Instant notified, Instant confirmed, String transaction,
             Instant failed, String reason, Instant cancelled, String cancelledByUser, Instant expired, String kind) {
         return new PaymentRequest(id, reference, subjectType, subjectId, subjectLabel, method, provider, amount,
-                currency, instalment, instalments, payerPhone, merchant, newStatus, createdAt, createdBy, expiresAt,
-                notified, confirmed, transaction, failed, reason, cancelled, cancelledByUser, expired, kind,
+                currency, instalment, instalments, payerPhone, merchant, details, newStatus, createdAt, createdBy,
+                expiresAt, notified, confirmed, transaction, failed, reason, cancelled, cancelledByUser, expired, kind,
                 lastCheckedAt, updatedAt, version);
     }
 }

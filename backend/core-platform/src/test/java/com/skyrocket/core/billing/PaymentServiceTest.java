@@ -50,6 +50,26 @@ class PaymentServiceTest extends IntegrationTest {
     }
 
     @Test
+    void la_proposition_liste_les_moyens_selon_les_comptes() {
+        BillingFixtures both = BillingFixtures.withBank(quotes, box);
+        Quote ready = both.ready();
+        BillingFixtures bankOnly = BillingFixtures.withoutMerchant(quotes, box);
+        BillingFixtures.bank(bankOnly.tenant);
+        Quote bankReady = bankOnly.ready();
+
+        PaymentService.Proposal all = both.as(() -> payments.proposal(AGENT, ready.id())).orElseThrow();
+        PaymentService.Proposal offline = bankOnly.as(() -> payments.proposal(AGENT, bankReady.id())).orElseThrow();
+
+        assertThat(all.methods()).extracting(PaymentService.MethodOffer::method)
+                .containsExactly("ORANGE_MONEY", "CASH", "BANK_TRANSFER", "CHEQUE");
+        assertThat(all.methods().get(1).merchant()).isEqualTo(OfflinePaymentTest.BANK);
+        assertThat(offline.methods()).extracting(PaymentService.MethodOffer::method)
+                .containsExactly("CASH", "BANK_TRANSFER", "CHEQUE");
+        assertThat(refusal(bankOnly, () -> payments.request(AGENT, bankReady.id(), PaymentInput.mobile(bankOnly.phone)))
+                .code()).isEqualTo(ErrorCode.MERCHANT_ACCOUNT_MISSING);
+    }
+
+    @Test
     void l_agent_demande_le_paiement_de_la_premiere_echeance() {
         BillingFixtures fixtures = BillingFixtures.withMerchant(quotes, box);
         Quote ready = fixtures.ready();
@@ -62,11 +82,10 @@ class PaymentServiceTest extends IntegrationTest {
         assertThat(proposal.instalment()).isEqualTo(1);
         assertThat(proposal.instalments()).isEqualTo(Math.max(1, schedule.size()));
         assertThat(proposal.payerPhone()).isEqualTo(fixtures.phone);
-        assertThat(proposal.methods()).containsExactly("ORANGE_MONEY");
-        assertThat(proposal.merchant()).isEqualTo(new MerchantAccount(
-                "ORANGE_MONEY", "DISTRIBUTOR", "SkyRocket Insurance", "OM-MERCHANT-TEST-01"));
+        assertThat(proposal.methods()).containsExactly(new PaymentService.MethodOffer("ORANGE_MONEY",
+                new MerchantAccount("ORANGE_MONEY", "DISTRIBUTOR", "SkyRocket Insurance", "OM-MERCHANT-TEST-01")));
 
-        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone)));
 
         assertThat(request.reference()).matches("^PAI-[0-9A-HJKMNP-TV-Z]{10}$");
         assertThat(request.status()).isEqualTo(PaymentStatus.PENDING);
@@ -78,7 +97,7 @@ class PaymentServiceTest extends IntegrationTest {
         assertThat(request.method()).isEqualTo("ORANGE_MONEY");
         assertThat(request.provider()).isEqualTo("simulator");
         assertThat(request.payerPhone()).isEqualTo(fixtures.phone);
-        assertThat(request.merchant()).isEqualTo(proposal.merchant());
+        assertThat(request.merchant()).isEqualTo(proposal.methods().getFirst().merchant());
         assertThat(request.createdBy()).isEqualTo("agent");
         assertThat(request.notifiedAt()).isNotNull();
         assertThat(Duration.between(request.createdAt(), request.expiresAt())).isEqualTo(Duration.ofMinutes(15));
@@ -98,9 +117,9 @@ class PaymentServiceTest extends IntegrationTest {
         Quote ready = fixtures.ready();
 
         assertThat(fixtures.as(() -> payments.proposal(BROKER, ready.id()))).isEmpty();
-        assertThat(refusal(fixtures, () -> payments.request(BROKER, ready.id(), "ORANGE_MONEY", fixtures.phone)).code())
+        assertThat(refusal(fixtures, () -> payments.request(BROKER, ready.id(), PaymentInput.mobile(fixtures.phone))).code())
                 .isEqualTo(ErrorCode.ACCESS_DENIED);
-        PaymentRequest request = fixtures.as(() -> payments.request(ADMIN, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest request = fixtures.as(() -> payments.request(ADMIN, ready.id(), PaymentInput.mobile(fixtures.phone)));
         assertThat(fixtures.as(() -> payments.allowedActions(BROKER, request))).isEmpty();
         assertThat(refusal(fixtures, () -> payments.cancel(BROKER, request.id(), ANY)).code())
                 .isEqualTo(ErrorCode.ACCESS_DENIED);
@@ -112,7 +131,7 @@ class PaymentServiceTest extends IntegrationTest {
         Quote accepted = fixtures.accepted();
 
         assertThat(fixtures.as(() -> payments.proposal(AGENT, accepted.id()))).isEmpty();
-        assertThat(refusal(fixtures, () -> payments.request(AGENT, accepted.id(), "ORANGE_MONEY", fixtures.phone))
+        assertThat(refusal(fixtures, () -> payments.request(AGENT, accepted.id(), PaymentInput.mobile(fixtures.phone)))
                 .code()).isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
         assertThat(fixtures.as(() -> payments.list(AGENT, accepted.id()))).isEmpty();
     }
@@ -121,13 +140,13 @@ class PaymentServiceTest extends IntegrationTest {
     void une_seule_demande_active_par_devis() {
         BillingFixtures fixtures = BillingFixtures.withMerchant(quotes, box);
         Quote ready = fixtures.ready();
-        PaymentRequest first = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest first = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone)));
 
-        assertThat(refusal(fixtures, () -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone)).code())
+        assertThat(refusal(fixtures, () -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone))).code())
                 .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
 
         fixtures.as(() -> payments.cancel(AGENT, first.id(), ANY));
-        PaymentRequest second = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest second = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone)));
         assertThat(second.reference()).isNotEqualTo(first.reference());
         assertThat(fixtures.as(() -> payments.list(AGENT, ready.id()))).extracting(PaymentRequest::reference)
                 .containsExactly(second.reference(), first.reference());
@@ -137,7 +156,7 @@ class PaymentServiceTest extends IntegrationTest {
     void une_demande_echue_se_lit_expiree_et_libere_le_devis() {
         BillingFixtures fixtures = BillingFixtures.withMerchant(quotes, box);
         Quote ready = fixtures.ready();
-        PaymentRequest first = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest first = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone)));
         BillingFixtures.expire(first);
 
         PaymentRequest read = fixtures.as(() -> payments.find(AGENT, first.id()));
@@ -145,7 +164,7 @@ class PaymentServiceTest extends IntegrationTest {
         assertThat(fixtures.as(() -> payments.allowedActions(AGENT, read))).isEmpty();
         assertThat(fixtures.as(() -> payments.proposal(AGENT, ready.id()))).isPresent();
 
-        PaymentRequest second = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest second = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone)));
 
         assertThat(second.status()).isEqualTo(PaymentStatus.PENDING);
         PaymentRequest expired = fixtures.as(() -> payments.find(AGENT, first.id()));
@@ -160,7 +179,7 @@ class PaymentServiceTest extends IntegrationTest {
         Quote ready = fixtures.ready();
 
         assertThat(fixtures.as(() -> payments.proposal(AGENT, ready.id()))).isEmpty();
-        assertThat(refusal(fixtures, () -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone)).code())
+        assertThat(refusal(fixtures, () -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone))).code())
                 .isEqualTo(ErrorCode.MERCHANT_ACCOUNT_MISSING);
         assertThat(fixtures.as(() -> payments.list(AGENT, ready.id()))).isEmpty();
     }
@@ -170,16 +189,16 @@ class PaymentServiceTest extends IntegrationTest {
         BillingFixtures fixtures = BillingFixtures.withMerchant(quotes, box);
         Quote ready = fixtures.ready();
 
-        BusinessException blank = refusal(fixtures, () -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", " "));
+        BusinessException blank = refusal(fixtures, () -> payments.request(AGENT, ready.id(), PaymentInput.mobile(" ")));
         assertThat(blank.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
                 .containsExactly(tuple("/payerPhone", "REQUIRED"));
-        BusinessException invalid = refusal(fixtures, () -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", "12"));
+        BusinessException invalid = refusal(fixtures, () -> payments.request(AGENT, ready.id(), PaymentInput.mobile("12")));
         assertThat(invalid.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
                 .containsExactly(tuple("/payerPhone", "INVALID_FORMAT"));
-        BusinessException method = refusal(fixtures, () -> payments.request(AGENT, ready.id(), "CARTE", fixtures.phone));
+        BusinessException method = refusal(fixtures, () -> payments.request(AGENT, ready.id(), new PaymentInput("CARTE", fixtures.phone, null, null, null)));
         assertThat(method.violations()).extracting(FieldViolation::pointer).containsExactly("/method");
 
-        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", "622 12 34 56"));
+        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile("622 12 34 56")));
         assertThat(request.payerPhone()).isEqualTo("+224622123456");
     }
 
@@ -187,7 +206,7 @@ class PaymentServiceTest extends IntegrationTest {
     void l_agent_annule_une_demande_en_attente() {
         BillingFixtures fixtures = BillingFixtures.withMerchant(quotes, box);
         Quote ready = fixtures.ready();
-        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone)));
 
         PaymentRequest cancelled = fixtures.as(() -> payments.cancel(AGENT, request.id(), ANY));
 
@@ -207,7 +226,7 @@ class PaymentServiceTest extends IntegrationTest {
         Quote ready = fixtures.ready();
         simulator.simulateOutage(true);
 
-        assertThat(refusal(fixtures, () -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone)).code())
+        assertThat(refusal(fixtures, () -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone))).code())
                 .isEqualTo(ErrorCode.PAYMENT_UNAVAILABLE);
 
         PaymentRequest failed = fixtures.as(() -> payments.list(AGENT, ready.id())).getFirst();
@@ -215,7 +234,7 @@ class PaymentServiceTest extends IntegrationTest {
         assertThat(failed.failureReason()).contains("indisponible");
         assertThat(QuoteFixtures.auditActions(fixtures.tenant)).contains("payment.failed:" + failed.reference());
         simulator.simulateOutage(false);
-        assertThat(fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone)).status())
+        assertThat(fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone))).status())
                 .isEqualTo(PaymentStatus.PENDING);
     }
 }

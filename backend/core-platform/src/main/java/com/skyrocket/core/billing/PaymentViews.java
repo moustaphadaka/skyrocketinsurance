@@ -89,8 +89,9 @@ final class PaymentViews {
 
         static ProposalView of(PaymentService.Proposal proposal) {
             return new ProposalView(proposal.amount(), proposal.currency(), proposal.instalment(),
-                    proposal.instalments(), proposal.payerPhone(), proposal.methods(),
-                    MerchantView.of(proposal.merchant()));
+                    proposal.instalments(), proposal.payerPhone(),
+                    proposal.methods().stream().map(PaymentService.MethodOffer::method).toList(),
+                    MerchantView.of(proposal.methods().getFirst().merchant()));
         }
     }
 

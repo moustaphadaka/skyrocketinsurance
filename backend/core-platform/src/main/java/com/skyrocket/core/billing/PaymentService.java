@@ -9,6 +9,9 @@ import com.skyrocket.core.product.SalePrice;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.core.quote.QuoteStatus;
+import com.skyrocket.core.task.OpenTask;
+import com.skyrocket.core.task.TaskKind;
+import com.skyrocket.core.task.Tasks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -19,10 +22,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
 import org.slf4j.Logger;
@@ -40,19 +45,31 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class PaymentService {
 
-    /** Proposition de paiement d'un devis : échéance {@code instalment}/{@code instalments}, payeur et compte crédité. */
+    /**
+     * Proposition de paiement d'un devis : échéance {@code instalment}/{@code instalments}, téléphone du payeur et
+     * moyens offerts, chacun avec le compte crédité.
+     */
     public record Proposal(
             BigDecimal amount,
             String currency,
             int instalment,
             int instalments,
             String payerPhone,
-            List<String> methods,
-            MerchantAccount merchant) {}
+            List<MethodOffer> methods) {}
+
+    /** Moyen offert et compte crédité : Orange Money vers le compte marchand, les autres vers le compte bancaire. */
+    public record MethodOffer(String method, MerchantAccount merchant) {}
 
     static final String OBJECT_TYPE = "PAYMENT_REQUEST";
     static final String SUBJECT_QUOTE = "QUOTE";
     static final String ORANGE_MONEY = "ORANGE_MONEY";
+    static final String CASH = "CASH";
+    static final String BANK_TRANSFER = "BANK_TRANSFER";
+    static final String CHEQUE = "CHEQUE";
+    static final String BANK = "BANK";
+    private static final List<String> METHODS = List.of(ORANGE_MONEY, CASH, BANK_TRANSFER, CHEQUE);
+    private static final String CASH_PROVIDER = "cash-desk";
+    private static final String BANK_PROVIDER = "bank";
     private static final String UNDERWRITER = "UNDERWRITER";
     private static final String TENANT_ADMIN = "TENANT_ADMIN";
     private static final String[] READERS = {UNDERWRITER, "BROKER", TENANT_ADMIN};
@@ -67,11 +84,14 @@ public class PaymentService {
     private final MobileMoneyGateway gateway;
     private final AuditTrail audit;
     private final PaymentProperties properties;
+    private final CashDesk cashDesk;
+    private final Tasks tasks;
     private final SecureRandom random = new SecureRandom();
     private final Clock clock = Clock.systemUTC();
 
     PaymentService(PaymentRequestRepository requests, PaymentNotifications notifications, QuoteService quotes,
-            PartyService parties, MobileMoneyGateway gateway, AuditTrail audit, PaymentProperties properties) {
+            PartyService parties, MobileMoneyGateway gateway, AuditTrail audit, PaymentProperties properties,
+            CashDesk cashDesk, Tasks tasks) {
         this.requests = requests;
         this.notifications = notifications;
         this.quotes = quotes;
@@ -79,11 +99,18 @@ public class PaymentService {
         this.gateway = gateway;
         this.audit = audit;
         this.properties = properties;
+        this.cashDesk = cashDesk;
+        this.tasks = tasks;
+    }
+
+    /** Compte crédité par un moyen : le compte marchand Orange Money, ou le compte bancaire pour les autres. */
+    static String accountFor(String method) {
+        return ORANGE_MONEY.equals(method) ? ORANGE_MONEY : BANK;
     }
 
     /**
      * Ce que l'acteur peut demander pour le devis : vide s'il ne demande pas de paiement, si le devis n'est pas prêt à
-     * émettre, s'il a une demande active ou confirmée, ou si le locataire n'a pas de compte marchand.
+     * émettre, s'il a une demande active ou confirmée, ou si le locataire n'a ni compte marchand ni compte bancaire.
      */
     @Transactional(readOnly = true)
     public Optional<Proposal> proposal(Actor actor, UUID quoteId) {
@@ -98,22 +125,30 @@ public class PaymentService {
                 || request.status() == PaymentStatus.CONFIRMED)) {
             return Optional.empty();
         }
-        return requests.merchant(ORANGE_MONEY).map(merchant -> {
-            Due due = due(quote);
-            return new Proposal(due.amount(), due.currency(), 1, due.instalments(),
-                    parties.find(actor, quote.partyId()).primaryPhone(), List.of(ORANGE_MONEY), merchant);
-        });
+        List<MethodOffer> offers = new ArrayList<>();
+        requests.merchant(ORANGE_MONEY).ifPresent(merchant -> offers.add(new MethodOffer(ORANGE_MONEY, merchant)));
+        requests.merchant(BANK).ifPresent(bank -> List.of(CASH, BANK_TRANSFER, CHEQUE)
+                .forEach(method -> offers.add(new MethodOffer(method, bank))));
+        if (offers.isEmpty()) {
+            return Optional.empty();
+        }
+        Due due = due(quote);
+        return Optional.of(new Proposal(due.amount(), due.currency(), 1, due.instalments(),
+                parties.find(actor, quote.partyId()).primaryPhone(), List.copyOf(offers)));
     }
 
     /**
-     * Demande le paiement de la première échéance du devis au téléphone {@code payerPhone}. 409 si le devis n'est pas
-     * prêt à émettre, déjà payé ou a une demande active, ou si le locataire n'a pas de compte marchand ; 503
-     * {@code PAYMENT_UNAVAILABLE} si la passerelle échoue — la demande reste alors {@code FAILED}, avec son motif.
+     * Demande le paiement de la première échéance du devis par le moyen saisi : Orange Money au téléphone du payeur
+     * (503 {@code PAYMENT_UNAVAILABLE} si la passerelle échoue — la demande reste alors {@code FAILED}, avec son motif),
+     * espèces dans la caisse ouverte de l'acteur (confirmées aussitôt avec un reçu ; 409 {@code CASH_SESSION_REQUIRED}
+     * sans caisse ouverte, {@code CASH_CEILING_EXCEEDED} au-delà du plafond), virement ou chèque déclarés (en attente
+     * d'un second valideur). 409 si le devis n'est pas prêt à émettre, déjà payé ou a une demande active, ou si le
+     * compte du moyen manque.
      */
     @Transactional(noRollbackFor = BusinessException.class)
-    public PaymentRequest request(Actor actor, UUID quoteId, String method, String payerPhone) {
+    public PaymentRequest request(Actor actor, UUID quoteId, PaymentInput input) {
         actor.requireAnyRole(REQUESTERS);
-        String phone = validated(method, payerPhone);
+        Validated valid = validated(input);
         Quote quote = quotes.find(actor, quoteId);
         if (quote.effectiveStatus(today()) != QuoteStatus.READY_TO_BIND) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
@@ -122,6 +157,7 @@ public class PaymentService {
                     "Quote " + quote.reference() + " is not ready to bind: payment is requested after the final check"
                             + " or once the file is claimed."));
         }
+        requests.lockSubject(quote.id());
         Instant now = now();
         Optional<PaymentRequest> active = requests.active(SUBJECT_QUOTE, quote.id());
         if (active.isPresent()) {
@@ -136,20 +172,25 @@ public class PaymentService {
                     "Le devis " + quote.reference() + " est déjà payé.",
                     "Quote " + quote.reference() + " is already paid."));
         }
-        MerchantAccount merchant = requests.merchant(ORANGE_MONEY).orElseThrow(() -> new BusinessException(
-                ErrorCode.MERCHANT_ACCOUNT_MISSING, LocalizedMessage.of(
-                        "Aucun compte marchand Orange Money n'est déclaré pour ce distributeur : l'administrateur doit"
-                                + " le renseigner avant le premier encaissement.",
-                        "No Orange Money merchant account is set up for this distributor: an administrator must add it"
-                                + " before the first payment.")));
+        MerchantAccount merchant = requests.merchant(accountFor(valid.method()))
+                .orElseThrow(() -> merchantMissing(valid.method()));
         Due due = due(quote);
+        return switch (valid.method()) {
+            case CASH -> cash(actor, quote, valid, merchant, due, now);
+            case BANK_TRANSFER, CHEQUE -> declare(actor, quote, valid, merchant, due, now);
+            default -> mobile(actor, quote, valid.phone(), merchant, due, now);
+        };
+    }
+
+    private PaymentRequest mobile(Actor actor, Quote quote, String phone, MerchantAccount merchant, Due due,
+            Instant now) {
         PaymentRequest created;
         try {
             created = requests.insert(new PaymentRequest(null, reference(), SUBJECT_QUOTE, quote.id(),
                     quote.reference(), ORANGE_MONEY, gateway.provider(), due.amount(), due.currency(), 1,
-                    due.instalments(), phone, merchant, PaymentStatus.CREATED, now, actor.username(),
-                    now.plus(properties.expiry()), null, null, null, null, null, null, null, null, null, null, null,
-                    0), now.plus(properties.poller().after()));
+                    due.instalments(), phone, merchant, PaymentDetails.NONE, PaymentStatus.CREATED, now,
+                    actor.username(), now.plus(properties.expiry()), null, null, null, null, null, null, null, null,
+                    null, null, null, 0), now.plus(properties.poller().after()));
         } catch (DuplicateKeyException concurrent) {
             throw activeExists(quote, null);
         }
@@ -169,6 +210,81 @@ public class PaymentService {
                     "Request " + created.reference() + " could not be sent to Orange Money: try again shortly."));
         }
         return save(created.pending(now()), created);
+    }
+
+    /** Espèces dans la caisse ouverte de l'acteur, verrouillée : plafond, reçu, demande confirmée aussitôt. */
+    private PaymentRequest cash(Actor actor, Quote quote, Validated valid, MerchantAccount bank, Due due,
+            Instant now) {
+        CashSession session = cashDesk.lockOpen(actor).orElseThrow(() -> new BusinessException(
+                ErrorCode.CASH_SESSION_REQUIRED, LocalizedMessage.of(
+                        "Ouvrez votre caisse avant d'encaisser des espèces.",
+                        "Open your cash desk before taking cash.")));
+        if (!session.currency().equals(due.currency())) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "La caisse est tenue en " + session.currency() + " et le devis en " + due.currency()
+                            + " : encaissez-le par un autre moyen.",
+                    "The cash desk holds " + session.currency() + " and the quote is in " + due.currency()
+                            + ": use another payment method."));
+        }
+        BigDecimal ceiling = properties.cash().ceiling();
+        if (session.cashTotal().add(due.amount()).compareTo(ceiling) > 0) {
+            throw new BusinessException(ErrorCode.CASH_CEILING_EXCEEDED, LocalizedMessage.of(
+                    "Le plafond de la caisse (" + CashDesk.plain(ceiling) + " " + session.currency() + ") serait dépassé"
+                            + " : clôturez-la et déposez les espèces avant d'encaisser à nouveau.",
+                    "The cash desk ceiling (" + CashDesk.plain(ceiling) + " " + session.currency() + ") would be"
+                            + " exceeded: close it and deposit the cash before taking more."));
+        }
+        String receipt = cashDesk.nextReceipt(now);
+        PaymentRequest created = requests.insert(new PaymentRequest(null, reference(), SUBJECT_QUOTE, quote.id(),
+                quote.reference(), CASH, CASH_PROVIDER, due.amount(), due.currency(), 1, due.instalments(), null, bank,
+                new PaymentDetails(valid.payerName(), null, null, receipt, session.id(), actor.username()),
+                PaymentStatus.CONFIRMED, now, actor.username(), null, null, now, receipt, null, null, null, null, null,
+                null, null, null, 0), null);
+        record("payment.requested", created, actor, requestDetails(created));
+        record("payment.confirmed", created, actor, Map.of("transactionId", receipt, "receiptNumber", receipt,
+                "cashSession", session.id().toString(), "confirmedBy", actor.username()));
+        return created;
+    }
+
+    /** Virement ou chèque déclaré : en attente, sans échéance, avec une tâche pour un second valideur. */
+    private PaymentRequest declare(Actor actor, Quote quote, Validated valid, MerchantAccount bank, Due due,
+            Instant now) {
+        PaymentRequest created;
+        try {
+            created = requests.insert(new PaymentRequest(null, reference(), SUBJECT_QUOTE, quote.id(),
+                    quote.reference(), valid.method(), BANK_PROVIDER, due.amount(), due.currency(), 1,
+                    due.instalments(), null, bank, new PaymentDetails(valid.payerName(), valid.externalReference(),
+                            valid.bankName(), null, null, null), PaymentStatus.PENDING, now, actor.username(), null,
+                    null, null, null, null, null, null, null, null, null, null, null, 0), null);
+        } catch (DuplicateKeyException concurrent) {
+            throw activeExists(quote, null);
+        }
+        Map<String, Object> details = requestDetails(created);
+        details.put("externalReference", valid.externalReference());
+        if (valid.bankName() != null) {
+            details.put("bankName", valid.bankName());
+        }
+        record("payment.requested", created, actor, details);
+        String amount = CashDesk.plain(created.amount()) + " " + created.currency();
+        LocalizedMessage what = CHEQUE.equals(valid.method())
+                ? LocalizedMessage.of("chèque n° " + valid.externalReference() + " (" + valid.bankName() + ")",
+                        "cheque no. " + valid.externalReference() + " (" + valid.bankName() + ")")
+                : LocalizedMessage.of("virement " + valid.externalReference(),
+                        "transfer " + valid.externalReference());
+        tasks.open(new OpenTask(
+                TaskKind.PAYMENT_VALIDATION,
+                LocalizedMessage.of(
+                        "Paiement à valider : " + what.fr() + ", devis " + quote.reference() + ", " + amount,
+                        "Payment to validate: " + what.en() + ", quote " + quote.reference() + ", " + amount),
+                OBJECT_TYPE,
+                created.id(),
+                created.reference(),
+                "/souscription/devis/" + quote.id(),
+                TENANT_ADMIN,
+                null,
+                Set.of(),
+                Set.of(actor.username())), actor);
+        return created;
     }
 
     /** Demandes de paiement du devis, les plus récentes d'abord. */
@@ -195,16 +311,100 @@ public class PaymentService {
         if (!current.effectiveStatus(now).open()) {
             throw notOpen(current, now);
         }
-        try {
-            gateway.cancel(current.reference());
-        } catch (PaymentGatewayException failure) {
-            // Annulation chez l'opérateur au mieux : une confirmation tardive deviendra une anomalie à traiter.
-            LOG.warn("Demande de paiement {} : annulation chez {} impossible", current.reference(), gateway.provider(),
-                    failure);
+        if (current.mobile()) {
+            try {
+                gateway.cancel(current.reference());
+            } catch (PaymentGatewayException failure) {
+                // Annulation chez l'opérateur au mieux : une confirmation tardive deviendra une anomalie à traiter.
+                LOG.warn("Demande de paiement {} : annulation chez {} impossible", current.reference(),
+                        gateway.provider(), failure);
+            }
         }
         PaymentRequest cancelled = save(current.cancelled(now, actor.username()), current);
+        if (current.declared()) {
+            tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), "WITHDRAWN", actor);
+        }
         record("payment.cancelled", cancelled, actor, Map.of());
         return cancelled;
+    }
+
+    /**
+     * Confirme la réception d'un virement ou d'un chèque déclaré (référence du relevé bancaire facultative) :
+     * administrateur qui n'est pas le déclarant ; termine la tâche de validation.
+     */
+    @Transactional
+    public PaymentRequest confirm(Actor actor, UUID id, String statementReference, LongConsumer precondition) {
+        PaymentRequest current = validating(actor, id, precondition);
+        String statement = CashDesk.text(statementReference);
+        List<FieldViolation> violations = new ArrayList<>();
+        if (statement != null && statement.length() > 100) {
+            violations.add(new FieldViolation("/statementReference", "TOO_LONG",
+                    LocalizedMessage.of("Au plus 100 caractères.", "At most 100 characters.")));
+        }
+        CashDesk.rejectIfAny(violations);
+        if (requests.listBySubject(current.subjectType(), current.subjectId()).stream()
+                .anyMatch(other -> !other.id().equals(id) && other.status() == PaymentStatus.CONFIRMED)) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "Le devis " + current.subjectLabel() + " est déjà payé par une autre demande : rejetez celle-ci et"
+                            + " restituez les fonds.",
+                    "Quote " + current.subjectLabel() + " is already paid by another request: reject this one and"
+                            + " return the funds."));
+        }
+        String transaction = statement == null ? current.details().externalReference() : statement;
+        PaymentRequest confirmed = save(current.confirmedBy(now(), transaction, actor.username()), current);
+        tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), "CONFIRMED", actor);
+        record("payment.confirmed", confirmed, actor,
+                Map.of("transactionId", transaction, "confirmedBy", actor.username()));
+        return confirmed;
+    }
+
+    /**
+     * Rejette un virement ou un chèque déclaré (impayé, chèque sans provision…) avec son motif : administrateur qui
+     * n'est pas le déclarant ; le devis peut être payé autrement.
+     */
+    @Transactional
+    public PaymentRequest reject(Actor actor, UUID id, String reason, LongConsumer precondition) {
+        PaymentRequest current = validating(actor, id, precondition);
+        String motive = CashDesk.text(reason);
+        List<FieldViolation> violations = new ArrayList<>();
+        if (motive == null) {
+            violations.add(new FieldViolation("/reason", "REQUIRED",
+                    LocalizedMessage.of("Champ obligatoire.", "Required field.")));
+        } else if (motive.length() > 500) {
+            violations.add(new FieldViolation("/reason", "TOO_LONG",
+                    LocalizedMessage.of("Au plus 500 caractères.", "At most 500 characters.")));
+        }
+        CashDesk.rejectIfAny(violations);
+        PaymentRequest rejected = save(current.failed(now(), motive), current);
+        tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), "REJECTED", actor);
+        record("payment.failed", rejected, actor, Map.of("reason", motive, "rejectedBy", actor.username()));
+        return rejected;
+    }
+
+    /** Demande déclarée en attente, verrouillée, que l'acteur peut valider (administrateur, pas le déclarant). */
+    private PaymentRequest validating(Actor actor, UUID id, LongConsumer precondition) {
+        actor.requireAnyRole(TENANT_ADMIN);
+        PaymentRequest current = requests.findForUpdate(id).orElseThrow(() -> new BusinessException(
+                ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of("Demande de paiement introuvable.", "Payment request not found.")));
+        if (!current.declared()) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "La demande " + current.reference() + " ne se valide pas à la main : seuls le virement et le chèque"
+                            + " se confirment ou se rejettent.",
+                    "Request " + current.reference() + " is not validated by hand: only transfers and cheques are"
+                            + " confirmed or rejected."));
+        }
+        precondition.accept(current.version());
+        Instant now = now();
+        if (!current.effectiveStatus(now).open()) {
+            throw notOpen(current, now);
+        }
+        if (current.createdBy().equals(actor.username())) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, LocalizedMessage.of(
+                    "Vous avez déclaré la demande " + current.reference() + " : un autre administrateur la valide.",
+                    "You declared request " + current.reference() + ": another administrator validates it."));
+        }
+        return current;
     }
 
     /**
@@ -217,7 +417,7 @@ public class PaymentService {
         PaymentRequest current = requests.findForUpdate(id).orElseThrow(() -> new BusinessException(
                 ErrorCode.RESOURCE_NOT_FOUND,
                 LocalizedMessage.of("Demande de paiement introuvable.", "Payment request not found.")));
-        if (!current.status().open()) {
+        if (!current.mobile() || !current.status().open()) {
             return current;
         }
         GatewayStatus status;
@@ -234,9 +434,23 @@ public class PaymentService {
         return existing(id);
     }
 
-    /** Actions de l'acteur sur la demande : annuler et interroger l'opérateur tant qu'elle est en attente. */
+    /**
+     * Actions de l'acteur sur une demande en attente : l'annuler, interroger l'opérateur (Orange Money), confirmer ou
+     * rejeter un virement ou un chèque (administrateur qui n'est pas le déclarant).
+     */
     public List<String> allowedActions(Actor actor, PaymentRequest request) {
-        return requests(actor) && request.effectiveStatus(now()).open() ? List.of("cancel", "check") : List.of();
+        if (!requests(actor) || !request.effectiveStatus(now()).open()) {
+            return List.of();
+        }
+        List<String> actions = new ArrayList<>(List.of("cancel"));
+        if (request.mobile()) {
+            actions.add("check");
+        }
+        if (request.declared() && actor.has(TENANT_ADMIN) && !request.createdBy().equals(actor.username())) {
+            actions.add("confirm");
+            actions.add("reject");
+        }
+        return List.copyOf(actions);
     }
 
     private boolean requests(Actor actor) {
@@ -265,7 +479,7 @@ public class PaymentService {
     /** Acteur technique des faits de l'opérateur ({@code payments:simulator}…). */
     static Actor systemActor(String provider) {
         String name = "payments:" + provider;
-        return new Actor(name, name, java.util.Set.of());
+        return new Actor(name, name, Set.of());
     }
 
     private static Map<String, Object> requestDetails(PaymentRequest request) {
@@ -278,35 +492,75 @@ public class PaymentService {
         return details;
     }
 
-    private static String validated(String method, String payerPhone) {
-        java.util.List<FieldViolation> violations = new java.util.ArrayList<>();
-        if (method == null || method.isBlank()) {
+    private record Validated(String method, String phone, String externalReference, String bankName,
+            String payerName) {}
+
+    private static Validated validated(PaymentInput input) {
+        List<FieldViolation> violations = new ArrayList<>();
+        String method = CashDesk.text(input.method());
+        if (method == null) {
             violations.add(new FieldViolation("/method", "REQUIRED",
                     LocalizedMessage.of("Champ obligatoire.", "Required field.")));
-        } else if (!method.equals(ORANGE_MONEY)) {
+        } else if (!METHODS.contains(method)) {
             violations.add(new FieldViolation("/method", "UNSUPPORTED", LocalizedMessage.of(
-                    "Moyen de paiement non proposé (ORANGE_MONEY seulement).",
-                    "Payment method not offered (ORANGE_MONEY only).")));
+                    "Moyen de paiement non proposé (ORANGE_MONEY, CASH, BANK_TRANSFER ou CHEQUE).",
+                    "Payment method not offered (ORANGE_MONEY, CASH, BANK_TRANSFER or CHEQUE).")));
         }
         String phone = null;
-        if (payerPhone == null || payerPhone.isBlank()) {
-            violations.add(new FieldViolation("/payerPhone", "REQUIRED",
-                    LocalizedMessage.of("Champ obligatoire.", "Required field.")));
-        } else {
-            phone = PhoneNumbers.normalize(payerPhone, PhoneNumbers.DEFAULT_COUNTRY).orElse(null);
-            if (phone == null) {
-                violations.add(new FieldViolation("/payerPhone", "INVALID_FORMAT", LocalizedMessage.of(
-                        "Numéro de téléphone invalide (exemple : +224 622 12 34 56).",
-                        "Invalid phone number (example: +224 622 12 34 56).")));
+        if (ORANGE_MONEY.equals(method)) {
+            String payerPhone = input.payerPhone();
+            if (payerPhone == null || payerPhone.isBlank()) {
+                violations.add(new FieldViolation("/payerPhone", "REQUIRED",
+                        LocalizedMessage.of("Champ obligatoire.", "Required field.")));
+            } else {
+                phone = PhoneNumbers.normalize(payerPhone, PhoneNumbers.DEFAULT_COUNTRY).orElse(null);
+                if (phone == null) {
+                    violations.add(new FieldViolation("/payerPhone", "INVALID_FORMAT", LocalizedMessage.of(
+                            "Numéro de téléphone invalide (exemple : +224 622 12 34 56).",
+                            "Invalid phone number (example: +224 622 12 34 56).")));
+                }
             }
         }
-        if (!violations.isEmpty()) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
-                            "La demande est invalide (" + violations.size() + " erreur(s)) : voir errors.",
-                            "The request is invalid (" + violations.size() + " error(s)): see errors."),
-                    List.copyOf(violations), List.of());
+        boolean declared = BANK_TRANSFER.equals(method) || CHEQUE.equals(method);
+        String reference = declared ? CashDesk.text(input.externalReference()) : null;
+        String bank = CHEQUE.equals(method) ? CashDesk.text(input.bankName()) : null;
+        String payer = method != null && !ORANGE_MONEY.equals(method) ? CashDesk.text(input.payerName()) : null;
+        if (declared) {
+            required("/externalReference", reference, 100, violations);
         }
-        return phone;
+        if (CHEQUE.equals(method)) {
+            required("/bankName", bank, 100, violations);
+        }
+        if (payer != null && payer.length() > 200) {
+            violations.add(new FieldViolation("/payerName", "TOO_LONG",
+                    LocalizedMessage.of("Au plus 200 caractères.", "At most 200 characters.")));
+        }
+        CashDesk.rejectIfAny(violations);
+        return new Validated(method, phone, reference, bank, payer);
+    }
+
+    private static void required(String pointer, String value, int max, List<FieldViolation> violations) {
+        if (value == null) {
+            violations.add(new FieldViolation(pointer, "REQUIRED",
+                    LocalizedMessage.of("Champ obligatoire.", "Required field.")));
+        } else if (value.length() > max) {
+            violations.add(new FieldViolation(pointer, "TOO_LONG",
+                    LocalizedMessage.of("Au plus " + max + " caractères.", "At most " + max + " characters.")));
+        }
+    }
+
+    private static BusinessException merchantMissing(String method) {
+        return ORANGE_MONEY.equals(method)
+                ? new BusinessException(ErrorCode.MERCHANT_ACCOUNT_MISSING, LocalizedMessage.of(
+                        "Aucun compte marchand Orange Money n'est déclaré pour ce distributeur : l'administrateur doit"
+                                + " le renseigner avant le premier encaissement.",
+                        "No Orange Money merchant account is set up for this distributor: an administrator must add it"
+                                + " before the first payment."))
+                : new BusinessException(ErrorCode.MERCHANT_ACCOUNT_MISSING, LocalizedMessage.of(
+                        "Aucun compte bancaire n'est déclaré pour ce distributeur : l'administrateur doit le renseigner"
+                                + " avant d'encaisser des espèces, un virement ou un chèque.",
+                        "No bank account is set up for this distributor: an administrator must add it before taking"
+                                + " cash, a transfer or a cheque."));
     }
 
     private static BusinessException activeExists(Quote quote, PaymentRequest active) {

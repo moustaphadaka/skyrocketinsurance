@@ -30,7 +30,7 @@ class PaymentRequestRepositoryTest extends IntegrationTest {
     void une_demande_se_relit_et_reste_dans_son_locataire() {
         BillingFixtures fixtures = BillingFixtures.withMerchant(quotes, box);
         Quote ready = fixtures.ready();
-        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone)));
 
         PaymentRequest read = fixtures.as(() -> repository.find(request.id())).orElseThrow();
         assertThat(read).isEqualTo(request);

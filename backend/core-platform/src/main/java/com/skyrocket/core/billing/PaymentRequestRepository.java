@@ -27,7 +27,8 @@ class PaymentRequestRepository {
             + " amount, currency, instalment, instalments, payer_phone, merchant_holder_kind, merchant_holder_name,"
             + " merchant_account_code, status, created_at, created_by, expires_at, notified_at, confirmed_at,"
             + " transaction_id, failed_at, failure_reason, cancelled_at, cancelled_by, expired_at, anomaly,"
-            + " last_checked_at, updated_at, version";
+            + " last_checked_at, updated_at, version, payer_name, external_reference, bank_name, receipt_number,"
+            + " cash_session_id, confirmed_by";
 
     private final JdbcClient jdbc;
 
@@ -36,16 +37,19 @@ class PaymentRequestRepository {
     }
 
     /**
-     * Enregistre la demande et sa correspondance, à interroger à partir de {@code nextCheckAt} ;
-     * {@code DuplicateKeyException} si une demande est déjà active.
+     * Enregistre la demande et, pour Orange Money, sa correspondance à interroger à partir de {@code nextCheckAt}
+     * ({@code null} pour les moyens hors ligne) ; {@code DuplicateKeyException} si une demande est déjà active.
      */
     PaymentRequest insert(PaymentRequest request, Instant nextCheckAt) {
         UUID id = jdbc.sql("insert into billing.payment_request (tenant_id, reference, subject_type, subject_id,"
                         + " subject_label, method, provider, amount, currency, instalment, instalments, payer_phone,"
                         + " merchant_holder_kind, merchant_holder_name, merchant_account_code, status, created_at,"
-                        + " created_by, expires_at) values (:tenant, :reference, :subjectType, :subjectId, :subjectLabel,"
-                        + " :method, :provider, :amount, :currency, :instalment, :instalments, :payerPhone, :holderKind,"
-                        + " :holderName, :accountCode, :status, :createdAt, :createdBy, :expiresAt) returning id")
+                        + " created_by, expires_at, confirmed_at, transaction_id, payer_name, external_reference,"
+                        + " bank_name, receipt_number, cash_session_id, confirmed_by) values (:tenant, :reference,"
+                        + " :subjectType, :subjectId, :subjectLabel, :method, :provider, :amount, :currency, :instalment,"
+                        + " :instalments, :payerPhone, :holderKind, :holderName, :accountCode, :status, :createdAt,"
+                        + " :createdBy, :expiresAt, :confirmedAt, :transactionId, :payerName, :externalReference,"
+                        + " :bankName, :receiptNumber, :cashSessionId, :confirmedBy) returning id")
                 .param("tenant", TenantContext.require())
                 .param("reference", request.reference())
                 .param("subjectType", request.subjectType())
@@ -64,9 +68,20 @@ class PaymentRequestRepository {
                 .param("status", request.status().name())
                 .param("createdAt", Timestamp.from(request.createdAt()))
                 .param("createdBy", request.createdBy())
-                .param("expiresAt", Timestamp.from(request.expiresAt()))
+                .param("expiresAt", timestamp(request.expiresAt()))
+                .param("confirmedAt", timestamp(request.confirmedAt()))
+                .param("transactionId", request.transactionId())
+                .param("payerName", request.details().payerName())
+                .param("externalReference", request.details().externalReference())
+                .param("bankName", request.details().bankName())
+                .param("receiptNumber", request.details().receiptNumber())
+                .param("cashSessionId", request.details().cashSessionId())
+                .param("confirmedBy", request.details().confirmedBy())
                 .query(UUID.class)
                 .single();
+        if (nextCheckAt == null) {
+            return find(id).orElseThrow();
+        }
         jdbc.sql("insert into billing.payment_lookup (reference, tenant_id, request_id, open, next_check_at)"
                         + " values (:reference, :tenant, :id, :open, :next)")
                 .param("reference", request.reference())
@@ -86,7 +101,8 @@ class PaymentRequestRepository {
         int updated = jdbc.sql("update billing.payment_request set status = :status, notified_at = :notifiedAt,"
                         + " confirmed_at = :confirmedAt, transaction_id = :transactionId, failed_at = :failedAt,"
                         + " failure_reason = :failureReason, cancelled_at = :cancelledAt, cancelled_by = :cancelledBy,"
-                        + " expired_at = :expiredAt, anomaly = :anomaly, updated_at = now(), version = version + 1"
+                        + " expired_at = :expiredAt, anomaly = :anomaly, confirmed_by = :confirmedBy, updated_at = now(),"
+                        + " version = version + 1"
                         + " where id = :id and version = :version")
                 .param("status", request.status().name())
                 .param("notifiedAt", timestamp(request.notifiedAt()))
@@ -98,6 +114,7 @@ class PaymentRequestRepository {
                 .param("cancelledBy", request.cancelledBy())
                 .param("expiredAt", timestamp(request.expiredAt()))
                 .param("anomaly", request.anomaly())
+                .param("confirmedBy", request.details().confirmedBy())
                 .param("id", request.id())
                 .param("version", expectedVersion)
                 .update();
@@ -185,6 +202,17 @@ class PaymentRequestRepository {
                 .list();
     }
 
+    /**
+     * Sérialise les demandes d'un même objet jusqu'à la fin de la transaction (verrou consultatif), pour que deux
+     * encaissements simultanés ne paient pas deux fois le même devis.
+     */
+    void lockSubject(UUID subjectId) {
+        jdbc.sql("select 1 from pg_advisory_xact_lock(:key)")
+                .param("key", subjectId.getMostSignificantBits() ^ subjectId.getLeastSignificantBits())
+                .query(Integer.class)
+                .single();
+    }
+
     /** Demande active ({@code CREATED} ou {@code PENDING}, échue ou non) d'un objet, verrouillée. */
     Optional<PaymentRequest> active(String subjectType, UUID subjectId) {
         return jdbc.sql("select " + COLUMNS + " from billing.payment_request where subject_type = :type"
@@ -242,8 +270,12 @@ class PaymentRequestRepository {
                 rs.getInt("instalment"),
                 rs.getInt("instalments"),
                 rs.getString("payer_phone"),
-                new MerchantAccount(rs.getString("method"), rs.getString("merchant_holder_kind"),
-                        rs.getString("merchant_holder_name"), rs.getString("merchant_account_code")),
+                new MerchantAccount(PaymentService.accountFor(rs.getString("method")),
+                        rs.getString("merchant_holder_kind"), rs.getString("merchant_holder_name"),
+                        rs.getString("merchant_account_code")),
+                new PaymentDetails(rs.getString("payer_name"), rs.getString("external_reference"),
+                        rs.getString("bank_name"), rs.getString("receipt_number"),
+                        rs.getObject("cash_session_id", UUID.class), rs.getString("confirmed_by")),
                 PaymentStatus.valueOf(rs.getString("status")),
                 instant(rs.getTimestamp("created_at")),
                 rs.getString("created_by"),

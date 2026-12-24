@@ -22,12 +22,13 @@ import java.util.function.LongConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Locataire avec un compte marchand Orange Money, un client joignable et des devis prêts à émettre. */
+/** Locataire avec un compte marchand Orange Money (et un compte bancaire), un client joignable, des devis prêts. */
 final class BillingFixtures {
 
     static final Actor AGENT = new Actor("sub-agent", "agent", Set.of("UNDERWRITER"));
     static final Actor BROKER = new Actor("sub-courtier", "courtier", Set.of("BROKER"));
     static final Actor ADMIN = new Actor("sub-adm", "adm", Set.of("TENANT_ADMIN"));
+    static final Actor ADMIN2 = new Actor("sub-adm2", "adm2", Set.of("TENANT_ADMIN"));
     static final LongConsumer ANY = version -> {};
     static final ClientContext CONTEXT = new ClientContext("203.0.113.9", "Mozilla/5.0");
     static final Pattern CODE = Pattern.compile("\\b(\\d{6})\\b");
@@ -53,6 +54,13 @@ final class BillingFixtures {
         return fixtures;
     }
 
+    /** Locataire avec le compte Orange Money et le compte bancaire du distributeur (espèces, virement, chèque). */
+    static BillingFixtures withBank(QuoteService quotes, MemoryMessageBox box) {
+        BillingFixtures fixtures = withMerchant(quotes, box);
+        bank(fixtures.tenant);
+        return fixtures;
+    }
+
     /** Locataire sans compte marchand. */
     static BillingFixtures withoutMerchant(QuoteService quotes, MemoryMessageBox box) {
         UUID tenant = QuoteFixtures.tenant();
@@ -67,6 +75,14 @@ final class BillingFixtures {
                 """
                 insert into billing.merchant_account (tenant_id, method, holder_kind, holder_name, account_code)
                 values ('%s', 'ORANGE_MONEY', 'DISTRIBUTOR', 'SkyRocket Insurance', 'OM-MERCHANT-TEST-01')
+                """.formatted(tenant));
+    }
+
+    static void bank(UUID tenant) {
+        OwnerDatabase.execute(
+                """
+                insert into billing.merchant_account (tenant_id, method, holder_kind, holder_name, account_code)
+                values ('%s', 'BANK', 'DISTRIBUTOR', 'SkyRocket Insurance', 'GN-ECOBANK-0001-000123456789')
                 """.formatted(tenant));
     }
 

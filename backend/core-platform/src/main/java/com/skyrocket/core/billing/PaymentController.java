@@ -54,7 +54,9 @@ class PaymentController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PaymentViews.PaymentView> requestPayment(@RequestBody JsonNode body) {
         Actor actor = Actor.current();
-        PaymentRequest created = service.request(actor, quoteId(body), text(body, "method"), text(body, "payerPhone"));
+        PaymentRequest created = service.request(actor, quoteId(body), new PaymentInput(text(body, "method"),
+                text(body, "payerPhone"), text(body, "externalReference"), text(body, "bankName"),
+                text(body, "payerName")));
         return ResponseEntity.created(URI.create(PaymentViews.payment(created.id())))
                 .eTag(EntityTags.of(created.version()))
                 .body(view(actor, created));

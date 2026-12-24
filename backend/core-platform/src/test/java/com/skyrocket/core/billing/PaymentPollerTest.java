@@ -40,7 +40,7 @@ class PaymentPollerTest extends IntegrationTest {
         BillingFixtures fixtures = BillingFixtures.withMerchant(quotes, box);
         Quote ready = fixtures.ready();
         return new Paying(fixtures,
-                fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone)));
+                fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone))));
     }
 
     private static void due(PaymentRequest request) {

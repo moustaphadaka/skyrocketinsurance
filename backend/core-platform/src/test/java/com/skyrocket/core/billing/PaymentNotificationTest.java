@@ -53,7 +53,7 @@ class PaymentNotificationTest extends IntegrationTest {
     private Paying paying() {
         BillingFixtures fixtures = BillingFixtures.withMerchant(quotes, box);
         Quote ready = fixtures.ready();
-        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), "ORANGE_MONEY", fixtures.phone));
+        PaymentRequest request = fixtures.as(() -> payments.request(AGENT, ready.id(), PaymentInput.mobile(fixtures.phone)));
         return new Paying(fixtures, ready, request);
     }
 
