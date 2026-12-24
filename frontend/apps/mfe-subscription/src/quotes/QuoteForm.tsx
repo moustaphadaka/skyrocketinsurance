@@ -145,6 +145,7 @@ export function QuoteForm({ offer, draft, errors, onChange, product, disabled }:
                   )}
                 </label>
                 {hint ? <p className="subscription-hint">{hint}</p> : null}
+                {variable.adjustment ? <p className="subscription-hint">{t('subscription.quote.adjustment')}</p> : null}
                 {field.message(pointer)}
               </div>
             );

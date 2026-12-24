@@ -41,6 +41,7 @@ const tasksResources = {
         PRODUCT_PUBLICATION: 'Publication',
         PRODUCT_REWORK: 'Corrections',
         DELEGATION_APPROVAL: 'Approbation de délégation',
+        QUOTE_REFERRAL: 'Renvoi de devis',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -50,6 +51,8 @@ const tasksResources = {
         REJECTED: 'Rejetée',
         PUBLISHED: 'Publiée',
         DONE: 'Terminée',
+        WITHDRAWN: 'Retirée',
+        CANCELLED: 'Annulée',
       },
       roles: {
         UNDERWRITER: 'Souscripteur',
@@ -120,6 +123,7 @@ const tasksResources = {
         PRODUCT_PUBLICATION: 'Publication',
         PRODUCT_REWORK: 'Corrections',
         DELEGATION_APPROVAL: 'Delegation approval',
+        QUOTE_REFERRAL: 'Quote referral',
         MANUAL: 'Free task',
       },
       outcomes: {
@@ -129,6 +133,8 @@ const tasksResources = {
         REJECTED: 'Rejected',
         PUBLISHED: 'Published',
         DONE: 'Done',
+        WITHDRAWN: 'Withdrawn',
+        CANCELLED: 'Cancelled',
       },
       roles: {
         UNDERWRITER: 'Underwriter',

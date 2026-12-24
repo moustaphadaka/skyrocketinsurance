@@ -13,6 +13,8 @@ import { PlanComparison } from './PlanComparison';
 import { PricePanel } from './PricePanel';
 import { QuoteHistory, QuoteRevisions } from './QuoteHistory';
 import { QuoteForm, useFieldErrors } from './QuoteForm';
+import { ReferralDecision, ReferralNotice } from './ReferralDecision';
+import { RulesPanel } from './RulesPanel';
 import {
   draftForOffer,
   draftFromQuote,
@@ -278,7 +280,16 @@ function QuoteFacts({ quote, offer }: { quote: Quote; offer: ProductOffer | unde
   );
 }
 
-type Action = 'save' | 'price' | 'compare' | 'issue' | 'revise' | 'cancel';
+type Action = 'save' | 'price' | 'compare' | 'issue' | 'revise' | 'cancel' | 'approveReferral' | 'rejectReferral';
+
+/** Action demandée ; le commentaire de l'arbitre accompagne un accord ou un refus de renvoi. */
+interface ActionRequest {
+  kind: Action;
+  comment?: string | undefined;
+}
+
+/** Actions qui portent sur le devis tel qu'il est enregistré : la saisie modifiée n'est pas enregistrée avant. */
+const AS_STORED: ReadonlySet<Action> = new Set(['cancel', 'approveReferral', 'rejectReferral']);
 
 interface Outcome {
   saved: QuoteWithEtag;
@@ -318,9 +329,9 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
   const formId = useId();
 
   const action = useMutation({
-    mutationFn: async (kind: Action): Promise<Outcome> => {
+    mutationFn: async ({ kind, comment }: ActionRequest): Promise<Outcome> => {
       let current: QuoteWithEtag = { quote, etag };
-      if (dirty && offer.data && kind !== 'cancel') {
+      if (dirty && offer.data && !AS_STORED.has(kind)) {
         const { input, errors: local } = quoteInput(shown, quote.party.id, offer.data);
         if (local.size > 0) {
           throw new LocalInputError(local);
@@ -341,13 +352,17 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
           return { saved: await api.createQuoteRevision(quote.id, current.etag) };
         case 'cancel':
           return { saved: await api.cancelQuote(quote.id, current.etag) };
+        case 'approveReferral':
+          return { saved: await api.approveQuoteReferral(quote.id, current.etag, comment) };
+        case 'rejectReferral':
+          return { saved: await api.rejectQuoteReferral(quote.id, current.etag, comment ?? '') };
       }
     },
     onMutate: () => {
       setNotice(null);
       setErrors(new Map());
     },
-    onSuccess: (outcome, kind) => {
+    onSuccess: (outcome, { kind }) => {
       queryClient.setQueryData(['quote', outcome.saved.quote.id], outcome.saved);
       void queryClient.invalidateQueries({ queryKey: ['quotes'] });
       setConfirming(false);
@@ -384,7 +399,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       }
     },
   });
-  const run = (kind: Action) => action.mutate(kind);
+  const run = (kind: Action, comment?: string) => action.mutate({ kind, comment });
   const pending = action.isPending;
 
   const reload = async () => {
@@ -469,6 +484,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
         ) : null}{' '}
         <span className="subscription-hint">{audit}</span>
       </p>
+      <ReferralNotice quote={quote} />
       {links.supersededBy ? (
         <p>
           {t('subscription.quote.superseded')}{' '}
@@ -508,6 +524,15 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       )}
       <NoticeLine notice={notice} onReload={() => void reload()} />
       {actions}
+      {links.approveReferral || links.rejectReferral ? (
+        <ReferralDecision
+          pending={pending}
+          dirty={dirty}
+          onApprove={(comment) => run('approveReferral', comment)}
+          onReject={(reason) => run('rejectReferral', reason)}
+          onReload={() => void reload()}
+        />
+      ) : null}
 
       {comparison && comparison.etag === etag ? (
         <PlanComparison
@@ -516,6 +541,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
           onChoose={editable ? (plan) => setDraft({ ...shown, plan }) : undefined}
         />
       ) : null}
+      <RulesPanel rules={quote.rules} />
       {quote.price ? <PricePanel price={quote.price} offer={offer.data} /> : null}
       <div className="subscription-grid">
         <QuoteHistory quoteId={quote.id} />

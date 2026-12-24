@@ -209,3 +209,12 @@
   align-items: center;
   margin-bottom: var(--sr-space-3);
 }
+
+.subscription-referral {
+  margin: var(--sr-space-2) 0;
+  font-weight: 600;
+}
+
+.subscription-referral p {
+  margin: 0 0 var(--sr-space-1);
+}

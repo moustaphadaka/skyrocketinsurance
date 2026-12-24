@@ -9,8 +9,10 @@ export function quoteTone(status: QuoteStatus): StatusTone {
     case 'PRICED':
       return 'info';
     case 'EXPIRED':
+    case 'REFERRED':
       return 'warning';
     case 'CANCELLED':
+    case 'DECLINED':
       return 'danger';
     default:
       return 'neutral';

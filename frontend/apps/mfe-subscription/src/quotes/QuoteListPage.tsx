@@ -8,7 +8,16 @@ import { messageOf } from '../format';
 import { Section } from '../sections';
 import { QuoteTable } from './QuoteTable';
 
-const STATUSES: readonly QuoteStatus[] = ['DRAFT', 'PRICED', 'ISSUED', 'EXPIRED', 'SUPERSEDED', 'CANCELLED'];
+const STATUSES: readonly QuoteStatus[] = [
+  'DRAFT',
+  'PRICED',
+  'REFERRED',
+  'DECLINED',
+  'ISSUED',
+  'EXPIRED',
+  'SUPERSEDED',
+  'CANCELLED',
+];
 const PAGE_SIZE = 50;
 
 /** Devis du locataire, les plus récents d'abord ; filtres par état et « Mes devis », gardés dans l'adresse. */
