@@ -3,14 +3,26 @@ import { I18nProvider, useTranslation } from '@skyrocket/i18n/react';
 import type { MicrofrontendProps } from '@skyrocket/mfe-runtime';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
 import './subscription.css';
 import { ApiContext } from './api';
 import { CreatePartyPage, EditPartyPage } from './clients/PartyForm';
 import { PartyPage } from './clients/PartyPage';
 import { SearchPage } from './clients/SearchPage';
+import { QuoteListPage } from './quotes/QuoteListPage';
 import { NewQuotePage, QuotePage } from './quotes/QuotePage';
 import { createSubscriptionI18n } from './i18n';
+
+/** Navigation interne de la souscription : clients, devis. */
+function Navigation() {
+  const { t } = useTranslation();
+  return (
+    <nav className="subscription-nav" aria-label={t('subscription.nav.label')}>
+      <NavLink to="/clients">{t('subscription.nav.clients')}</NavLink>
+      <NavLink to="/devis">{t('subscription.nav.quotes')}</NavLink>
+    </nav>
+  );
+}
 
 function NotFound() {
   const { t } = useTranslation();
@@ -43,12 +55,14 @@ export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, ba
       <I18nProvider i18n={i18n}>
         <ApiContext value={api}>
           <BrowserRouter basename={basePath}>
+            <Navigation />
             <Routes>
               <Route index element={<Navigate to="/clients" replace />} />
               <Route path="clients" element={<SearchPage />} />
               <Route path="clients/nouveau" element={<CreatePartyPage />} />
               <Route path="clients/:id" element={<PartyPage />} />
               <Route path="clients/:id/modifier" element={<EditPartyPage />} />
+              <Route path="devis" element={<QuoteListPage />} />
               <Route path="devis/nouveau" element={<NewQuotePage />} />
               <Route path="devis/:id" element={<QuotePage />} />
               <Route path="*" element={<NotFound />} />

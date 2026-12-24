@@ -196,3 +196,16 @@
   font-weight: 600;
   border-top: 2px solid var(--sr-color-border);
 }
+.subscription-nav {
+  display: flex;
+  gap: var(--sr-space-4);
+  margin-bottom: var(--sr-space-3);
+}
+.subscription-nav a[aria-current='page'] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.subscription-filters {
+  align-items: center;
+  margin-bottom: var(--sr-space-3);
+}

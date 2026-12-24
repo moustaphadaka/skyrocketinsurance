@@ -22,6 +22,9 @@ function serve(current: () => { quote: Quote; etag: string }) {
     http.get(`${API}/api/v1/catalog/products`, () => HttpResponse.json(CATALOG)),
     http.get(`${API}/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer`, () => HttpResponse.json(OFFER)),
     http.get(`${API}/api/v1/parties/${DIALLO.id}`, () => HttpResponse.json(DIALLO, { headers: { ETag: '"0"' } })),
+    http.get(`${API}/api/v1/quotes/:id/history`, () => HttpResponse.json({ items: [], _links: { self: { href: '/x' } } })),
+    http.get(`${API}/api/v1/quotes/:id/revisions`, () => HttpResponse.json({ items: [], _links: { self: { href: '/x' } } })),
+    http.get(`${API}/api/v1/quotes`, () => HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/x' } } })),
     http.get(QUOTE, () => {
       const { quote: body, etag } = current();
       return HttpResponse.json(body, { headers: { ETag: etag } });

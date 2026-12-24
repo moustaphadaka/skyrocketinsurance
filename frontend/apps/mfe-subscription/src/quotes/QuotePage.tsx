@@ -11,6 +11,7 @@ import { Facts, Section } from '../sections';
 import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
 import { PlanComparison } from './PlanComparison';
 import { PricePanel } from './PricePanel';
+import { QuoteHistory, QuoteRevisions } from './QuoteHistory';
 import { QuoteForm, useFieldErrors } from './QuoteForm';
 import {
   draftForOffer,
@@ -371,6 +372,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
         return;
       }
       void queryClient.invalidateQueries({ queryKey: key });
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] });
       if (problem?.code === 'QUOTE_PRICE_CHANGED') {
         setNotice({ text: t('subscription.quote.priceChanged') });
       } else if (problem?.status === 400) {
@@ -515,6 +517,10 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
         />
       ) : null}
       {quote.price ? <PricePanel price={quote.price} offer={offer.data} /> : null}
+      <div className="subscription-grid">
+        <QuoteHistory quoteId={quote.id} />
+        <QuoteRevisions quoteId={quote.id} />
+      </div>
     </>
   );
 }
