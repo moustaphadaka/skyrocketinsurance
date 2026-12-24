@@ -1,0 +1,22 @@
+{
+  "name": "@skyrocket/questionnaire",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Questionnaire dynamique (§5.1) : questions par étape, conditions d'affichage, contrôle des réponses, formulaire partagé par la souscription et l'atelier produit.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./questionnaire.css": "./src/questionnaire.css"
+  },
+  "sideEffects": ["*.css"],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@skyrocket/i18n": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}
