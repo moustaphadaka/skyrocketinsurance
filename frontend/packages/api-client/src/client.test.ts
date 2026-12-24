@@ -7,6 +7,8 @@ import {
   type AcceptanceChannel,
   type EvidenceDocument,
   type EvidenceFile,
+  type PaymentRequest,
+  type PaymentRequestList,
   type EvidenceIntegrity,
   type EvidenceStep,
   type QuoteAcceptance,
@@ -1260,6 +1262,125 @@ describe('devis', () => {
     expect(ready.etag).toBe('"8"');
     expect(calls).toEqual([
       { path: `/api/v1/quotes/${accepted.id}/final-check`, ifMatch: '"7"', key: expect.any(String) },
+    ]);
+  });
+
+  it('demande_suit_et_annule_un_paiement', async () => {
+    const quoteId = '0194b2c3-0000-7000-8000-0000000000d1';
+    const id = '0194c3d4-0000-7000-8000-0000000000e1';
+    const pending: PaymentRequest = {
+      id,
+      reference: 'PAI-7K2M9QX4TB',
+      quote: { id: quoteId, reference: 'DEV-2027-000001 R1' },
+      method: 'ORANGE_MONEY',
+      provider: 'simulator',
+      amount: 437500,
+      currency: 'GNF',
+      instalment: 1,
+      instalments: 4,
+      payerPhone: '+224622123456',
+      merchant: { holderKind: 'DISTRIBUTOR', holderName: 'SkyRocket Insurance', accountCode: 'OM-1' },
+      status: 'PENDING',
+      createdAt: '2027-01-10T09:30:00Z',
+      createdBy: 'agent',
+      expiresAt: '2027-01-10T09:45:00Z',
+      version: 1,
+      _links: {
+        self: { href: `/api/v1/payment-requests/${id}` },
+        quote: { href: `/api/v1/quotes/${quoteId}` },
+        cancel: { href: `/api/v1/payment-requests/${id}/cancellation` },
+        check: { href: `/api/v1/payment-requests/${id}/status-check` },
+      },
+    };
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; key: string | null; body: unknown }[] =
+      [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key'),
+        body: request.method === 'POST' && request.headers.get('Content-Type') ? await request.json() : undefined,
+      });
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/payment-requests`, async ({ request }) => {
+        await record(request);
+        const list: PaymentRequestList = {
+          items: [],
+          proposal: {
+            amount: 437500,
+            currency: 'GNF',
+            instalment: 1,
+            instalments: 4,
+            payerPhone: '+224622123456',
+            methods: ['ORANGE_MONEY'],
+            merchant: pending.merchant,
+          },
+          _links: { self: { href: `/api/v1/payment-requests?quoteId=${quoteId}` }, request: { href: '/api/v1/payment-requests' } },
+        };
+        return HttpResponse.json(list);
+      }),
+      http.post(`${BASE}/api/v1/payment-requests`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(pending, { status: 201, headers: { ETag: '"1"' } });
+      }),
+      http.get(`${BASE}/api/v1/payment-requests/:id`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(pending, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests/:id/status-check`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...pending, lastCheckedAt: '2027-01-10T09:31:00Z' }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests/:id/cancellation`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...pending, status: 'CANCELLED', version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const list = await client().getQuotePaymentRequests(quoteId);
+    const created = await client().requestPayment({ quoteId, method: 'ORANGE_MONEY', payerPhone: '+224622123456' });
+    const read = await client().getPaymentRequest(id);
+    const checked = await client().checkPaymentRequest(id);
+    const cancelled = await client().cancelPaymentRequest(id, read.etag);
+
+    expect(list.proposal?.amount).toBe(437500);
+    expect(created.payment.reference).toBe('PAI-7K2M9QX4TB');
+    expect(created.etag).toBe('"1"');
+    expect(read.payment.status).toBe('PENDING');
+    expect(checked.payment.lastCheckedAt).toBe('2027-01-10T09:31:00Z');
+    expect(cancelled.payment.status).toBe('CANCELLED');
+    expect(cancelled.etag).toBe('"2"');
+    expect(calls).toEqual([
+      { method: 'GET', path: '/api/v1/payment-requests', search: `?quoteId=${quoteId}`, ifMatch: null, key: null, body: undefined },
+      {
+        method: 'POST',
+        path: '/api/v1/payment-requests',
+        search: '',
+        ifMatch: null,
+        key: expect.any(String),
+        body: { quoteId, method: 'ORANGE_MONEY', payerPhone: '+224622123456' },
+      },
+      { method: 'GET', path: `/api/v1/payment-requests/${id}`, search: '', ifMatch: null, key: null, body: undefined },
+      {
+        method: 'POST',
+        path: `/api/v1/payment-requests/${id}/status-check`,
+        search: '',
+        ifMatch: null,
+        key: expect.any(String),
+        body: undefined,
+      },
+      {
+        method: 'POST',
+        path: `/api/v1/payment-requests/${id}/cancellation`,
+        search: '',
+        ifMatch: '"1"',
+        key: expect.any(String),
+        body: undefined,
+      },
     ]);
   });
 

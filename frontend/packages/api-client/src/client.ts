@@ -71,6 +71,10 @@ import type {
   QuotePlanComparisonList,
   QuoteQuery,
   QuoteSummaryList,
+  PaymentRequest,
+  PaymentRequestInput,
+  PaymentRequestList,
+  PaymentRequestWithEtag,
   QuoteWithEtag,
 } from './types';
 
@@ -235,6 +239,15 @@ export interface ApiClient {
   completeQuoteFinalCheck(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   /** Refuse le dossier transmis (agent), motif obligatoire : le devis est refusé définitivement. */
   rejectQuoteTransfer(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Demandes de paiement du devis, les plus récentes d'abord, et paiement que l'appelant peut demander. */
+  getQuotePaymentRequests(quoteId: string): Promise<PaymentRequestList>;
+  /** Envoie au téléphone du payeur la demande de paiement d'un devis prêt à émettre (agent, administrateur). */
+  requestPayment(request: PaymentRequestInput, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  getPaymentRequest(id: string): Promise<PaymentRequestWithEtag>;
+  /** Annule une demande encore en attente, sous If-Match. */
+  cancelPaymentRequest(id: string, etag: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  /** Interroge l'opérateur sur une demande en attente et applique sa réponse. */
+  checkPaymentRequest(id: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -310,6 +323,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { party: (await response.json()) as PartyWithEtag['party'], etag: response.headers.get('ETag') ?? '' };
   }
 
+  async function paymentOf(response: Response): Promise<PaymentRequestWithEtag> {
+    return { payment: (await response.json()) as PaymentRequest, etag: response.headers.get('ETag') ?? '' };
+  }
+
   async function quoteOf(response: Response): Promise<QuoteWithEtag> {
     return { quote: (await response.json()) as Quote, etag: response.headers.get('ETag') ?? '' };
   }
@@ -357,6 +374,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   const partyPath = (id: string) => `/api/v1/parties/${encodeURIComponent(id)}`;
   const quotePath = (id: string) => `/api/v1/quotes/${encodeURIComponent(id)}`;
+  const PAYMENTS = '/api/v1/payment-requests';
+  const paymentPath = (id: string) => `${PAYMENTS}/${encodeURIComponent(id)}`;
   const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
   const delegationPath = (id: string) => `/api/v1/delegations/${encodeURIComponent(id)}`;
   const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
@@ -600,5 +619,20 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       quoteAction(`${quotePath(id)}/final-check`, etag, idempotencyKey),
     rejectQuoteTransfer: (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
       quoteMessage(`${quotePath(id)}/transfer-rejection`, etag, { reason }, idempotencyKey),
+    getQuotePaymentRequests: (quoteId) => get<PaymentRequestList>(PAYMENTS, { quoteId }),
+    requestPayment: async (request, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(await send(PAYMENTS, { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } })),
+    getPaymentRequest: async (id) => paymentOf(await send(paymentPath(id), {})),
+    cancelPaymentRequest: async (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(
+        await send(`${paymentPath(id)}/cancellation`, {
+          method: 'POST',
+          headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    checkPaymentRequest: async (id, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(
+        await send(`${paymentPath(id)}/status-check`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } }),
+      ),
   };
 }

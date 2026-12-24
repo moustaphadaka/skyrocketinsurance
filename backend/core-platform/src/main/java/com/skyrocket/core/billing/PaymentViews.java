@@ -1,0 +1,99 @@
+package com.skyrocket.core.billing;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.skyrocket.core.common.web.Link;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Représentations des demandes de paiement (contrat {@code billing.yaml}). */
+final class PaymentViews {
+
+    static final String PAYMENTS = "/api/v1/payment-requests";
+    private static final Map<String, String> ACTION_PATHS = Map.of("cancel", "/cancellation", "check", "/status-check");
+
+    private PaymentViews() {}
+
+    static String payment(UUID id) {
+        return PAYMENTS + "/" + id;
+    }
+
+    record QuoteRef(UUID id, String reference) {}
+
+    record MerchantView(String holderKind, String holderName, String accountCode) {
+        static MerchantView of(MerchantAccount merchant) {
+            return new MerchantView(merchant.holderKind(), merchant.holderName(), merchant.accountCode());
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record PaymentView(
+            UUID id,
+            String reference,
+            QuoteRef quote,
+            String method,
+            String provider,
+            BigDecimal amount,
+            String currency,
+            int instalment,
+            int instalments,
+            String payerPhone,
+            MerchantView merchant,
+            PaymentStatus status,
+            Instant createdAt,
+            String createdBy,
+            Instant expiresAt,
+            Instant notifiedAt,
+            Instant confirmedAt,
+            String transactionId,
+            Instant failedAt,
+            String failureReason,
+            Instant cancelledAt,
+            String cancelledBy,
+            Instant expiredAt,
+            String anomaly,
+            Instant lastCheckedAt,
+            long version,
+            Map<String, Link> _links) {
+
+        static PaymentView of(PaymentRequest request, PaymentStatus status, List<String> actions) {
+            Map<String, Link> links = new LinkedHashMap<>();
+            links.put("self", new Link(payment(request.id())));
+            links.put("quote", new Link("/api/v1/quotes/" + request.subjectId()));
+            for (String action : actions) {
+                links.put(action, new Link(payment(request.id()) + ACTION_PATHS.get(action)));
+            }
+            return new PaymentView(request.id(), request.reference(),
+                    new QuoteRef(request.subjectId(), request.subjectLabel()), request.method(), request.provider(),
+                    request.amount(), request.currency(), request.instalment(), request.instalments(),
+                    request.payerPhone(), MerchantView.of(request.merchant()), status, request.createdAt(),
+                    request.createdBy(), request.expiresAt(), request.notifiedAt(), request.confirmedAt(),
+                    request.transactionId(), request.failedAt(), request.failureReason(), request.cancelledAt(),
+                    request.cancelledBy(), request.expiredAt(), request.anomaly(), request.lastCheckedAt(),
+                    request.version(), links);
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record ProposalView(
+            BigDecimal amount,
+            String currency,
+            int instalment,
+            int instalments,
+            String payerPhone,
+            List<String> methods,
+            MerchantView merchant) {
+
+        static ProposalView of(PaymentService.Proposal proposal) {
+            return new ProposalView(proposal.amount(), proposal.currency(), proposal.instalment(),
+                    proposal.instalments(), proposal.payerPhone(), proposal.methods(),
+                    MerchantView.of(proposal.merchant()));
+        }
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record PaymentListView(List<PaymentView> items, ProposalView proposal, Map<String, Link> _links) {}
+}

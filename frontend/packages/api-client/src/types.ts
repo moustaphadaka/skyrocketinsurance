@@ -1,3 +1,4 @@
+import type { components as billing } from './generated/billing';
 import type { components as catalog } from './generated/catalog';
 import type { components as organization } from './generated/organization';
 import type { components as party } from './generated/party';
@@ -225,6 +226,18 @@ export type EvidenceFile = quote['schemas']['EvidenceFile'];
 export type EvidenceStep = quote['schemas']['EvidenceStep'];
 export type EvidenceDocument = quote['schemas']['EvidenceDocument'];
 export type EvidenceIntegrity = quote['schemas']['EvidenceIntegrity'];
+
+export type PaymentStatus = billing['schemas']['PaymentStatus'];
+export type PaymentRequest = billing['schemas']['PaymentRequest'];
+export type PaymentRequestInput = billing['schemas']['PaymentRequestInput'];
+export type PaymentProposal = billing['schemas']['PaymentProposal'];
+export type PaymentRequestList = billing['schemas']['PaymentRequestList'];
+
+/** Demande de paiement et son ETag, à renvoyer dans If-Match pour l'annuler. */
+export interface PaymentRequestWithEtag {
+  payment: PaymentRequest;
+  etag: string;
+}
 
 /** Devis et son ETag, à renvoyer dans If-Match pour toute action. */
 export interface QuoteWithEtag {

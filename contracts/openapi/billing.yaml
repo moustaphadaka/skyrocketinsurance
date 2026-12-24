@@ -1,0 +1,799 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Encaissement
+  version: 1.0.0
+  summary: Demandes de paiement mobile money d'un devis prêt à émettre, suivi de l'opérateur et anomalies.
+  description: >-
+    Encaissement (§5.4 du plan directeur, ADR-0036). L'agent souscripteur (ou l'administrateur) demande le paiement
+    de la première échéance d'un devis prêt à émettre (READY_TO_BIND) — ou de son total TTC sans échéancier — au
+    téléphone Orange Money du payeur ; le montant et la devise viennent du prix figé du devis, jamais de la requête,
+    et le paiement est dirigé vers le compte marchand du locataire (assureur ou distributeur, décision n°8). Une
+    seule demande active par devis, valable 15 minutes ; un devis payé n'en reçoit plus. L'opérateur répond par une
+    notification signée (hors contrat, POST /webhooks/payments/{provider}) ou à l'interrogation de statut ; une
+    réponse ne s'applique qu'une fois. Double paiement, confirmation tardive ou montant différent ouvrent une tâche
+    PAYMENT_ANOMALY de l'administrateur. Le courtier suit les paiements de ses devis sans en demander. Chaque fait
+    est journalisé (payment.requested, payment.confirmed, payment.failed, payment.expired, payment.cancelled,
+    payment.anomaly). Au P0, un simulateur signé tient lieu d'Orange Money tant que le contrat marchand n'est pas
+    signé.
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: payments
+    description: Demandes de paiement mobile money, suivi de l'opérateur et anomalies (§5.4, ADR-0036).
+paths:
+  /api/v1/payment-requests:
+    get:
+      operationId: getQuotePaymentRequests
+      summary: Lister les demandes de paiement d'un devis
+      description: >-
+        Demandes de paiement du devis (quelques-unes au plus, donc sans pagination), les plus récentes d'abord, avec
+        leur état du moment (une demande en attente dont l'échéance est passée se lit EXPIRED). proposal décrit le
+        paiement que l'appelant peut demander
+        (montant, devise, échéance n/N, téléphone principal du client, moyens, compte marchand) ; il est absent si
+        l'appelant ne demande pas de paiement (BROKER), si le devis n'est pas prêt à émettre, s'il a une demande
+        active ou confirmée, ou si le locataire n'a pas de compte marchand. Le lien request suit la proposition.
+        Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un devis d'un autre locataire.
+      tags: [payments]
+      x-agent-risk: read
+      parameters:
+        - name: quoteId
+          in: query
+          required: true
+          description: Identifiant du devis dont on lit les paiements.
+          schema:
+            type: string
+            format: uuid
+          example: 0194b2c3-0000-7000-8000-0000000000d1
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Demandes du devis et proposition de paiement.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequestList'
+              example:
+                items: []
+                proposal:
+                  amount: 437500
+                  currency: GNF
+                  instalment: 1
+                  instalments: 4
+                  payerPhone: '+224622123456'
+                  methods: [ORANGE_MONEY]
+                  merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: OM-MERCHANT-GN-001 }
+                _links:
+                  self: { href: /api/v1/payment-requests?quoteId=0194b2c3-0000-7000-8000-0000000000d1 }
+                  request: { href: /api/v1/payment-requests }
+        '400':
+          $ref: '#/components/responses/PaymentBadRequest'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+    post:
+      operationId: requestPayment
+      summary: Demander le paiement d'un devis prêt à émettre
+      description: >-
+        Envoie au téléphone du payeur la demande de paiement de la première échéance du devis (ou de son total TTC
+        sans échéancier), par Orange Money (seul moyen proposé au P0). payerPhone est obligatoire et normalisé
+        (numéro guinéen sans indicatif accepté) ; 400 sous /payerPhone ou /method sinon. Rôles UNDERWRITER ou
+        TENANT_ADMIN (le courtier : 403). 409 INVALID_STATE_TRANSITION si le devis n'est pas READY_TO_BIND, a déjà
+        une demande en attente ou est déjà payé ; 409 MERCHANT_ACCOUNT_MISSING sans compte marchand. 503
+        PAYMENT_UNAVAILABLE si l'opérateur ne répond pas : la demande reste alors FAILED, avec son motif, et une
+        nouvelle demande est possible. Journalisé (payment.requested, payment.failed).
+      tags: [payments]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequestInput'
+            example:
+              quoteId: 0194b2c3-0000-7000-8000-0000000000d1
+              method: ORANGE_MONEY
+              payerPhone: '+224622123456'
+      responses:
+        '201':
+          description: Demande envoyée au téléphone du payeur, en attente de sa validation.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Location:
+              $ref: '#/components/headers/PaymentLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequest'
+              examples:
+                result:
+                  $ref: '#/components/examples/PaymentRequestPending'
+        '400':
+          $ref: '#/components/responses/PaymentBadRequest'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+        '409':
+          $ref: '#/components/responses/PaymentConflict'
+        '503':
+          $ref: '#/components/responses/PaymentUnavailable'
+  /api/v1/payment-requests/{id}:
+    get:
+      operationId: getPaymentRequest
+      summary: Lire une demande de paiement
+      description: >-
+        Demande de paiement avec son état du moment (une demande en attente dont l'échéance est passée se lit
+        EXPIRED), son montant, le téléphone du payeur, le compte marchand crédité, la transaction de l'opérateur une
+        fois confirmée, le motif d'un refus et l'anomalie éventuelle. Liens cancel et check tant qu'elle est en
+        attente et que l'appelant demande des paiements. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
+      tags: [payments]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PaymentRequestId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La demande de paiement.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequest'
+              examples:
+                confirmed:
+                  $ref: '#/components/examples/PaymentRequestConfirmed'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+  /api/v1/payment-requests/{id}/cancellation:
+    post:
+      operationId: cancelPaymentRequest
+      summary: Annuler une demande de paiement en attente
+      description: >-
+        Annule, sous If-Match, une demande encore en attente ; l'opérateur la retire du téléphone du payeur s'il le
+        peut. Un paiement confirmé malgré tout ouvre ensuite une anomalie (confirmation tardive). Rôles UNDERWRITER
+        ou TENANT_ADMIN ; 409 si la demande n'est plus en attente. Journalisé (payment.cancelled).
+      tags: [payments]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/PaymentRequestId'
+        - $ref: '#/components/parameters/PaymentIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Demande annulée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequest'
+              examples:
+                result:
+                  $ref: '#/components/examples/PaymentRequestCancelled'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+        '409':
+          $ref: '#/components/responses/PaymentConflict'
+        '412':
+          $ref: '#/components/responses/PaymentPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PaymentPreconditionRequired'
+  /api/v1/payment-requests/{id}/status-check:
+    post:
+      operationId: checkPaymentRequest
+      summary: Interroger l'opérateur sur une demande
+      description: >-
+        Interroge l'opérateur sur une demande en attente et applique sa réponse, comme une notification : paiement
+        confirmé, refus avec motif, ou expiration d'une demande échue sans paiement. Une demande déjà close est
+        rendue telle quelle. Sert quand la notification tarde ; un planificateur fait de même pour toutes les
+        demandes en attente. Rôles UNDERWRITER ou TENANT_ADMIN ; 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond
+        pas (la demande reste en attente).
+      tags: [payments]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/PaymentRequestId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La demande après la réponse de l'opérateur.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequest'
+              examples:
+                confirmed:
+                  $ref: '#/components/examples/PaymentRequestConfirmed'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+        '503':
+          $ref: '#/components/responses/PaymentUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    PaymentIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la version lue de la demande ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+      schema:
+        type: string
+      example: '"1"'
+    PaymentRequestId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de la demande de paiement.
+      schema:
+        type: string
+        format: uuid
+      example: 0194c3d4-0000-7000-8000-0000000000e1
+  headers:
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+    PaymentLocation:
+      description: Adresse de la demande de paiement créée.
+      schema:
+        type: string
+      example: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1
+  examples:
+    PaymentRequestPending:
+      summary: Demande envoyée au téléphone du payeur
+      value:
+        id: 0194c3d4-0000-7000-8000-0000000000e1
+        reference: PAI-7K2M9QX4TB
+        quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
+        method: ORANGE_MONEY
+        provider: simulator
+        amount: 437500
+        currency: GNF
+        instalment: 1
+        instalments: 4
+        payerPhone: '+224622123456'
+        merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: OM-MERCHANT-GN-001 }
+        status: PENDING
+        createdAt: '2027-01-10T09:30:00Z'
+        createdBy: agent
+        expiresAt: '2027-01-10T09:45:00Z'
+        notifiedAt: '2027-01-10T09:30:01Z'
+        version: 1
+        _links:
+          self: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1 }
+          quote: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          cancel: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1/cancellation }
+          check: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1/status-check }
+    PaymentRequestConfirmed:
+      summary: Paiement confirmé par l'opérateur
+      value:
+        id: 0194c3d4-0000-7000-8000-0000000000e1
+        reference: PAI-7K2M9QX4TB
+        quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
+        method: ORANGE_MONEY
+        provider: simulator
+        amount: 437500
+        currency: GNF
+        instalment: 1
+        instalments: 4
+        payerPhone: '+224622123456'
+        merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: OM-MERCHANT-GN-001 }
+        status: CONFIRMED
+        createdAt: '2027-01-10T09:30:00Z'
+        createdBy: agent
+        expiresAt: '2027-01-10T09:45:00Z'
+        notifiedAt: '2027-01-10T09:30:01Z'
+        confirmedAt: '2027-01-10T09:32:14Z'
+        transactionId: OM260110093214
+        version: 2
+        _links:
+          self: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1 }
+          quote: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+    PaymentRequestCancelled:
+      summary: Demande annulée par l'agent
+      value:
+        id: 0194c3d4-0000-7000-8000-0000000000e1
+        reference: PAI-7K2M9QX4TB
+        quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
+        method: ORANGE_MONEY
+        provider: simulator
+        amount: 437500
+        currency: GNF
+        instalment: 1
+        instalments: 4
+        payerPhone: '+224622123456'
+        merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: OM-MERCHANT-GN-001 }
+        status: CANCELLED
+        createdAt: '2027-01-10T09:30:00Z'
+        createdBy: agent
+        expiresAt: '2027-01-10T09:45:00Z'
+        notifiedAt: '2027-01-10T09:30:01Z'
+        cancelledAt: '2027-01-10T09:33:00Z'
+        cancelledBy: agent
+        version: 2
+        _links:
+          self: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1 }
+          quote: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+  responses:
+    PaymentBadRequest:
+      description: 'Requête invalide : toutes les erreurs de saisie, chacune avec le pointeur JSON du champ.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'La demande est invalide (1 erreur(s)) : voir errors.'
+            instance: /api/v1/payment-requests
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /payerPhone
+                code: INVALID_FORMAT
+                message: 'Numéro de téléphone invalide (exemple : +224 622 12 34 56).'
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/payment-requests
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentForbidden:
+      description: >-
+        Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; demande, annulation et interrogation
+        UNDERWRITER ou TENANT_ADMIN. Ou locataire absent du jeton.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : UNDERWRITER, TENANT_ADMIN).'
+            instance: /api/v1/payment-requests
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentNotFound:
+      description: Devis ou demande de paiement introuvable dans le locataire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Demande de paiement introuvable.
+            instance: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentConflict:
+      description: >-
+        Conflit : devis pas prêt à émettre, déjà payé ou avec une demande en attente, ou demande plus en attente
+        (INVALID_STATE_TRANSITION) ; aucun compte marchand déclaré pour le moyen (MERCHANT_ACCOUNT_MISSING) ; même
+        clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/merchant-account-missing
+            title: Compte marchand absent
+            status: 409
+            detail: >-
+              Aucun compte marchand Orange Money n'est déclaré pour ce distributeur : l'administrateur doit le
+              renseigner avant le premier encaissement.
+            instance: /api/v1/payment-requests
+            code: MERCHANT_ACCOUNT_MISSING
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentPreconditionFailed:
+      description: La demande a changé depuis la lecture (If-Match périmé) ; relire la demande.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: La ressource a changé depuis votre lecture (version actuelle "2") ; relisez-la puis recommencez.
+            instance: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1/cancellation
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est obligatoire : renvoyez l'ETag de la version lue."
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/pricing
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentUnavailable:
+      description: >-
+        Opérateur de paiement indisponible, à retenter (PAYMENT_UNAVAILABLE) : fournisseur non configuré ou qui ne
+        répond pas. Une demande dont l'envoi a échoué reste FAILED, avec son motif.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/payment-unavailable
+            title: Paiement mobile indisponible
+            status: 503
+            detail: 'La demande PAI-7K2M9QX4TB n''a pas pu être envoyée à Orange Money : réessayez dans un instant.'
+            instance: /api/v1/payment-requests
+            code: PAYMENT_UNAVAILABLE
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    PaymentAmount:
+      type: number
+      description: Montant dans la devise, deux décimales au plus (GNF sans décimales en pratique).
+      minimum: 0
+    PaymentStatus:
+      type: string
+      description: >-
+        État de la demande : CREATED (enregistrée, pas encore transmise), PENDING (sur le téléphone du payeur),
+        CONFIRMED (paiement confirmé par l'opérateur), FAILED (refusée, ou opérateur indisponible), EXPIRED (échue sans
+        réponse), CANCELLED (annulée par l'agent).
+      enum: [CREATED, PENDING, CONFIRMED, FAILED, EXPIRED, CANCELLED]
+    PaymentMethod:
+      type: string
+      description: Moyen de paiement ; Orange Money seulement au P0 (caisse, virement et chèque viendront ensuite).
+      enum: [ORANGE_MONEY]
+    PaymentMerchant:
+      type: object
+      description: >-
+        Compte marchand crédité : celui de l'assureur porteur du risque (INSURER) ou celui du distributeur qui agrège
+        les encaissements (DISTRIBUTOR).
+      required: [holderKind, holderName, accountCode]
+      properties:
+        holderKind:
+          type: string
+          enum: [INSURER, DISTRIBUTOR]
+        holderName:
+          type: string
+        accountCode:
+          type: string
+    PaymentQuoteRef:
+      type: object
+      description: Devis payé.
+      required: [id, reference]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          description: Numéro et révision du devis.
+    PaymentRequestInput:
+      type: object
+      description: >-
+        Demande de paiement : le devis, le moyen et le téléphone du payeur. Le montant n'est pas une donnée de la
+        requête : il vient du prix figé du devis.
+      required: [quoteId, method, payerPhone]
+      properties:
+        quoteId:
+          type: string
+          format: uuid
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        payerPhone:
+          type: string
+          description: Téléphone Orange Money du payeur, au format international ou guinéen local.
+          maxLength: 30
+    PaymentProposal:
+      type: object
+      description: >-
+        Paiement que l'appelant peut demander : montant et devise de l'échéance instalment sur instalments, téléphone
+        principal du client (à confirmer ou changer), moyens proposés et compte marchand crédité.
+      required: [amount, currency, instalment, instalments, methods, merchant]
+      properties:
+        amount:
+          $ref: '#/components/schemas/PaymentAmount'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        instalment:
+          type: integer
+          minimum: 1
+        instalments:
+          type: integer
+          minimum: 1
+        payerPhone:
+          type: string
+          description: Téléphone principal du client, s'il en a un.
+        methods:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentMethod'
+        merchant:
+          $ref: '#/components/schemas/PaymentMerchant'
+    PaymentRequest:
+      type: object
+      description: Demande de paiement d'une échéance d'un devis, suivie jusqu'à la réponse de l'opérateur.
+      required: [id, reference, quote, method, provider, amount, currency, instalment, instalments, payerPhone,
+                 merchant, status, createdAt, createdBy, expiresAt, version, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          description: Référence transmise à l'opérateur et affichée au payeur (PAI- et 10 caractères).
+          pattern: '^PAI-[0-9A-HJKMNP-TV-Z]{10}$'
+        quote:
+          $ref: '#/components/schemas/PaymentQuoteRef'
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        provider:
+          type: string
+          description: Fournisseur qui porte la demande (simulator au P0).
+        amount:
+          $ref: '#/components/schemas/PaymentAmount'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        instalment:
+          type: integer
+          minimum: 1
+        instalments:
+          type: integer
+          minimum: 1
+        payerPhone:
+          type: string
+        merchant:
+          $ref: '#/components/schemas/PaymentMerchant'
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        notifiedAt:
+          type: string
+          format: date-time
+          description: Envoi au téléphone du payeur.
+        confirmedAt:
+          type: string
+          format: date-time
+          description: Paiement selon l'opérateur ; la prise d'effet du contrat ne pourra pas le précéder.
+        transactionId:
+          type: string
+          description: Transaction de l'opérateur.
+        failedAt:
+          type: string
+          format: date-time
+        failureReason:
+          type: string
+        cancelledAt:
+          type: string
+          format: date-time
+        cancelledBy:
+          type: string
+        expiredAt:
+          type: string
+          format: date-time
+        anomaly:
+          type: string
+          description: Anomalie relevée sur la demande, traitée par une tâche PAYMENT_ANOMALY.
+          enum: [DOUBLE_PAYMENT, LATE_CONFIRMATION, AMOUNT_MISMATCH]
+        lastCheckedAt:
+          type: string
+          format: date-time
+          description: Dernière interrogation de l'opérateur.
+        version:
+          type: integer
+          format: int64
+        _links:
+          type: object
+          description: Liens self et quote ; cancel et check tant que l'appelant peut agir sur la demande en attente.
+          required: [self, quote]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            quote:
+              $ref: '#/components/schemas/Link'
+            cancel:
+              $ref: '#/components/schemas/Link'
+            check:
+              $ref: '#/components/schemas/Link'
+    PaymentRequestList:
+      type: object
+      description: Demandes d'un devis, les plus récentes d'abord, et paiement que l'appelant peut demander.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PaymentRequest'
+        proposal:
+          $ref: '#/components/schemas/PaymentProposal'
+        _links:
+          type: object
+          description: Lien self ; request quand une proposition est faite.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            request:
+              $ref: '#/components/schemas/Link'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête
+            Retry-After).
