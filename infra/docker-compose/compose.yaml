@@ -11,7 +11,7 @@ services:
       POSTGRES_USER: skyrocket
       POSTGRES_PASSWORD: skyrocket
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       # À partir de PostgreSQL 18, les données vivent sous /var/lib/postgresql/<version>/docker.
       - postgres-data:/var/lib/postgresql

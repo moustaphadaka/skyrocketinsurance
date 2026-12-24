@@ -9,6 +9,14 @@ importé au démarrage. Le backend tourne sur le poste, en profil `dev`.
 docker compose -f infra/docker-compose/compose.yaml up -d
 ```
 
+Si le port `5432` est déjà utilisé sur le poste, choisir un autre port hôte
+(par exemple `5433`) ; le backend lit la même variable :
+
+```bash
+export POSTGRES_HOST_PORT=5433
+docker compose -f infra/docker-compose/compose.yaml up -d
+```
+
 ```bash
 cd backend && ./mvnw -pl core-platform -am install -DskipTests && ./mvnw -pl core-platform spring-boot:run -Dspring-boot.run.profiles=dev
 ```
@@ -32,7 +40,7 @@ Images de remplacement (miroir, registre interne) : variables `POSTGRES_IMAGE` e
 |---|---|---|
 | API (backend, profil `dev`) | http://localhost:8080 | jeton Keycloak |
 | Keycloak (console) | http://localhost:8180/admin | `admin` / `admin` |
-| PostgreSQL | localhost:5432, base `skyrocket` | propriétaire `skyrocket` / `skyrocket` (migrations) ; application `skyrocket_app` / `skyrocket_app` |
+| PostgreSQL | localhost:`POSTGRES_HOST_PORT` (5432 par défaut), base `skyrocket` | propriétaire `skyrocket` / `skyrocket` (migrations) ; application `skyrocket_app` / `skyrocket_app` |
 
 L'application se connecte avec `skyrocket_app`, rôle créé par la première migration : il ne possède
 aucune table et reste soumis à l'isolation des locataires (RLS). Le profil `dev` ajoute les données de

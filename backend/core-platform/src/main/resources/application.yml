@@ -6,7 +6,7 @@ spring:
       enabled: true
   datasource:
     # Rôle applicatif : ne possède aucune table, soumis à l'isolation des locataires (RLS).
-    url: jdbc:postgresql://localhost:5432/skyrocket
+    url: jdbc:postgresql://localhost:${POSTGRES_HOST_PORT:5432}/skyrocket
     username: skyrocket_app
     password: ${SKYROCKET_DB_APP_PASSWORD:skyrocket_app}
     hikari:
