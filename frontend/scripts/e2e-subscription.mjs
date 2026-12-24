@@ -15,6 +15,10 @@
 // L'acceptation du client (§5.1, ADR-0034) : sur R2 émise, l'agent envoie le code par SMS, le lit dans la boîte de
 // développement du backend (GET /dev/messages), saisit d'abord un code faux — refusé sous le champ, un essai
 // compté — puis le bon : le devis passe « Accepté » et son dossier de preuve compte trois étapes, intégrité vérifiée.
+// La transmission du courtier vers l'agent (§5.1 étape 9, ADR-0035) : le courtier établit son propre devis pour le
+// client, le fait accepter par code et le transmet avec un message ; l'agent trouve « Dossier transmis » dans sa
+// corbeille et demande un complément ; le courtier trouve « Complément demandé » dans la sienne et le fournit ;
+// l'agent prend le dossier en charge et le courtier voit le devis « Prêt à émettre ».
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -433,6 +437,97 @@ try {
     await expectText(
       agent.getByRole('region', { name: 'Historique' }),
       ['Renvoi pour arbitrage', 'Renvoi accordé', 'souscripteur', 'Émission'],
+      'historique',
+    );
+  });
+
+  let broker;
+  let brokered;
+  await step('courtier établit son devis pour le client, le tarife, l’émet et le fait accepter par code', async () => {
+    broker = sessions[1].page;
+    await broker.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Clients' }).click();
+    await broker.getByRole('heading', { level: 1, name: 'Clients' }).waitFor();
+    const row = await search(broker, '622 12 34 56');
+    await row.getByRole('link', { name: CLIENT }).click();
+    await broker.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await broker.getByRole('link', { name: 'Nouveau devis' }).click();
+    await broker.getByRole('heading', { level: 1, name: 'Nouveau devis' }).waitFor();
+    await broker.getByLabel('Produit').selectOption({ label: PRODUCT });
+    await broker.getByLabel('Formule').selectOption({ label: 'Tiers' });
+    await answerQuestionnaire(broker);
+    await broker.getByRole('button', { name: 'Enregistrer' }).click();
+    brokered = await quoteHeading(broker, 1);
+    await broker.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(broker, 'Tarifé');
+    await broker.getByRole('button', { name: 'Émettre le devis' }).click();
+    await expectStatus(broker, 'Émis');
+    const acceptance = broker.getByRole('region', { name: 'Acceptation du client' });
+    await acceptance.getByRole('radio', { name: 'SMS' }).check();
+    await acceptance.getByRole('button', { name: 'Envoyer le code' }).click();
+    await acceptance.getByText(/^Code envoyé par SMS au \+224 622 12 34 56 à /).waitFor();
+    await acceptance.getByLabel('Code reçu par le client').fill(await lastCode(CLIENT_PHONE));
+    await acceptance.getByRole('button', { name: 'Valider l’acceptation' }).click();
+    await expectStatus(broker, 'Accepté');
+  });
+
+  await step('courtier transmet le devis accepté à un agent avec un message : le devis est « Transmis »', async () => {
+    const panel = broker.getByRole('region', { name: 'Transmission' });
+    await panel.getByLabel('Message pour l’agent').fill('Client pressé : départ jeudi.');
+    await panel.getByRole('button', { name: 'Transmettre à un agent' }).click();
+    await expectStatus(broker, 'Transmis');
+    await panel.getByText(/^Transmis le .+ par courtier\.$/).waitFor();
+    await panel.getByText('Message du courtier : Client pressé : départ jeudi.').waitFor();
+  });
+
+  await step('agent trouve « Dossier transmis » dans sa corbeille, ouvre le devis et demande un complément', async () => {
+    const title = `Dossier transmis : devis ${brokered} par courtier`;
+    const row = (await openInbox(agent)).getByRole('row').filter({ hasText: title });
+    await row.waitFor();
+    await expectText(row, ['Dossier transmis'], 'tâche de transmission');
+    await row.getByRole('link', { name: title }).click();
+    await quoteHeading(agent, 1);
+    await expectStatus(agent, 'Transmis');
+    const panel = agent.getByRole('region', { name: 'Transmission' });
+    await panel.getByText('Message du courtier : Client pressé : départ jeudi.').waitFor();
+    await panel.getByRole('button', { name: 'Demander un complément' }).click();
+    await panel.getByLabel('Complément attendu').fill('Photo de la carte grise ?');
+    await panel.getByRole('button', { name: 'Envoyer la demande' }).click();
+    await panel.getByText(/^Complément demandé par agent le .+ : Photo de la carte grise \?$/).waitFor();
+    if ((await panel.getByRole('button', { name: 'Prendre en charge' }).count()) !== 0) {
+      throw new Error('« Prendre en charge » offert pendant un complément attendu');
+    }
+  });
+
+  await step('courtier trouve « Complément demandé » dans sa corbeille et fournit le complément', async () => {
+    const title = `Complément demandé : devis ${brokered}`;
+    const row = (await openInbox(broker)).getByRole('row').filter({ hasText: title });
+    await row.waitFor();
+    await row.getByRole('link', { name: title }).click();
+    await quoteHeading(broker, 1);
+    const panel = broker.getByRole('region', { name: 'Transmission' });
+    await panel.getByText(/^Complément demandé par agent le .+ : Photo de la carte grise \?$/).waitFor();
+    await panel.getByLabel('Complément', { exact: true }).fill('Carte grise envoyée par courriel.');
+    await panel.getByRole('button', { name: 'Envoyer le complément' }).click();
+    await panel.getByText(/^Complément fourni par courtier le .+ : Carte grise envoyée par courriel\.$/).waitFor();
+  });
+
+  await step('agent prend le dossier en charge : le devis est « Prêt à émettre »', async () => {
+    await agent.reload();
+    await quoteHeading(agent, 1);
+    const panel = agent.getByRole('region', { name: 'Transmission' });
+    await panel.getByText(/^Complément fourni par courtier le /).waitFor();
+    await panel.getByRole('button', { name: 'Prendre en charge' }).click();
+    await expectStatus(agent, 'Prêt à émettre');
+    await panel.getByText(/^Pris en charge le .+ par agent : le devis est prêt à émettre\.$/).waitFor();
+  });
+
+  await step('courtier voit son devis « Prêt à émettre » ; l’historique trace chaque échange', async () => {
+    await broker.reload();
+    await quoteHeading(broker, 1);
+    await expectStatus(broker, 'Prêt à émettre');
+    await expectText(
+      broker.getByRole('region', { name: 'Historique' }),
+      ['Acceptation du client', 'Transmission à un agent', 'Complément demandé', 'Complément fourni', 'Prise en charge'],
       'historique',
     );
   });

@@ -247,7 +247,7 @@ export interface paths {
         put?: never;
         /**
          * Transmettre un devis accepté à l'agent
-         * @description Transmet un devis ACCEPTED et valable, sous If-Match, à la corbeille des agents souscripteurs du locataire (rôle BROKER seulement, 403 sinon), avec un mot facultatif (1000 caractères au plus, 400 sous /comment). Le devis passe TRANSFERRED et n'expire plus ; une tâche QUOTE_TRANSFER s'ouvre dans la file UNDERWRITER, sans l'auteur. Hors devis accepté valable : 409 INVALID_STATE_TRANSITION. Journalisé (quote.transferred).
+         * @description Transmet un devis ACCEPTED et valable, sous If-Match, à la corbeille des agents souscripteurs du locataire (rôle BROKER ou TENANT_ADMIN, 403 sinon), avec un mot facultatif (1000 caractères au plus, 400 sous /comment). Le devis passe TRANSFERRED et n'expire plus ; une tâche QUOTE_TRANSFER s'ouvre dans la file UNDERWRITER, sans l'auteur. Hors devis accepté valable : 409 INVALID_STATE_TRANSITION. Journalisé (quote.transferred).
          */
         post: operations["transferQuote"];
         delete?: never;
@@ -287,7 +287,7 @@ export interface paths {
         put?: never;
         /**
          * Répondre à la demande de complément de l'agent
-         * @description Répond, sous If-Match, à la demande de complément d'un devis TRANSFERRED, avec un message obligatoire (400 sous /message ; 1000 caractères au plus). Rôle BROKER. Sans complément attendu : 409. La tâche QUOTE_COMPLEMENT se ferme (PROVIDED) ; le dossier peut de nouveau être pris en charge. Journalisé (quote.complement_provided).
+         * @description Répond, sous If-Match, à la demande de complément d'un devis TRANSFERRED, avec un message obligatoire (400 sous /message ; 1000 caractères au plus). Rôle BROKER ou TENANT_ADMIN. Sans complément attendu : 409. La tâche QUOTE_COMPLEMENT se ferme (PROVIDED) ; le dossier peut de nouveau être pris en charge. Journalisé (quote.complement_provided).
          */
         post: operations["sendQuoteComplement"];
         delete?: never;

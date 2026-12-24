@@ -163,6 +163,26 @@ class QuoteTransferTest extends IntegrationTest {
     }
 
     @Test
+    void l_administrateur_transmet_aussi() {
+        Actor admin = new Actor("sub-adm", "adm", Set.of("TENANT_ADMIN"));
+        Quote accepted = accepted();
+        assertThat(as(() -> service.allowedActions(admin, accepted))).containsExactly("transfer");
+
+        Quote transferred = as(() -> service.transfer(admin, accepted.id(), null, ANY));
+
+        assertThat(transferred.status()).isEqualTo(QuoteStatus.TRANSFERRED);
+        assertThat(transferred.transfer().transferredBy()).isEqualTo("adm");
+        assertThat(tasks()).containsExactly(
+                "QUOTE_TRANSFER OPEN - UNDERWRITER - [adm] /souscription/devis/" + accepted.id());
+
+        Quote asked = as(() -> service.requestComplement(AGENT, accepted.id(), "Carte grise ?", ANY));
+        assertThat(as(() -> service.allowedActions(admin, asked))).containsExactly("sendComplement");
+        Quote answered = as(() -> service.sendComplement(admin, accepted.id(), "Jointe.", ANY));
+        assertThat(answered.transfer().exchanges()).extracting(Quote.Transfer.Exchange::by)
+                .containsExactly("agent", "adm");
+    }
+
+    @Test
     void un_devis_expire_ne_se_transmet_pas() {
         Quote accepted = accepted();
         expire(accepted);

@@ -61,6 +61,7 @@ public class QuoteService {
     static final String TRANSFER_QUEUE = "UNDERWRITER";
     static final String BROKER = "BROKER";
     static final String UNDERWRITER = "UNDERWRITER";
+    static final String TENANT_ADMIN = "TENANT_ADMIN";
     static final int MAX_COMMENT = 1000;
     private static final String EXCLUSION = "EXCLUSION";
     private static final String REFERRAL = "REFERRAL";
@@ -267,12 +268,13 @@ public class QuoteService {
     }
 
     /**
-     * Transmet un devis accepté à la corbeille des agents souscripteurs (courtier seulement) : le devis passe
+     * Transmet un devis accepté à la corbeille des agents souscripteurs (courtier ou administrateur, matrice du
+     * §3.3) : le devis passe
      * {@code TRANSFERRED} et une tâche {@code QUOTE_TRANSFER} s'ouvre dans la file UNDERWRITER, sans l'auteur.
      */
     @Transactional
     public Quote transfer(Actor actor, UUID id, String comment, LongConsumer precondition) {
-        actor.requireAnyRole(BROKER);
+        actor.requireAnyRole(BROKER, TENANT_ADMIN);
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, "transfer", QuoteStatus.ACCEPTED);
@@ -331,10 +333,13 @@ public class QuoteService {
         return asked;
     }
 
-    /** Répond à la demande de complément (courtier) : la tâche {@code QUOTE_COMPLEMENT} se ferme ({@code PROVIDED}). */
+    /**
+     * Répond à la demande de complément (courtier ou administrateur, comme la transmission) : la tâche
+     * {@code QUOTE_COMPLEMENT} se ferme ({@code PROVIDED}).
+     */
     @Transactional
     public Quote sendComplement(Actor actor, UUID id, String message, LongConsumer precondition) {
-        actor.requireAnyRole(BROKER);
+        actor.requireAnyRole(BROKER, TENANT_ADMIN);
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, "sendComplement", QuoteStatus.TRANSFERRED);
@@ -553,7 +558,7 @@ public class QuoteService {
                     : Set.of("update", "compare");
             case ISSUED -> issuedActions(actor, quote);
             case EXPIRED -> Set.of("revise");
-            case ACCEPTED -> actor.has(BROKER) ? Set.of("transfer") : Set.of();
+            case ACCEPTED -> transmits(actor) ? Set.of("transfer") : Set.of();
             case TRANSFERRED -> transferActions(actor, quote);
             case READY_TO_BIND, SUPERSEDED, CANCELLED -> Set.of();
         };
@@ -573,10 +578,15 @@ public class QuoteService {
                 actions.add("claimTransfer");
             }
         }
-        if (actor.has(BROKER) && pending) {
+        if (transmits(actor) && pending) {
             actions.add("sendComplement");
         }
         return Set.copyOf(actions);
+    }
+
+    /** Transmet un devis et répond aux compléments : courtier ou administrateur du locataire (§3.3). */
+    private static boolean transmits(Actor actor) {
+        return actor.has(BROKER) || actor.has(TENANT_ADMIN);
     }
 
     /** Devis émis : demander l'acceptation si le client est joignable, saisir le code si un code est en attente. */
