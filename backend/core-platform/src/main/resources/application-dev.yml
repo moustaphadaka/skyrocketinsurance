@@ -28,3 +28,6 @@ skyrocket:
   # Clé de cachet du dossier de preuve, générée pour le développement : sans valeur, jamais utilisée ailleurs.
   evidence:
     seal-key: MC4CAQAwBQYDK2VwBCIEIOm91WkN1DezBVIlVMtfVHwAshikTopTIhZGTdtuIykY
+  # Messages gardés en mémoire et lisibles sur GET /dev/messages?recipient=+224… (aucun envoi réel).
+  messaging:
+    provider: memory

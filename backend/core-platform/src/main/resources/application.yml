@@ -66,6 +66,10 @@ skyrocket:
   # se cachette (503 EVIDENCE_SEAL_UNAVAILABLE).
   evidence:
     seal-key: ${SKYROCKET_EVIDENCE_SEAL_KEY:}
+  # Envoi des SMS et messages WhatsApp : none (refus 503, en attendant les fournisseurs) ou memory (boîte de
+  # développement, lisible sur GET /dev/messages ; jamais en production).
+  messaging:
+    provider: none
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120

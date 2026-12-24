@@ -60,5 +60,7 @@ public abstract class IntegrationTest {
         // Clé de cachet du dossier de preuve, générée pour les tests.
         registry.add("skyrocket.evidence.seal-key",
                 () -> "MC4CAQAwBQYDK2VwBCIEIBxAyyWhTtOhkDrDrX0+GoirOj3w+R/8betRYxvHLh27");
+        // Messages gardés en mémoire, lisibles par les tests.
+        registry.add("skyrocket.messaging.provider", () -> "memory");
     }
 }
