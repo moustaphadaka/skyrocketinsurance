@@ -4,6 +4,7 @@ import type {
   InstalmentOption,
   PricingModel,
   PricingProperty,
+  PricingRule,
   PricingStep,
   PricingTest,
   PricingVariable,
@@ -40,6 +41,9 @@ export type PricingAction =
   | { type: 'addProperty'; property: PricingProperty }
   | { type: 'updateProperty'; index: number; changes: Partial<PricingProperty> }
   | { type: 'removeProperty'; index: number }
+  | { type: 'addRule'; rule: PricingRule }
+  | { type: 'updateRule'; index: number; changes: Partial<PricingRule> }
+  | { type: 'removeRule'; index: number }
   | { type: 'setTerm'; variable: string }
   | { type: 'setInstalmentVariable'; variable: string }
   | { type: 'addInstalmentOption' }
@@ -102,6 +106,11 @@ export function propertyValues(text: string): number[] | undefined {
     return undefined;
   }
   return parts.map((part) => Number(part.replace(',', '.')));
+}
+
+/** Règle neuve : un renvoi de niveau 1, code, condition et message à saisir. */
+export function emptyRule(): PricingRule {
+  return { code: '', effect: 'REFERRAL', condition: '', message: { fr: '' }, level: 1 };
 }
 
 export function emptyTest(plan: string): PricingTest {
@@ -250,6 +259,17 @@ function mergeProperty(property: PricingProperty, changes: Partial<PricingProper
   const merged: PricingProperty = { ...property, ...changes };
   if (merged.label === undefined || (merged.label.fr === '' && !merged.label.en)) {
     delete merged.label;
+  }
+  return merged;
+}
+
+/** Règle fusionnée : le niveau ne vaut que pour un renvoi (niveau 1 par défaut). */
+function mergeRule(rule: PricingRule, changes: Partial<PricingRule>): PricingRule {
+  const merged: PricingRule = { ...rule, ...changes };
+  if (merged.effect !== 'REFERRAL') {
+    delete merged.level;
+  } else if (merged.level === undefined) {
+    merged.level = 1;
   }
   return merged;
 }
@@ -487,6 +507,21 @@ export function pricingReducer(state: PricingModel, action: PricingAction): Pric
         return { ...state, properties };
       }
       const { properties: _removed, ...rest } = state;
+      return rest;
+    }
+    case 'addRule':
+      return { ...state, rules: [...(state.rules ?? []), action.rule] };
+    case 'updateRule': {
+      const rules = state.rules ?? [];
+      const rule = rules[action.index];
+      return rule ? { ...state, rules: replaceAt(rules, action.index, mergeRule(rule, action.changes)) } : state;
+    }
+    case 'removeRule': {
+      const rules = removeAt(state.rules ?? [], action.index);
+      if (rules.length > 0) {
+        return { ...state, rules };
+      }
+      const { rules: _removed, ...rest } = state;
       return rest;
     }
   }

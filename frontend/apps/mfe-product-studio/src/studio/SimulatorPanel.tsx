@@ -5,6 +5,7 @@ import {
   type PricingVariable,
   type ProductDefinition,
   type SimulationRequest,
+  type SimulationRule,
   type TraceStep,
 } from '@skyrocket/api-client';
 import { Button, MoneyText } from '@skyrocket/design-system';
@@ -19,6 +20,36 @@ import { InvoiceTable, PackLegend } from './InvoiceTable';
 import { ScheduleTable } from './ScheduleTable';
 import { coverageName, localized } from './labels';
 import { testInputValue } from './pricing-state';
+
+/** Règles de souscription déclenchées par la simulation ; rien si le modèle n'en a aucune. */
+function TriggeredRules({ rules, modelHasRules }: { rules: readonly SimulationRule[]; modelHasRules: boolean }) {
+  const { t } = useTranslation();
+  if (rules.length === 0) {
+    return modelHasRules ? <p>{t('studio.simulator.noRule')}</p> : null;
+  }
+  return (
+    <table className="studio-table" aria-label={t('studio.simulator.rules')}>
+      <thead>
+        <tr>
+          <th scope="col">{t('studio.pricing.rules.columns.code')}</th>
+          <th scope="col">{t('studio.pricing.rules.columns.effect')}</th>
+          <th scope="col">{t('studio.pricing.rules.columns.message')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rules.map((rule) => (
+          <tr key={rule.code}>
+            <td>
+              <code>{rule.code}</code>
+            </td>
+            <td>{t(`studio.pricing.rules.triggered.${rule.effect}`, { level: rule.level })}</td>
+            <td>{rule.message}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
 
 type Entry = string | boolean;
 
@@ -283,6 +314,7 @@ export function SimulatorPanel({
           </tbody>
         </table>
       ) : null}
+      {simulate.data ? <TriggeredRules rules={simulate.data.rules} modelHasRules={(definition.pricing?.rules ?? []).length > 0} /> : null}
       {simulate.data?.invoice && simulate.data.pack ? (
         <InvoiceTable invoice={simulate.data.invoice} pack={simulate.data.pack} locale={locale} />
       ) : null}

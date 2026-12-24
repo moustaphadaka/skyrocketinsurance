@@ -1,4 +1,11 @@
-import type { InstalmentPlan, LocalizedText, PricingStep, PricingVariable, ProductDefinition } from '@skyrocket/api-client';
+import type {
+  InstalmentPlan,
+  LocalizedText,
+  PricingRule,
+  PricingStep,
+  PricingVariable,
+  ProductDefinition,
+} from '@skyrocket/api-client';
 import type { Locale } from '@skyrocket/i18n';
 import type { TFunction } from 'i18next';
 import { useTranslation } from '@skyrocket/i18n/react';
@@ -150,9 +157,47 @@ export function DecisionGrid({ table, locale, note }: { table: DecisionTable; lo
   );
 }
 
+/** Règles de souscription du modèle : code, effet, condition CEL, message et niveau d'un renvoi. */
+function RulesTable({ rules, locale }: { rules: readonly PricingRule[]; locale: Locale }) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <>
+      <h3 id={id}>{t('studio.pricing.rules.title')}</h3>
+      <table className="studio-table" aria-labelledby={id}>
+        <thead>
+          <tr>
+            <th scope="col">{t('studio.pricing.rules.columns.code')}</th>
+            <th scope="col">{t('studio.pricing.rules.columns.effect')}</th>
+            <th scope="col">{t('studio.pricing.rules.columns.condition')}</th>
+            <th scope="col">{t('studio.pricing.rules.columns.message')}</th>
+            <th scope="col">{t('studio.pricing.rules.columns.level')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rules.map((rule) => (
+            <tr key={rule.code}>
+              <td>
+                <code>{rule.code}</code>
+              </td>
+              <td>{t(`studio.pricing.rules.effects.${rule.effect}`)}</td>
+              <td>
+                <code>{rule.condition}</code>
+              </td>
+              <td>{localized(rule.message, locale)}</td>
+              <td>{rule.level ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
 /**
  * Modèle tarifaire en lecture : variables, grille de chaque table de décision (suivie de {@code tableActions},
- * l'export et l'import Excel par exemple), étapes par garantie, puis durée et options de fractionnement.
+ * l'export et l'import Excel par exemple), étapes par garantie, durée et options de fractionnement, puis règles
+ * de souscription.
  */
 export function PricingView({
   definition,
@@ -220,6 +265,7 @@ export function PricingView({
           {pricing.instalments ? <InstalmentOptions plan={pricing.instalments} locale={locale} /> : null}
         </>
       ) : null}
+      {pricing.rules && pricing.rules.length > 0 ? <RulesTable rules={pricing.rules} locale={locale} /> : null}
     </>
   );
 }

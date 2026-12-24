@@ -18,6 +18,7 @@ import { emptyPricing, emptyProperty, emptyTable, emptyTest, emptyVariable, pric
 import { StepsEditor, stepsPointers } from './StepsEditor';
 import { TableEditor, tablePointers } from './TableEditor';
 import { PropertiesEditor, propertyPointers } from './PropertiesEditor';
+import { RulesEditor, rulePointers } from './RulesEditor';
 import { TermEditor, termPointers } from './TermEditor';
 import { TestEditor, testPointers } from './TestsEditor';
 import { VariableEditor, variablePointers } from './VariableEditor';
@@ -44,13 +45,14 @@ function shownPointers(pricing: PricingModel, definition: ProductDefinition): Se
   (pricing.coverages ?? []).forEach((component, index) => pointers.push(...stepsPointers(component, index)));
   (pricing.tests ?? []).forEach((test, index) => pointers.push(...testPointers(test, index, variables, definition)));
   (pricing.properties ?? []).forEach((property, index) => pointers.push(...propertyPointers(property, index)));
+  (pricing.rules ?? []).forEach((_, index) => pointers.push(...rulePointers(index)));
   pointers.push(...termPointers(pricing));
   return new Set(pointers);
 }
 
 /**
  * Éditeur du modèle tarifaire d'un brouillon : variables, tables de décision, étapes de calcul de
- * chaque garantie, durée et fractionnement, jeux de tests et tests de propriétés. « Enregistrer »
+ * chaque garantie, durée et fractionnement, règles de souscription, jeux de tests et tests de propriétés. « Enregistrer »
  * envoie la définition lue avec le modèle édité et l'ETag ; une erreur 400 s'affiche à côté du
  * champ que désigne son pointeur ; une version modifiée ailleurs (412) n'est rechargée qu'à la demande.
  */
@@ -161,6 +163,8 @@ export function PricingEditor({ version, etag, locale, onSaved, onReload, onClos
       })}
 
       <TermEditor pricing={pricing} errors={errors} dispatch={dispatch} />
+
+      <RulesEditor rules={pricing.rules ?? []} errors={errors} dispatch={dispatch} />
 
       <h3>{t('studio.pricingEditor.tests')}</h3>
       {tests.map((test, index) => (

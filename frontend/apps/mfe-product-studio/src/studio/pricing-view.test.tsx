@@ -227,6 +227,7 @@ describe('atelier : tarification, tests et simulateur', () => {
     });
     expect(text(within(result).getByRole('row', { name: /Responsabilité civile/ }))).toContain('120 000');
     expect(text(within(result).getByRole('row', { name: /Total/ }))).toContain('145 000');
+    expect(within(panel).queryByText('Aucune règle de souscription déclenchée.')).not.toBeInTheDocument();
     await userEvent.click(within(panel).getAllByText('Détail du calcul')[0]!);
     expect(within(panel).getByText('Table RC_BASE → base = 100000 (ligne 1)')).toBeInTheDocument();
 
@@ -829,5 +830,88 @@ describe('atelier : durée, fractionnement et échéancier', () => {
     expect(within(schedule).getAllByRole('columnheader')[1]).toHaveTextContent('Due date');
     await userEvent.click(within(panel).getByText('Calculation details'));
     expect(within(panel).getByText('Short term pro rata × 0.5 → premium = 12500')).toBeInTheDocument();
+  });
+  it('l_onglet_tarification_liste_les_regles', async () => {
+    const withRules: ProductDefinition = {
+      ...DEFINITION,
+      pricing: {
+        ...DEFINITION.pricing!,
+        rules: [
+          {
+            code: 'PUISSANCE_HORS_CIBLE',
+            effect: 'EXCLUSION',
+            condition: 'puissanceFiscale > 40.0',
+            message: { fr: 'Puissance fiscale hors cible.', en: 'Horsepower out of target.' },
+          },
+          {
+            code: 'DIESEL_TOUS_RISQUES',
+            effect: 'REFERRAL',
+            condition: "energie == 'DIESEL' && plan == 'TOUS_RISQUES'",
+            message: { fr: 'Diesel en tous risques.' },
+            level: 2,
+          },
+        ],
+      },
+    };
+    server.use(
+      http.get(`${API}${VERSION_PATH}`, () =>
+        HttpResponse.json(studioVersion({ definition: withRules }), { headers: { ETag: '"3"' } }),
+      ),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tarification');
+    const rules = within(panel).getByRole('table', { name: 'Règles de souscription' });
+    expect(within(rules).getAllByRole('row').map((row) => text(row))).toEqual([
+      'CodeEffetConditionMessageNiveau',
+      'PUISSANCE_HORS_CIBLEExclusionpuissanceFiscale > 40.0Puissance fiscale hors cible.—',
+      "DIESEL_TOUS_RISQUESRenvoienergie == 'DIESEL' && plan == 'TOUS_RISQUES'Diesel en tous risques.2",
+    ]);
+  });
+
+  it('le_simulateur_montre_les_regles_declenchees', async () => {
+    server.use(
+      versionHandler(),
+      http.post(`${API}${VERSION_PATH}/simulations`, () =>
+        HttpResponse.json({
+          ...RESULT,
+          rules: [
+            { code: 'VALEUR_ELEVEE', effect: 'REFERRAL', message: 'Valeur élevée : renvoi au siège.', level: 2 },
+            { code: 'SANS_ANTIVOL', effect: 'WARNING', message: 'Pas d’antivol.' },
+          ],
+        } satisfies SimulationResult),
+      ),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Simulateur');
+    await userEvent.type(within(panel).getByRole('textbox', { name: 'Puissance fiscale' }), '7');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Calculer' }));
+
+    const rules = await within(panel).findByRole('table', { name: 'Règles déclenchées' });
+    expect(within(rules).getAllByRole('row').slice(1).map((row) => text(row))).toEqual([
+      'VALEUR_ELEVEERenvoi niveau 2Valeur élevée : renvoi au siège.',
+      'SANS_ANTIVOLAvertissementPas d’antivol.',
+    ]);
+  });
+
+  it('sans règle déclenchée, le simulateur le dit', async () => {
+    const rule = { code: 'R', effect: 'WARNING' as const, condition: 'puissanceFiscale > 40.0', message: { fr: 'R' } };
+    server.use(
+      http.get(`${API}${VERSION_PATH}`, () =>
+        HttpResponse.json(studioVersion({ definition: { ...DEFINITION, pricing: { ...DEFINITION.pricing!, rules: [rule] } } }), {
+          headers: { ETag: '"3"' },
+        }),
+      ),
+      http.post(`${API}${VERSION_PATH}/simulations`, () => HttpResponse.json(RESULT)),
+    );
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Simulateur');
+    await userEvent.type(within(panel).getByRole('textbox', { name: 'Puissance fiscale' }), '7');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Calculer' }));
+
+    expect(await within(panel).findByText('Aucune règle de souscription déclenchée.')).toBeInTheDocument();
+    expect(within(panel).queryByRole('table', { name: 'Règles déclenchées' })).not.toBeInTheDocument();
   });
 });

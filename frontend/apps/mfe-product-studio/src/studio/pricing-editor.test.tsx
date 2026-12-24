@@ -487,4 +487,57 @@ describe('atelier : éditeur du modèle tarifaire', () => {
     expect(bodies[1]?.pricing).not.toHaveProperty('term');
     expect(bodies[1]?.pricing).not.toHaveProperty('instalments');
   });
+  it('l_editeur_ajoute_une_regle_de_renvoi_et_l_enregistre', async () => {
+    const sent: ProductDefinition[] = [];
+    server.use(
+      ...draftApi(() => draft(WITH_TABLE)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        const body = (await request.json()) as ProductDefinition;
+        sent.push(body);
+        if (sent.length === 1) {
+          return HttpResponse.json(
+            problem(400, 'Définition invalide', [
+              { pointer: '/pricing/rules/0/condition', code: 'INVALID_EXPRESSION', message: 'Variable inconnue : valeur.' },
+            ]),
+            { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return HttpResponse.json(draft(body), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openPricingEditor();
+    await userEvent.click(within(form).getByRole('button', { name: 'Ajouter une règle' }));
+    const rule = within(form).getByRole('group', { name: 'Règle 1' });
+    expect(within(rule).getByRole('combobox', { name: 'Effet' })).toHaveDisplayValue('Renvoi');
+    await userEvent.selectOptions(within(rule).getByRole('combobox', { name: 'Effet' }), 'WARNING');
+    expect(within(rule).queryByRole('combobox', { name: 'Niveau de renvoi' })).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(rule).getByRole('combobox', { name: 'Effet' }), 'REFERRAL');
+    await userEvent.type(within(rule).getByRole('textbox', { name: 'Code' }), 'PUISSANCE_ELEVEE');
+    await userEvent.type(within(rule).getByRole('textbox', { name: 'Condition' }), 'valeur > 20.0');
+    await userEvent.type(within(rule).getByRole('textbox', { name: 'Message (fr)' }), 'Puissance élevée.');
+    await userEvent.type(within(rule).getByRole('textbox', { name: 'Message (en)' }), 'High horsepower.');
+    await userEvent.selectOptions(within(rule).getByRole('combobox', { name: 'Niveau de renvoi' }), '2');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    const condition = within(rule).getByRole('textbox', { name: 'Condition' });
+    expect(await within(rule).findByText('Variable inconnue : valeur.')).toBeInTheDocument();
+    expect(condition).toHaveAttribute('aria-invalid', 'true');
+    await userEvent.clear(condition);
+    await userEvent.type(condition, 'puissanceFiscale > 20.0');
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    expect(await within(form).findByRole('status')).toHaveTextContent('Modèle tarifaire enregistré');
+    expect(sent[1]?.pricing?.rules).toEqual([
+      {
+        code: 'PUISSANCE_ELEVEE',
+        effect: 'REFERRAL',
+        condition: 'puissanceFiscale > 20.0',
+        message: { fr: 'Puissance élevée.', en: 'High horsepower.' },
+        level: 2,
+      },
+    ]);
+    expect(sent[1]?.pricing?.tables).toEqual(WITH_TABLE.pricing?.tables);
+  });
 });

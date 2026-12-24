@@ -1,6 +1,14 @@
 import type { PricingModel } from '@skyrocket/api-client';
 import { describe, expect, it } from 'vitest';
-import { emptyProperty, emptyTable, emptyTest, emptyVariable, pricingReducer, propertyValues } from './pricing-state';
+import {
+  emptyProperty,
+  emptyRule,
+  emptyTable,
+  emptyTest,
+  emptyVariable,
+  pricingReducer,
+  propertyValues,
+} from './pricing-state';
 
 const MODEL: PricingModel = {
   variables: [
@@ -301,5 +309,31 @@ describe('propertyValues', () => {
   it('refuse une valeur qui n’est pas un nombre', () => {
     expect(propertyValues('5 ; huit')).toBeUndefined();
     expect(propertyValues('5,5,5')).toBeUndefined();
+  });
+  it('l_etat_de_l_editeur_garde_les_regles', () => {
+    const rule = {
+      code: 'VALEUR_ELEVEE',
+      effect: 'REFERRAL' as const,
+      condition: 'valeurVenale > 150000000.0',
+      message: { fr: 'Valeur élevée.' },
+      level: 2,
+    };
+    const loaded = pricingReducer(MODEL, { type: 'reset', pricing: { ...MODEL, rules: [rule] } });
+    expect(loaded.rules).toEqual([rule]);
+
+    const added = pricingReducer(loaded, { type: 'addRule', rule: emptyRule() });
+    expect(added.rules?.[1]).toEqual({ code: '', effect: 'REFERRAL', condition: '', message: { fr: '' }, level: 1 });
+
+    const warning = pricingReducer(added, { type: 'updateRule', index: 1, changes: { effect: 'WARNING' } });
+    expect(warning.rules?.[1]).toEqual({ code: '', effect: 'WARNING', condition: '', message: { fr: '' } });
+    const referral = pricingReducer(warning, { type: 'updateRule', index: 1, changes: { effect: 'REFERRAL' } });
+    expect(referral.rules?.[1]?.level).toBe(1);
+    const levelled = pricingReducer(referral, { type: 'updateRule', index: 1, changes: { level: 3 } });
+    expect(levelled.rules?.[1]?.level).toBe(3);
+    expect(pricingReducer(levelled, { type: 'updateRule', index: 9, changes: { code: 'X' } })).toBe(levelled);
+
+    const removed = pricingReducer(pricingReducer(levelled, { type: 'removeRule', index: 1 }), { type: 'removeRule', index: 0 });
+    expect(removed).not.toHaveProperty('rules');
+    expect(removed.variables).toEqual(MODEL.variables);
   });
 });
