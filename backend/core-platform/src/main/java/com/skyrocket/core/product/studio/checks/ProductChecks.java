@@ -12,6 +12,10 @@ import com.skyrocket.core.product.studio.definition.LimitType;
 import com.skyrocket.core.product.studio.definition.Plan;
 import com.skyrocket.core.product.studio.definition.PricingStep;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.Question;
+import com.skyrocket.core.product.studio.definition.QuestionOption;
+import com.skyrocket.core.product.studio.definition.Questionnaire;
+import com.skyrocket.core.product.studio.definition.QuestionnaireStep;
 import com.skyrocket.core.product.studio.definition.StepType;
 import com.skyrocket.core.referential.JurisdictionPack;
 import com.skyrocket.kernel.error.LocalizedMessage;
@@ -40,7 +44,7 @@ public final class ProductChecks {
     private ProductChecks() {}
 
     /**
-     * Les neuf contrôles. {@code pack} est le pack juridictionnel en vigueur à {@code date}, la date de référence
+     * Les dix contrôles. {@code pack} est le pack juridictionnel en vigueur à {@code date}, la date de référence
      * de la version (null si aucun) ; {@code pricing} et {@code tests} sont les constats déjà établis par la
      * compilation du modèle tarifaire et par ses jeux de tests (paquet {@code pricing}, qui dépend de celui-ci).
      */
@@ -59,6 +63,7 @@ public final class ProductChecks {
                 CheckResult.of("TRANSLATIONS", translations(definition)),
                 CheckResult.of("REGULATORY_FLOOR", regulatoryFloor(header, definition, pack, date)),
                 CheckResult.of("TAXES_AND_FEES", taxesAndFees(header, definition, pack, date)),
+                CheckResult.of("QUESTIONNAIRE", QuestionnaireChecks.check(definition)),
                 CheckResult.of("PRICING", pricing),
                 CheckResult.of("TESTS", tests));
     }
@@ -383,7 +388,42 @@ public final class ProductChecks {
             text(findings, "/plans/" + i, "name", "de la formule " + plan.code(), "of plan " + plan.code(),
                     plan.name());
         }
+        Questionnaire questionnaire = definition.questionnaire();
+        if (questionnaire != null) {
+            for (int i = 0; i < questionnaire.steps().size(); i++) {
+                QuestionnaireStep step = questionnaire.steps().get(i);
+                translation(findings, "/questionnaire/steps/" + i + "/title", "titre de l'étape " + step.code(),
+                        "title of step " + step.code(), step.title());
+            }
+            for (int i = 0; i < questionnaire.questions().size(); i++) {
+                Question question = questionnaire.questions().get(i);
+                String pointer = "/questionnaire/questions/" + i;
+                translation(findings, pointer + "/label", "libellé de la question " + question.code(),
+                        "label of question " + question.code(), question.label());
+                if (question.help() != null) {
+                    translation(findings, pointer + "/help", "aide de la question " + question.code(),
+                            "help of question " + question.code(), question.help());
+                }
+                for (int j = 0; j < question.options().size(); j++) {
+                    QuestionOption option = question.options().get(j);
+                    translation(findings, pointer + "/options/" + j + "/label",
+                            "libellé de l'option " + option.value() + " de la question " + question.code(),
+                            "label of option " + option.value() + " of question " + question.code(), option.label());
+                }
+            }
+        }
         return findings;
+    }
+
+    /** Texte du questionnaire : français et anglais présents. */
+    private static void translation(List<Finding> findings, String pointer, String fr, String en, LocalizedText text) {
+        if (isBlank(text.fr())) {
+            findings.add(finding(pointer + "/fr", "Texte français manquant : " + fr + ".", "Missing French text: " + en + "."));
+        }
+        if (isBlank(text.en())) {
+            findings.add(finding(pointer + "/en", "Traduction anglaise manquante : " + fr + ".",
+                    "Missing English translation: " + en + "."));
+        }
     }
 
     private static void text(

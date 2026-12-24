@@ -613,7 +613,9 @@ paths:
         ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS,
         REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack
         juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus
-        par le pack), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et
+        par le pack), QUESTIONNAIRE (n°8 : le questionnaire, s'il y en a un, demande chaque variable tarifaire par
+        une question liée, obligatoire, sans condition et de type compatible ; chaque condition porte sur une
+        question posée avant), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et
         couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date
         du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand
         il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
@@ -649,6 +651,7 @@ paths:
                   - { code: TRANSLATIONS, status: PASSED, findings: [] }
                   - { code: REGULATORY_FLOOR, status: PASSED, findings: [] }
                   - { code: TAXES_AND_FEES, status: PASSED, findings: [] }
+                  - { code: QUESTIONNAIRE, status: PASSED, findings: [] }
                   - { code: PRICING, status: PASSED, findings: [] }
                   - { code: TESTS, status: PASSED, findings: [] }
         '401':
@@ -2072,8 +2075,9 @@ components:
     ProductDefinition:
       type: object
       description: >-
-        Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus) et
-        modèle tarifaire (§4.3, facultatif à l'enregistrement). Tout champ inconnu est refusé.
+        Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus), modèle
+        tarifaire (§4.3, facultatif à l'enregistrement) et questionnaire (facultatif : sans lui, la vente demande
+        chaque variable tarifaire). Tout champ inconnu est refusé.
       required: [name, coverages, plans]
       additionalProperties: false
       properties:
@@ -2093,6 +2097,125 @@ components:
             $ref: '#/components/schemas/Plan'
         pricing:
           $ref: '#/components/schemas/PricingModel'
+        questionnaire:
+          $ref: '#/components/schemas/Questionnaire'
+    Questionnaire:
+      type: object
+      description: >-
+        Questionnaire de la version (§4.2) : étapes (20 au plus) dans l'ordre d'affichage et questions (100 au plus),
+        affichées étape par étape puis dans l'ordre de la liste. Le contrôle QUESTIONNAIRE (n°8) en vérifie le sens.
+      required: [steps, questions]
+      additionalProperties: false
+      properties:
+        steps:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/QuestionnaireStep'
+        questions:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/Question'
+    QuestionnaireStep:
+      type: object
+      description: >-
+        Étape du questionnaire. Nature : NEED (questions de besoin, devoir de conseil), RISK (déclaration du
+        risque), SALE (conditions de vente : remise, durée, fractionnement).
+      required: [code, title, purpose]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingCode'
+        title:
+          $ref: '#/components/schemas/LocalizedText'
+        purpose:
+          type: string
+          enum: [NEED, RISK, SALE]
+    Question:
+      type: object
+      description: >-
+        Question du questionnaire. « code » est la clé de la réponse ; « variable » lie la question à une variable
+        tarifaire (la réponse devient la valeur de la variable) : une question liée est obligatoire, sans condition,
+        et de type compatible (NUMBER ou AMOUNT pour une variable NUMBER, dont elle reprend les bornes ; LIST pour
+        une variable TEXT à valeurs admises, dont les options reprennent exactement les valeurs ; TEXT ; BOOLEAN).
+        « contractual » marque une question dont le libellé exact et la réponse sont archivés avec le devis et le
+        contrat. « showIf » : conditions d'affichage, toutes requises. « required » et « contractual » valent false
+        par défaut.
+      required: [code, step, type, label]
+      additionalProperties: false
+      properties:
+        code:
+          $ref: '#/components/schemas/PricingIdentifier'
+        step:
+          $ref: '#/components/schemas/PricingCode'
+        type:
+          type: string
+          enum: [TEXT, NUMBER, AMOUNT, DATE, LIST, BOOLEAN]
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+        help:
+          $ref: '#/components/schemas/LocalizedText'
+        required:
+          type: boolean
+        contractual:
+          type: boolean
+        variable:
+          $ref: '#/components/schemas/PricingIdentifier'
+        options:
+          type: array
+          maxItems: 50
+          description: Options d'une question LIST.
+          items:
+            $ref: '#/components/schemas/QuestionOption'
+        minimum:
+          $ref: '#/components/schemas/SignedDecimal'
+        maximum:
+          $ref: '#/components/schemas/SignedDecimal'
+        maxLength:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: Longueur maximale d'une réponse TEXT (200 par défaut).
+        showIf:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/QuestionCondition'
+    QuestionOption:
+      type: object
+      required: [value, label]
+      additionalProperties: false
+      properties:
+        value:
+          type: string
+          minLength: 1
+          maxLength: 100
+        label:
+          $ref: '#/components/schemas/LocalizedText'
+    QuestionCondition:
+      type: object
+      description: >-
+        Condition d'affichage : la question « question », posée avant, a pour réponse l'une des « values » (oui ou
+        non, option, texte), ou une réponse numérique entre « minimum » et « maximum » (bornes incluses). Une
+        condition sur une question masquée ou sans réponse est fausse.
+      required: [question]
+      additionalProperties: false
+      properties:
+        question:
+          $ref: '#/components/schemas/PricingIdentifier'
+        values:
+          type: array
+          maxItems: 50
+          items:
+            oneOf:
+              - type: boolean
+              - type: string
+                maxLength: 100
+        minimum:
+          $ref: '#/components/schemas/SignedDecimal'
+        maximum:
+          $ref: '#/components/schemas/SignedDecimal'
     SignedDecimal:
       type: string
       description: Nombre décimal signé en chaîne, six décimales au plus.
@@ -2668,6 +2791,7 @@ components:
                   - TRANSLATIONS
                   - REGULATORY_FLOOR
                   - TAXES_AND_FEES
+                  - QUESTIONNAIRE
                   - PRICING
                   - TESTS
               status:

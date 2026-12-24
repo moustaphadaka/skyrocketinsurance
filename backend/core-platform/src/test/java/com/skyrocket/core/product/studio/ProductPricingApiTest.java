@@ -120,8 +120,8 @@ class ProductPricingApiTest extends IntegrationTest {
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.checks[0].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[8].code").value("TESTS"))
-                .andExpect(jsonPath("$.checks[8].status").value("FAILED"));
+                .andExpect(jsonPath("$.checks[9].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[9].status").value("FAILED"));
         mvc.perform(get(TEST_VERSION + "/test-results").with(as("dt")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("FAILED"))
@@ -449,7 +449,7 @@ class ProductPricingApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.properties[0].findings[0].pointer").value("/pricing/properties/0"))
                 .andExpect(jsonPath("$.properties[0].findings[0].message").value(containsString("must not increase")));
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
-                .andExpect(jsonPath("$.checks[8].code").value("TESTS"))
-                .andExpect(jsonPath("$.checks[8].status").value("FAILED"));
+                .andExpect(jsonPath("$.checks[9].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[9].status").value("FAILED"));
     }
 }

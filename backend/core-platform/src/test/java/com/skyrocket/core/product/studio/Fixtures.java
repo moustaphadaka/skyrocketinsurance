@@ -46,6 +46,75 @@ public final class Fixtures {
         return definition;
     }
 
+    /**
+     * Questionnaire d'« Auto Particulier Guinée » : besoin (usage), véhicule (puissance, énergie, valeur vénale,
+     * antivol, marque de l'antivol posée si antivol, date d'achat posée au-delà de 50 000 000), circulation (zone,
+     * transport rémunéré). Chaque variable tarifaire est demandée par une question liée. Indices des questions :
+     * 0 usage, 1 puissanceFiscale, 2 energie, 3 valeurVenale, 4 antivol, 5 antivolMarque, 6 dateAchat, 7 zone,
+     * 8 transportRemunere.
+     */
+    public static ObjectNode withQuestionnaire(ObjectNode definition) {
+        ObjectNode questionnaire = definition.putObject("questionnaire");
+        ArrayNode steps = questionnaire.putArray("steps");
+        step(steps, "BESOIN", "Votre besoin", "Your needs", "NEED");
+        step(steps, "VEHICULE", "Le véhicule", "The vehicle", "RISK");
+        step(steps, "CIRCULATION", "Circulation et usage", "Driving and use", "RISK");
+        ArrayNode questions = questionnaire.putArray("questions");
+        ObjectNode usage = question(questions, "usage", "BESOIN", "LIST", "Usage du véhicule", "Vehicle use", true, false);
+        option(usage, "PRIVE", "Usage privé", "Private use");
+        option(usage, "PROFESSIONNEL", "Déplacements professionnels", "Business travel");
+        question(questions, "puissanceFiscale", "VEHICULE", "NUMBER", "Puissance fiscale", "Fiscal horsepower", true, true)
+                .put("variable", "puissanceFiscale");
+        ObjectNode energie = question(questions, "energie", "VEHICULE", "LIST", "Énergie", "Fuel", true, true)
+                .put("variable", "energie");
+        option(energie, "ESSENCE", "Essence", "Petrol");
+        option(energie, "DIESEL", "Gazole", "Diesel");
+        question(questions, "valeurVenale", "VEHICULE", "AMOUNT", "Valeur vénale", "Market value", true, true)
+                .put("variable", "valeurVenale");
+        ObjectNode antivol = question(questions, "antivol", "VEHICULE", "BOOLEAN", "Antivol agréé",
+                "Approved anti-theft device", true, true).put("variable", "antivol");
+        antivol.putObject("help").put("fr", "Dispositif homologué par l'assureur.").put("en", "Device approved by the insurer.");
+        ObjectNode marque = question(questions, "antivolMarque", "VEHICULE", "TEXT", "Marque et modèle de l'antivol",
+                "Anti-theft device make and model", true, true).put("maxLength", 100);
+        marque.putArray("showIf").addObject().put("question", "antivol").putArray("values").add(true);
+        ObjectNode achat = question(questions, "dateAchat", "VEHICULE", "DATE", "Date d'achat", "Purchase date", false, true);
+        achat.putArray("showIf").addObject().put("question", "valeurVenale").put("minimum", "50000000");
+        ObjectNode zone = question(questions, "zone", "CIRCULATION", "LIST", "Zone de circulation", "Driving area", true, true)
+                .put("variable", "zone");
+        option(zone, "CONAKRY", "Conakry", "Conakry");
+        option(zone, "INTERIEUR", "Intérieur du pays", "Inland");
+        question(questions, "transportRemunere", "CIRCULATION", "BOOLEAN",
+                "Le véhicule transporte-t-il des personnes contre rémunération ?",
+                "Does the vehicle carry passengers for payment?", true, true);
+        return definition;
+    }
+
+    private static void step(ArrayNode steps, String code, String fr, String en, String purpose) {
+        ObjectNode step = steps.addObject().put("code", code);
+        step.putObject("title").put("fr", fr).put("en", en);
+        step.put("purpose", purpose);
+    }
+
+    private static ObjectNode question(
+            ArrayNode questions, String code, String step, String type, String fr, String en, boolean required,
+            boolean contractual) {
+        ObjectNode question = questions.addObject().put("code", code).put("step", step).put("type", type);
+        question.putObject("label").put("fr", fr).put("en", en);
+        question.put("required", required).put("contractual", contractual);
+        return question;
+    }
+
+    private static void option(ObjectNode question, String value, String fr, String en) {
+        ArrayNode options = question.has("options") ? (ArrayNode) question.get("options") : question.putArray("options");
+        ObjectNode option = options.addObject().put("value", value);
+        option.putObject("label").put("fr", fr).put("en", en);
+    }
+
+    /** Question {@code index} du questionnaire de la définition. */
+    public static ObjectNode question(JsonNode definition, int index) {
+        return (ObjectNode) definition.get("questionnaire").get("questions").get(index);
+    }
+
     /** Ajoute une règle de souscription à la liste et la rend. */
     public static ObjectNode rule(ArrayNode rules, String code, String effect, String condition, String fr, String en) {
         ObjectNode rule = rules.addObject().put("code", code).put("effect", effect).put("condition", condition);

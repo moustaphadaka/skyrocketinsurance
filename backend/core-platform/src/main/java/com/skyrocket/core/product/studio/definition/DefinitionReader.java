@@ -51,6 +51,13 @@ public final class DefinitionReader {
     static final int MAX_EXPRESSION = 1000;
     static final int MAX_RULES = 50;
     static final int MAX_RULE_MESSAGE = 500;
+    static final int MAX_QUESTIONNAIRE_STEPS = 20;
+    static final int MAX_QUESTIONS = 100;
+    static final int MAX_OPTIONS = 50;
+    static final int MAX_CONDITIONS = 10;
+    static final int MAX_HELP = 500;
+    static final int MAX_OPTION_VALUE = 100;
+    static final int MAX_TEXT_ANSWER = 1000;
 
     static final Pattern CODE = Pattern.compile("^[A-Z][A-Z0-9_]{0,39}$");
     static final Pattern DECIMAL = Pattern.compile("^[0-9]{1,18}(\\.[0-9]{1,6})?$");
@@ -58,7 +65,14 @@ public final class DefinitionReader {
     static final Pattern IDENTIFIER = Pattern.compile("^[a-z][A-Za-z0-9]{0,39}$");
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
-    private static final Set<String> ROOT_FIELDS = Set.of("name", "description", "coverages", "plans", "pricing");
+    private static final Set<String> ROOT_FIELDS =
+            Set.of("name", "description", "coverages", "plans", "pricing", "questionnaire");
+    private static final Set<String> QUESTIONNAIRE_FIELDS = Set.of("steps", "questions");
+    private static final Set<String> QUESTIONNAIRE_STEP_FIELDS = Set.of("code", "title", "purpose");
+    private static final Set<String> QUESTION_FIELDS = Set.of("code", "step", "type", "label", "help", "required",
+            "contractual", "variable", "options", "minimum", "maximum", "maxLength", "showIf");
+    private static final Set<String> OPTION_FIELDS = Set.of("value", "label");
+    private static final Set<String> CONDITION_FIELDS = Set.of("question", "values", "minimum", "maximum");
     private static final Set<String> COVERAGE_FIELDS = Set.of(
             "code", "name", "nature", "mandatoryByLaw", "taxCategory", "regulatoryCode", "limits", "deductibles");
     private static final Set<String> PLAN_FIELDS = Set.of("code", "name", "coverages");
@@ -155,6 +169,57 @@ public final class DefinitionReader {
         }
         if (definition.pricing() != null) {
             root.set("pricing", pricing(definition.pricing()));
+        }
+        if (definition.questionnaire() != null) {
+            root.set("questionnaire", questionnaire(definition.questionnaire()));
+        }
+        return root;
+    }
+
+    /** Forme JSON du questionnaire ; aide, variable, bornes, longueur, options et conditions absentes ne s'écrivent pas. */
+    private static ObjectNode questionnaire(Questionnaire questionnaire) {
+        ObjectNode root = NODES.objectNode();
+        ArrayNode steps = root.putArray("steps");
+        for (QuestionnaireStep step : questionnaire.steps()) {
+            ObjectNode node = steps.addObject().put("code", step.code());
+            node.set("title", text(step.title()));
+            node.put("purpose", step.purpose().name());
+        }
+        ArrayNode questions = root.putArray("questions");
+        for (Question question : questionnaire.questions()) {
+            ObjectNode node = questions.addObject()
+                    .put("code", question.code())
+                    .put("step", question.step())
+                    .put("type", question.type().name());
+            node.set("label", text(question.label()));
+            if (question.help() != null) {
+                node.set("help", text(question.help()));
+            }
+            node.put("required", question.required()).put("contractual", question.contractual());
+            putIfPresent(node, "variable", question.variable());
+            if (!question.options().isEmpty()) {
+                ArrayNode options = node.putArray("options");
+                for (QuestionOption option : question.options()) {
+                    options.addObject().put("value", option.value()).set("label", text(option.label()));
+                }
+            }
+            putIfPresent(node, "minimum", question.minimum());
+            putIfPresent(node, "maximum", question.maximum());
+            if (question.maxLength() != null) {
+                node.put("maxLength", question.maxLength());
+            }
+            if (!question.showIf().isEmpty()) {
+                ArrayNode conditions = node.putArray("showIf");
+                for (QuestionCondition condition : question.showIf()) {
+                    ObjectNode item = conditions.addObject().put("question", condition.question());
+                    if (condition.values() != null) {
+                        ArrayNode values = item.putArray("values");
+                        condition.values().forEach(values::add);
+                    }
+                    putIfPresent(item, "minimum", condition.minimum());
+                    putIfPresent(item, "maximum", condition.maximum());
+                }
+            }
         }
         return root;
     }
@@ -336,7 +401,103 @@ public final class DefinitionReader {
             List<Plan> plans = list(root, "plans", "", MAX_PLANS, this::plan);
             JsonNode pricing = root.get("pricing");
             PricingModel model = pricing == null || pricing.isNull() ? null : pricing(pricing, "/pricing");
-            return new ProductDefinition(name, description, coverages, plans, model);
+            JsonNode questionnaire = root.get("questionnaire");
+            Questionnaire questions = questionnaire == null || questionnaire.isNull()
+                    ? null
+                    : questionnaire(questionnaire, "/questionnaire");
+            return new ProductDefinition(name, description, coverages, plans, model, questions);
+        }
+
+        /** Questionnaire : étapes et questions ; le sens (références, liaisons, conditions) relève du contrôle n°8. */
+        Questionnaire questionnaire(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, QUESTIONNAIRE_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            return new Questionnaire(
+                    list(node, "steps", pointer, MAX_QUESTIONNAIRE_STEPS, this::questionnaireStep),
+                    list(node, "questions", pointer, MAX_QUESTIONS, this::question));
+        }
+
+        QuestionnaireStep questionnaireStep(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, QUESTIONNAIRE_STEP_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String code = code(node, "code", pointer);
+            LocalizedText title = text(node, "title", pointer, MAX_LABEL, true);
+            StepPurpose purpose = enumeration(node, "purpose", pointer, StepPurpose.class);
+            return code == null || title == null || purpose == null ? null : new QuestionnaireStep(code, title, purpose);
+        }
+
+        Question question(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, QUESTION_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String code = identifier(node, "code", pointer, true);
+            String step = code(node, "step", pointer);
+            QuestionType type = enumeration(node, "type", pointer, QuestionType.class);
+            LocalizedText label = text(node, "label", pointer, MAX_LABEL, true);
+            LocalizedText help = text(node, "help", pointer, MAX_HELP, false);
+            boolean required = bool(node, "required", pointer);
+            boolean contractual = bool(node, "contractual", pointer);
+            String variable = identifier(node, "variable", pointer, false);
+            List<QuestionOption> options = list(node, "options", pointer, MAX_OPTIONS, this::option);
+            BigDecimal minimum = signedDecimal(node, "minimum", pointer, false);
+            BigDecimal maximum = signedDecimal(node, "maximum", pointer, false);
+            Integer maxLength = null;
+            JsonNode length = node.get("maxLength");
+            if (length != null && !length.isNull()) {
+                if (!length.isIntegralNumber() || !length.canConvertToInt()
+                        || length.intValue() < 1 || length.intValue() > MAX_TEXT_ANSWER) {
+                    violation(child(pointer, "maxLength"), "OUT_OF_RANGE",
+                            "Nombre entier de 1 à " + MAX_TEXT_ANSWER + " attendu.",
+                            "Whole number from 1 to " + MAX_TEXT_ANSWER + " expected.");
+                } else {
+                    maxLength = length.intValue();
+                }
+            }
+            List<QuestionCondition> showIf = list(node, "showIf", pointer, MAX_CONDITIONS, this::condition);
+            if (code == null || step == null || type == null || label == null) {
+                return null;
+            }
+            return new Question(code, step, type, label, help, required, contractual, variable, options, minimum,
+                    maximum, maxLength, showIf);
+        }
+
+        QuestionOption option(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, OPTION_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String value = string(node, "value", pointer, MAX_OPTION_VALUE, true);
+            LocalizedText label = text(node, "label", pointer, MAX_LABEL, true);
+            return value == null || label == null ? null : new QuestionOption(value, label);
+        }
+
+        /** Condition d'affichage : question visée, valeurs (oui ou non, textes) ou bornes décimales. */
+        QuestionCondition condition(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, CONDITION_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            String question = identifier(node, "question", pointer, true);
+            List<JsonNode> values = null;
+            if (node.get("values") != null && !node.get("values").isNull()) {
+                values = list(node, "values", pointer, MAX_OPTIONS, (value, at) -> {
+                    if (value.isBoolean() || (value.isString() && value.asString().length() <= MAX_OPTION_VALUE)) {
+                        return value;
+                    }
+                    violation(at, "INVALID_TYPE",
+                            "Booléen ou texte (" + MAX_OPTION_VALUE + " caractères au plus) attendu.",
+                            "Boolean or string (" + MAX_OPTION_VALUE + " characters at most) expected.");
+                    return null;
+                });
+            }
+            BigDecimal minimum = signedDecimal(node, "minimum", pointer, false);
+            BigDecimal maximum = signedDecimal(node, "maximum", pointer, false);
+            return question == null ? null : new QuestionCondition(question, values, minimum, maximum);
         }
 
         PricingModel pricing(JsonNode json, String pointer) {

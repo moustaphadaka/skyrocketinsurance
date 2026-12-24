@@ -161,7 +161,7 @@ export interface paths {
         };
         /**
          * Lire les contrôles automatiques d'une version
-         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus par le pack), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
+         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus par le pack), QUESTIONNAIRE (n°8 : le questionnaire, s'il y en a un, demande chaque variable tarifaire par une question liée, obligatoire, sans condition et de type compatible ; chaque condition porte sur une question posée avant), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
          */
         get: operations["getProductVersionChecks"];
         put?: never;
@@ -549,13 +549,56 @@ export interface components {
                 inclusion: "INCLUDED" | "OPTIONAL";
             }[];
         };
-        /** @description Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus) et modèle tarifaire (§4.3, facultatif à l'enregistrement). Tout champ inconnu est refusé. */
+        /** @description Définition d'une version (§4.2) : nom, description, garanties (100 au plus), formules (20 au plus), modèle tarifaire (§4.3, facultatif à l'enregistrement) et questionnaire (facultatif : sans lui, la vente demande chaque variable tarifaire). Tout champ inconnu est refusé. */
         ProductDefinition: {
             name: components["schemas"]["LocalizedText"];
             description?: components["schemas"]["LocalizedText"];
             coverages: components["schemas"]["Coverage"][];
             plans: components["schemas"]["Plan"][];
             pricing?: components["schemas"]["PricingModel"];
+            questionnaire?: components["schemas"]["Questionnaire"];
+        };
+        /** @description Questionnaire de la version (§4.2) : étapes (20 au plus) dans l'ordre d'affichage et questions (100 au plus), affichées étape par étape puis dans l'ordre de la liste. Le contrôle QUESTIONNAIRE (n°8) en vérifie le sens. */
+        Questionnaire: {
+            steps: components["schemas"]["QuestionnaireStep"][];
+            questions: components["schemas"]["Question"][];
+        };
+        /** @description Étape du questionnaire. Nature : NEED (questions de besoin, devoir de conseil), RISK (déclaration du risque), SALE (conditions de vente : remise, durée, fractionnement). */
+        QuestionnaireStep: {
+            code: components["schemas"]["PricingCode"];
+            title: components["schemas"]["LocalizedText"];
+            /** @enum {string} */
+            purpose: "NEED" | "RISK" | "SALE";
+        };
+        /** @description Question du questionnaire. « code » est la clé de la réponse ; « variable » lie la question à une variable tarifaire (la réponse devient la valeur de la variable) : une question liée est obligatoire, sans condition, et de type compatible (NUMBER ou AMOUNT pour une variable NUMBER, dont elle reprend les bornes ; LIST pour une variable TEXT à valeurs admises, dont les options reprennent exactement les valeurs ; TEXT ; BOOLEAN). « contractual » marque une question dont le libellé exact et la réponse sont archivés avec le devis et le contrat. « showIf » : conditions d'affichage, toutes requises. « required » et « contractual » valent false par défaut. */
+        Question: {
+            code: components["schemas"]["PricingIdentifier"];
+            step: components["schemas"]["PricingCode"];
+            /** @enum {string} */
+            type: "TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "LIST" | "BOOLEAN";
+            label: components["schemas"]["LocalizedText"];
+            help?: components["schemas"]["LocalizedText"];
+            required?: boolean;
+            contractual?: boolean;
+            variable?: components["schemas"]["PricingIdentifier"];
+            /** @description Options d'une question LIST. */
+            options?: components["schemas"]["QuestionOption"][];
+            minimum?: components["schemas"]["SignedDecimal"];
+            maximum?: components["schemas"]["SignedDecimal"];
+            /** @description Longueur maximale d'une réponse TEXT (200 par défaut). */
+            maxLength?: number;
+            showIf?: components["schemas"]["QuestionCondition"][];
+        };
+        QuestionOption: {
+            value: string;
+            label: components["schemas"]["LocalizedText"];
+        };
+        /** @description Condition d'affichage : la question « question », posée avant, a pour réponse l'une des « values » (oui ou non, option, texte), ou une réponse numérique entre « minimum » et « maximum » (bornes incluses). Une condition sur une question masquée ou sans réponse est fausse. */
+        QuestionCondition: {
+            question: components["schemas"]["PricingIdentifier"];
+            values?: (boolean | string)[];
+            minimum?: components["schemas"]["SignedDecimal"];
+            maximum?: components["schemas"]["SignedDecimal"];
         };
         /** @description Nombre décimal signé en chaîne, six décimales au plus. */
         SignedDecimal: string;
@@ -810,7 +853,7 @@ export interface components {
             passed: boolean;
             checks: {
                 /** @enum {string} */
-                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "REGULATORY_FLOOR" | "TAXES_AND_FEES" | "PRICING" | "TESTS";
+                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "REGULATORY_FLOOR" | "TAXES_AND_FEES" | "QUESTIONNAIRE" | "PRICING" | "TESTS";
                 /** @enum {string} */
                 status: "PASSED" | "FAILED";
                 findings: {
@@ -2227,6 +2270,11 @@ export interface operations {
                      *         },
                      *         {
                      *           "code": "TAXES_AND_FEES",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "QUESTIONNAIRE",
                      *           "status": "PASSED",
                      *           "findings": []
                      *         },

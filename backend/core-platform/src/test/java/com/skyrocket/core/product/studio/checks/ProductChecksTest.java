@@ -6,6 +6,8 @@ import static com.skyrocket.core.product.studio.Fixtures.autoParticulierWithTerm
 import static com.skyrocket.core.product.studio.Fixtures.coverage;
 import static com.skyrocket.core.product.studio.Fixtures.plan;
 import static com.skyrocket.core.product.studio.Fixtures.planCoverages;
+import static com.skyrocket.core.product.studio.Fixtures.question;
+import static com.skyrocket.core.product.studio.Fixtures.withQuestionnaire;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.skyrocket.core.product.studio.definition.DefinitionReader;
@@ -74,13 +76,13 @@ class ProductChecksTest {
     }
 
     @Test
-    void la_definition_complete_avec_modele_et_tests_justes_satisfait_les_neuf_controles_dans_l_ordre() {
-        List<CheckResult> results = run(AUTO, autoParticulierWithPricing());
+    void les_dix_controles_dans_l_ordre() {
+        List<CheckResult> results = run(AUTO, withQuestionnaire(autoParticulierWithPricing()));
 
         assertThat(results)
                 .extracting(CheckResult::code)
                 .containsExactly("STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS",
-                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "PRICING", "TESTS");
+                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "QUESTIONNAIRE", "PRICING", "TESTS");
         assertThat(results).allSatisfy(r -> {
             assertThat(r.status()).as(r.code()).isEqualTo(CheckStatus.PASSED);
             assertThat(r.findings()).as(r.code()).isEmpty();
@@ -227,6 +229,24 @@ class ProductChecksTest {
 
         assertThat(translations.status()).isEqualTo(CheckStatus.FAILED);
         assertThat(translations.findings()).extracting(Finding::pointer).containsExactly("/plans/1/name/en");
+    }
+
+    @Test
+    void les_libelles_du_questionnaire_sont_traduits() {
+        ObjectNode json = withQuestionnaire(autoParticulierWithPricing());
+        ((ObjectNode) json.get("questionnaire").get("steps").get(1).get("title")).remove("en");
+        ((ObjectNode) question(json, 4).get("label")).remove("en");
+        ((ObjectNode) question(json, 4).get("help")).put("en", " ");
+        ((ObjectNode) question(json, 2).get("options").get(1).get("label")).remove("en");
+
+        CheckResult translations = result(run(AUTO, json), "TRANSLATIONS");
+
+        assertThat(translations.findings()).extracting(Finding::pointer).containsExactlyInAnyOrder(
+                "/questionnaire/steps/1/title/en",
+                "/questionnaire/questions/4/label/en",
+                "/questionnaire/questions/4/help/en",
+                "/questionnaire/questions/2/options/1/label/en");
+        assertThat(messages(translations, "fr")).anySatisfy(message -> assertThat(message).contains("antivol"));
     }
 
     @Test
