@@ -235,6 +235,7 @@ function PaymentRequestForm({
   const { t, locale } = useTranslation();
   const id = useId();
   const [payer, setPayer] = useState(proposal.payerPhone ?? '');
+  const merchant = proposal.methods[0]?.merchant;
   return (
     <form
       className="subscription-form"
@@ -253,13 +254,15 @@ function PaymentRequestForm({
             instalments: proposal.instalments,
           })}
         </li>
-        <li>
-          {t('subscription.quote.payment.merchant', {
-            label: t(`subscription.quote.payment.merchantKinds.${proposal.merchant.holderKind}`),
-            holder: proposal.merchant.holderName,
-            account: proposal.merchant.accountCode,
-          })}
-        </li>
+        {merchant ? (
+          <li>
+            {t('subscription.quote.payment.merchant', {
+              label: t(`subscription.quote.payment.merchantKinds.${merchant.holderKind}`),
+              holder: merchant.holderName,
+              account: merchant.accountCode,
+            })}
+          </li>
+        ) : null}
       </ul>
       <div className="subscription-field">
         <label>

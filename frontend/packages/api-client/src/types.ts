@@ -232,6 +232,25 @@ export type PaymentRequest = billing['schemas']['PaymentRequest'];
 export type PaymentRequestInput = billing['schemas']['PaymentRequestInput'];
 export type PaymentProposal = billing['schemas']['PaymentProposal'];
 export type PaymentRequestList = billing['schemas']['PaymentRequestList'];
+export type PaymentMethod = billing['schemas']['PaymentMethod'];
+export type PaymentMethodOffer = billing['schemas']['PaymentMethodOffer'];
+export type CashSessionStatus = billing['schemas']['CashSessionStatus'];
+export type CashSession = billing['schemas']['CashSession'];
+export type CashReceipt = billing['schemas']['CashReceipt'];
+export type CashSessionPage = billing['schemas']['CashSessionPage'];
+export type CashClosureInput = billing['schemas']['CashClosureInput'];
+
+/** Filtre des sessions de caisse : état, et les siennes seulement (administrateur). */
+export interface CashSessionQuery {
+  status?: CashSessionStatus | undefined;
+  mine?: boolean | undefined;
+}
+
+/** Session de caisse et son ETag, à renvoyer dans If-Match pour la clôturer ou l'approuver. */
+export interface CashSessionWithEtag {
+  session: CashSession;
+  etag: string;
+}
 
 /** Demande de paiement et son ETag, à renvoyer dans If-Match pour l'annuler. */
 export interface PaymentRequestWithEtag {

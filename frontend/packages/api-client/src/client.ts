@@ -75,6 +75,11 @@ import type {
   PaymentRequestInput,
   PaymentRequestList,
   PaymentRequestWithEtag,
+  CashClosureInput,
+  CashSession,
+  CashSessionPage,
+  CashSessionQuery,
+  CashSessionWithEtag,
   QuoteWithEtag,
 } from './types';
 
@@ -248,6 +253,25 @@ export interface ApiClient {
   cancelPaymentRequest(id: string, etag: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
   /** Interroge l'opérateur sur une demande en attente et applique sa réponse. */
   checkPaymentRequest(id: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  /** Confirme un virement ou un chèque reçu (administrateur qui ne l'a pas déclaré), référence du relevé facultative. */
+  confirmPaymentRequest(
+    id: string,
+    etag: string,
+    statementReference?: string,
+    idempotencyKey?: string,
+  ): Promise<PaymentRequestWithEtag>;
+  /** Rejette un virement ou un chèque (administrateur qui ne l'a pas déclaré), motif obligatoire. */
+  rejectPaymentRequest(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  /** Ouvre la caisse de l'appelant avec son fonds de caisse. */
+  createCashSession(openingFloat: number, idempotencyKey?: string): Promise<CashSessionWithEtag>;
+  /** Sessions de caisse visibles, les plus récentes d'abord. */
+  listCashSessions(query?: CashSessionQuery, page?: PageRequest): Promise<CashSessionPage>;
+  /** Session de caisse et ses reçus. */
+  getCashSession(id: string): Promise<CashSessionWithEtag>;
+  /** Clôture sa caisse avec le montant compté ; l'écart est calculé par le serveur. */
+  closeCashSession(id: string, etag: string, input: CashClosureInput, idempotencyKey?: string): Promise<CashSessionWithEtag>;
+  /** Approuve une clôture de caisse (administrateur qui n'est pas le caissier). */
+  approveCashSession(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<CashSessionWithEtag>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -323,6 +347,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { party: (await response.json()) as PartyWithEtag['party'], etag: response.headers.get('ETag') ?? '' };
   }
 
+  async function cashOf(response: Response): Promise<CashSessionWithEtag> {
+    return { session: (await response.json()) as CashSession, etag: response.headers.get('ETag') ?? '' };
+  }
+
   async function paymentOf(response: Response): Promise<PaymentRequestWithEtag> {
     return { payment: (await response.json()) as PaymentRequest, etag: response.headers.get('ETag') ?? '' };
   }
@@ -376,6 +404,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const quotePath = (id: string) => `/api/v1/quotes/${encodeURIComponent(id)}`;
   const PAYMENTS = '/api/v1/payment-requests';
   const paymentPath = (id: string) => `${PAYMENTS}/${encodeURIComponent(id)}`;
+  const CASH_SESSIONS = '/api/v1/cash-sessions';
+  const cashPath = (id: string) => `${CASH_SESSIONS}/${encodeURIComponent(id)}`;
+  const guarded = (etag: string, idempotencyKey: string) => ({ 'If-Match': etag, 'Idempotency-Key': idempotencyKey });
   const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
   const delegationPath = (id: string) => `/api/v1/delegations/${encodeURIComponent(id)}`;
   const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
@@ -633,6 +664,40 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     checkPaymentRequest: async (id, idempotencyKey = newIdempotencyKey()) =>
       paymentOf(
         await send(`${paymentPath(id)}/status-check`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } }),
+      ),
+    confirmPaymentRequest: async (id, etag, statementReference, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(
+        await send(`${paymentPath(id)}/confirmation`, {
+          method: 'POST',
+          body: statementReference === undefined ? {} : { statementReference },
+          headers: guarded(etag, idempotencyKey),
+        }),
+      ),
+    rejectPaymentRequest: async (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(
+        await send(`${paymentPath(id)}/rejection`, { method: 'POST', body: { reason }, headers: guarded(etag, idempotencyKey) }),
+      ),
+    createCashSession: async (openingFloat, idempotencyKey = newIdempotencyKey()) =>
+      cashOf(
+        await send(CASH_SESSIONS, { method: 'POST', body: { openingFloat }, headers: { 'Idempotency-Key': idempotencyKey } }),
+      ),
+    listCashSessions: (query = {}, page = {}) =>
+      get<CashSessionPage>(CASH_SESSIONS, {
+        status: query.status,
+        mine: query.mine === undefined ? undefined : String(query.mine),
+        cursor: page.cursor,
+        limit: page.limit,
+      }),
+    getCashSession: async (id) => cashOf(await send(cashPath(id), {})),
+    closeCashSession: async (id, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      cashOf(await send(`${cashPath(id)}/closure`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) })),
+    approveCashSession: async (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+      cashOf(
+        await send(`${cashPath(id)}/approval`, {
+          method: 'POST',
+          body: comment === undefined ? {} : { comment },
+          headers: guarded(etag, idempotencyKey),
+        }),
       ),
   };
 }

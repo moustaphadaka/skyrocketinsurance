@@ -329,8 +329,7 @@ export const PAYMENT_PROPOSAL: PaymentProposal = {
   instalment: 1,
   instalments: 4,
   payerPhone: '+224622123456',
-  methods: ['ORANGE_MONEY'],
-  merchant: MERCHANT,
+  methods: [{ method: 'ORANGE_MONEY', merchant: MERCHANT }],
 };
 
 /** Demande de paiement du devis prêt à émettre ; en attente sur le téléphone du client sauf `extra`. */

@@ -85,6 +85,12 @@ public class CashDesk {
         return sessions.open(actor.username(), true);
     }
 
+    /** Reçus d'une session visible de l'acteur (voir {@link #find}). */
+    @Transactional(readOnly = true)
+    public List<CashReceipt> receipts(Actor actor, CashSession session) {
+        return sessions.receipts(find(actor, session.id()).id());
+    }
+
     /** Prochain numéro de reçu de l'année de {@code at}. */
     String nextReceipt(Instant at) {
         return sessions.nextReceipt(at.atZone(java.time.ZoneOffset.UTC).getYear());

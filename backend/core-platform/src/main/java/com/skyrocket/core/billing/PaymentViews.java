@@ -13,7 +13,8 @@ import java.util.UUID;
 final class PaymentViews {
 
     static final String PAYMENTS = "/api/v1/payment-requests";
-    private static final Map<String, String> ACTION_PATHS = Map.of("cancel", "/cancellation", "check", "/status-check");
+    private static final Map<String, String> ACTION_PATHS = Map.of("cancel", "/cancellation", "check", "/status-check",
+            "confirm", "/confirmation", "reject", "/rejection");
 
     private PaymentViews() {}
 
@@ -42,6 +43,12 @@ final class PaymentViews {
             int instalments,
             String payerPhone,
             MerchantView merchant,
+            String payerName,
+            String externalReference,
+            String bankName,
+            String receiptNumber,
+            UUID cashSessionId,
+            String confirmedBy,
             PaymentStatus status,
             Instant createdAt,
             String createdBy,
@@ -69,7 +76,10 @@ final class PaymentViews {
             return new PaymentView(request.id(), request.reference(),
                     new QuoteRef(request.subjectId(), request.subjectLabel()), request.method(), request.provider(),
                     request.amount(), request.currency(), request.instalment(), request.instalments(),
-                    request.payerPhone(), MerchantView.of(request.merchant()), status, request.createdAt(),
+                    request.payerPhone(), MerchantView.of(request.merchant()), request.details().payerName(),
+                    request.details().externalReference(), request.details().bankName(),
+                    request.details().receiptNumber(), request.details().cashSessionId(),
+                    request.details().confirmedBy(), status, request.createdAt(),
                     request.createdBy(), request.expiresAt(), request.notifiedAt(), request.confirmedAt(),
                     request.transactionId(), request.failedAt(), request.failureReason(), request.cancelledAt(),
                     request.cancelledBy(), request.expiredAt(), request.anomaly(), request.lastCheckedAt(),
@@ -84,16 +94,17 @@ final class PaymentViews {
             int instalment,
             int instalments,
             String payerPhone,
-            List<String> methods,
-            MerchantView merchant) {
+            List<MethodOfferView> methods) {
 
         static ProposalView of(PaymentService.Proposal proposal) {
             return new ProposalView(proposal.amount(), proposal.currency(), proposal.instalment(),
-                    proposal.instalments(), proposal.payerPhone(),
-                    proposal.methods().stream().map(PaymentService.MethodOffer::method).toList(),
-                    MerchantView.of(proposal.methods().getFirst().merchant()));
+                    proposal.instalments(), proposal.payerPhone(), proposal.methods().stream()
+                            .map(offer -> new MethodOfferView(offer.method(), MerchantView.of(offer.merchant())))
+                            .toList());
         }
     }
+
+    record MethodOfferView(String method, MerchantView merchant) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record PaymentListView(List<PaymentView> items, ProposalView proposal, Map<String, Link> _links) {}

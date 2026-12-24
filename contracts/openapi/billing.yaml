@@ -2,7 +2,9 @@ openapi: 3.1.0
 info:
   title: SkyRocket — Encaissement
   version: 1.0.0
-  summary: Demandes de paiement mobile money d'un devis prêt à émettre, suivi de l'opérateur et anomalies.
+  summary: >-
+    Paiement d'un devis prêt à émettre (Orange Money, espèces en caisse, virement, chèque), suivi, double validation
+    et caisse agence.
   description: >-
     Encaissement (§5.4 du plan directeur, ADR-0036). L'agent souscripteur (ou l'administrateur) demande le paiement
     de la première échéance d'un devis prêt à émettre (READY_TO_BIND) — ou de son total TTC sans échéancier — au
@@ -14,7 +16,12 @@ info:
     PAYMENT_ANOMALY de l'administrateur. Le courtier suit les paiements de ses devis sans en demander. Chaque fait
     est journalisé (payment.requested, payment.confirmed, payment.failed, payment.expired, payment.cancelled,
     payment.anomaly). Au P0, un simulateur signé tient lieu d'Orange Money tant que le contrat marchand n'est pas
-    signé.
+    signé. Hors ligne (ADR-0037) : l'agent encaisse des espèces dans sa caisse ouverte (reçu REC-année-n, plafond
+    par session, demande confirmée aussitôt) ou déclare un virement ou un chèque vers le compte bancaire du
+    locataire ; seul un administrateur qui n'est pas le déclarant le confirme à réception ou le rejette (tâche
+    PAYMENT_VALIDATION). La caisse s'ouvre avec un fonds, se clôture par le caissier avec le montant compté (écart
+    calculé par le serveur, justifié s'il n'est pas nul, bordereau de dépôt) et s'approuve par un administrateur
+    qui n'est pas le caissier (tâche CASH_CLOSING) ; journalisé (cash.opened, cash.closed, cash.approved).
   contact:
     name: Équipe Socle — SkyRocket Insurance
     url: https://api.skyrocket.example/llms.txt
@@ -27,7 +34,11 @@ security:
   - bearerAuth: []
 tags:
   - name: payments
-    description: Demandes de paiement mobile money, suivi de l'opérateur et anomalies (§5.4, ADR-0036).
+    description: >-
+      Demandes de paiement (Orange Money, espèces, virement, chèque), suivi, double validation et anomalies (§5.4,
+      ADR-0036, ADR-0037).
+  - name: cash-sessions
+    description: Caisse agence par caissier, reçus, clôture avec écart justifié et approbation (§5.4, ADR-0037).
 paths:
   /api/v1/payment-requests:
     get:
@@ -37,9 +48,9 @@ paths:
         Demandes de paiement du devis (quelques-unes au plus, donc sans pagination), les plus récentes d'abord, avec
         leur état du moment (une demande en attente dont l'échéance est passée se lit EXPIRED). proposal décrit le
         paiement que l'appelant peut demander
-        (montant, devise, échéance n/N, téléphone principal du client, moyens, compte marchand) ; il est absent si
-        l'appelant ne demande pas de paiement (BROKER), si le devis n'est pas prêt à émettre, s'il a une demande
-        active ou confirmée, ou si le locataire n'a pas de compte marchand. Le lien request suit la proposition.
+        (montant, devise, échéance n/N, téléphone principal du client, moyens offerts avec leur compte) ; il est
+        absent si l'appelant ne demande pas de paiement (BROKER), si le devis n'est pas prêt à émettre, s'il a une
+        demande active ou confirmée, ou si le locataire n'a ni compte marchand ni compte bancaire. Le lien request suit la proposition.
         Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un devis d'un autre locataire.
       tags: [payments]
       x-agent-risk: read
@@ -68,8 +79,11 @@ paths:
                   instalment: 1
                   instalments: 4
                   payerPhone: '+224622123456'
-                  methods: [ORANGE_MONEY]
-                  merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: OM-MERCHANT-GN-001 }
+                  methods:
+                    - method: ORANGE_MONEY
+                      merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: OM-MERCHANT-GN-001 }
+                    - method: CASH
+                      merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: GN-ECOBANK-0001 }
                 _links:
                   self: { href: /api/v1/payment-requests?quoteId=0194b2c3-0000-7000-8000-0000000000d1 }
                   request: { href: /api/v1/payment-requests }
@@ -85,13 +99,17 @@ paths:
       operationId: requestPayment
       summary: Demander le paiement d'un devis prêt à émettre
       description: >-
-        Envoie au téléphone du payeur la demande de paiement de la première échéance du devis (ou de son total TTC
-        sans échéancier), par Orange Money (seul moyen proposé au P0). payerPhone est obligatoire et normalisé
-        (numéro guinéen sans indicatif accepté) ; 400 sous /payerPhone ou /method sinon. Rôles UNDERWRITER ou
-        TENANT_ADMIN (le courtier : 403). 409 INVALID_STATE_TRANSITION si le devis n'est pas READY_TO_BIND, a déjà
-        une demande en attente ou est déjà payé ; 409 MERCHANT_ACCOUNT_MISSING sans compte marchand. 503
-        PAYMENT_UNAVAILABLE si l'opérateur ne répond pas : la demande reste alors FAILED, avec son motif, et une
-        nouvelle demande est possible. Journalisé (payment.requested, payment.failed).
+        Demande le paiement de la première échéance du devis (ou de son total TTC sans échéancier) par le moyen
+        choisi parmi ceux de la proposition. ORANGE_MONEY : envoi au téléphone du payeur (payerPhone obligatoire et
+        normalisé, numéro guinéen sans indicatif accepté), en attente 15 minutes. CASH : encaissement dans la caisse
+        ouverte de l'appelant, confirmé aussitôt avec un reçu (409 CASH_SESSION_REQUIRED sans caisse ouverte, 409
+        CASH_CEILING_EXCEEDED au-delà du plafond de la session). BANK_TRANSFER ou CHEQUE : déclaration avec
+        externalReference (et bankName pour le chèque), en attente sans échéance d'un second valideur (tâche
+        PAYMENT_VALIDATION). 400 sous le champ fautif. Rôles UNDERWRITER ou TENANT_ADMIN (le courtier : 403). 409
+        INVALID_STATE_TRANSITION si le devis n'est pas READY_TO_BIND, a déjà une demande en attente ou est déjà
+        payé ; 409 MERCHANT_ACCOUNT_MISSING sans compte pour le moyen. 503 PAYMENT_UNAVAILABLE si l'opérateur ne
+        répond pas : la demande reste alors FAILED, avec son motif. Journalisé (payment.requested,
+        payment.confirmed, payment.failed).
       tags: [payments]
       x-agent-risk: high
       parameters:
@@ -103,13 +121,25 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PaymentRequestInput'
-            example:
-              quoteId: 0194b2c3-0000-7000-8000-0000000000d1
-              method: ORANGE_MONEY
-              payerPhone: '+224622123456'
+            examples:
+              mobile:
+                summary: Orange Money au téléphone du payeur
+                value:
+                  quoteId: 0194b2c3-0000-7000-8000-0000000000d1
+                  method: ORANGE_MONEY
+                  payerPhone: '+224622123456'
+              cheque:
+                summary: Chèque déclaré, à confirmer par un second valideur
+                value:
+                  quoteId: 0194b2c3-0000-7000-8000-0000000000d1
+                  method: CHEQUE
+                  externalReference: '0012345'
+                  bankName: Ecobank Guinée
+                  payerName: Mamadou Diallo
       responses:
         '201':
-          description: Demande envoyée au téléphone du payeur, en attente de sa validation.
+          description: >-
+            Demande enregistrée : en attente (Orange Money, virement, chèque) ou confirmée avec son reçu (espèces).
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
@@ -140,9 +170,11 @@ paths:
       summary: Lire une demande de paiement
       description: >-
         Demande de paiement avec son état du moment (une demande en attente dont l'échéance est passée se lit
-        EXPIRED), son montant, le téléphone du payeur, le compte marchand crédité, la transaction de l'opérateur une
-        fois confirmée, le motif d'un refus et l'anomalie éventuelle. Liens cancel et check tant qu'elle est en
-        attente et que l'appelant demande des paiements. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
+        EXPIRED), son montant, le téléphone du payeur, le compte crédité, les détails hors ligne (référence, banque,
+        reçu, valideur), la transaction une fois confirmée, le motif d'un refus et l'anomalie éventuelle. Liens
+        cancel (et check pour Orange Money) tant qu'elle est en attente et que l'appelant demande des paiements ;
+        confirm et reject pour un virement ou un chèque, à un administrateur qui ne l'a pas déclaré. Rôles
+        UNDERWRITER, BROKER ou TENANT_ADMIN.
       tags: [payments]
       x-agent-risk: read
       parameters:
@@ -172,9 +204,10 @@ paths:
       operationId: cancelPaymentRequest
       summary: Annuler une demande de paiement en attente
       description: >-
-        Annule, sous If-Match, une demande encore en attente ; l'opérateur la retire du téléphone du payeur s'il le
-        peut. Un paiement confirmé malgré tout ouvre ensuite une anomalie (confirmation tardive). Rôles UNDERWRITER
-        ou TENANT_ADMIN ; 409 si la demande n'est plus en attente. Journalisé (payment.cancelled).
+        Annule, sous If-Match, une demande encore en attente ; l'opérateur retire une demande Orange Money du
+        téléphone du payeur s'il le peut (un paiement confirmé malgré tout ouvre ensuite une anomalie), la tâche de
+        validation d'un virement ou d'un chèque est retirée. Un reçu d'espèces ne s'annule pas. Rôles UNDERWRITER ou
+        TENANT_ADMIN ; 409 si la demande n'est plus en attente. Journalisé (payment.cancelled).
       tags: [payments]
       x-agent-risk: low
       parameters:
@@ -214,8 +247,8 @@ paths:
       description: >-
         Interroge l'opérateur sur une demande en attente et applique sa réponse, comme une notification : paiement
         confirmé, refus avec motif, ou expiration d'une demande échue sans paiement. Une demande déjà close est
-        rendue telle quelle. Sert quand la notification tarde ; un planificateur fait de même pour toutes les
-        demandes en attente. Rôles UNDERWRITER ou TENANT_ADMIN ; 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond
+        rendue telle quelle, comme une demande hors ligne (jamais interrogée). Sert quand la notification tarde ; un
+        planificateur fait de même pour toutes les demandes Orange Money en attente. Rôles UNDERWRITER ou TENANT_ADMIN ; 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond
         pas (la demande reste en attente).
       tags: [payments]
       x-agent-risk: low
@@ -244,6 +277,341 @@ paths:
           $ref: '#/components/responses/PaymentNotFound'
         '503':
           $ref: '#/components/responses/PaymentUnavailable'
+  /api/v1/payment-requests/{id}/confirmation:
+    post:
+      operationId: confirmPaymentRequest
+      summary: Confirmer la réception d'un virement ou d'un chèque
+      description: >-
+        Confirme, sous If-Match, un virement ou un chèque déclaré et vu sur le relevé bancaire ; statementReference
+        (facultatif) devient la transaction, à défaut la référence déclarée. Rôle TENANT_ADMIN, jamais le
+        déclarant (403 ACCESS_DENIED : double validation). 409 si la demande n'est pas un virement ou un chèque en
+        attente, ou si le devis est déjà payé par une autre demande. Termine la tâche PAYMENT_VALIDATION ;
+        journalisé (payment.confirmed, avec le valideur).
+      tags: [payments]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/PaymentRequestId'
+        - $ref: '#/components/parameters/PaymentIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentConfirmationInput'
+            example:
+              statementReference: REL-2027-01-0042
+      responses:
+        '200':
+          description: Paiement confirmé par le second valideur.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequest'
+              examples:
+                result:
+                  $ref: '#/components/examples/PaymentRequestChequeConfirmed'
+        '400':
+          $ref: '#/components/responses/PaymentBadRequest'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+        '409':
+          $ref: '#/components/responses/PaymentConflict'
+        '412':
+          $ref: '#/components/responses/PaymentPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PaymentPreconditionRequired'
+  /api/v1/payment-requests/{id}/rejection:
+    post:
+      operationId: rejectPaymentRequest
+      summary: Rejeter un virement ou un chèque
+      description: >-
+        Rejette, sous If-Match, un virement ou un chèque déclaré (jamais reçu, chèque sans provision…) avec son motif
+        (reason obligatoire, 500 caractères au plus ; 400 sous /reason) : la demande passe FAILED et le devis peut
+        être payé autrement. Rôle TENANT_ADMIN, jamais le déclarant (403). 409 si la demande n'est pas un virement
+        ou un chèque en attente. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.failed).
+      tags: [payments]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/PaymentRequestId'
+        - $ref: '#/components/parameters/PaymentIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRejectionInput'
+            example:
+              reason: Chèque sans provision
+      responses:
+        '200':
+          description: Virement ou chèque rejeté, avec son motif.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentRequest'
+              examples:
+                result:
+                  $ref: '#/components/examples/PaymentRequestChequeRejected'
+        '400':
+          $ref: '#/components/responses/PaymentBadRequest'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+        '409':
+          $ref: '#/components/responses/PaymentConflict'
+        '412':
+          $ref: '#/components/responses/PaymentPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PaymentPreconditionRequired'
+  /api/v1/cash-sessions:
+    get:
+      operationId: listCashSessions
+      summary: Lister les sessions de caisse
+      description: >-
+        Sessions de caisse, les plus récentes d'abord, paginées par curseur : celles de l'appelant, ou toutes pour
+        un administrateur (mine=true pour les siennes seulement) ; status filtre par état (OPEN, CLOSED, APPROVED ;
+        400 sous /status sinon). Chaque session porte ses liens close (son caissier) et approve (un administrateur
+        qui n'est pas le caissier), sans ses reçus. Rôles UNDERWRITER ou TENANT_ADMIN.
+      tags: [cash-sessions]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/CashStatus'
+        - $ref: '#/components/parameters/CashMine'
+        - $ref: '#/components/parameters/CashCursor'
+        - $ref: '#/components/parameters/CashLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de sessions de caisse.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashSessionPage'
+              example:
+                items:
+                  - id: 0194d4e5-0000-7000-8000-0000000000f1
+                    cashier: agent
+                    status: CLOSED
+                    currency: GNF
+                    openingFloat: 50000
+                    openedAt: '2027-01-10T08:00:00Z'
+                    cashTotal: 437500
+                    receiptCount: 1
+                    expectedAmount: 487500
+                    closedAt: '2027-01-10T18:00:00Z'
+                    countedAmount: 486500
+                    discrepancy: -1000
+                    justification: Billet de 1 000 rendu en trop.
+                    depositReference: BRD-2027-0001
+                    version: 1
+                    _links:
+                      self: { href: /api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1 }
+                      approve: { href: /api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1/approval }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/cash-sessions?status=CLOSED }
+        '400':
+          $ref: '#/components/responses/PaymentBadRequest'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+    post:
+      operationId: createCashSession
+      summary: Ouvrir sa caisse
+      description: >-
+        Ouvre la caisse de l'appelant avec son fonds de caisse (openingFloat, positif ou nul, deux décimales au plus ;
+        400 sous /openingFloat), dans la devise des caisses du locataire. Une seule caisse ouverte par caissier :
+        409 INVALID_STATE_TRANSITION sinon. Rôles UNDERWRITER ou TENANT_ADMIN. Journalisé (cash.opened).
+      tags: [cash-sessions]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashSessionInput'
+            example:
+              openingFloat: 50000
+      responses:
+        '201':
+          description: Caisse ouverte.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Location:
+              $ref: '#/components/headers/CashLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashSession'
+              examples:
+                result:
+                  $ref: '#/components/examples/CashSessionOpen'
+        '400':
+          $ref: '#/components/responses/PaymentBadRequest'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '409':
+          $ref: '#/components/responses/PaymentConflict'
+  /api/v1/cash-sessions/{id}:
+    get:
+      operationId: getCashSession
+      summary: Lire une session de caisse et ses reçus
+      description: >-
+        Session de caisse avec son fonds, les espèces encaissées et leurs reçus, le montant attendu dans le tiroir
+        (figé à la clôture), le montant compté, l'écart et sa justification, le bordereau de dépôt et l'approbation.
+        Le caissier lit ses sessions, l'administrateur toutes (404 sinon). Rôles UNDERWRITER ou TENANT_ADMIN.
+      tags: [cash-sessions]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/CashSessionId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: La session de caisse et ses reçus.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashSession'
+              examples:
+                result:
+                  $ref: '#/components/examples/CashSessionOpen'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+  /api/v1/cash-sessions/{id}/closure:
+    post:
+      operationId: closeCashSession
+      summary: Clôturer sa caisse
+      description: >-
+        Clôture, sous If-Match, la caisse ouverte de l'appelant (son caissier seulement : 403 sinon) avec le montant
+        compté (countedAmount) ; le serveur calcule l'écart = compté − (fonds + espèces encaissées), jamais lu dans
+        la requête. justification est obligatoire si l'écart n'est pas nul (400 sous /justification),
+        depositReference (bordereau de dépôt bancaire) facultatif. 409 si la caisse est déjà close. Ouvre une tâche
+        CASH_CLOSING pour un administrateur qui n'est pas le caissier ; journalisé (cash.closed).
+      tags: [cash-sessions]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/CashSessionId'
+        - $ref: '#/components/parameters/CashIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashClosureInput'
+            example:
+              countedAmount: 486500
+              justification: Billet de 1 000 rendu en trop.
+              depositReference: BRD-2027-0001
+      responses:
+        '200':
+          description: Caisse close, en attente d'approbation.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashSession'
+              examples:
+                result:
+                  $ref: '#/components/examples/CashSessionClosed'
+        '400':
+          $ref: '#/components/responses/PaymentBadRequest'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+        '409':
+          $ref: '#/components/responses/PaymentConflict'
+        '412':
+          $ref: '#/components/responses/PaymentPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PaymentPreconditionRequired'
+  /api/v1/cash-sessions/{id}/approval:
+    post:
+      operationId: approveCashSession
+      summary: Approuver une clôture de caisse
+      description: >-
+        Approuve, sous If-Match, une caisse close après vérification de l'écart, de sa justification et du bordereau
+        (comment facultatif). Rôle TENANT_ADMIN, jamais le caissier de la session (403 : double validation). 409 si
+        la caisse n'est pas close ou déjà approuvée. Termine la tâche CASH_CLOSING ; journalisé (cash.approved).
+      tags: [cash-sessions]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/CashSessionId'
+        - $ref: '#/components/parameters/CashIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashApprovalInput'
+            example:
+              comment: Conforme au bordereau.
+      responses:
+        '200':
+          description: Clôture approuvée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashSession'
+              examples:
+                result:
+                  $ref: '#/components/examples/CashSessionApproved'
+        '400':
+          $ref: '#/components/responses/PaymentBadRequest'
+        '401':
+          $ref: '#/components/responses/PaymentUnauthorized'
+        '403':
+          $ref: '#/components/responses/PaymentForbidden'
+        '404':
+          $ref: '#/components/responses/PaymentNotFound'
+        '409':
+          $ref: '#/components/responses/PaymentConflict'
+        '412':
+          $ref: '#/components/responses/PaymentPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PaymentPreconditionRequired'
 components:
   securitySchemes:
     bearerAuth:
@@ -281,6 +649,52 @@ components:
       schema:
         type: string
       example: '"1"'
+    CashIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la version lue de la session de caisse ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+      schema:
+        type: string
+      example: '"0"'
+    CashSessionId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de la session de caisse.
+      schema:
+        type: string
+        format: uuid
+      example: 0194d4e5-0000-7000-8000-0000000000f1
+    CashStatus:
+      name: status
+      in: query
+      description: État des sessions (OPEN, CLOSED, APPROVED) ; toutes par défaut.
+      schema:
+        $ref: '#/components/schemas/CashSessionStatus'
+    CashMine:
+      name: mine
+      in: query
+      description: Seulement les sessions de l'appelant (un caissier ne voit de toute façon que les siennes).
+      schema:
+        type: boolean
+        default: false
+    CashCursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: MDE5NGQ0ZTUtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGYx
+    CashLimit:
+      name: limit
+      in: query
+      description: Nombre maximal de sessions renvoyées (1 à 200, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
     PaymentRequestId:
       name: id
       in: path
@@ -296,6 +710,11 @@ components:
       schema:
         type: string
       example: '"0"'
+    CashLocation:
+      description: Adresse de la session de caisse ouverte.
+      schema:
+        type: string
+      example: /api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1
     PaymentLocation:
       description: Adresse de la demande de paiement créée.
       schema:
@@ -377,6 +796,128 @@ components:
         _links:
           self: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1 }
           quote: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+    PaymentRequestChequeConfirmed:
+      summary: Chèque confirmé par un second valideur
+      value:
+        id: 0194c3d4-0000-7000-8000-0000000000e2
+        reference: PAI-9H3N2RW5VC
+        quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
+        method: CHEQUE
+        provider: bank
+        amount: 437500
+        currency: GNF
+        instalment: 1
+        instalments: 4
+        merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: GN-ECOBANK-0001 }
+        payerName: Mamadou Diallo
+        externalReference: '0012345'
+        bankName: Ecobank Guinée
+        confirmedBy: adm2
+        status: CONFIRMED
+        createdAt: '2027-01-10T09:30:00Z'
+        createdBy: agent
+        confirmedAt: '2027-01-12T10:05:00Z'
+        transactionId: REL-2027-01-0042
+        version: 1
+        _links:
+          self: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e2 }
+          quote: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+    PaymentRequestChequeRejected:
+      summary: Chèque rejeté par le second valideur
+      value:
+        id: 0194c3d4-0000-7000-8000-0000000000e2
+        reference: PAI-9H3N2RW5VC
+        quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
+        method: CHEQUE
+        provider: bank
+        amount: 437500
+        currency: GNF
+        instalment: 1
+        instalments: 4
+        merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: GN-ECOBANK-0001 }
+        externalReference: '0012345'
+        bankName: Ecobank Guinée
+        status: FAILED
+        createdAt: '2027-01-10T09:30:00Z'
+        createdBy: agent
+        failedAt: '2027-01-12T10:05:00Z'
+        failureReason: Chèque sans provision
+        version: 1
+        _links:
+          self: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e2 }
+          quote: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+    CashSessionClosed:
+      summary: Caisse close avec un écart justifié
+      value:
+        id: 0194d4e5-0000-7000-8000-0000000000f1
+        cashier: agent
+        status: CLOSED
+        currency: GNF
+        openingFloat: 50000
+        openedAt: '2027-01-10T08:00:00Z'
+        cashTotal: 437500
+        receiptCount: 1
+        expectedAmount: 487500
+        closedAt: '2027-01-10T18:00:00Z'
+        countedAmount: 486500
+        discrepancy: -1000
+        justification: Billet de 1 000 rendu en trop.
+        depositReference: BRD-2027-0001
+        version: 1
+        receipts: []
+        _links:
+          self: { href: /api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1 }
+    CashSessionApproved:
+      summary: Clôture approuvée par un autre administrateur
+      value:
+        id: 0194d4e5-0000-7000-8000-0000000000f1
+        cashier: agent
+        status: APPROVED
+        currency: GNF
+        openingFloat: 50000
+        openedAt: '2027-01-10T08:00:00Z'
+        cashTotal: 437500
+        receiptCount: 1
+        expectedAmount: 487500
+        closedAt: '2027-01-10T18:00:00Z'
+        countedAmount: 486500
+        discrepancy: -1000
+        justification: Billet de 1 000 rendu en trop.
+        depositReference: BRD-2027-0001
+        approvedAt: '2027-01-11T09:00:00Z'
+        approvedBy: adm
+        approvalComment: Conforme au bordereau.
+        version: 2
+        receipts: []
+        _links:
+          self: { href: /api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1 }
+    CashSessionOpen:
+      summary: Caisse ouverte avec un reçu
+      value:
+        id: 0194d4e5-0000-7000-8000-0000000000f1
+        cashier: agent
+        status: OPEN
+        currency: GNF
+        openingFloat: 50000
+        openedAt: '2027-01-10T08:00:00Z'
+        cashTotal: 437500
+        receiptCount: 1
+        expectedAmount: 487500
+        version: 0
+        receipts:
+          - paymentId: 0194c3d4-0000-7000-8000-0000000000e3
+            reference: PAI-4F8K2MZ7QD
+            receiptNumber: REC-2027-000001
+            quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
+            amount: 437500
+            currency: GNF
+            payerName: Mamadou Diallo
+            confirmedAt: '2027-01-10T09:30:00Z'
+            _links:
+              payment: { href: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e3 }
+        _links:
+          self: { href: /api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1 }
+          close: { href: /api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1/closure }
   responses:
     PaymentBadRequest:
       description: 'Requête invalide : toutes les erreurs de saisie, chacune avec le pointeur JSON du champ.'
@@ -421,8 +962,9 @@ components:
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     PaymentForbidden:
       description: >-
-        Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; demande, annulation et interrogation
-        UNDERWRITER ou TENANT_ADMIN. Ou locataire absent du jeton.
+        Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; demande, annulation, interrogation et caisse
+        UNDERWRITER ou TENANT_ADMIN ; confirmation, rejet et approbation TENANT_ADMIN, jamais l'auteur (déclarant ou
+        caissier). Ou locataire absent du jeton.
       content:
         application/problem+json:
           schema:
@@ -457,9 +999,11 @@ components:
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     PaymentConflict:
       description: >-
-        Conflit : devis pas prêt à émettre, déjà payé ou avec une demande en attente, ou demande plus en attente
-        (INVALID_STATE_TRANSITION) ; aucun compte marchand déclaré pour le moyen (MERCHANT_ACCOUNT_MISSING) ; même
-        clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter).
+        Conflit : devis pas prêt à émettre, déjà payé ou avec une demande en attente, demande plus en attente, caisse
+        déjà ouverte ou close (INVALID_STATE_TRANSITION) ; aucun compte déclaré pour le moyen
+        (MERCHANT_ACCOUNT_MISSING) ; pas de caisse ouverte pour des espèces (CASH_SESSION_REQUIRED) ; plafond de la
+        caisse dépassé (CASH_CEILING_EXCEEDED) ; même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à
+        retenter).
       content:
         application/problem+json:
           schema:
@@ -552,13 +1096,16 @@ components:
       enum: [CREATED, PENDING, CONFIRMED, FAILED, EXPIRED, CANCELLED]
     PaymentMethod:
       type: string
-      description: Moyen de paiement ; Orange Money seulement au P0 (caisse, virement et chèque viendront ensuite).
-      enum: [ORANGE_MONEY]
+      description: >-
+        Moyen de paiement : ORANGE_MONEY (mobile money), CASH (espèces en caisse agence), BANK_TRANSFER (virement) ou
+        CHEQUE (chèque).
+      enum: [ORANGE_MONEY, CASH, BANK_TRANSFER, CHEQUE]
     PaymentMerchant:
       type: object
       description: >-
-        Compte marchand crédité : celui de l'assureur porteur du risque (INSURER) ou celui du distributeur qui agrège
-        les encaissements (DISTRIBUTOR).
+        Compte crédité (compte marchand Orange Money, ou compte bancaire pour les espèces déposées, virements et
+        chèques) : celui de l'assureur porteur du risque (INSURER) ou celui du distributeur qui agrège les
+        encaissements (DISTRIBUTOR).
       required: [holderKind, holderName, accountCode]
       properties:
         holderKind:
@@ -582,9 +1129,10 @@ components:
     PaymentRequestInput:
       type: object
       description: >-
-        Demande de paiement : le devis, le moyen et le téléphone du payeur. Le montant n'est pas une donnée de la
+        Demande de paiement : le devis, le moyen et ce que le moyen demande — téléphone pour Orange Money, référence
+        du virement ou numéro du chèque et banque émettrice du chèque. Le montant n'est pas une donnée de la
         requête : il vient du prix figé du devis.
-      required: [quoteId, method, payerPhone]
+      required: [quoteId, method]
       properties:
         quoteId:
           type: string
@@ -593,14 +1141,54 @@ components:
           $ref: '#/components/schemas/PaymentMethod'
         payerPhone:
           type: string
-          description: Téléphone Orange Money du payeur, au format international ou guinéen local.
+          description: Téléphone Orange Money du payeur (obligatoire pour ORANGE_MONEY), international ou guinéen local.
           maxLength: 30
+        externalReference:
+          type: string
+          description: Référence du virement ou numéro du chèque (obligatoire pour BANK_TRANSFER et CHEQUE).
+          maxLength: 100
+        bankName:
+          type: string
+          description: Banque émettrice du chèque (obligatoire pour CHEQUE).
+          maxLength: 100
+        payerName:
+          type: string
+          description: Nom du payeur s'il n'est pas le client (espèces, virement, chèque).
+          maxLength: 200
+    PaymentConfirmationInput:
+      type: object
+      description: Confirmation d'un virement ou d'un chèque reçu.
+      properties:
+        statementReference:
+          type: string
+          description: Référence de la ligne du relevé bancaire ; à défaut, la référence déclarée sert de transaction.
+          maxLength: 100
+    PaymentRejectionInput:
+      type: object
+      description: Rejet d'un virement ou d'un chèque.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Motif du rejet (chèque sans provision, virement jamais reçu…).
+          minLength: 1
+          maxLength: 500
+    PaymentMethodOffer:
+      type: object
+      description: Moyen offert et compte crédité.
+      required: [method, merchant]
+      properties:
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        merchant:
+          $ref: '#/components/schemas/PaymentMerchant'
     PaymentProposal:
       type: object
       description: >-
         Paiement que l'appelant peut demander : montant et devise de l'échéance instalment sur instalments, téléphone
-        principal du client (à confirmer ou changer), moyens proposés et compte marchand crédité.
-      required: [amount, currency, instalment, instalments, methods, merchant]
+        principal du client (à confirmer ou changer) et moyens offerts selon les comptes du locataire (Orange Money
+        avec le compte marchand ; espèces, virement et chèque avec le compte bancaire), chacun avec son compte.
+      required: [amount, currency, instalment, instalments, methods]
       properties:
         amount:
           $ref: '#/components/schemas/PaymentAmount'
@@ -618,15 +1206,16 @@ components:
           description: Téléphone principal du client, s'il en a un.
         methods:
           type: array
+          minItems: 1
           items:
-            $ref: '#/components/schemas/PaymentMethod'
-        merchant:
-          $ref: '#/components/schemas/PaymentMerchant'
+            $ref: '#/components/schemas/PaymentMethodOffer'
     PaymentRequest:
       type: object
-      description: Demande de paiement d'une échéance d'un devis, suivie jusqu'à la réponse de l'opérateur.
-      required: [id, reference, quote, method, provider, amount, currency, instalment, instalments, payerPhone,
-                 merchant, status, createdAt, createdBy, expiresAt, version, _links]
+      description: >-
+        Demande de paiement d'une échéance d'un devis, suivie jusqu'à la réponse de l'opérateur, au reçu de caisse
+        ou à la décision du second valideur.
+      required: [id, reference, quote, method, provider, amount, currency, instalment, instalments, merchant, status,
+                 createdAt, createdBy, version, _links]
       properties:
         id:
           type: string
@@ -641,7 +1230,7 @@ components:
           $ref: '#/components/schemas/PaymentMethod'
         provider:
           type: string
-          description: Fournisseur qui porte la demande (simulator au P0).
+          description: Fournisseur qui porte la demande (simulator au P0 ; cash-desk pour les espèces ; bank sinon).
         amount:
           $ref: '#/components/schemas/PaymentAmount'
         currency:
@@ -655,8 +1244,29 @@ components:
           minimum: 1
         payerPhone:
           type: string
+          description: Téléphone Orange Money du payeur.
         merchant:
           $ref: '#/components/schemas/PaymentMerchant'
+        payerName:
+          type: string
+          description: Nom du payeur saisi pour les espèces, le virement ou le chèque.
+        externalReference:
+          type: string
+          description: Référence du virement ou numéro du chèque.
+        bankName:
+          type: string
+          description: Banque émettrice du chèque.
+        receiptNumber:
+          type: string
+          description: Reçu de caisse d'un encaissement en espèces (REC-année-numéro).
+          pattern: '^REC-[0-9]{4}-[0-9]{6}$'
+        cashSessionId:
+          type: string
+          format: uuid
+          description: Session de caisse de l'encaissement en espèces.
+        confirmedBy:
+          type: string
+          description: Caissier (espèces) ou second valideur (virement, chèque) qui a confirmé la réception.
         status:
           $ref: '#/components/schemas/PaymentStatus'
         createdAt:
@@ -667,6 +1277,7 @@ components:
         expiresAt:
           type: string
           format: date-time
+          description: Échéance d'une demande Orange Money (les autres moyens n'expirent pas).
         notifiedAt:
           type: string
           format: date-time
@@ -677,7 +1288,8 @@ components:
           description: Paiement selon l'opérateur ; la prise d'effet du contrat ne pourra pas le précéder.
         transactionId:
           type: string
-          description: Transaction de l'opérateur.
+          description: >-
+            Transaction de l'opérateur, reçu de caisse, ou référence du relevé (à défaut, la référence déclarée).
         failedAt:
           type: string
           format: date-time
@@ -704,7 +1316,9 @@ components:
           format: int64
         _links:
           type: object
-          description: Liens self et quote ; cancel et check tant que l'appelant peut agir sur la demande en attente.
+          description: >-
+            Liens self et quote ; cancel, check (Orange Money), confirm et reject (virement ou chèque, à un
+            administrateur qui ne l'a pas déclaré) tant que l'appelant peut agir sur la demande en attente.
           required: [self, quote]
           properties:
             self:
@@ -714,6 +1328,10 @@ components:
             cancel:
               $ref: '#/components/schemas/Link'
             check:
+              $ref: '#/components/schemas/Link'
+            confirm:
+              $ref: '#/components/schemas/Link'
+            reject:
               $ref: '#/components/schemas/Link'
     PaymentRequestList:
       type: object
@@ -734,6 +1352,161 @@ components:
             self:
               $ref: '#/components/schemas/Link'
             request:
+              $ref: '#/components/schemas/Link'
+    CashSessionStatus:
+      type: string
+      description: État d'une session de caisse ; OPEN (ouverte), CLOSED (close, à approuver), APPROVED (approuvée).
+      enum: [OPEN, CLOSED, APPROVED]
+    CashSessionInput:
+      type: object
+      description: Ouverture de caisse.
+      required: [openingFloat]
+      properties:
+        openingFloat:
+          $ref: '#/components/schemas/PaymentAmount'
+    CashClosureInput:
+      type: object
+      description: Clôture de caisse par son caissier ; l'écart est calculé par le serveur.
+      required: [countedAmount]
+      properties:
+        countedAmount:
+          $ref: '#/components/schemas/PaymentAmount'
+        justification:
+          type: string
+          description: Justification de l'écart, obligatoire s'il n'est pas nul.
+          maxLength: 1000
+        depositReference:
+          type: string
+          description: Référence du bordereau de dépôt bancaire des espèces.
+          maxLength: 100
+    CashApprovalInput:
+      type: object
+      description: Approbation d'une clôture de caisse.
+      properties:
+        comment:
+          type: string
+          maxLength: 1000
+    CashReceipt:
+      type: object
+      description: Reçu d'un encaissement en espèces de la session.
+      required: [paymentId, reference, receiptNumber, quote, amount, currency, confirmedAt, _links]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          description: Référence de la demande de paiement (PAI-…).
+        receiptNumber:
+          type: string
+          pattern: '^REC-[0-9]{4}-[0-9]{6}$'
+        quote:
+          $ref: '#/components/schemas/PaymentQuoteRef'
+        amount:
+          $ref: '#/components/schemas/PaymentAmount'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        payerName:
+          type: string
+        confirmedAt:
+          type: string
+          format: date-time
+        _links:
+          type: object
+          description: Lien vers la demande de paiement.
+          required: [payment]
+          properties:
+            payment:
+              $ref: '#/components/schemas/Link'
+    CashSession:
+      type: object
+      description: >-
+        Session de caisse d'un caissier : fonds, espèces encaissées, montant attendu, clôture (compté, écart,
+        justification, bordereau) et approbation par un administrateur qui n'est pas le caissier.
+      required: [id, cashier, status, currency, openingFloat, openedAt, cashTotal, receiptCount, expectedAmount,
+                 version, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        cashier:
+          type: string
+          description: Identifiant du caissier.
+        status:
+          $ref: '#/components/schemas/CashSessionStatus'
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+        openingFloat:
+          $ref: '#/components/schemas/PaymentAmount'
+        openedAt:
+          type: string
+          format: date-time
+        cashTotal:
+          $ref: '#/components/schemas/PaymentAmount'
+        receiptCount:
+          type: integer
+          minimum: 0
+        expectedAmount:
+          $ref: '#/components/schemas/PaymentAmount'
+        closedAt:
+          type: string
+          format: date-time
+        countedAmount:
+          $ref: '#/components/schemas/PaymentAmount'
+        discrepancy:
+          type: number
+          description: Écart compté − attendu (négatif s'il manque des espèces).
+        justification:
+          type: string
+        depositReference:
+          type: string
+        approvedAt:
+          type: string
+          format: date-time
+        approvedBy:
+          type: string
+        approvalComment:
+          type: string
+        version:
+          type: integer
+          format: int64
+        receipts:
+          type: array
+          description: Reçus de la session (lecture d'une session seulement).
+          items:
+            $ref: '#/components/schemas/CashReceipt'
+        _links:
+          type: object
+          description: Lien self ; close pour son caissier tant qu'elle est ouverte ; approve pour un autre administrateur.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            close:
+              $ref: '#/components/schemas/Link'
+            approve:
+              $ref: '#/components/schemas/Link'
+    CashSessionPage:
+      type: object
+      description: Page de sessions de caisse.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CashSession'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
               $ref: '#/components/schemas/Link'
     Problem:
       type: object

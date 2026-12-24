@@ -73,6 +73,20 @@ class PaymentController {
                 current -> EntityTags.requireMatch(request, current, PaymentViews.payment(id))));
     }
 
+    @PostMapping(path = PaymentViews.PAYMENTS + "/{id}/confirmation", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PaymentViews.PaymentView> confirmPaymentRequest(@PathVariable UUID id,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.confirm(Actor.current(), id, text(body, "statementReference"),
+                current -> EntityTags.requireMatch(request, current, PaymentViews.payment(id))));
+    }
+
+    @PostMapping(path = PaymentViews.PAYMENTS + "/{id}/rejection", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PaymentViews.PaymentView> rejectPaymentRequest(@PathVariable UUID id,
+            @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.reject(Actor.current(), id, text(body, "reason"),
+                current -> EntityTags.requireMatch(request, current, PaymentViews.payment(id))));
+    }
+
     @PostMapping(path = PaymentViews.PAYMENTS + "/{id}/status-check", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PaymentViews.PaymentView> checkPaymentRequest(@PathVariable UUID id) {
         return ok(service.check(Actor.current(), id));
@@ -106,7 +120,7 @@ class PaymentController {
                 List.of(new FieldViolation("/quoteId", code, LocalizedMessage.of(fr, en))), List.of());
     }
 
-    private static String text(JsonNode body, String field) {
+    static String text(JsonNode body, String field) {
         JsonNode value = body == null ? null : body.get(field);
         return value == null || !value.isString() ? null : value.asString();
     }

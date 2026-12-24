@@ -13,13 +13,13 @@ export interface paths {
         };
         /**
          * Lister les demandes de paiement d'un devis
-         * @description Demandes de paiement du devis (quelques-unes au plus, donc sans pagination), les plus récentes d'abord, avec leur état du moment (une demande en attente dont l'échéance est passée se lit EXPIRED). proposal décrit le paiement que l'appelant peut demander (montant, devise, échéance n/N, téléphone principal du client, moyens, compte marchand) ; il est absent si l'appelant ne demande pas de paiement (BROKER), si le devis n'est pas prêt à émettre, s'il a une demande active ou confirmée, ou si le locataire n'a pas de compte marchand. Le lien request suit la proposition. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un devis d'un autre locataire.
+         * @description Demandes de paiement du devis (quelques-unes au plus, donc sans pagination), les plus récentes d'abord, avec leur état du moment (une demande en attente dont l'échéance est passée se lit EXPIRED). proposal décrit le paiement que l'appelant peut demander (montant, devise, échéance n/N, téléphone principal du client, moyens offerts avec leur compte) ; il est absent si l'appelant ne demande pas de paiement (BROKER), si le devis n'est pas prêt à émettre, s'il a une demande active ou confirmée, ou si le locataire n'a ni compte marchand ni compte bancaire. Le lien request suit la proposition. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un devis d'un autre locataire.
          */
         get: operations["getQuotePaymentRequests"];
         put?: never;
         /**
          * Demander le paiement d'un devis prêt à émettre
-         * @description Envoie au téléphone du payeur la demande de paiement de la première échéance du devis (ou de son total TTC sans échéancier), par Orange Money (seul moyen proposé au P0). payerPhone est obligatoire et normalisé (numéro guinéen sans indicatif accepté) ; 400 sous /payerPhone ou /method sinon. Rôles UNDERWRITER ou TENANT_ADMIN (le courtier : 403). 409 INVALID_STATE_TRANSITION si le devis n'est pas READY_TO_BIND, a déjà une demande en attente ou est déjà payé ; 409 MERCHANT_ACCOUNT_MISSING sans compte marchand. 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond pas : la demande reste alors FAILED, avec son motif, et une nouvelle demande est possible. Journalisé (payment.requested, payment.failed).
+         * @description Demande le paiement de la première échéance du devis (ou de son total TTC sans échéancier) par le moyen choisi parmi ceux de la proposition. ORANGE_MONEY : envoi au téléphone du payeur (payerPhone obligatoire et normalisé, numéro guinéen sans indicatif accepté), en attente 15 minutes. CASH : encaissement dans la caisse ouverte de l'appelant, confirmé aussitôt avec un reçu (409 CASH_SESSION_REQUIRED sans caisse ouverte, 409 CASH_CEILING_EXCEEDED au-delà du plafond de la session). BANK_TRANSFER ou CHEQUE : déclaration avec externalReference (et bankName pour le chèque), en attente sans échéance d'un second valideur (tâche PAYMENT_VALIDATION). 400 sous le champ fautif. Rôles UNDERWRITER ou TENANT_ADMIN (le courtier : 403). 409 INVALID_STATE_TRANSITION si le devis n'est pas READY_TO_BIND, a déjà une demande en attente ou est déjà payé ; 409 MERCHANT_ACCOUNT_MISSING sans compte pour le moyen. 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond pas : la demande reste alors FAILED, avec son motif. Journalisé (payment.requested, payment.confirmed, payment.failed).
          */
         post: operations["requestPayment"];
         delete?: never;
@@ -37,7 +37,7 @@ export interface paths {
         };
         /**
          * Lire une demande de paiement
-         * @description Demande de paiement avec son état du moment (une demande en attente dont l'échéance est passée se lit EXPIRED), son montant, le téléphone du payeur, le compte marchand crédité, la transaction de l'opérateur une fois confirmée, le motif d'un refus et l'anomalie éventuelle. Liens cancel et check tant qu'elle est en attente et que l'appelant demande des paiements. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
+         * @description Demande de paiement avec son état du moment (une demande en attente dont l'échéance est passée se lit EXPIRED), son montant, le téléphone du payeur, le compte crédité, les détails hors ligne (référence, banque, reçu, valideur), la transaction une fois confirmée, le motif d'un refus et l'anomalie éventuelle. Liens cancel (et check pour Orange Money) tant qu'elle est en attente et que l'appelant demande des paiements ; confirm et reject pour un virement ou un chèque, à un administrateur qui ne l'a pas déclaré. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
          */
         get: operations["getPaymentRequest"];
         put?: never;
@@ -59,7 +59,7 @@ export interface paths {
         put?: never;
         /**
          * Annuler une demande de paiement en attente
-         * @description Annule, sous If-Match, une demande encore en attente ; l'opérateur la retire du téléphone du payeur s'il le peut. Un paiement confirmé malgré tout ouvre ensuite une anomalie (confirmation tardive). Rôles UNDERWRITER ou TENANT_ADMIN ; 409 si la demande n'est plus en attente. Journalisé (payment.cancelled).
+         * @description Annule, sous If-Match, une demande encore en attente ; l'opérateur retire une demande Orange Money du téléphone du payeur s'il le peut (un paiement confirmé malgré tout ouvre ensuite une anomalie), la tâche de validation d'un virement ou d'un chèque est retirée. Un reçu d'espèces ne s'annule pas. Rôles UNDERWRITER ou TENANT_ADMIN ; 409 si la demande n'est plus en attente. Journalisé (payment.cancelled).
          */
         post: operations["cancelPaymentRequest"];
         delete?: never;
@@ -79,9 +79,133 @@ export interface paths {
         put?: never;
         /**
          * Interroger l'opérateur sur une demande
-         * @description Interroge l'opérateur sur une demande en attente et applique sa réponse, comme une notification : paiement confirmé, refus avec motif, ou expiration d'une demande échue sans paiement. Une demande déjà close est rendue telle quelle. Sert quand la notification tarde ; un planificateur fait de même pour toutes les demandes en attente. Rôles UNDERWRITER ou TENANT_ADMIN ; 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond pas (la demande reste en attente).
+         * @description Interroge l'opérateur sur une demande en attente et applique sa réponse, comme une notification : paiement confirmé, refus avec motif, ou expiration d'une demande échue sans paiement. Une demande déjà close est rendue telle quelle, comme une demande hors ligne (jamais interrogée). Sert quand la notification tarde ; un planificateur fait de même pour toutes les demandes Orange Money en attente. Rôles UNDERWRITER ou TENANT_ADMIN ; 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond pas (la demande reste en attente).
          */
         post: operations["checkPaymentRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-requests/{id}/confirmation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmer la réception d'un virement ou d'un chèque
+         * @description Confirme, sous If-Match, un virement ou un chèque déclaré et vu sur le relevé bancaire ; statementReference (facultatif) devient la transaction, à défaut la référence déclarée. Rôle TENANT_ADMIN, jamais le déclarant (403 ACCESS_DENIED : double validation). 409 si la demande n'est pas un virement ou un chèque en attente, ou si le devis est déjà payé par une autre demande. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.confirmed, avec le valideur).
+         */
+        post: operations["confirmPaymentRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payment-requests/{id}/rejection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rejeter un virement ou un chèque
+         * @description Rejette, sous If-Match, un virement ou un chèque déclaré (jamais reçu, chèque sans provision…) avec son motif (reason obligatoire, 500 caractères au plus ; 400 sous /reason) : la demande passe FAILED et le devis peut être payé autrement. Rôle TENANT_ADMIN, jamais le déclarant (403). 409 si la demande n'est pas un virement ou un chèque en attente. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.failed).
+         */
+        post: operations["rejectPaymentRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister les sessions de caisse
+         * @description Sessions de caisse, les plus récentes d'abord, paginées par curseur : celles de l'appelant, ou toutes pour un administrateur (mine=true pour les siennes seulement) ; status filtre par état (OPEN, CLOSED, APPROVED ; 400 sous /status sinon). Chaque session porte ses liens close (son caissier) et approve (un administrateur qui n'est pas le caissier), sans ses reçus. Rôles UNDERWRITER ou TENANT_ADMIN.
+         */
+        get: operations["listCashSessions"];
+        put?: never;
+        /**
+         * Ouvrir sa caisse
+         * @description Ouvre la caisse de l'appelant avec son fonds de caisse (openingFloat, positif ou nul, deux décimales au plus ; 400 sous /openingFloat), dans la devise des caisses du locataire. Une seule caisse ouverte par caissier : 409 INVALID_STATE_TRANSITION sinon. Rôles UNDERWRITER ou TENANT_ADMIN. Journalisé (cash.opened).
+         */
+        post: operations["createCashSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire une session de caisse et ses reçus
+         * @description Session de caisse avec son fonds, les espèces encaissées et leurs reçus, le montant attendu dans le tiroir (figé à la clôture), le montant compté, l'écart et sa justification, le bordereau de dépôt et l'approbation. Le caissier lit ses sessions, l'administrateur toutes (404 sinon). Rôles UNDERWRITER ou TENANT_ADMIN.
+         */
+        get: operations["getCashSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-sessions/{id}/closure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clôturer sa caisse
+         * @description Clôture, sous If-Match, la caisse ouverte de l'appelant (son caissier seulement : 403 sinon) avec le montant compté (countedAmount) ; le serveur calcule l'écart = compté − (fonds + espèces encaissées), jamais lu dans la requête. justification est obligatoire si l'écart n'est pas nul (400 sous /justification), depositReference (bordereau de dépôt bancaire) facultatif. 409 si la caisse est déjà close. Ouvre une tâche CASH_CLOSING pour un administrateur qui n'est pas le caissier ; journalisé (cash.closed).
+         */
+        post: operations["closeCashSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-sessions/{id}/approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approuver une clôture de caisse
+         * @description Approuve, sous If-Match, une caisse close après vérification de l'écart, de sa justification et du bordereau (comment facultatif). Rôle TENANT_ADMIN, jamais le caissier de la session (403 : double validation). 409 si la caisse n'est pas close ou déjà approuvée. Termine la tâche CASH_CLOSING ; journalisé (cash.approved).
+         */
+        post: operations["approveCashSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -105,11 +229,11 @@ export interface components {
          */
         PaymentStatus: "CREATED" | "PENDING" | "CONFIRMED" | "FAILED" | "EXPIRED" | "CANCELLED";
         /**
-         * @description Moyen de paiement ; Orange Money seulement au P0 (caisse, virement et chèque viendront ensuite).
+         * @description Moyen de paiement : ORANGE_MONEY (mobile money), CASH (espèces en caisse agence), BANK_TRANSFER (virement) ou CHEQUE (chèque).
          * @enum {string}
          */
-        PaymentMethod: "ORANGE_MONEY";
-        /** @description Compte marchand crédité : celui de l'assureur porteur du risque (INSURER) ou celui du distributeur qui agrège les encaissements (DISTRIBUTOR). */
+        PaymentMethod: "ORANGE_MONEY" | "CASH" | "BANK_TRANSFER" | "CHEQUE";
+        /** @description Compte crédité (compte marchand Orange Money, ou compte bancaire pour les espèces déposées, virements et chèques) : celui de l'assureur porteur du risque (INSURER) ou celui du distributeur qui agrège les encaissements (DISTRIBUTOR). */
         PaymentMerchant: {
             /** @enum {string} */
             holderKind: "INSURER" | "DISTRIBUTOR";
@@ -123,15 +247,36 @@ export interface components {
             /** @description Numéro et révision du devis. */
             reference: string;
         };
-        /** @description Demande de paiement : le devis, le moyen et le téléphone du payeur. Le montant n'est pas une donnée de la requête : il vient du prix figé du devis. */
+        /** @description Demande de paiement : le devis, le moyen et ce que le moyen demande — téléphone pour Orange Money, référence du virement ou numéro du chèque et banque émettrice du chèque. Le montant n'est pas une donnée de la requête : il vient du prix figé du devis. */
         PaymentRequestInput: {
             /** Format: uuid */
             quoteId: string;
             method: components["schemas"]["PaymentMethod"];
-            /** @description Téléphone Orange Money du payeur, au format international ou guinéen local. */
-            payerPhone: string;
+            /** @description Téléphone Orange Money du payeur (obligatoire pour ORANGE_MONEY), international ou guinéen local. */
+            payerPhone?: string;
+            /** @description Référence du virement ou numéro du chèque (obligatoire pour BANK_TRANSFER et CHEQUE). */
+            externalReference?: string;
+            /** @description Banque émettrice du chèque (obligatoire pour CHEQUE). */
+            bankName?: string;
+            /** @description Nom du payeur s'il n'est pas le client (espèces, virement, chèque). */
+            payerName?: string;
         };
-        /** @description Paiement que l'appelant peut demander : montant et devise de l'échéance instalment sur instalments, téléphone principal du client (à confirmer ou changer), moyens proposés et compte marchand crédité. */
+        /** @description Confirmation d'un virement ou d'un chèque reçu. */
+        PaymentConfirmationInput: {
+            /** @description Référence de la ligne du relevé bancaire ; à défaut, la référence déclarée sert de transaction. */
+            statementReference?: string;
+        };
+        /** @description Rejet d'un virement ou d'un chèque. */
+        PaymentRejectionInput: {
+            /** @description Motif du rejet (chèque sans provision, virement jamais reçu…). */
+            reason: string;
+        };
+        /** @description Moyen offert et compte crédité. */
+        PaymentMethodOffer: {
+            method: components["schemas"]["PaymentMethod"];
+            merchant: components["schemas"]["PaymentMerchant"];
+        };
+        /** @description Paiement que l'appelant peut demander : montant et devise de l'échéance instalment sur instalments, téléphone principal du client (à confirmer ou changer) et moyens offerts selon les comptes du locataire (Orange Money avec le compte marchand ; espèces, virement et chèque avec le compte bancaire), chacun avec son compte. */
         PaymentProposal: {
             amount: components["schemas"]["PaymentAmount"];
             currency: string;
@@ -139,10 +284,9 @@ export interface components {
             instalments: number;
             /** @description Téléphone principal du client, s'il en a un. */
             payerPhone?: string;
-            methods: components["schemas"]["PaymentMethod"][];
-            merchant: components["schemas"]["PaymentMerchant"];
+            methods: components["schemas"]["PaymentMethodOffer"][];
         };
-        /** @description Demande de paiement d'une échéance d'un devis, suivie jusqu'à la réponse de l'opérateur. */
+        /** @description Demande de paiement d'une échéance d'un devis, suivie jusqu'à la réponse de l'opérateur, au reçu de caisse ou à la décision du second valideur. */
         PaymentRequest: {
             /** Format: uuid */
             id: string;
@@ -150,20 +294,39 @@ export interface components {
             reference: string;
             quote: components["schemas"]["PaymentQuoteRef"];
             method: components["schemas"]["PaymentMethod"];
-            /** @description Fournisseur qui porte la demande (simulator au P0). */
+            /** @description Fournisseur qui porte la demande (simulator au P0 ; cash-desk pour les espèces ; bank sinon). */
             provider: string;
             amount: components["schemas"]["PaymentAmount"];
             currency: string;
             instalment: number;
             instalments: number;
-            payerPhone: string;
+            /** @description Téléphone Orange Money du payeur. */
+            payerPhone?: string;
             merchant: components["schemas"]["PaymentMerchant"];
+            /** @description Nom du payeur saisi pour les espèces, le virement ou le chèque. */
+            payerName?: string;
+            /** @description Référence du virement ou numéro du chèque. */
+            externalReference?: string;
+            /** @description Banque émettrice du chèque. */
+            bankName?: string;
+            /** @description Reçu de caisse d'un encaissement en espèces (REC-année-numéro). */
+            receiptNumber?: string;
+            /**
+             * Format: uuid
+             * @description Session de caisse de l'encaissement en espèces.
+             */
+            cashSessionId?: string;
+            /** @description Caissier (espèces) ou second valideur (virement, chèque) qui a confirmé la réception. */
+            confirmedBy?: string;
             status: components["schemas"]["PaymentStatus"];
             /** Format: date-time */
             createdAt: string;
             createdBy: string;
-            /** Format: date-time */
-            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Échéance d'une demande Orange Money (les autres moyens n'expirent pas).
+             */
+            expiresAt?: string;
             /**
              * Format: date-time
              * @description Envoi au téléphone du payeur.
@@ -174,7 +337,7 @@ export interface components {
              * @description Paiement selon l'opérateur ; la prise d'effet du contrat ne pourra pas le précéder.
              */
             confirmedAt?: string;
-            /** @description Transaction de l'opérateur. */
+            /** @description Transaction de l'opérateur, reçu de caisse, ou référence du relevé (à défaut, la référence déclarée). */
             transactionId?: string;
             /** Format: date-time */
             failedAt?: string;
@@ -196,12 +359,14 @@ export interface components {
             lastCheckedAt?: string;
             /** Format: int64 */
             version: number;
-            /** @description Liens self et quote ; cancel et check tant que l'appelant peut agir sur la demande en attente. */
+            /** @description Liens self et quote ; cancel, check (Orange Money), confirm et reject (virement ou chèque, à un administrateur qui ne l'a pas déclaré) tant que l'appelant peut agir sur la demande en attente. */
             _links: {
                 self: components["schemas"]["Link"];
                 quote: components["schemas"]["Link"];
                 cancel?: components["schemas"]["Link"];
                 check?: components["schemas"]["Link"];
+                confirm?: components["schemas"]["Link"];
+                reject?: components["schemas"]["Link"];
             };
         };
         /** @description Demandes d'un devis, les plus récentes d'abord, et paiement que l'appelant peut demander. */
@@ -212,6 +377,91 @@ export interface components {
             _links: {
                 self: components["schemas"]["Link"];
                 request?: components["schemas"]["Link"];
+            };
+        };
+        /**
+         * @description État d'une session de caisse ; OPEN (ouverte), CLOSED (close, à approuver), APPROVED (approuvée).
+         * @enum {string}
+         */
+        CashSessionStatus: "OPEN" | "CLOSED" | "APPROVED";
+        /** @description Ouverture de caisse. */
+        CashSessionInput: {
+            openingFloat: components["schemas"]["PaymentAmount"];
+        };
+        /** @description Clôture de caisse par son caissier ; l'écart est calculé par le serveur. */
+        CashClosureInput: {
+            countedAmount: components["schemas"]["PaymentAmount"];
+            /** @description Justification de l'écart, obligatoire s'il n'est pas nul. */
+            justification?: string;
+            /** @description Référence du bordereau de dépôt bancaire des espèces. */
+            depositReference?: string;
+        };
+        /** @description Approbation d'une clôture de caisse. */
+        CashApprovalInput: {
+            comment?: string;
+        };
+        /** @description Reçu d'un encaissement en espèces de la session. */
+        CashReceipt: {
+            /** Format: uuid */
+            paymentId: string;
+            /** @description Référence de la demande de paiement (PAI-…). */
+            reference: string;
+            receiptNumber: string;
+            quote: components["schemas"]["PaymentQuoteRef"];
+            amount: components["schemas"]["PaymentAmount"];
+            currency: string;
+            payerName?: string;
+            /** Format: date-time */
+            confirmedAt: string;
+            /** @description Lien vers la demande de paiement. */
+            _links: {
+                payment: components["schemas"]["Link"];
+            };
+        };
+        /** @description Session de caisse d'un caissier : fonds, espèces encaissées, montant attendu, clôture (compté, écart, justification, bordereau) et approbation par un administrateur qui n'est pas le caissier. */
+        CashSession: {
+            /** Format: uuid */
+            id: string;
+            /** @description Identifiant du caissier. */
+            cashier: string;
+            status: components["schemas"]["CashSessionStatus"];
+            currency: string;
+            openingFloat: components["schemas"]["PaymentAmount"];
+            /** Format: date-time */
+            openedAt: string;
+            cashTotal: components["schemas"]["PaymentAmount"];
+            receiptCount: number;
+            expectedAmount: components["schemas"]["PaymentAmount"];
+            /** Format: date-time */
+            closedAt?: string;
+            countedAmount?: components["schemas"]["PaymentAmount"];
+            /** @description Écart compté − attendu (négatif s'il manque des espèces). */
+            discrepancy?: number;
+            justification?: string;
+            depositReference?: string;
+            /** Format: date-time */
+            approvedAt?: string;
+            approvedBy?: string;
+            approvalComment?: string;
+            /** Format: int64 */
+            version: number;
+            /** @description Reçus de la session (lecture d'une session seulement). */
+            receipts?: components["schemas"]["CashReceipt"][];
+            /** @description Lien self ; close pour son caissier tant qu'elle est ouverte ; approve pour un autre administrateur. */
+            _links: {
+                self: components["schemas"]["Link"];
+                close?: components["schemas"]["Link"];
+                approve?: components["schemas"]["Link"];
+            };
+        };
+        /** @description Page de sessions de caisse. */
+        CashSessionPage: {
+            items: components["schemas"]["CashSession"][];
+            nextCursor?: string | null;
+            /** @description Lien self ; next quand une page suit. */
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
             };
         };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
@@ -306,7 +556,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; demande, annulation et interrogation UNDERWRITER ou TENANT_ADMIN. Ou locataire absent du jeton. */
+        /** @description Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; demande, annulation, interrogation et caisse UNDERWRITER ou TENANT_ADMIN ; confirmation, rejet et approbation TENANT_ADMIN, jamais l'auteur (déclarant ou caissier). Ou locataire absent du jeton. */
         PaymentForbidden: {
             headers: {
                 [name: string]: unknown;
@@ -352,7 +602,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Conflit : devis pas prêt à émettre, déjà payé ou avec une demande en attente, ou demande plus en attente (INVALID_STATE_TRANSITION) ; aucun compte marchand déclaré pour le moyen (MERCHANT_ACCOUNT_MISSING) ; même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter). */
+        /** @description Conflit : devis pas prêt à émettre, déjà payé ou avec une demande en attente, demande plus en attente, caisse déjà ouverte ou close (INVALID_STATE_TRANSITION) ; aucun compte déclaré pour le moyen (MERCHANT_ACCOUNT_MISSING) ; pas de caisse ouverte pour des espèces (CASH_SESSION_REQUIRED) ; plafond de la caisse dépassé (CASH_CEILING_EXCEEDED) ; même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter). */
         PaymentConflict: {
             headers: {
                 [name: string]: unknown;
@@ -462,6 +712,27 @@ export interface components {
          */
         PaymentIfMatch: string;
         /**
+         * @description ETag de la version lue de la session de caisse ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+         * @example "0"
+         */
+        CashIfMatch: string;
+        /**
+         * @description Identifiant de la session de caisse.
+         * @example 0194d4e5-0000-7000-8000-0000000000f1
+         */
+        CashSessionId: string;
+        /** @description État des sessions (OPEN, CLOSED, APPROVED) ; toutes par défaut. */
+        CashStatus: components["schemas"]["CashSessionStatus"];
+        /** @description Seulement les sessions de l'appelant (un caissier ne voit de toute façon que les siennes). */
+        CashMine: boolean;
+        /**
+         * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+         * @example MDE5NGQ0ZTUtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGYx
+         */
+        CashCursor: string;
+        /** @description Nombre maximal de sessions renvoyées (1 à 200, 50 par défaut). */
+        CashLimit: number;
+        /**
          * @description Identifiant de la demande de paiement.
          * @example 0194c3d4-0000-7000-8000-0000000000e1
          */
@@ -474,6 +745,11 @@ export interface components {
          * @example "0"
          */
         ETag: string;
+        /**
+         * @description Adresse de la session de caisse ouverte.
+         * @example /api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1
+         */
+        CashLocation: string;
         /**
          * @description Adresse de la demande de paiement créée.
          * @example /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1
@@ -521,13 +797,23 @@ export interface operations {
                      *         "instalments": 4,
                      *         "payerPhone": "+224622123456",
                      *         "methods": [
-                     *           "ORANGE_MONEY"
-                     *         ],
-                     *         "merchant": {
-                     *           "holderKind": "DISTRIBUTOR",
-                     *           "holderName": "SkyRocket Insurance",
-                     *           "accountCode": "OM-MERCHANT-GN-001"
-                     *         }
+                     *           {
+                     *             "method": "ORANGE_MONEY",
+                     *             "merchant": {
+                     *               "holderKind": "DISTRIBUTOR",
+                     *               "holderName": "SkyRocket Insurance",
+                     *               "accountCode": "OM-MERCHANT-GN-001"
+                     *             }
+                     *           },
+                     *           {
+                     *             "method": "CASH",
+                     *             "merchant": {
+                     *               "holderKind": "DISTRIBUTOR",
+                     *               "holderName": "SkyRocket Insurance",
+                     *               "accountCode": "GN-ECOBANK-0001"
+                     *             }
+                     *           }
+                     *         ]
                      *       },
                      *       "_links": {
                      *         "self": {
@@ -568,18 +854,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "quoteId": "0194b2c3-0000-7000-8000-0000000000d1",
-                 *       "method": "ORANGE_MONEY",
-                 *       "payerPhone": "+224622123456"
-                 *     }
-                 */
                 "application/json": components["schemas"]["PaymentRequestInput"];
             };
         };
         responses: {
-            /** @description Demande envoyée au téléphone du payeur, en attente de sa validation. */
+            /** @description Demande enregistrée : en attente (Orange Money, virement, chèque) ou confirmée avec son reçu (espèces). */
             201: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -723,6 +1002,404 @@ export interface operations {
             403: components["responses"]["PaymentForbidden"];
             404: components["responses"]["PaymentNotFound"];
             503: components["responses"]["PaymentUnavailable"];
+        };
+    };
+    confirmPaymentRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue de la demande ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["PaymentIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant de la demande de paiement.
+                 * @example 0194c3d4-0000-7000-8000-0000000000e1
+                 */
+                id: components["parameters"]["PaymentRequestId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "statementReference": "REL-2027-01-0042"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PaymentConfirmationInput"];
+            };
+        };
+        responses: {
+            /** @description Paiement confirmé par le second valideur. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentRequest"];
+                };
+            };
+            400: components["responses"]["PaymentBadRequest"];
+            401: components["responses"]["PaymentUnauthorized"];
+            403: components["responses"]["PaymentForbidden"];
+            404: components["responses"]["PaymentNotFound"];
+            409: components["responses"]["PaymentConflict"];
+            412: components["responses"]["PaymentPreconditionFailed"];
+            428: components["responses"]["PaymentPreconditionRequired"];
+        };
+    };
+    rejectPaymentRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue de la demande ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["PaymentIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant de la demande de paiement.
+                 * @example 0194c3d4-0000-7000-8000-0000000000e1
+                 */
+                id: components["parameters"]["PaymentRequestId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "Chèque sans provision"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PaymentRejectionInput"];
+            };
+        };
+        responses: {
+            /** @description Virement ou chèque rejeté, avec son motif. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentRequest"];
+                };
+            };
+            400: components["responses"]["PaymentBadRequest"];
+            401: components["responses"]["PaymentUnauthorized"];
+            403: components["responses"]["PaymentForbidden"];
+            404: components["responses"]["PaymentNotFound"];
+            409: components["responses"]["PaymentConflict"];
+            412: components["responses"]["PaymentPreconditionFailed"];
+            428: components["responses"]["PaymentPreconditionRequired"];
+        };
+    };
+    listCashSessions: {
+        parameters: {
+            query?: {
+                /** @description État des sessions (OPEN, CLOSED, APPROVED) ; toutes par défaut. */
+                status?: components["parameters"]["CashStatus"];
+                /** @description Seulement les sessions de l'appelant (un caissier ne voit de toute façon que les siennes). */
+                mine?: components["parameters"]["CashMine"];
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example MDE5NGQ0ZTUtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGYx
+                 */
+                cursor?: components["parameters"]["CashCursor"];
+                /** @description Nombre maximal de sessions renvoyées (1 à 200, 50 par défaut). */
+                limit?: components["parameters"]["CashLimit"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page de sessions de caisse. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0194d4e5-0000-7000-8000-0000000000f1",
+                     *           "cashier": "agent",
+                     *           "status": "CLOSED",
+                     *           "currency": "GNF",
+                     *           "openingFloat": 50000,
+                     *           "openedAt": "2027-01-10T08:00:00Z",
+                     *           "cashTotal": 437500,
+                     *           "receiptCount": 1,
+                     *           "expectedAmount": 487500,
+                     *           "closedAt": "2027-01-10T18:00:00Z",
+                     *           "countedAmount": 486500,
+                     *           "discrepancy": -1000,
+                     *           "justification": "Billet de 1 000 rendu en trop.",
+                     *           "depositReference": "BRD-2027-0001",
+                     *           "version": 1,
+                     *           "_links": {
+                     *             "self": {
+                     *               "href": "/api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1"
+                     *             },
+                     *             "approve": {
+                     *               "href": "/api/v1/cash-sessions/0194d4e5-0000-7000-8000-0000000000f1/approval"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/cash-sessions?status=CLOSED"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CashSessionPage"];
+                };
+            };
+            400: components["responses"]["PaymentBadRequest"];
+            401: components["responses"]["PaymentUnauthorized"];
+            403: components["responses"]["PaymentForbidden"];
+        };
+    };
+    createCashSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "openingFloat": 50000
+                 *     }
+                 */
+                "application/json": components["schemas"]["CashSessionInput"];
+            };
+        };
+        responses: {
+            /** @description Caisse ouverte. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    Location: components["headers"]["CashLocation"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashSession"];
+                };
+            };
+            400: components["responses"]["PaymentBadRequest"];
+            401: components["responses"]["PaymentUnauthorized"];
+            403: components["responses"]["PaymentForbidden"];
+            409: components["responses"]["PaymentConflict"];
+        };
+    };
+    getCashSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant de la session de caisse.
+                 * @example 0194d4e5-0000-7000-8000-0000000000f1
+                 */
+                id: components["parameters"]["CashSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description La session de caisse et ses reçus. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashSession"];
+                };
+            };
+            401: components["responses"]["PaymentUnauthorized"];
+            403: components["responses"]["PaymentForbidden"];
+            404: components["responses"]["PaymentNotFound"];
+        };
+    };
+    closeCashSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue de la session de caisse ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["CashIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant de la session de caisse.
+                 * @example 0194d4e5-0000-7000-8000-0000000000f1
+                 */
+                id: components["parameters"]["CashSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "countedAmount": 486500,
+                 *       "justification": "Billet de 1 000 rendu en trop.",
+                 *       "depositReference": "BRD-2027-0001"
+                 *     }
+                 */
+                "application/json": components["schemas"]["CashClosureInput"];
+            };
+        };
+        responses: {
+            /** @description Caisse close, en attente d'approbation. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashSession"];
+                };
+            };
+            400: components["responses"]["PaymentBadRequest"];
+            401: components["responses"]["PaymentUnauthorized"];
+            403: components["responses"]["PaymentForbidden"];
+            404: components["responses"]["PaymentNotFound"];
+            409: components["responses"]["PaymentConflict"];
+            412: components["responses"]["PaymentPreconditionFailed"];
+            428: components["responses"]["PaymentPreconditionRequired"];
+        };
+    };
+    approveCashSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue de la session de caisse ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["CashIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant de la session de caisse.
+                 * @example 0194d4e5-0000-7000-8000-0000000000f1
+                 */
+                id: components["parameters"]["CashSessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "comment": "Conforme au bordereau."
+                 *     }
+                 */
+                "application/json": components["schemas"]["CashApprovalInput"];
+            };
+        };
+        responses: {
+            /** @description Clôture approuvée. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashSession"];
+                };
+            };
+            400: components["responses"]["PaymentBadRequest"];
+            401: components["responses"]["PaymentUnauthorized"];
+            403: components["responses"]["PaymentForbidden"];
+            404: components["responses"]["PaymentNotFound"];
+            409: components["responses"]["PaymentConflict"];
+            412: components["responses"]["PaymentPreconditionFailed"];
+            428: components["responses"]["PaymentPreconditionRequired"];
         };
     };
 }

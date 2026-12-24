@@ -1,6 +1,7 @@
 package com.skyrocket.core.billing;
 
 import static com.skyrocket.core.support.TestUsers.user;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
@@ -43,6 +44,10 @@ class PaymentApiTest extends IntegrationTest {
         return user("agent", fixtures.tenant, "UNDERWRITER");
     }
 
+    JwtRequestPostProcessor admin(String username) {
+        return user(username, fixtures.tenant, "TENANT_ADMIN");
+    }
+
     JwtRequestPostProcessor broker() {
         return user("courtier", fixtures.tenant, "BROKER");
     }
@@ -72,9 +77,10 @@ class PaymentApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.proposal.currency").value("GNF"))
                 .andExpect(jsonPath("$.proposal.instalment").value(1))
                 .andExpect(jsonPath("$.proposal.payerPhone").value(fixtures.phone))
-                .andExpect(jsonPath("$.proposal.methods[0]").value("ORANGE_MONEY"))
-                .andExpect(jsonPath("$.proposal.merchant.holderKind").value("DISTRIBUTOR"))
-                .andExpect(jsonPath("$.proposal.merchant.holderName").value("SkyRocket Insurance"))
+                .andExpect(jsonPath("$.proposal.methods", hasSize(1)))
+                .andExpect(jsonPath("$.proposal.methods[0].method").value("ORANGE_MONEY"))
+                .andExpect(jsonPath("$.proposal.methods[0].merchant.holderKind").value("DISTRIBUTOR"))
+                .andExpect(jsonPath("$.proposal.methods[0].merchant.holderName").value("SkyRocket Insurance"))
                 .andExpect(jsonPath("$._links.request.href").value(PAYMENTS));
 
         var created = mvc.perform(requestPayment(ready.id(), fixtures.phone).with(agent()))
@@ -167,5 +173,63 @@ class PaymentApiTest extends IntegrationTest {
                 .andExpect(header().string("ETag", "\"2\""))
                 .andExpect(jsonPath("$.status").value("CANCELLED"))
                 .andExpect(jsonPath("$.cancelledBy").value("agent"));
+    }
+
+    @Test
+    void un_cheque_se_declare_puis_se_confirme_par_un_autre_administrateur() throws Exception {
+        fixtures = BillingFixtures.withBank(quotes, box);
+        Quote ready = fixtures.ready();
+
+        mvc.perform(get(PAYMENTS).param("quoteId", ready.id().toString()).with(agent()))
+                .andExpect(jsonPath("$.proposal.methods[*].method")
+                        .value(contains("ORANGE_MONEY", "CASH", "BANK_TRANSFER", "CHEQUE")))
+                .andExpect(jsonPath("$.proposal.methods[3].merchant.accountCode").value("GN-ECOBANK-0001-000123456789"));
+        mvc.perform(post(PAYMENTS).contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .content("{\"quoteId\": \"%s\", \"method\": \"CHEQUE\", \"externalReference\": \"0012345\"}"
+                                .formatted(ready.id()))
+                        .with(agent()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/bankName"));
+        var created = mvc.perform(post(PAYMENTS).contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .content("""
+                                {"quoteId": "%s", "method": "CHEQUE", "externalReference": "0012345",
+                                 "bankName": "Ecobank Guinée", "payerName": "Mamadou Diallo"}
+                                """.formatted(ready.id()))
+                        .with(agent()))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("ETag", "\"0\""))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.method").value("CHEQUE"))
+                .andExpect(jsonPath("$.externalReference").value("0012345"))
+                .andExpect(jsonPath("$.bankName").value("Ecobank Guinée"))
+                .andExpect(jsonPath("$.payerName").value("Mamadou Diallo"))
+                .andExpect(jsonPath("$.payerPhone").doesNotExist())
+                .andExpect(jsonPath("$.expiresAt").doesNotExist())
+                .andExpect(jsonPath("$._links.cancel").exists())
+                .andExpect(jsonPath("$._links.check").doesNotExist())
+                .andExpect(jsonPath("$._links.confirm").doesNotExist())
+                .andReturn().getResponse();
+        String location = created.getHeader("Location");
+
+        mvc.perform(get(location).with(admin("adm")))
+                .andExpect(jsonPath("$._links.confirm.href").value(location + "/confirmation"))
+                .andExpect(jsonPath("$._links.reject.href").value(location + "/rejection"));
+        mvc.perform(action(location + "/rejection", "\"0\"").contentType(MediaType.APPLICATION_JSON).content("{}")
+                        .with(admin("adm")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/reason"));
+        mvc.perform(action(location + "/confirmation", "\"0\"").contentType(MediaType.APPLICATION_JSON)
+                        .content("{}").with(agent()))
+                .andExpect(status().isForbidden());
+        mvc.perform(action(location + "/confirmation", "\"0\"").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"statementReference\": \"REL-2027-01\"}").with(admin("adm")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"1\""))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.transactionId").value("REL-2027-01"))
+                .andExpect(jsonPath("$.confirmedBy").value("adm"))
+                .andExpect(jsonPath("$._links.confirm").doesNotExist());
     }
 }

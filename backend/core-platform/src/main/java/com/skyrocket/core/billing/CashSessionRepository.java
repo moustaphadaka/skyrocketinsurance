@@ -123,6 +123,19 @@ class CashSessionRepository {
                 .update() == 1;
     }
 
+    /** Reçus de la session, dans l'ordre d'encaissement. */
+    List<CashReceipt> receipts(UUID sessionId) {
+        return jdbc.sql("select id, reference, receipt_number, subject_id, subject_label, amount, currency, payer_name,"
+                        + " confirmed_at from billing.payment_request where cash_session_id = :id and status = 'CONFIRMED'"
+                        + " order by confirmed_at, id")
+                .param("id", sessionId)
+                .query((rs, row) -> new CashReceipt(rs.getObject("id", UUID.class), rs.getString("reference"),
+                        rs.getString("receipt_number"), rs.getObject("subject_id", UUID.class),
+                        rs.getString("subject_label"), rs.getBigDecimal("amount"), rs.getString("currency"),
+                        rs.getString("payer_name"), instant(rs, "confirmed_at")))
+                .list();
+    }
+
     /** Prochain numéro de reçu de l'année : {@code REC-2026-000001}. */
     String nextReceipt(int year) {
         int last = jdbc.sql("insert into billing.receipt_counter (tenant_id, year, last) values (:tenant, :year, 1)"

@@ -7,6 +7,7 @@ import {
   type AcceptanceChannel,
   type EvidenceDocument,
   type EvidenceFile,
+  type CashSession,
   type PaymentRequest,
   type PaymentRequestList,
   type EvidenceIntegrity,
@@ -1316,8 +1317,7 @@ describe('devis', () => {
             instalment: 1,
             instalments: 4,
             payerPhone: '+224622123456',
-            methods: ['ORANGE_MONEY'],
-            merchant: pending.merchant,
+            methods: [{ method: 'ORANGE_MONEY', merchant: pending.merchant }],
           },
           _links: { self: { href: `/api/v1/payment-requests?quoteId=${quoteId}` }, request: { href: '/api/v1/payment-requests' } },
         };
@@ -1381,6 +1381,133 @@ describe('devis', () => {
         key: expect.any(String),
         body: undefined,
       },
+    ]);
+  });
+
+  it('encaisse_en_especes_et_cloture_la_caisse', async () => {
+    const id = '0194d4e5-0000-7000-8000-0000000000f1';
+    const open: CashSession = {
+      id,
+      cashier: 'agent',
+      status: 'OPEN',
+      currency: 'GNF',
+      openingFloat: 50000,
+      openedAt: '2027-01-10T08:00:00Z',
+      cashTotal: 0,
+      receiptCount: 0,
+      expectedAmount: 50000,
+      version: 0,
+      _links: { self: { href: `/api/v1/cash-sessions/${id}` }, close: { href: `/api/v1/cash-sessions/${id}/closure` } },
+    };
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        body: request.method === 'POST' ? await request.json() : undefined,
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/cash-sessions`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(open, { status: 201, headers: { ETag: '"0"' } });
+      }),
+      http.get(`${BASE}/api/v1/cash-sessions`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ items: [open], nextCursor: null, _links: { self: { href: '/api/v1/cash-sessions' } } });
+      }),
+      http.get(`${BASE}/api/v1/cash-sessions/:id`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...open, receipts: [] }, { headers: { ETag: '"0"' } });
+      }),
+      http.post(`${BASE}/api/v1/cash-sessions/:id/closure`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...open, status: 'CLOSED', discrepancy: -1000, version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/cash-sessions/:id/approval`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...open, status: 'APPROVED', approvedBy: 'adm', version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const created = await client().createCashSession(50000);
+    const page = await client().listCashSessions({ status: 'OPEN', mine: true }, { limit: 10 });
+    const read = await client().getCashSession(id);
+    const closed = await client().closeCashSession(id, read.etag, {
+      countedAmount: 49000,
+      justification: 'Billet rendu en trop.',
+      depositReference: 'BRD-1',
+    });
+    const approved = await client().approveCashSession(id, closed.etag, 'Conforme.');
+
+    expect(created.etag).toBe('"0"');
+    expect(created.session.status).toBe('OPEN');
+    expect(page.items[0]?.id).toBe(id);
+    expect(read.session.receipts).toEqual([]);
+    expect(closed.session.discrepancy).toBe(-1000);
+    expect(approved.session.approvedBy).toBe('adm');
+    expect(calls).toEqual([
+      { method: 'POST', path: '/api/v1/cash-sessions', search: '', ifMatch: null, body: { openingFloat: 50000 } },
+      { method: 'GET', path: '/api/v1/cash-sessions', search: '?status=OPEN&mine=true&limit=10', ifMatch: null, body: undefined },
+      { method: 'GET', path: `/api/v1/cash-sessions/${id}`, search: '', ifMatch: null, body: undefined },
+      {
+        method: 'POST',
+        path: `/api/v1/cash-sessions/${id}/closure`,
+        search: '',
+        ifMatch: '"0"',
+        body: { countedAmount: 49000, justification: 'Billet rendu en trop.', depositReference: 'BRD-1' },
+      },
+      { method: 'POST', path: `/api/v1/cash-sessions/${id}/approval`, search: '', ifMatch: '"1"', body: { comment: 'Conforme.' } },
+    ]);
+  });
+
+  it('confirme_et_rejette_un_paiement_hors_ligne', async () => {
+    const id = '0194c3d4-0000-7000-8000-0000000000e2';
+    const cheque: PaymentRequest = {
+      id,
+      reference: 'PAI-9H3N2RW5VC',
+      quote: { id: '0194b2c3-0000-7000-8000-0000000000d1', reference: 'DEV-2027-000001 R1' },
+      method: 'CHEQUE',
+      provider: 'bank',
+      amount: 437500,
+      currency: 'GNF',
+      instalment: 1,
+      instalments: 4,
+      merchant: { holderKind: 'DISTRIBUTOR', holderName: 'SkyRocket Insurance', accountCode: 'GN-ECOBANK-0001' },
+      externalReference: '0012345',
+      bankName: 'Ecobank Guinée',
+      status: 'PENDING',
+      createdAt: '2027-01-10T09:30:00Z',
+      createdBy: 'agent',
+      version: 0,
+      _links: { self: { href: `/api/v1/payment-requests/${id}` }, quote: { href: '/api/v1/quotes/q' } },
+    };
+    const bodies: { path: string; ifMatch: string | null; body: unknown }[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/payment-requests/:id/confirmation`, async ({ request }) => {
+        bodies.push({ path: new URL(request.url).pathname, ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        return HttpResponse.json({ ...cheque, status: 'CONFIRMED', confirmedBy: 'adm', version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests/:id/rejection`, async ({ request }) => {
+        bodies.push({ path: new URL(request.url).pathname, ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        return HttpResponse.json({ ...cheque, status: 'FAILED', failureReason: 'Chèque sans provision', version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+    );
+
+    const confirmed = await client().confirmPaymentRequest(id, '"0"', 'REL-1');
+    const rejected = await client().rejectPaymentRequest(id, '"0"', 'Chèque sans provision');
+    const bare = await client().confirmPaymentRequest(id, '"0"');
+
+    expect(confirmed.payment.confirmedBy).toBe('adm');
+    expect(rejected.payment.failureReason).toBe('Chèque sans provision');
+    expect(bare.etag).toBe('"1"');
+    expect(bodies).toEqual([
+      { path: `/api/v1/payment-requests/${id}/confirmation`, ifMatch: '"0"', body: { statementReference: 'REL-1' } },
+      { path: `/api/v1/payment-requests/${id}/rejection`, ifMatch: '"0"', body: { reason: 'Chèque sans provision' } },
+      { path: `/api/v1/payment-requests/${id}/confirmation`, ifMatch: '"0"', body: {} },
     ]);
   });
 
