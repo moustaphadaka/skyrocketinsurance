@@ -19,7 +19,7 @@ export interface paths {
         put?: never;
         /**
          * Créer un devis
-         * @description Ouvre un devis en brouillon (révision 1, numéro neuf) pour un client du locataire sur une version publiée : formule et options de l'offre, saisie des variables tarifaires, date d'effet (pas avant aujourd'hui). La saisie des variables n'est vérifiée qu'à la tarification. Toutes les erreurs de saisie sont rendues d'un coup (400, un pointeur par champ). Journalisé (quote.created).
+         * @description Ouvre un devis en brouillon (révision 1, numéro neuf) pour un client du locataire sur une version publiée : formule et options de l'offre, date d'effet (pas avant aujourd'hui) et saisie du risque. Si l'offre a un questionnaire, le devis se déclare par ses réponses (« answers », une clé par question ; « inputs » est refusé) : chaque réponse est contrôlée selon sa question (erreurs sous /answers/<code>), la réponse d'une question masquée est retirée et les variables tarifaires viennent des questions liées ; un brouillon peut rester incomplet. Sinon, la saisie se fait par variables (« inputs », vérifiées à la tarification ; « answers » est refusé). Toutes les erreurs de saisie sont rendues d'un coup (400, un pointeur par champ). Journalisé (quote.created).
          */
         post: operations["createQuote"];
         delete?: never;
@@ -245,8 +245,12 @@ export interface components {
             plan: string;
             /** @description Garanties optionnelles de la formule demandées. */
             options?: string[];
-            /** @description Valeur de chaque variable tarifaire de l'offre (nombre, texte ou booléen). */
+            /** @description Valeur de chaque variable tarifaire de l'offre (nombre, texte ou booléen), pour une version sans questionnaire. */
             inputs?: {
+                [key: string]: unknown;
+            };
+            /** @description Réponse à chaque question du questionnaire de l'offre (nombre JSON pour NUMBER et AMOUNT, valeur d'option pour LIST, booléen, date AAAA-MM-JJ, texte), pour une version à questionnaire. Une réponse null est une question sans réponse. */
+            answers?: {
                 [key: string]: unknown;
             };
             /** Format: date */
@@ -319,7 +323,12 @@ export interface components {
             product: components["schemas"]["QuoteProductRef"];
             plan: string;
             options: string[];
+            /** @description Variables tarifaires du devis (tirées des réponses des questions liées s'il y a un questionnaire). */
             inputs: {
+                [key: string]: unknown;
+            };
+            /** @description Réponses aux questions posées ; vide pour une version sans questionnaire. */
+            answers: {
                 [key: string]: unknown;
             };
             /** Format: date */
@@ -343,6 +352,7 @@ export interface components {
             /** @description Règles de souscription déclenchées à la dernière tarification, dans l'ordre de la définition ; vide en brouillon ou si aucune ne s'applique. */
             rules: components["schemas"]["QuoteRule"][];
             referral?: components["schemas"]["QuoteReferral"];
+            declaration?: components["schemas"]["QuoteDeclaration"];
             /** @description self, party, history, revisions, supersededBy (révision qui le remplace) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi). */
             _links: {
                 self: components["schemas"]["Link"];
@@ -370,6 +380,31 @@ export interface components {
             message: string;
             /** @description Niveau de délégation requis pour arbitrer, pour un renvoi. */
             level?: number;
+        };
+        /** @description Déclaration archivée à l'émission (absente avant) : questions posées et répondues, dans l'ordre d'affichage, avec leur libellé exact (rendu dans la langue de la réponse, conservé dans les deux langues) ; sans questionnaire, les variables de l'offre. Une révision repart sans déclaration. */
+        QuoteDeclaration: {
+            /**
+             * Format: date-time
+             * @description Moment de l'émission.
+             */
+            declaredAt: string;
+            answers: components["schemas"]["QuoteDeclaredAnswer"][];
+        };
+        QuoteDeclaredAnswer: {
+            /** @description Code de la question (ou de la variable, sans questionnaire). */
+            code: string;
+            /**
+             * @description Besoin, déclaration du risque ou conditions de vente.
+             * @enum {string}
+             */
+            purpose: "NEED" | "RISK" | "SALE";
+            label: string;
+            /** @description Réponse donnée (nombre, texte, booléen ou date). */
+            answer: unknown;
+            /** @description Libellé de l'option choisie d'une question à liste. */
+            answerLabel?: string;
+            /** @description Réponse engageant le client (déclaration du risque). */
+            contractual: boolean;
         };
         /** @description Renvoi pour arbitrage : niveau de délégation demandé et, une fois arbitré, l'arbitre, l'instant et son commentaire (motif obligatoire d'un refus). Conservé après la décision. */
         QuoteReferral: {
@@ -842,23 +877,6 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "partyId": "0194a1b2-0000-7000-8000-0000000000c1",
-                 *       "productCode": "AUTO-PART-GN",
-                 *       "versionNumber": "0.1",
-                 *       "plan": "TIERS",
-                 *       "options": [],
-                 *       "inputs": {
-                 *         "puissanceFiscale": 7,
-                 *         "energie": "ESSENCE",
-                 *         "zone": "CONAKRY",
-                 *         "valeurVenale": 5000000,
-                 *         "antivol": false
-                 *       },
-                 *       "effectiveDate": "2027-01-15"
-                 *     }
-                 */
                 "application/json": components["schemas"]["QuoteInput"];
             };
         };

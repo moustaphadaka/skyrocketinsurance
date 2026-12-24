@@ -122,6 +122,7 @@ export function quote(overrides: Partial<Quote> = {}): Quote {
     plan: 'TIERS',
     options: [],
     inputs: { puissanceFiscale: 7, energie: 'ESSENCE', zone: 'CONAKRY', valeurVenale: 5000000, antivol: false },
+    answers: {},
     effectiveDate: '2027-01-15',
     createdAt: '2027-01-09T09:40:00Z',
     createdBy: 'agent',

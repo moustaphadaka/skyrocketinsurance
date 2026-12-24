@@ -19,6 +19,9 @@ import {
   type ProductOfferQuestion,
   type ProductOfferQuestionnaire,
   type ProductOfferStep,
+  type QuoteDeclaration,
+  type QuoteDeclaredAnswer,
+  type QuoteInput,
   type Quote,
   type ReferentialItemPage,
   type ReferentialPage,
@@ -901,6 +904,37 @@ describe('devis', () => {
     expect(offer.questionnaire?.questions.map((question) => question.code)).toEqual([
       'usage', 'puissanceFiscale', 'energie', 'valeurVenale', 'antivol', 'antivolMarque', 'zone', 'transportRemunere',
     ]);
+  });
+
+  it('envoie_les_reponses_du_questionnaire', async () => {
+    const declaredAnswer: QuoteDeclaredAnswer = {
+      code: 'usage', purpose: 'NEED', label: 'Usage du véhicule', answer: 'PRIVE', answerLabel: 'Usage privé',
+      contractual: false,
+    };
+    const declaration: QuoteDeclaration = { declaredAt: '2027-01-09T10:00:00Z', answers: [declaredAnswer] };
+    const bodies: unknown[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/quotes`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(quoteFixture({ answers: { usage: 'PRIVE' }, inputs: {} }), {
+          status: 201, headers: { ETag: '"0"' },
+        });
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/issue`, () =>
+        HttpResponse.json(quoteFixture({ status: 'ISSUED', declaration }), { headers: { ETag: '"3"' } }),
+      ),
+    );
+    const input: QuoteInput = {
+      partyId: '0194a1b2-0000-7000-8000-0000000000c1', productCode: 'AUTO-PART-GN', versionNumber: '0.1',
+      plan: 'TIERS', options: [], answers: { usage: 'PRIVE', antivolMarque: null }, effectiveDate: '2027-01-15',
+    };
+
+    const created = await client().createQuote(input);
+    const issued = await client().issueQuote(created.quote.id, '"2"');
+
+    expect(bodies).toEqual([input]);
+    expect(created.quote.answers).toEqual({ usage: 'PRIVE' });
+    expect(issued.quote.declaration?.answers[0]?.answerLabel).toBe('Usage privé');
   });
 
   it('cree_tarife_emet_et_revise_un_devis_sous_if_match', async () => {

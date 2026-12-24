@@ -70,6 +70,7 @@ final class QuoteViews {
             String plan,
             List<String> options,
             Map<String, JsonNode> inputs,
+            Map<String, JsonNode> answers,
             LocalDate effectiveDate,
             @JsonInclude(JsonInclude.Include.NON_NULL) PriceView price,
             @JsonInclude(JsonInclude.Include.NON_NULL) Amount total,
@@ -82,6 +83,7 @@ final class QuoteViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) String updatedBy,
             List<RuleView> rules,
             @JsonInclude(JsonInclude.Include.NON_NULL) ReferralView referral,
+            @JsonInclude(JsonInclude.Include.NON_NULL) DeclarationView declaration,
             Map<String, Link> _links) {
 
         static QuoteView of(
@@ -116,6 +118,7 @@ final class QuoteViews {
                     quote.plan(),
                     quote.options(),
                     quote.inputs(),
+                    quote.answers(),
                     quote.effectiveDate(),
                     quote.price() == null ? null : PriceView.of(quote.price()),
                     Amount.of(quote.total(), currency),
@@ -128,9 +131,36 @@ final class QuoteViews {
                     quote.updatedBy(),
                     quote.rules().stream().map(rule -> RuleView.of(rule, language)).toList(),
                     ReferralView.of(quote.referral()),
+                    DeclarationView.of(quote.declaration(), language),
                     links);
         }
     }
+
+    /** Déclaration archivée à l'émission, libellés dans la langue de la réponse. */
+    record DeclarationView(Instant declaredAt, List<DeclaredAnswerView> answers) {
+
+        static DeclarationView of(Quote.Declaration declaration, String language) {
+            return declaration == null
+                    ? null
+                    : new DeclarationView(declaration.declaredAt(), declaration.answers().stream()
+                            .map(answer -> new DeclaredAnswerView(
+                                    answer.code(),
+                                    answer.purpose(),
+                                    answer.label().in(language),
+                                    answer.answer(),
+                                    answer.answerLabel() == null ? null : answer.answerLabel().in(language),
+                                    answer.contractual()))
+                            .toList());
+        }
+    }
+
+    record DeclaredAnswerView(
+            String code,
+            String purpose,
+            String label,
+            JsonNode answer,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String answerLabel,
+            boolean contractual) {}
 
     /** Règle de souscription déclenchée à la tarification : message dans la langue de la réponse. */
     record RuleView(

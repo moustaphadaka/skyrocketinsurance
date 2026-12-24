@@ -46,6 +46,8 @@ export type {
   PartyWithEtag,
   Quote,
   QuoteAmount,
+  QuoteDeclaration,
+  QuoteDeclaredAnswer,
   QuoteHistory,
   QuoteHistoryEntry,
   QuoteInput,

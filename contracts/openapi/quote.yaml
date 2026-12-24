@@ -109,9 +109,13 @@ paths:
       summary: Créer un devis
       description: >-
         Ouvre un devis en brouillon (révision 1, numéro neuf) pour un client du locataire sur une version publiée :
-        formule et options de l'offre, saisie des variables tarifaires, date d'effet (pas avant aujourd'hui). La
-        saisie des variables n'est vérifiée qu'à la tarification. Toutes les erreurs de saisie sont rendues d'un
-        coup (400, un pointeur par champ). Journalisé (quote.created).
+        formule et options de l'offre, date d'effet (pas avant aujourd'hui) et saisie du risque. Si l'offre a un
+        questionnaire, le devis se déclare par ses réponses (« answers », une clé par question ; « inputs » est
+        refusé) : chaque réponse est contrôlée selon sa question (erreurs sous /answers/<code>), la réponse d'une
+        question masquée est retirée et les variables tarifaires viennent des questions liées ; un brouillon peut
+        rester incomplet. Sinon, la saisie se fait par variables (« inputs », vérifiées à la tarification ;
+        « answers » est refusé). Toutes les erreurs de saisie sont rendues d'un coup (400, un pointeur par champ).
+        Journalisé (quote.created).
       tags: [quotes]
       x-agent-risk: low
       parameters:
@@ -123,14 +127,35 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/QuoteInput'
-            example:
-              partyId: 0194a1b2-0000-7000-8000-0000000000c1
-              productCode: AUTO-PART-GN
-              versionNumber: '0.1'
-              plan: TIERS
-              options: []
-              inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
-              effectiveDate: '2027-01-15'
+            examples:
+              parVariables:
+                summary: Version sans questionnaire, saisie par variables
+                value:
+                  partyId: 0194a1b2-0000-7000-8000-0000000000c1
+                  productCode: AUTO-PART-GN
+                  versionNumber: '0.1'
+                  plan: TIERS
+                  options: []
+                  inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+                  effectiveDate: '2027-01-15'
+              parQuestionnaire:
+                summary: Version à questionnaire, saisie par réponses
+                value:
+                  partyId: 0194a1b2-0000-7000-8000-0000000000c1
+                  productCode: AUTO-PART-GN
+                  versionNumber: '0.1'
+                  plan: TIERS
+                  options: []
+                  answers:
+                    usage: PRIVE
+                    puissanceFiscale: 7
+                    energie: ESSENCE
+                    valeurVenale: 5000000
+                    antivol: true
+                    antivolMarque: Kryptos K2
+                    zone: CONAKRY
+                    transportRemunere: false
+                  effectiveDate: '2027-01-15'
       responses:
         '201':
           description: Devis créé, en brouillon.
@@ -725,6 +750,7 @@ components:
         plan: TIERS
         options: []
         inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
         effectiveDate: '2027-01-15'
         createdAt: '2027-01-09T09:40:00Z'
         createdBy: agent
@@ -751,6 +777,7 @@ components:
         plan: TIERS
         options: []
         inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
         effectiveDate: '2027-01-15'
         price:
           currency: GNF
@@ -784,6 +811,14 @@ components:
         validUntil: '2027-02-08'
         issuedAt: '2027-01-09T10:00:00Z'
         issuedBy: agent
+        declaration:
+          declaredAt: '2027-01-09T10:00:00Z'
+          answers:
+            - { code: puissanceFiscale, purpose: RISK, label: Puissance fiscale, answer: 7, contractual: true }
+            - { code: energie, purpose: RISK, label: Énergie, answer: ESSENCE, contractual: true }
+            - { code: zone, purpose: RISK, label: Zone de circulation, answer: CONAKRY, contractual: true }
+            - { code: valeurVenale, purpose: RISK, label: Valeur vénale, answer: 5000000, contractual: true }
+            - { code: antivol, purpose: RISK, label: Antivol agréé, answer: false, contractual: true }
         createdAt: '2027-01-09T09:40:00Z'
         createdBy: agent
         updatedAt: '2027-01-09T10:00:00Z'
@@ -811,6 +846,7 @@ components:
         options: []
         inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 200000000, antivol: true,
                   remise: 0 }
+        answers: {}
         effectiveDate: '2027-01-15'
         total: { amount: '162000', currency: GNF }
         createdAt: '2027-01-09T09:40:00Z'
@@ -847,6 +883,7 @@ components:
         options: []
         inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 200000000, antivol: true,
                   remise: 0 }
+        answers: {}
         effectiveDate: '2027-01-15'
         total: { amount: '162000', currency: GNF }
         createdAt: '2027-01-09T09:40:00Z'
@@ -883,6 +920,7 @@ components:
         options: []
         inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 200000000, antivol: true,
                   remise: 0 }
+        answers: {}
         effectiveDate: '2027-01-15'
         total: { amount: '162000', currency: GNF }
         createdAt: '2027-01-09T09:40:00Z'
@@ -1127,7 +1165,16 @@ components:
         inputs:
           type: object
           additionalProperties: true
-          description: Valeur de chaque variable tarifaire de l'offre (nombre, texte ou booléen).
+          description: >-
+            Valeur de chaque variable tarifaire de l'offre (nombre, texte ou booléen), pour une version sans
+            questionnaire.
+        answers:
+          type: object
+          additionalProperties: true
+          description: >-
+            Réponse à chaque question du questionnaire de l'offre (nombre JSON pour NUMBER et AMOUNT, valeur d'option
+            pour LIST, booléen, date AAAA-MM-JJ, texte), pour une version à questionnaire. Une réponse null est une
+            question sans réponse.
         effectiveDate:
           type: string
           format: date
@@ -1241,8 +1288,8 @@ components:
     Quote:
       type: object
       description: Révision d'un devis.
-      required: [id, number, revision, reference, status, party, product, plan, options, inputs, effectiveDate,
-                 createdAt, createdBy, rules, _links]
+      required: [id, number, revision, reference, status, party, product, plan, options, inputs, answers,
+                 effectiveDate, createdAt, createdBy, rules, _links]
       properties:
         id:
           type: string
@@ -1271,6 +1318,11 @@ components:
         inputs:
           type: object
           additionalProperties: true
+          description: Variables tarifaires du devis (tirées des réponses des questions liées s'il y a un questionnaire).
+        answers:
+          type: object
+          additionalProperties: true
+          description: Réponses aux questions posées ; vide pour une version sans questionnaire.
         effectiveDate:
           type: string
           format: date
@@ -1306,6 +1358,8 @@ components:
             $ref: '#/components/schemas/QuoteRule'
         referral:
           $ref: '#/components/schemas/QuoteReferral'
+        declaration:
+          $ref: '#/components/schemas/QuoteDeclaration'
         _links:
           type: object
           description: >-
@@ -1361,6 +1415,43 @@ components:
           minimum: 1
           maximum: 3
           description: Niveau de délégation requis pour arbitrer, pour un renvoi.
+    QuoteDeclaration:
+      type: object
+      description: >-
+        Déclaration archivée à l'émission (absente avant) : questions posées et répondues, dans l'ordre d'affichage,
+        avec leur libellé exact (rendu dans la langue de la réponse, conservé dans les deux langues) ; sans
+        questionnaire, les variables de l'offre. Une révision repart sans déclaration.
+      required: [declaredAt, answers]
+      properties:
+        declaredAt:
+          type: string
+          format: date-time
+          description: Moment de l'émission.
+        answers:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuoteDeclaredAnswer'
+    QuoteDeclaredAnswer:
+      type: object
+      required: [code, purpose, label, answer, contractual]
+      properties:
+        code:
+          type: string
+          description: Code de la question (ou de la variable, sans questionnaire).
+        purpose:
+          type: string
+          enum: [NEED, RISK, SALE]
+          description: Besoin, déclaration du risque ou conditions de vente.
+        label:
+          type: string
+        answer:
+          description: Réponse donnée (nombre, texte, booléen ou date).
+        answerLabel:
+          type: string
+          description: Libellé de l'option choisie d'une question à liste.
+        contractual:
+          type: boolean
+          description: Réponse engageant le client (déclaration du risque).
     QuoteReferral:
       type: object
       description: >-

@@ -83,6 +83,87 @@ class QuoteApiTest extends IntegrationTest {
         return mvc.perform(request.with(agent()));
     }
 
+    /** Locataire dont la version 0.1 se déclare par son questionnaire. */
+    UUID tenantWithQuestionnaire() {
+        UUID other = com.skyrocket.core.product.studio.PublishedProducts.newTenant();
+        com.skyrocket.core.product.studio.PublishedProducts.auto(other, "PUBLISHED",
+                com.skyrocket.core.product.studio.Fixtures.withQuestionnaire(
+                        com.skyrocket.core.product.studio.Fixtures.autoParticulierWithPricing()));
+        return other;
+    }
+
+    String answersBody(UUID party, String answers) {
+        return """
+                {"partyId": "%s", "productCode": "AUTO-PART-GN", "versionNumber": "0.1", "plan": "TIERS", "options": [],
+                 "answers": %s, "effectiveDate": "%s"}
+                """.formatted(party, answers, effect);
+    }
+
+    @Test
+    void un_devis_se_declare_par_son_questionnaire() throws Exception {
+        UUID other = tenantWithQuestionnaire();
+        UUID client = QuoteFixtures.party(other, "Aïssatou", "Barry");
+        JwtRequestPostProcessor agent = user("agent", other, "UNDERWRITER");
+        String answers = """
+                {"usage": "PRIVE", "puissanceFiscale": 7, "energie": "ESSENCE", "valeurVenale": 5000000,
+                 "antivol": true, "antivolMarque": "Kryptos K2", "zone": "CONAKRY", "transportRemunere": false,
+                 "dateAchat": "2024-03-01"}""";
+
+        String location = mvc.perform(postJson(QUOTES, answersBody(client, answers)).with(agent))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.answers.antivolMarque").value("Kryptos K2"))
+                .andExpect(jsonPath("$.answers.dateAchat").doesNotExist())
+                .andExpect(jsonPath("$.inputs.puissanceFiscale").value(7))
+                .andExpect(jsonPath("$.inputs.usage").doesNotExist())
+                .andExpect(jsonPath("$.declaration").doesNotExist())
+                .andReturn().getResponse().getHeader("Location");
+        mvc.perform(action(location + "/pricing", "\"0\"").with(agent))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PRICED"));
+        mvc.perform(action(location + "/issue", "\"1\"").with(agent))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ISSUED"))
+                .andExpect(jsonPath("$.declaration.declaredAt", notNullValue()))
+                .andExpect(jsonPath("$.declaration.answers", hasSize(8)))
+                .andExpect(jsonPath("$.declaration.answers[0].code").value("usage"))
+                .andExpect(jsonPath("$.declaration.answers[0].purpose").value("NEED"))
+                .andExpect(jsonPath("$.declaration.answers[0].label").value("Usage du véhicule"))
+                .andExpect(jsonPath("$.declaration.answers[0].answer").value("PRIVE"))
+                .andExpect(jsonPath("$.declaration.answers[0].answerLabel").value("Usage privé"))
+                .andExpect(jsonPath("$.declaration.answers[0].contractual").value(false))
+                .andExpect(jsonPath("$.declaration.answers[4].answer").value(true))
+                .andExpect(jsonPath("$.declaration.answers[4].answerLabel").doesNotExist());
+
+        mvc.perform(get(location).header("Accept-Language", "en").with(agent))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.declaration.answers[0].label").value("Vehicle use"))
+                .andExpect(jsonPath("$.declaration.answers[0].answerLabel").value("Private use"))
+                .andExpect(jsonPath("$.declaration.answers[7].label").value("Does the vehicle carry passengers for payment?"));
+    }
+
+    @Test
+    void une_reponse_invalide_rend_400_sous_answers() throws Exception {
+        UUID other = tenantWithQuestionnaire();
+        UUID client = QuoteFixtures.party(other, "Aïssatou", "Barry");
+        JwtRequestPostProcessor agent = user("agent", other, "UNDERWRITER");
+
+        mvc.perform(postJson(QUOTES, answersBody(client, "{\"puissanceFiscale\": 60, \"couleur\": \"rouge\"}"))
+                        .with(agent))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].pointer").value("/answers/puissanceFiscale"))
+                .andExpect(jsonPath("$.errors[0].code").value("OUT_OF_RANGE"))
+                .andExpect(jsonPath("$.errors[1].pointer").value("/answers/couleur"))
+                .andExpect(jsonPath("$.errors[1].code").value("UNKNOWN_FIELD"));
+        String location = mvc.perform(postJson(QUOTES, answersBody(client, "{\"puissanceFiscale\": 7}")).with(agent))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location");
+        mvc.perform(action(location + "/pricing", "\"0\"").with(agent))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/answers/usage"))
+                .andExpect(jsonPath("$.errors[0].code").value("REQUIRED"));
+    }
+
     @Test
     void creer_puis_lire_un_devis_rend_201_location_et_etag() throws Exception {
         String location = mvc.perform(postJson(QUOTES, body(diallo, "TIERS")).with(agent()))
