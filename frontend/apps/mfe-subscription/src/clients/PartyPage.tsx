@@ -2,41 +2,15 @@ import type { ConsentChannel, ConsentPurpose, Party, PartyConsent, PartyWithEtag
 import { Button, PageHeader, StatusBadge } from '@skyrocket/design-system';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, phone, problemOf } from '../format';
+import { Facts, Section } from '../sections';
 import { kycTone } from './labels';
 
 const PURPOSES: readonly ConsentPurpose[] = ['DATA_PROCESSING', 'MARKETING', 'AUTOMATED_DOCUMENT_PROCESSING'];
 const CHANNELS: readonly ConsentChannel[] = ['ASSISTED', 'PAPER', 'ONLINE'];
-
-/** Bloc de la fiche, nommé par son titre (région accessible). */
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className="subscription-section" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-/** Liste de définitions sans les valeurs absentes. */
-function Facts({ facts }: { facts: readonly [string, ReactNode | undefined][] }) {
-  return (
-    <dl className="subscription-facts">
-      {facts
-        .filter(([, value]) => value !== undefined && value !== null && value !== '')
-        .map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-    </dl>
-  );
-}
 
 function Identity({ party }: { party: Party }) {
   const { t, locale } = useTranslation();
@@ -283,9 +257,14 @@ export function PartyPage() {
         title={party.displayName}
         subtitle={audit}
         actions={
-          <Link className="sr-button" data-variant="secondary" to={`/clients/${party.id}/modifier`}>
-            {t('subscription.party.edit')}
-          </Link>
+          <>
+            <Link className="sr-button" to={`/devis/nouveau?client=${party.id}`}>
+              {t('subscription.party.newQuote')}
+            </Link>{' '}
+            <Link className="sr-button" data-variant="secondary" to={`/clients/${party.id}/modifier`}>
+              {t('subscription.party.edit')}
+            </Link>
+          </>
         }
       />
       <div className="subscription-grid">

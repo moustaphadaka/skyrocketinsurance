@@ -1,0 +1,49 @@
+import type { ProductOffer, QuoteStatus } from '@skyrocket/api-client';
+import type { StatusTone } from '@skyrocket/design-system';
+
+/** Couleur de l'état d'un devis. */
+export function quoteTone(status: QuoteStatus): StatusTone {
+  switch (status) {
+    case 'ISSUED':
+      return 'success';
+    case 'PRICED':
+      return 'info';
+    case 'EXPIRED':
+      return 'warning';
+    case 'CANCELLED':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
+}
+
+/** Nom d'une formule de l'offre, sinon son code. */
+export function planName(offer: ProductOffer | undefined, plan: string): string {
+  return offer?.plans.find((candidate) => candidate.code === plan)?.name ?? plan;
+}
+
+/** Nom d'une garantie de l'offre, sinon son code. */
+export function coverageName(offer: ProductOffer | undefined, code: string): string {
+  for (const plan of offer?.plans ?? []) {
+    const coverage = plan.coverages.find((candidate) => candidate.code === code);
+    if (coverage) {
+      return coverage.name;
+    }
+  }
+  return code;
+}
+
+/** Libellé d'une variable de l'offre, sinon son code. */
+export function variableLabel(offer: ProductOffer | undefined, code: string): string {
+  return offer?.variables.find((variable) => variable.code === code)?.label ?? code;
+}
+
+/** Taux décimal (« 0.12 ») en pourcentage (« 12 % »). */
+export function formatRate(rate: string, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 6 }).format(rate as `${number}`);
+}
+
+/** Identifiant d'un devis au bout de son lien (« /api/v1/quotes/{id} »). */
+export function quoteIdOf(href: string): string {
+  return href.split('/').filter(Boolean).pop() ?? '';
+}

@@ -9,6 +9,7 @@ import { ApiContext } from './api';
 import { CreatePartyPage, EditPartyPage } from './clients/PartyForm';
 import { PartyPage } from './clients/PartyPage';
 import { SearchPage } from './clients/SearchPage';
+import { NewQuotePage, QuotePage } from './quotes/QuotePage';
 import { createSubscriptionI18n } from './i18n';
 
 function NotFound() {
@@ -24,7 +25,7 @@ function shouldRetry(failureCount: number, error: Error): boolean {
 
 /**
  * Souscription (§5.1), exposée au shell sous « ./App » : recherche, fiche et création des clients, avec leur
- * niveau de KYC et leurs consentements. Elle possède son routeur, limité au chemin de montage choisi par le
+ * niveau de KYC et leurs consentements ; devis (saisie, tarification, comparaison, émission, révisions). Elle possède son routeur, limité au chemin de montage choisi par le
  * shell (basePath).
  */
 export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, basePath }: MicrofrontendProps) {
@@ -48,6 +49,8 @@ export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, ba
               <Route path="clients/nouveau" element={<CreatePartyPage />} />
               <Route path="clients/:id" element={<PartyPage />} />
               <Route path="clients/:id/modifier" element={<EditPartyPage />} />
+              <Route path="devis/nouveau" element={<NewQuotePage />} />
+              <Route path="devis/:id" element={<QuotePage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>

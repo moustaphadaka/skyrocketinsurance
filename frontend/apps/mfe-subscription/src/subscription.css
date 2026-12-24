@@ -167,3 +167,32 @@
 .subscription-duplicates li {
   margin-bottom: var(--sr-space-2);
 }
+.subscription-plain {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.subscription-quote-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sr-space-2);
+}
+.subscription-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sr-space-3);
+}
+.subscription-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sr-space-2);
+}
+.subscription-total th,
+.subscription-total td {
+  font-weight: 600;
+  border-top: 2px solid var(--sr-color-border);
+}
