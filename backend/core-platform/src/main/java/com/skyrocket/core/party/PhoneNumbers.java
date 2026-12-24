@@ -11,6 +11,9 @@ import java.util.regex.Pattern;
  */
 public final class PhoneNumbers {
 
+    /** Pays des numéros saisis sans indicatif (P0 : Guinée). */
+    public static final String DEFAULT_COUNTRY = "GN";
+
     private static final Pattern SEPARATORS = Pattern.compile("[\\s().\\-/]");
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern E164 = Pattern.compile("^\\+[1-9]\\d{7,14}$");

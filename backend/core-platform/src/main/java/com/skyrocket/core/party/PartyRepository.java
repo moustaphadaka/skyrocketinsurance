@@ -25,7 +25,7 @@ import org.springframework.stereotype.Repository;
 class PartyRepository {
 
     /** Pays des numéros nationaux saisis sans indicatif. */
-    static final String DEFAULT_COUNTRY = "GN";
+    static final String DEFAULT_COUNTRY = PhoneNumbers.DEFAULT_COUNTRY;
 
     private static final Pattern PHONE_LIKE = Pattern.compile("^[+0-9][0-9 ().\\-/]{6,}$");
 

@@ -63,5 +63,8 @@ public abstract class IntegrationTest {
         // Messages gardés en mémoire, lisibles par les tests.
         registry.add("skyrocket.messaging.provider", () -> "memory");
         registry.add("skyrocket.acceptance.code-key", () -> "0gBKKwEn3NR71bUVAQAgTaa96bE2mPOHCKr7nQYPki0=");
+        // Paiements mobile money par le simulateur signé (secret de test).
+        registry.add("skyrocket.payments.provider", () -> "simulator");
+        registry.add("skyrocket.payments.simulator.webhook-secret", () -> "secret-de-test-des-notifications-0123456789");
     }
 }

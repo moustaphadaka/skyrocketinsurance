@@ -18,15 +18,15 @@ import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 
-/** Locataire avec « Auto Particulier Guinée » publiée, clients et devis de test. */
-final class QuoteFixtures {
+/** Locataire avec « Auto Particulier Guinée » publiée, clients et devis de test (aussi pour les modules qui lisent les devis). */
+public final class QuoteFixtures {
 
     static final JsonNodeFactory NODES = JsonNodeFactory.instance;
     static final LocalDate EFFECT = LocalDate.of(2027, 1, 15);
 
     private QuoteFixtures() {}
 
-    static UUID tenant() {
+    public static UUID tenant() {
         UUID tenant = PublishedProducts.newTenant();
         PublishedProducts.auto(tenant);
         return tenant;
@@ -71,7 +71,7 @@ final class QuoteFixtures {
     }
 
     /** Tâches du locataire, « TYPE ÉTAT ISSUE FILE LIEN », dans l'ordre de création. */
-    static List<String> tasks(UUID tenant) {
+    public static List<String> tasks(UUID tenant) {
         List<String> tasks = new ArrayList<>();
         try (Connection owner = OwnerDatabase.connect();
                 ResultSet rs = owner.createStatement().executeQuery(
@@ -88,7 +88,7 @@ final class QuoteFixtures {
     }
 
     /** Client personne physique du locataire, inséré par le propriétaire de la base. */
-    static UUID party(UUID tenant, String firstName, String lastName) {
+    public static UUID party(UUID tenant, String firstName, String lastName) {
         UUID id = UUID.randomUUID();
         OwnerDatabase.execute(
                 """
@@ -99,7 +99,7 @@ final class QuoteFixtures {
     }
 
     /** Téléphone du client, principal ou non, joignable ou non par WhatsApp. */
-    static void phone(UUID tenant, UUID party, String number, boolean primary, boolean whatsapp) {
+    public static void phone(UUID tenant, UUID party, String number, boolean primary, boolean whatsapp) {
         OwnerDatabase.execute(
                 """
                 insert into party.contact (tenant_id, party_id, position, kind, value, is_primary, whatsapp)
@@ -108,7 +108,7 @@ final class QuoteFixtures {
     }
 
     /** Saisie « Tiers Conakry » : 7 CV, essence, 5 000 000 GNF, sans antivol. */
-    static Map<String, JsonNode> tiersConakry() {
+    public static Map<String, JsonNode> tiersConakry() {
         return Map.of(
                 "puissanceFiscale", NODES.numberNode(7),
                 "energie", NODES.stringNode("ESSENCE"),
@@ -156,7 +156,7 @@ final class QuoteFixtures {
     }
 
     /** Journal du locataire, {@code action:libellé}, dans l'ordre. */
-    static List<String> auditActions(UUID tenant) {
+    public static List<String> auditActions(UUID tenant) {
         List<String> actions = new ArrayList<>();
         try (Connection owner = OwnerDatabase.connect();
                 ResultSet rs = owner.createStatement().executeQuery(

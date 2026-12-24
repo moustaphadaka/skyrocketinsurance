@@ -28,6 +28,7 @@ spring:
       - classpath:db/migration/quote
       - classpath:db/migration/audit
       - classpath:db/migration/evidence
+      - classpath:db/migration/billing
     default-schema: flyway
     schemas: flyway
     placeholders:
@@ -79,6 +80,20 @@ skyrocket:
     max-attempts: 5
     resend-after: 60s
     max-codes-per-hour: 3
+  # Paiements mobile money (§5.4) : fournisseur none (refus 503 en attendant le contrat marchand Orange Money) ou
+  # simulator (développement et tests : simulateur signé, routes /dev/payments) ; validité d'une demande, écart toléré
+  # sur l'horodatage des notifications, interrogation de statut en secours des demandes en attente.
+  payments:
+    provider: none
+    expiry: 15m
+    notification-tolerance: 5m
+    poller:
+      enabled: false
+      interval: 1m
+      after: 2m
+    simulator:
+      webhook-secret: ${SKYROCKET_PAYMENTS_SIMULATOR_SECRET:}
+      callback-url: http://localhost:8080/webhooks/payments/simulator
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120

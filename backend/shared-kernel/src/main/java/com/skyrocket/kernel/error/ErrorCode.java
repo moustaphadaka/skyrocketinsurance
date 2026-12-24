@@ -42,7 +42,9 @@ public enum ErrorCode {
     ACCEPTANCE_CODE_EXPIRED(409, false, "Code d'acceptation expiré", "Acceptance code expired"),
     CONTACT_CHANNEL_UNAVAILABLE(409, false, "Canal de contact indisponible", "Contact channel unavailable"),
     TOO_MANY_REQUESTS(429, true, "Trop de demandes", "Too many requests"),
-    ACCEPTANCE_UNAVAILABLE(503, true, "Acceptation par code indisponible", "Code acceptance unavailable");
+    ACCEPTANCE_UNAVAILABLE(503, true, "Acceptation par code indisponible", "Code acceptance unavailable"),
+    MERCHANT_ACCOUNT_MISSING(409, false, "Compte marchand absent", "Merchant account missing"),
+    PAYMENT_UNAVAILABLE(503, true, "Paiement mobile indisponible", "Mobile payment unavailable");
 
     private final int status;
     private final boolean retryable;
