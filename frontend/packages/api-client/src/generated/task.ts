@@ -150,10 +150,10 @@ export interface components {
             next?: components["schemas"]["Link"];
         };
         /**
-         * @description Type de tâche : PRODUCT_LEGAL_REVIEW (revue juridique), PRODUCT_CARRIER_REVIEW (visa du porteur), PRODUCT_PUBLICATION (publication), PRODUCT_REWORK (corrections demandées), DELEGATION_APPROVAL (délégation à approuver), QUOTE_REFERRAL (renvoi de devis à arbitrer), MANUAL (tâche libre).
+         * @description Type de tâche : PRODUCT_LEGAL_REVIEW (revue juridique), PRODUCT_CARRIER_REVIEW (visa du porteur), PRODUCT_PUBLICATION (publication), PRODUCT_REWORK (corrections demandées), DELEGATION_APPROVAL (délégation à approuver), QUOTE_REFERRAL (renvoi de devis à arbitrer), QUOTE_TRANSFER (dossier transmis par un courtier, à prendre en charge ou refuser), QUOTE_COMPLEMENT (complément demandé au courtier), MANUAL (tâche libre).
          * @enum {string}
          */
-        TaskKind: "PRODUCT_LEGAL_REVIEW" | "PRODUCT_CARRIER_REVIEW" | "PRODUCT_PUBLICATION" | "PRODUCT_REWORK" | "DELEGATION_APPROVAL" | "QUOTE_REFERRAL" | "MANUAL";
+        TaskKind: "PRODUCT_LEGAL_REVIEW" | "PRODUCT_CARRIER_REVIEW" | "PRODUCT_PUBLICATION" | "PRODUCT_REWORK" | "DELEGATION_APPROVAL" | "QUOTE_REFERRAL" | "QUOTE_TRANSFER" | "QUOTE_COMPLEMENT" | "MANUAL";
         /** @description Tâche de la corbeille. Une tâche du circuit porte l'objet concerné (subject) et l'écran où faire l'action (link) ; elle se ferme quand l'action est faite, avec son issue (outcome : APPROVED, CHANGES_REQUESTED, REJECTED, PUBLISHED, SUBMITTED ; WITHDRAWN ou CANCELLED quand l'objet a été modifié ou abandonné avant l'action) ; une tâche libre se termine avec l'issue DONE. */
         Task: {
             /** Format: uuid */

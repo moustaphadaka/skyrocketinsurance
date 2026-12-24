@@ -10,7 +10,9 @@ info:
     DEV-AAAA-NNNNNN par locataire et par année, validité de 30 jours par défaut) puis ne se modifie plus : il se
     révise (révision suivante, même numéro ; l'ancienne est remplacée) ou s'abandonne. Un devis émis s'accepte
     par un code à usage unique envoyé au client par SMS ou WhatsApp (ACCEPTED), avec un dossier de preuve chaîné
-    et cacheté (ADR-0034). Un devis émis ou accepté dont la date de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
+    et cacheté (ADR-0034). Le courtier transmet un devis accepté à la corbeille des agents souscripteurs
+    (TRANSFERRED) ; l'agent demande des compléments, prend le dossier en charge (READY_TO_BIND) ou le refuse
+    (ADR-0035). Un devis émis ou accepté dont la date de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
     nouveau prix est enregistré et l'émission est refusée (409 QUOTE_PRICE_CHANGED) ; une version suspendue ou
     retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE). Les liens _links d'un devis annoncent les actions permises
     dans son état. Ouvert aux rôles UNDERWRITER, BROKER et TENANT_ADMIN ; chaque transition est journalisée.
@@ -755,6 +757,254 @@ paths:
           $ref: '#/components/responses/QuotePreconditionRequired'
         '503':
           $ref: '#/components/responses/QuoteUnavailable'
+  /api/v1/quotes/{id}/transfer:
+    post:
+      operationId: transferQuote
+      summary: Transmettre un devis accepté à l'agent
+      description: >-
+        Transmet un devis ACCEPTED et valable, sous If-Match, à la corbeille des agents souscripteurs du locataire
+        (rôle BROKER seulement, 403 sinon), avec un mot facultatif (1000 caractères au plus, 400 sous /comment). Le
+        devis passe TRANSFERRED et n'expire plus ; une tâche QUOTE_TRANSFER s'ouvre dans la file UNDERWRITER, sans
+        l'auteur. Hors devis accepté valable : 409 INVALID_STATE_TRANSITION. Journalisé (quote.transferred).
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteTransferRequest'
+            example:
+              comment: Client pressé, carte grise à jour.
+      responses:
+        '200':
+          description: Devis transmis à la corbeille des agents.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                result:
+                  $ref: '#/components/examples/QuoteTransferred'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/complement-request:
+    post:
+      operationId: requestQuoteComplement
+      summary: Demander un complément au courtier
+      description: >-
+        Demande au courtier un complément sur un devis TRANSFERRED, sous If-Match, avec un message obligatoire (400
+        sous /message ; 1000 caractères au plus). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Une seule
+        demande à la fois : 409 si un complément est déjà attendu. Une tâche QUOTE_COMPLEMENT est confiée au courtier
+        qui a transmis ; tant qu'il n'a pas répondu, le dossier ne se prend pas en charge. Journalisé
+        (quote.complement_requested).
+      tags: [quotes]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteComplementMessage'
+            example:
+              message: Merci de joindre la photo de la carte grise.
+      responses:
+        '200':
+          description: Complément demandé au courtier.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                result:
+                  $ref: '#/components/examples/QuoteComplementRequested'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/complement:
+    post:
+      operationId: sendQuoteComplement
+      summary: Répondre à la demande de complément de l'agent
+      description: >-
+        Répond, sous If-Match, à la demande de complément d'un devis TRANSFERRED, avec un message obligatoire (400
+        sous /message ; 1000 caractères au plus). Rôle BROKER. Sans complément attendu : 409. La tâche
+        QUOTE_COMPLEMENT se ferme (PROVIDED) ; le dossier peut de nouveau être pris en charge. Journalisé
+        (quote.complement_provided).
+      tags: [quotes]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteComplementMessage'
+            example:
+              message: Carte grise envoyée par courriel ce matin.
+      responses:
+        '200':
+          description: Complément fourni.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                result:
+                  $ref: '#/components/examples/QuoteTransferred'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/transfer-claim:
+    post:
+      operationId: claimQuoteTransfer
+      summary: Prendre en charge un dossier transmis
+      description: >-
+        Prend en charge, sous If-Match, le dossier d'un devis TRANSFERRED sans complément attendu (409 sinon). Rôle
+        UNDERWRITER, pas l'auteur de la transmission (403). Le devis passe READY_TO_BIND, prêt à émettre, et la tâche
+        QUOTE_TRANSFER se ferme (CLAIMED). Deux prises en charge simultanées : une seule réussit, l'autre reçoit 412
+        ou 409. Journalisé (quote.transfer_claimed).
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Dossier pris en charge, devis prêt à émettre.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                result:
+                  $ref: '#/components/examples/QuoteReadyToBind'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/transfer-rejection:
+    post:
+      operationId: rejectQuoteTransfer
+      summary: Refuser un dossier transmis
+      description: >-
+        Refuse, sous If-Match, le dossier d'un devis TRANSFERRED avec un motif obligatoire (400 sous /reason ; 1000
+        caractères au plus). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis est refusé (DECLINED)
+        définitivement ; la tâche QUOTE_TRANSFER se ferme (REJECTED), celle d'un complément attendu aussi (WITHDRAWN).
+        Journalisé (quote.transfer_rejected).
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteTransferRejection'
+            example:
+              reason: Risque hors de ma délégation ; à orienter vers le siège.
+      responses:
+        '200':
+          description: Dossier refusé, devis refusé.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                result:
+                  $ref: '#/components/examples/QuoteTransferRejected'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
   /api/v1/quotes/{id}/evidence:
     get:
       operationId: getQuoteEvidence
@@ -1089,6 +1339,195 @@ components:
           codeSentAt: '2027-01-11T09:00:00Z'
           acceptedAt: '2027-01-11T09:03:00Z'
           acceptedBy: agent
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
+    QuoteTransferred:
+      summary: Devis transmis à l'agent, vu d'un agent
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: TRANSFERRED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        validUntil: '2027-02-08'
+        issuedAt: '2027-01-09T10:00:00Z'
+        issuedBy: courtier
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: courtier
+        updatedAt: '2027-01-11T09:05:00Z'
+        updatedBy: courtier
+        rules: []
+        acceptance:
+          channel: SMS
+          recipient: '+224621000012'
+          codeSentAt: '2027-01-11T09:00:00Z'
+          acceptedAt: '2027-01-11T09:03:00Z'
+          acceptedBy: courtier
+        transfer:
+          transferredAt: '2027-01-11T09:05:00Z'
+          transferredBy: courtier
+          comment: Client pressé, carte grise à jour.
+          exchanges: []
+          complementRequested: false
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
+          claimTransfer: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/transfer-claim }
+          rejectTransfer: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/transfer-rejection }
+          requestComplement: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/complement-request }
+    QuoteComplementRequested:
+      summary: Complément demandé au courtier, vu de l'agent
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: TRANSFERRED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        validUntil: '2027-02-08'
+        issuedAt: '2027-01-09T10:00:00Z'
+        issuedBy: courtier
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: courtier
+        updatedAt: '2027-01-11T10:00:00Z'
+        updatedBy: agent
+        rules: []
+        acceptance:
+          channel: SMS
+          recipient: '+224621000012'
+          codeSentAt: '2027-01-11T09:00:00Z'
+          acceptedAt: '2027-01-11T09:03:00Z'
+          acceptedBy: courtier
+        transfer:
+          transferredAt: '2027-01-11T09:05:00Z'
+          transferredBy: courtier
+          comment: Client pressé, carte grise à jour.
+          exchanges:
+          - kind: REQUEST
+            at: '2027-01-11T10:00:00Z'
+            by: agent
+            message: Merci de joindre la photo de la carte grise.
+          complementRequested: true
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
+          rejectTransfer: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/transfer-rejection }
+    QuoteReadyToBind:
+      summary: Dossier pris en charge, prêt à émettre
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: READY_TO_BIND
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        validUntil: '2027-02-08'
+        issuedAt: '2027-01-09T10:00:00Z'
+        issuedBy: courtier
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: courtier
+        updatedAt: '2027-01-11T12:00:00Z'
+        updatedBy: agent
+        rules: []
+        acceptance:
+          channel: SMS
+          recipient: '+224621000012'
+          codeSentAt: '2027-01-11T09:00:00Z'
+          acceptedAt: '2027-01-11T09:03:00Z'
+          acceptedBy: courtier
+        transfer:
+          transferredAt: '2027-01-11T09:05:00Z'
+          transferredBy: courtier
+          comment: Client pressé, carte grise à jour.
+          exchanges:
+          - kind: REQUEST
+            at: '2027-01-11T10:00:00Z'
+            by: agent
+            message: Merci de joindre la photo de la carte grise.
+          - kind: RESPONSE
+            at: '2027-01-11T11:00:00Z'
+            by: courtier
+            message: Carte grise envoyée par courriel ce matin.
+          complementRequested: false
+          claimedAt: '2027-01-11T12:00:00Z'
+          claimedBy: agent
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
+    QuoteTransferRejected:
+      summary: Dossier refusé par l'agent
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: DECLINED
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        validUntil: '2027-02-08'
+        issuedAt: '2027-01-09T10:00:00Z'
+        issuedBy: courtier
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: courtier
+        updatedAt: '2027-01-11T12:00:00Z'
+        updatedBy: agent
+        rules: []
+        acceptance:
+          channel: SMS
+          recipient: '+224621000012'
+          codeSentAt: '2027-01-11T09:00:00Z'
+          acceptedAt: '2027-01-11T09:03:00Z'
+          acceptedBy: courtier
+        transfer:
+          transferredAt: '2027-01-11T09:05:00Z'
+          transferredBy: courtier
+          comment: Client pressé, carte grise à jour.
+          exchanges: []
+          complementRequested: false
+          rejectedAt: '2027-01-11T12:00:00Z'
+          rejectedBy: agent
+          reason: Risque hors de ma délégation ; à orienter vers le siège.
         _links:
           self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
           party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
@@ -1443,9 +1882,12 @@ components:
         État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur
         habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par
         l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique,
-        valable), EXPIRED (émis ou accepté, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED
-        (abandonné).
-      enum: [DRAFT, PRICED, REFERRED, DECLINED, ISSUED, ACCEPTED, EXPIRED, SUPERSEDED, CANCELLED]
+        valable), TRANSFERRED (transmis par le courtier à la corbeille des agents, n'expire pas), READY_TO_BIND
+        (pris en charge par un agent, prêt à émettre, n'expire pas), EXPIRED (émis ou accepté, validité passée),
+        SUPERSEDED (remplacé par une révision), CANCELLED (abandonné). DECLINED couvre aussi un dossier transmis
+        refusé par l'agent, définitivement.
+      enum: [DRAFT, PRICED, REFERRED, DECLINED, ISSUED, ACCEPTED, TRANSFERRED, READY_TO_BIND, EXPIRED, SUPERSEDED,
+             CANCELLED]
     QuoteAmount:
       type: object
       description: Montant en chaîne décimale et sa devise ISO 4217.
@@ -1682,14 +2124,18 @@ components:
           description: Canaux par lesquels le client d'un devis émis peut recevoir un code (vide s'il n'a pas de téléphone).
           items:
             $ref: '#/components/schemas/AcceptanceChannel'
+        transfer:
+          $ref: '#/components/schemas/QuoteTransfer'
         _links:
           type: object
           description: >-
             self, party, history, revisions, supersededBy (révision qui le remplace), evidence (dès qu'un dossier de
             preuve existe) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price,
             compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le
-            niveau du renvoi), requestAcceptance (devis émis dont le client est joignable) et accept (un code attend
-            sa saisie).
+            niveau du renvoi), requestAcceptance (devis émis dont le client est joignable), accept (un code attend
+            sa saisie), transfer (devis accepté, courtier), requestComplement, claimTransfer et rejectTransfer
+            (devis transmis, agent qui n'en est pas l'auteur ; ni demande ni prise en charge pendant un complément
+            attendu) et sendComplement (complément attendu, courtier).
           required: [self, party, history, revisions]
           properties:
             self:
@@ -1722,8 +2168,96 @@ components:
               $ref: '#/components/schemas/Link'
             accept:
               $ref: '#/components/schemas/Link'
+            transfer:
+              $ref: '#/components/schemas/Link'
+            requestComplement:
+              $ref: '#/components/schemas/Link'
+            sendComplement:
+              $ref: '#/components/schemas/Link'
+            claimTransfer:
+              $ref: '#/components/schemas/Link'
+            rejectTransfer:
+              $ref: '#/components/schemas/Link'
             evidence:
               $ref: '#/components/schemas/Link'
+    QuoteTransfer:
+      type: object
+      description: >-
+        Transmission du devis accepté à l'agent : auteur, date et mot du courtier, échanges de compléments dans
+        l'ordre, complément attendu (dernier échange : une demande), prise en charge ou refus motivé.
+      required: [transferredAt, transferredBy, exchanges, complementRequested]
+      properties:
+        transferredAt:
+          type: string
+          format: date-time
+        transferredBy:
+          type: string
+        comment:
+          type: string
+          description: Mot du courtier à la transmission.
+        exchanges:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuoteTransferExchange'
+        complementRequested:
+          type: boolean
+          description: Vrai tant qu'un complément demandé par l'agent attend la réponse du courtier.
+        claimedAt:
+          type: string
+          format: date-time
+        claimedBy:
+          type: string
+        rejectedAt:
+          type: string
+          format: date-time
+        rejectedBy:
+          type: string
+        reason:
+          type: string
+          description: Motif du refus de l'agent.
+    QuoteTransferExchange:
+      type: object
+      description: Échange sur un dossier transmis, demande de l'agent (REQUEST) ou réponse du courtier (RESPONSE).
+      required: [kind, at, by, message]
+      properties:
+        kind:
+          type: string
+          enum: [REQUEST, RESPONSE]
+        at:
+          type: string
+          format: date-time
+        by:
+          type: string
+        message:
+          type: string
+    QuoteTransferRequest:
+      type: object
+      description: Mot facultatif du courtier pour l'agent qui reprendra le dossier.
+      additionalProperties: false
+      properties:
+        comment:
+          type: string
+          maxLength: 1000
+    QuoteComplementMessage:
+      type: object
+      description: Message d'une demande de complément (agent) ou de sa réponse (courtier).
+      additionalProperties: false
+      required: [message]
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    QuoteTransferRejection:
+      type: object
+      description: Motif du refus du dossier transmis.
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
     AcceptanceChannel:
       type: string
       description: >-
@@ -1995,6 +2529,9 @@ components:
           format: date-time
         createdBy:
           type: string
+        complementRequested:
+          type: boolean
+          description: Présent et vrai quand un devis transmis attend le complément demandé au courtier.
         _links:
           type: object
           required: [self]

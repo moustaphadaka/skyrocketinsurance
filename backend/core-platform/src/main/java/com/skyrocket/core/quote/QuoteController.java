@@ -136,6 +136,35 @@ class QuoteController {
         return ok(service.rejectReferral(Actor.current(), id, comment(body), ifMatch(request, id)), request);
     }
 
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/transfer", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> transferQuote(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.transfer(Actor.current(), id, text(body, "comment"), ifMatch(request, id)), request);
+    }
+
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/complement-request", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> requestQuoteComplement(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.requestComplement(Actor.current(), id, text(body, "message"), ifMatch(request, id)), request);
+    }
+
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/complement", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> sendQuoteComplement(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.sendComplement(Actor.current(), id, text(body, "message"), ifMatch(request, id)), request);
+    }
+
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/transfer-claim", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> claimQuoteTransfer(@PathVariable UUID id, HttpServletRequest request) {
+        return ok(service.claimTransfer(Actor.current(), id, ifMatch(request, id)), request);
+    }
+
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/transfer-rejection", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> rejectQuoteTransfer(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.rejectTransfer(Actor.current(), id, text(body, "reason"), ifMatch(request, id)), request);
+    }
+
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/revisions", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<QuoteViews.QuoteView> createQuoteRevision(@PathVariable UUID id, HttpServletRequest request) {
         return created(service.revise(Actor.current(), id, ifMatch(request, id)), request);
@@ -225,8 +254,13 @@ class QuoteController {
 
     /** Commentaire de la décision ; null sans corps ou sans champ texte {@code comment}. */
     private static String comment(JsonNode body) {
-        JsonNode comment = body == null ? null : body.get("comment");
-        return comment == null || !comment.isString() ? null : comment.asString();
+        return text(body, "comment");
+    }
+
+    /** Champ texte du corps ; null s'il manque ou n'est pas une chaîne. */
+    private static String text(JsonNode body, String field) {
+        JsonNode value = body == null ? null : body.get(field);
+        return value == null || !value.isString() ? null : value.asString();
     }
 
     private static LongConsumer ifMatch(HttpServletRequest request, UUID id) {

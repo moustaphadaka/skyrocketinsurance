@@ -223,6 +223,16 @@ export interface ApiClient {
   acceptQuote(id: string, etag: string, request: QuoteAcceptanceCode, idempotencyKey?: string): Promise<QuoteWithEtag>;
   /** Dossier de preuve de l'acceptation : étapes chaînées et cachetées, intégrité recalculée. */
   getQuoteEvidence(id: string): Promise<EvidenceFile>;
+  /** Transmet un devis accepté à la corbeille des agents (courtier), avec un mot facultatif. */
+  transferQuote(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Demande un complément au courtier sur un devis transmis (agent) ; message obligatoire. */
+  requestQuoteComplement(id: string, etag: string, message: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Répond à la demande de complément (courtier) ; message obligatoire. */
+  sendQuoteComplement(id: string, etag: string, message: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Prend en charge le dossier transmis (agent) : le devis est prêt à émettre ; 409 pendant un complément. */
+  claimQuoteTransfer(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Refuse le dossier transmis (agent), motif obligatoire : le devis est refusé définitivement. */
+  rejectQuoteTransfer(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -315,6 +325,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     idempotencyKey: string,
   ): Promise<QuoteWithEtag> {
     const body = comment === undefined ? {} : { comment };
+    return quoteOf(
+      await send(path, { method: 'POST', body, headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }),
+    );
+  }
+
+  async function quoteMessage(
+    path: string,
+    etag: string,
+    body: Record<string, string>,
+    idempotencyKey: string,
+  ): Promise<QuoteWithEtag> {
     return quoteOf(
       await send(path, { method: 'POST', body, headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }),
     );
@@ -565,5 +586,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         }),
       ),
     getQuoteEvidence: (id) => get<EvidenceFile>(`${quotePath(id)}/evidence`),
+    transferQuote: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+      quoteDecision(`${quotePath(id)}/transfer`, etag, comment, idempotencyKey),
+    requestQuoteComplement: (id, etag, message, idempotencyKey = newIdempotencyKey()) =>
+      quoteMessage(`${quotePath(id)}/complement-request`, etag, { message }, idempotencyKey),
+    sendQuoteComplement: (id, etag, message, idempotencyKey = newIdempotencyKey()) =>
+      quoteMessage(`${quotePath(id)}/complement`, etag, { message }, idempotencyKey),
+    claimQuoteTransfer: (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      quoteAction(`${quotePath(id)}/transfer-claim`, etag, idempotencyKey),
+    rejectQuoteTransfer: (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
+      quoteMessage(`${quotePath(id)}/transfer-rejection`, etag, { reason }, idempotencyKey),
   };
 }

@@ -600,9 +600,11 @@ components:
       description: >-
         Type de tâche : PRODUCT_LEGAL_REVIEW (revue juridique), PRODUCT_CARRIER_REVIEW (visa du porteur),
         PRODUCT_PUBLICATION (publication), PRODUCT_REWORK (corrections demandées), DELEGATION_APPROVAL
-        (délégation à approuver), QUOTE_REFERRAL (renvoi de devis à arbitrer), MANUAL (tâche libre).
+        (délégation à approuver), QUOTE_REFERRAL (renvoi de devis à arbitrer), QUOTE_TRANSFER (dossier transmis
+        par un courtier, à prendre en charge ou refuser), QUOTE_COMPLEMENT (complément demandé au courtier), MANUAL
+        (tâche libre).
       enum: [PRODUCT_LEGAL_REVIEW, PRODUCT_CARRIER_REVIEW, PRODUCT_PUBLICATION, PRODUCT_REWORK, DELEGATION_APPROVAL,
-             QUOTE_REFERRAL, MANUAL]
+             QUOTE_REFERRAL, QUOTE_TRANSFER, QUOTE_COMPLEMENT, MANUAL]
     Task:
       type: object
       description: >-

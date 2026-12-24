@@ -33,17 +33,22 @@ final class QuoteViews {
     }
 
     /** Lien de chaque action permise, nommée comme dans {@link QuoteService#allowedActions(com.skyrocket.core.common.security.Actor, Quote)}. */
-    private static final Map<String, String> ACTIONS = Map.of(
-            "update", "",
-            "price", "/pricing",
-            "compare", "/plan-comparisons",
-            "issue", "/issue",
-            "revise", "/revisions",
-            "cancel", "/cancellation",
-            "approveReferral", "/referral-approval",
-            "rejectReferral", "/referral-rejection",
-            "requestAcceptance", "/acceptance-request",
-            "accept", "/acceptance");
+    private static final Map<String, String> ACTIONS = Map.ofEntries(
+            Map.entry("update", ""),
+            Map.entry("price", "/pricing"),
+            Map.entry("compare", "/plan-comparisons"),
+            Map.entry("issue", "/issue"),
+            Map.entry("revise", "/revisions"),
+            Map.entry("cancel", "/cancellation"),
+            Map.entry("approveReferral", "/referral-approval"),
+            Map.entry("rejectReferral", "/referral-rejection"),
+            Map.entry("requestAcceptance", "/acceptance-request"),
+            Map.entry("accept", "/acceptance"),
+            Map.entry("transfer", "/transfer"),
+            Map.entry("requestComplement", "/complement-request"),
+            Map.entry("sendComplement", "/complement"),
+            Map.entry("claimTransfer", "/transfer-claim"),
+            Map.entry("rejectTransfer", "/transfer-rejection"));
 
     /**
      * Acceptation vue de l'appelant : code en attente (s'il y en a un), canaux joignables (devis émis seulement) et
@@ -101,6 +106,7 @@ final class QuoteViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) Quote.Acceptance acceptance,
             @JsonInclude(JsonInclude.Include.NON_NULL) PendingAcceptanceView pendingAcceptance,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<String> acceptanceChannels,
+            @JsonInclude(JsonInclude.Include.NON_NULL) TransferView transfer,
             Map<String, Link> _links) {
 
         static QuoteView of(
@@ -156,7 +162,32 @@ final class QuoteViews {
                     quote.acceptance(),
                     acceptance.pending().map(PendingAcceptanceView::of).orElse(null),
                     acceptance.channels() == null ? null : acceptance.channels().stream().map(Enum::name).toList(),
+                    TransferView.of(quote.transfer()),
                     links);
+        }
+    }
+
+    /**
+     * Transmission à l'agent : auteur, date et mot du courtier, échanges, complément attendu, prise en charge ou refus.
+     */
+    record TransferView(
+            Instant transferredAt,
+            String transferredBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String comment,
+            List<Quote.Transfer.Exchange> exchanges,
+            boolean complementRequested,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant claimedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String claimedBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant rejectedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String rejectedBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String reason) {
+
+        static TransferView of(Quote.Transfer transfer) {
+            return transfer == null
+                    ? null
+                    : new TransferView(transfer.transferredAt(), transfer.transferredBy(), transfer.comment(),
+                            transfer.exchanges(), transfer.complementRequested(), transfer.claimedAt(),
+                            transfer.claimedBy(), transfer.rejectedAt(), transfer.rejectedBy(), transfer.reason());
         }
     }
 
@@ -269,13 +300,16 @@ final class QuoteViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate validUntil,
             Instant createdAt,
             String createdBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean complementRequested,
             Map<String, Link> _links) {
 
         static QuoteSummaryView of(Quote quote, QuoteStatus status, PartyRef party, ProductRef product) {
+            boolean pending = status == QuoteStatus.TRANSFERRED && quote.transfer() != null
+                    && quote.transfer().complementRequested();
             return new QuoteSummaryView(quote.id(), quote.number(), quote.revision(), quote.reference(), status.name(),
                     party, product, quote.plan(),
                     Amount.of(quote.total(), quote.price() == null ? null : quote.price().currency()),
-                    quote.validUntil(), quote.createdAt(), quote.createdBy(),
+                    quote.validUntil(), quote.createdAt(), quote.createdBy(), pending ? Boolean.TRUE : null,
                     Map.of("self", new Link(quote(quote.id()))));
         }
     }

@@ -51,6 +51,8 @@ export type {
   EvidenceStep,
   Quote,
   QuoteAcceptance,
+  QuoteTransfer,
+  QuoteTransferExchange,
   QuoteAcceptanceCode,
   QuoteAcceptanceRequest,
   QuoteAmount,

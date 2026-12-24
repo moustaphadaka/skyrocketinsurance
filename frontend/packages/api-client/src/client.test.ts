@@ -11,6 +11,8 @@ import {
   type EvidenceStep,
   type QuoteAcceptance,
   type QuotePendingAcceptance,
+  type QuoteTransfer,
+  type QuoteTransferExchange,
   type CatalogProductPage,
   type CreatedUser,
   type Delegation,
@@ -1164,6 +1166,76 @@ describe('devis', () => {
     expect(calls).toEqual([
       expect.objectContaining({ path: `/api/v1/quotes/${issued.id}/acceptance-request`, body: { channel: 'SMS' }, ifMatch: '"3"' }),
       expect.objectContaining({ path: `/api/v1/quotes/${issued.id}/acceptance`, body: { code: '482915' }, ifMatch: '"4"' }),
+    ]);
+    expect(calls.every((call) => (call.key ?? '').length > 0)).toBe(true);
+  });
+
+  it('transmet_complete_et_prend_en_charge_un_devis', async () => {
+    const accepted = quoteFixture({ status: 'ACCEPTED' });
+    const request: QuoteTransferExchange = {
+      kind: 'REQUEST',
+      at: '2027-01-11T10:00:00Z',
+      by: 'agent',
+      message: 'Carte grise ?',
+    };
+    const transfer: QuoteTransfer = {
+      transferredAt: '2027-01-11T09:05:00Z',
+      transferredBy: 'courtier',
+      comment: 'Client pressé.',
+      exchanges: [],
+      complementRequested: false,
+    };
+    const calls: { path: string; body: string; key: string | null; ifMatch: string | null }[] = [];
+    let etag = 5;
+    const reply = (quote: Quote) => HttpResponse.json(quote, { headers: { ETag: `"${++etag}"` } });
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/:action`, async ({ request: sent, params }) => {
+        calls.push({
+          path: new URL(sent.url).pathname,
+          body: await sent.text(),
+          key: sent.headers.get('Idempotency-Key'),
+          ifMatch: sent.headers.get('If-Match'),
+        });
+        switch (params.action) {
+          case 'transfer':
+            return reply({ ...accepted, status: 'TRANSFERRED', transfer });
+          case 'complement-request':
+            return reply({
+              ...accepted,
+              status: 'TRANSFERRED',
+              transfer: { ...transfer, exchanges: [request], complementRequested: true },
+            });
+          case 'complement':
+            return reply({ ...accepted, status: 'TRANSFERRED', transfer });
+          case 'transfer-claim':
+            return reply({ ...accepted, status: 'READY_TO_BIND', transfer: { ...transfer, claimedBy: 'agent' } });
+          default:
+            return reply({ ...accepted, status: 'DECLINED', transfer: { ...transfer, reason: 'Hors délégation.' } });
+        }
+      }),
+    );
+
+    const sent = await client().transferQuote(accepted.id, '"5"', 'Client pressé.');
+    const asked = await client().requestQuoteComplement(accepted.id, sent.etag, 'Carte grise ?');
+    const answered = await client().sendQuoteComplement(accepted.id, asked.etag, 'Envoyée.');
+    const claimed = await client().claimQuoteTransfer(accepted.id, answered.etag);
+    const rejected = await client().rejectQuoteTransfer(accepted.id, '"9"', 'Hors délégation.');
+    const silent = await client().transferQuote(accepted.id, '"10"');
+
+    expect(sent.quote.status).toBe('TRANSFERRED');
+    expect(sent.etag).toBe('"6"');
+    expect(asked.quote.transfer?.exchanges).toEqual([request]);
+    expect(claimed.quote.status).toBe('READY_TO_BIND');
+    expect(rejected.quote.transfer?.reason).toBe('Hors délégation.');
+    expect(silent.quote.status).toBe('TRANSFERRED');
+    const base = `/api/v1/quotes/${accepted.id}`;
+    expect(calls.map(({ path, body, ifMatch }) => ({ path, body, ifMatch }))).toEqual([
+      { path: `${base}/transfer`, body: '{"comment":"Client pressé."}', ifMatch: '"5"' },
+      { path: `${base}/complement-request`, body: '{"message":"Carte grise ?"}', ifMatch: '"6"' },
+      { path: `${base}/complement`, body: '{"message":"Envoyée."}', ifMatch: '"7"' },
+      { path: `${base}/transfer-claim`, body: '', ifMatch: '"8"' },
+      { path: `${base}/transfer-rejection`, body: '{"reason":"Hors délégation."}', ifMatch: '"9"' },
+      { path: `${base}/transfer`, body: '{}', ifMatch: '"10"' },
     ]);
     expect(calls.every((call) => (call.key ?? '').length > 0)).toBe(true);
   });
