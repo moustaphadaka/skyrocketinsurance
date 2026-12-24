@@ -12,6 +12,7 @@ spring:
       - classpath:db/migration/audit
       - classpath:db/migration/evidence
       - classpath:db/migration/billing
+      - classpath:db/migration/document
       - classpath:db/dev-seed
 
 logging:
