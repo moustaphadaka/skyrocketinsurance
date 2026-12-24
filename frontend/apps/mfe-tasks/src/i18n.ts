@@ -45,6 +45,8 @@ const tasksResources = {
         QUOTE_TRANSFER: 'Dossier transmis',
         QUOTE_COMPLEMENT: 'Complément demandé',
         PAYMENT_ANOMALY: 'Anomalie de paiement',
+        PAYMENT_VALIDATION: 'Paiement à valider',
+        CASH_CLOSING: 'Clôture de caisse',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -132,6 +134,8 @@ const tasksResources = {
         QUOTE_TRANSFER: 'Transferred file',
         QUOTE_COMPLEMENT: 'Complement requested',
         PAYMENT_ANOMALY: 'Payment anomaly',
+        PAYMENT_VALIDATION: 'Payment to validate',
+        CASH_CLOSING: 'Cash desk closing',
         MANUAL: 'Free task',
       },
       outcomes: {

@@ -316,7 +316,7 @@ export const TRANSFER_REJECTED: Quote = {
 };
 
 /** Compte marchand du distributeur sur lequel le client paie. */
-export const MERCHANT: PaymentProposal['merchant'] = {
+export const MERCHANT: PaymentRequest['merchant'] = {
   holderKind: 'DISTRIBUTOR',
   holderName: 'SkyRocket Insurance',
   accountCode: 'OM-GN-0001',
@@ -331,6 +331,38 @@ export const PAYMENT_PROPOSAL: PaymentProposal = {
   payerPhone: '+224622123456',
   methods: [{ method: 'ORANGE_MONEY', merchant: MERCHANT }],
 };
+
+/** Compte bancaire du distributeur : dépôt des espèces, virements et chèques. */
+export const BANK: PaymentRequest['merchant'] = {
+  holderKind: 'DISTRIBUTOR',
+  holderName: 'SkyRocket Insurance',
+  accountCode: 'GN-ECOBANK-0001',
+};
+
+/** Proposition avec tous les moyens : Orange Money et, avec le compte bancaire, espèces, virement et chèque. */
+export const ALL_METHODS: PaymentProposal = {
+  ...PAYMENT_PROPOSAL,
+  methods: [
+    { method: 'ORANGE_MONEY', merchant: MERCHANT },
+    { method: 'CASH', merchant: BANK },
+    { method: 'BANK_TRANSFER', merchant: BANK },
+    { method: 'CHEQUE', merchant: BANK },
+  ],
+};
+
+/** Demande hors ligne (espèces, virement, chèque) : sans téléphone ni échéance, sur le compte bancaire. */
+export function offline(method: 'CASH' | 'BANK_TRANSFER' | 'CHEQUE', extra: Partial<PaymentRequest> = {}): PaymentRequest {
+  const id = extra.id ?? '0194c3d4-0000-7000-8000-0000000000e3';
+  const self = `/api/v1/payment-requests/${id}`;
+  const base = payment({ id, method, provider: method === 'CASH' ? 'cash-desk' : 'bank', merchant: BANK, version: 0 });
+  const { payerPhone: _phone, expiresAt: _expires, ...rest } = base;
+  return {
+    ...rest,
+    reference: 'PAI-9H3N2RW5VC',
+    _links: { self: { href: self }, quote: base._links.quote, cancel: { href: `${self}/cancellation` } },
+    ...extra,
+  };
+}
 
 /** Demande de paiement du devis prêt à émettre ; en attente sur le téléphone du client sauf `extra`. */
 export function payment(extra: Partial<PaymentRequest> = {}): PaymentRequest {

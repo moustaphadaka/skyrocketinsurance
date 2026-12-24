@@ -1,20 +1,38 @@
-import type { PaymentProposal, PaymentRequest, PaymentRequestList } from '@skyrocket/api-client';
+import type {
+  PaymentMethod,
+  PaymentProposal,
+  PaymentRequest,
+  PaymentRequestInput,
+  PaymentRequestList,
+} from '@skyrocket/api-client';
 import { Button } from '@skyrocket/design-system';
 import { formatMoney, type Locale } from '@skyrocket/i18n';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
+import { Link } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, messageOf, phone, problemOf } from '../format';
 import { Section } from '../sections';
 
-/** Délai entre deux relectures tant qu'une demande attend la validation du client. */
+/** Délai entre deux relectures tant qu'une demande Orange Money attend la validation du client. */
 export const PAYMENT_REFRESH_MS = 3000;
 
-/** Seul moyen de paiement de cet incrément. */
-const METHOD = 'ORANGE_MONEY';
+const MOBILE: PaymentMethod = 'ORANGE_MONEY';
 
-type Command = { kind: 'request'; payerPhone: string } | { kind: 'check' | 'cancel'; payment: PaymentRequest };
+/** Champs que l'API peut désigner par leur pointeur (/payerPhone…) dans une erreur 400. */
+const FIELDS = ['payerPhone', 'externalReference', 'bankName', 'payerName', 'statementReference', 'reason'] as const;
+type Field = (typeof FIELDS)[number];
+type FieldErrors = Partial<Record<Field, string>>;
+
+type RequestInput = Omit<PaymentRequestInput, 'quoteId'>;
+type Validation = 'confirm' | 'reject';
+
+type Command =
+  | { kind: 'request'; input: RequestInput }
+  | { kind: 'check' | 'cancel'; payment: PaymentRequest }
+  | { kind: 'confirm'; payment: PaymentRequest; statementReference: string }
+  | { kind: 'reject'; payment: PaymentRequest; reason: string };
 
 function open(payment: PaymentRequest | undefined): boolean {
   return payment?.status === 'CREATED' || payment?.status === 'PENDING';
@@ -24,18 +42,24 @@ function amountOf(payment: Pick<PaymentRequest, 'amount' | 'currency'>, locale: 
   return formatMoney({ amount: String(payment.amount), currency: payment.currency }, locale);
 }
 
+const etagOf = (payment: PaymentRequest) => `"${payment.version}"`;
+
 /**
- * Paiement Orange Money du devis prêt à émettre (§5.1 étape 10) : proposition et demande, attente de la validation
- * du client (relue toutes les 3 s), vérification ou annulation, issue et anomalie, demandes précédentes.
+ * Paiement du devis prêt à émettre (§5.1 étape 10) : proposition et choix du moyen (Orange Money, espèces en caisse,
+ * virement, chèque) ; attente de la validation du client pour Orange Money (relue toutes les 3 s), reçu pour les
+ * espèces, confirmation ou rejet par un second valideur pour le virement et le chèque ; issue, anomalie et demandes
+ * précédentes.
  */
 export function PaymentPanel({ quoteId }: { quoteId: string }) {
   const { t } = useTranslation();
   const api = useApi();
-  const key = ['payments', quoteId];
   const list = useQuery({
-    queryKey: key,
+    queryKey: ['payments', quoteId],
     queryFn: () => api.getQuotePaymentRequests(quoteId),
-    refetchInterval: (query) => (open(query.state.data?.items[0]) ? PAYMENT_REFRESH_MS : false),
+    refetchInterval: (query) => {
+      const current = query.state.data?.items[0];
+      return open(current) && current?.method === MOBILE ? PAYMENT_REFRESH_MS : false;
+    },
   });
   const data = list.data;
   return (
@@ -55,122 +79,184 @@ function PaymentContent({ quoteId, data }: { quoteId: string; data: PaymentReque
   const { t } = useTranslation();
   const api = useApi();
   const queryClient = useQueryClient();
-  const [alert, setAlert] = useState<string | null>(null);
-  const [phoneError, setPhoneError] = useState<string | null>(null);
-  const key = ['payments', quoteId];
+  const [alert, setAlert] = useState<{ message: string; code?: string } | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [validation, setValidation] = useState<Validation | null>(null);
   const [current, ...previous] = data.items;
 
   const action = useMutation({
     mutationFn: (command: Command): Promise<unknown> => {
       switch (command.kind) {
         case 'request':
-          return api.requestPayment({ quoteId, method: METHOD, payerPhone: command.payerPhone });
+          return api.requestPayment({ quoteId, ...command.input });
         case 'check':
           return api.checkPaymentRequest(command.payment.id);
         case 'cancel':
-          return api.cancelPaymentRequest(command.payment.id, `"${command.payment.version}"`);
+          return api.cancelPaymentRequest(command.payment.id, etagOf(command.payment));
+        case 'confirm':
+          return api.confirmPaymentRequest(
+            command.payment.id,
+            etagOf(command.payment),
+            command.statementReference === '' ? undefined : command.statementReference,
+          );
+        case 'reject':
+          return api.rejectPaymentRequest(command.payment.id, etagOf(command.payment), command.reason);
       }
     },
     onMutate: () => {
       setAlert(null);
-      setPhoneError(null);
+      setErrors({});
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
+    onSuccess: () => setValidation(null),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['payments', quoteId] }),
     onError: (error) => {
       const problem = problemOf(error);
-      const onPhone = (problem?.status === 400 ? (problem.errors ?? []) : []).filter(
-        (item) => item.pointer === '/payerPhone',
-      );
-      if (onPhone.length > 0) {
-        setPhoneError(onPhone.map((item) => item.message).join(' '));
+      const onFields: FieldErrors = {};
+      for (const item of problem?.status === 400 ? (problem.errors ?? []) : []) {
+        const field = FIELDS.find((name) => item.pointer === `/${name}`);
+        if (field) onFields[field] = [onFields[field], item.message].filter(Boolean).join(' ');
+      }
+      if (Object.keys(onFields).length > 0) {
+        setErrors(onFields);
       } else if (problem?.status === 412) {
-        setAlert(t('subscription.quote.payment.stale'));
+        setAlert({ message: t('subscription.quote.payment.stale') });
       } else if (problem && [403, 409, 503].includes(problem.status)) {
-        setAlert(messageOf(error));
+        setAlert({ message: messageOf(error), code: problem.code });
       } else {
-        setAlert(t('subscription.quote.failed', { message: messageOf(error) }));
+        setAlert({ message: t('subscription.quote.failed', { message: messageOf(error) }) });
       }
     },
   });
   const busy = action.isPending;
+  const links = current?._links;
 
   return (
     <>
       {current ? <PaymentFacts payment={current} /> : data.proposal ? null : (
         <p className="subscription-hint">{t('subscription.quote.payment.none')}</p>
       )}
-      {current && (current._links.check || current._links.cancel) ? (
+      {current && links && validation === null && (links.check || links.cancel || links.confirm || links.reject) ? (
         <div className="subscription-actions">
-          {current._links.check ? (
+          {links.confirm ? (
+            <Button disabled={busy} onClick={() => setValidation('confirm')}>
+              {t('subscription.quote.payment.validation.confirm')}
+            </Button>
+          ) : null}
+          {links.reject ? (
+            <Button variant="secondary" disabled={busy} onClick={() => setValidation('reject')}>
+              {t('subscription.quote.payment.validation.reject')}
+            </Button>
+          ) : null}
+          {links.check ? (
             <Button variant="secondary" disabled={busy} onClick={() => action.mutate({ kind: 'check', payment: current })}>
               {t('subscription.quote.payment.check')}
             </Button>
           ) : null}
-          {current._links.cancel ? (
+          {links.cancel ? (
             <Button variant="ghost" disabled={busy} onClick={() => action.mutate({ kind: 'cancel', payment: current })}>
               {t('subscription.quote.payment.cancel')}
             </Button>
           ) : null}
         </div>
       ) : null}
+      {current && validation ? (
+        <ValidationForm
+          key={validation}
+          mode={validation}
+          busy={busy}
+          errors={errors}
+          onEdit={() => setErrors({})}
+          onClose={() => {
+            setValidation(null);
+            setErrors({});
+          }}
+          onInvalid={setErrors}
+          onSubmit={(value) =>
+            action.mutate(
+              validation === 'confirm'
+                ? { kind: 'confirm', payment: current, statementReference: value }
+                : { kind: 'reject', payment: current, reason: value },
+            )
+          }
+        />
+      ) : null}
       {data.proposal ? (
         <PaymentRequestForm
           proposal={data.proposal}
           again={current !== undefined}
           busy={busy}
-          error={phoneError}
-          onEdit={() => setPhoneError(null)}
-          onSubmit={(payerPhone) => {
-            if (payerPhone === '') {
-              setPhoneError(t('subscription.quote.payment.phoneRequired'));
-              return;
-            }
-            action.mutate({ kind: 'request', payerPhone });
-          }}
+          errors={errors}
+          onEdit={() => setErrors({})}
+          onInvalid={setErrors}
+          onSubmit={(input) => action.mutate({ kind: 'request', input })}
         />
       ) : null}
-      {alert ? <p role="alert">{alert}</p> : null}
+      {alert ? (
+        <p role="alert">
+          {alert.message}
+          {alert.code === 'CASH_SESSION_REQUIRED' ? (
+            <>
+              {' '}
+              <Link to="/caisse">{t('subscription.quote.payment.openCash')}</Link>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {previous.length > 0 ? <PaymentHistory items={previous} /> : null}
     </>
   );
 }
 
-/** État de la demande la plus récente. */
+/** État de la demande la plus récente, selon son moyen. */
 function PaymentFacts({ payment }: { payment: PaymentRequest }) {
   const { t, locale } = useTranslation();
   const amount = amountOf(payment, locale);
+  const common = {
+    date: dateTime(payment.createdAt, locale),
+    user: payment.createdBy,
+    amount,
+    instalment: payment.instalment,
+    instalments: payment.instalments,
+  };
+  const mobile = payment.method === MOBILE;
   return (
     <div className="subscription-payment">
-      <p>
-        {t('subscription.quote.payment.sent', {
-          reference: payment.reference,
-          date: dateTime(payment.createdAt, locale),
-          user: payment.createdBy,
-          phone: phone(payment.payerPhone),
-          amount,
-          instalment: payment.instalment,
-          instalments: payment.instalments,
-        })}
-      </p>
-      {open(payment) ? (
-        <p role="status">{t('subscription.quote.payment.waiting', { date: dateTime(payment.expiresAt, locale) })}</p>
+      {mobile ? (
+        <p>
+          {t('subscription.quote.payment.sent', {
+            ...common,
+            reference: payment.reference,
+            phone: phone(payment.payerPhone ?? ''),
+          })}
+        </p>
       ) : null}
+      {payment.method === 'BANK_TRANSFER' ? (
+        <p>{t('subscription.quote.payment.declaredTransfer', { ...common, reference: payment.externalReference ?? '' })}</p>
+      ) : null}
+      {payment.method === 'CHEQUE' ? (
+        <p>
+          {t('subscription.quote.payment.declaredCheque', {
+            ...common,
+            reference: payment.externalReference ?? '',
+            bank: payment.bankName ?? '',
+          })}
+        </p>
+      ) : null}
+      {!mobile && payment.method !== 'CASH' && payment.payerName ? (
+        <p className="subscription-hint">{t('subscription.quote.payment.paidBy', { name: payment.payerName })}</p>
+      ) : null}
+      {open(payment) && mobile ? (
+        <p role="status">
+          {t('subscription.quote.payment.waiting', { date: dateTime(payment.expiresAt ?? payment.createdAt, locale) })}
+        </p>
+      ) : null}
+      {open(payment) && !mobile ? <p role="status">{t('subscription.quote.payment.waitingValidation')}</p> : null}
       {open(payment) && payment.lastCheckedAt ? (
         <p className="subscription-hint">
           {t('subscription.quote.payment.checked', { date: dateTime(payment.lastCheckedAt, locale) })}
         </p>
       ) : null}
-      {payment.status === 'CONFIRMED' && payment.confirmedAt ? (
-        <p className="subscription-accepted">
-          {t('subscription.quote.payment.confirmed', {
-            date: dateTime(payment.confirmedAt, locale),
-            amount,
-            transaction: payment.transactionId ?? '',
-            holder: payment.merchant.holderName,
-            account: payment.merchant.accountCode,
-          })}
-        </p>
-      ) : null}
+      {payment.status === 'CONFIRMED' && payment.confirmedAt ? <Confirmation payment={payment} amount={amount} /> : null}
       <Outcome payment={payment} />
       {payment.anomaly ? (
         <p className="subscription-referral">
@@ -183,15 +269,56 @@ function PaymentFacts({ payment }: { payment: PaymentRequest }) {
   );
 }
 
-/** Issue d'une demande refusée, échue ou annulée. */
+/** Paiement confirmé : transaction de l'opérateur, reçu de caisse, ou réception vue par le second valideur. */
+function Confirmation({ payment, amount }: { payment: PaymentRequest; amount: string }) {
+  const { t, locale } = useTranslation();
+  const date = dateTime(payment.confirmedAt ?? payment.createdAt, locale);
+  const user = payment.confirmedBy ?? payment.createdBy;
+  if (payment.method === 'CASH') {
+    const values = { receipt: payment.receiptNumber ?? '', amount, date, user };
+    return (
+      <>
+        <p className="subscription-accepted">
+          {payment.payerName
+            ? t('subscription.quote.payment.receiptPaidBy', { ...values, payer: payment.payerName })
+            : t('subscription.quote.payment.receipt', values)}
+        </p>
+        <p className="subscription-hint">
+          {t('subscription.quote.payment.receiptOf', {
+            reference: payment.reference,
+            instalment: payment.instalment,
+            instalments: payment.instalments,
+          })}
+        </p>
+      </>
+    );
+  }
+  const account = { holder: payment.merchant.holderName, account: payment.merchant.accountCode };
+  return (
+    <p className="subscription-accepted">
+      {payment.method === MOBILE
+        ? t('subscription.quote.payment.confirmed', { date, amount, transaction: payment.transactionId ?? '', ...account })
+        : t('subscription.quote.payment.received', {
+            date,
+            user,
+            amount,
+            transaction: payment.transactionId ?? '',
+            ...account,
+          })}
+    </p>
+  );
+}
+
+/** Issue d'une demande refusée (ou rejetée), échue ou annulée. */
 function Outcome({ payment }: { payment: PaymentRequest }) {
   const { t, locale } = useTranslation();
   if (payment.status === 'FAILED') {
     const date = dateTime(payment.failedAt ?? payment.createdAt, locale);
+    const kind = payment.method === MOBILE ? 'failed' : 'rejected';
     return (
       <p className="subscription-referral">
         {payment.failureReason
-          ? t('subscription.quote.payment.failed', { date, reason: payment.failureReason })
+          ? t(`subscription.quote.payment.${kind}`, { date, reason: payment.failureReason })
           : t('subscription.quote.payment.failedNoReason', { date })}
       </p>
     );
@@ -199,7 +326,9 @@ function Outcome({ payment }: { payment: PaymentRequest }) {
   if (payment.status === 'EXPIRED') {
     return (
       <p className="subscription-referral">
-        {t('subscription.quote.payment.expired', { date: dateTime(payment.expiredAt ?? payment.expiresAt, locale) })}
+        {t('subscription.quote.payment.expired', {
+          date: dateTime(payment.expiredAt ?? payment.expiresAt ?? payment.createdAt, locale),
+        })}
       </p>
     );
   }
@@ -216,36 +345,139 @@ function Outcome({ payment }: { payment: PaymentRequest }) {
   return null;
 }
 
-/** Proposition (montant, échéance, compte marchand) et téléphone du payeur, prérempli avec celui du client. */
+/** Champ de saisie avec son libellé, son aide et son erreur. */
+function TextField({
+  label,
+  value,
+  onChange,
+  hint,
+  error,
+  type = 'text',
+  multiline = false,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  hint?: string;
+  error?: string | undefined;
+  type?: 'text' | 'tel';
+  multiline?: boolean;
+}) {
+  const id = useId();
+  const described = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(' ') || undefined;
+  const common = {
+    value,
+    'aria-invalid': error !== undefined,
+    'aria-describedby': described,
+  };
+  return (
+    <div className="subscription-field">
+      <label>
+        {label}
+        {multiline ? (
+          <textarea rows={3} {...common} onChange={(event) => onChange(event.target.value)} />
+        ) : (
+          <input type={type} autoComplete="off" {...common} onChange={(event) => onChange(event.target.value)} />
+        )}
+      </label>
+      {hint ? (
+        <p id={`${id}-hint`} className="subscription-hint">
+          {hint}
+        </p>
+      ) : null}
+      {error ? (
+        <p id={`${id}-error`} className="subscription-field-error">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Proposition (montant, échéance) et choix du moyen parmi ceux offerts, avec le compte crédité et les champs du
+ * moyen : téléphone du payeur pour Orange Money (prérempli avec celui du client), référence du virement, numéro et
+ * banque du chèque, nom du payeur s'il n'est pas le client.
+ */
 function PaymentRequestForm({
   proposal,
   again,
   busy,
-  error,
+  errors,
   onEdit,
+  onInvalid,
   onSubmit,
 }: {
   proposal: PaymentProposal;
   again: boolean;
   busy: boolean;
-  error: string | null;
+  errors: FieldErrors;
   onEdit: () => void;
-  onSubmit: (payerPhone: string) => void;
+  onInvalid: (errors: FieldErrors) => void;
+  onSubmit: (input: RequestInput) => void;
 }) {
   const { t, locale } = useTranslation();
-  const id = useId();
-  const [payer, setPayer] = useState(proposal.payerPhone ?? '');
-  const merchant = proposal.methods[0]?.merchant;
+  const [method, setMethod] = useState<PaymentMethod>(proposal.methods[0]?.method ?? MOBILE);
+  const [values, setValues] = useState({
+    payerPhone: proposal.payerPhone ?? '',
+    externalReference: '',
+    bankName: '',
+    payerName: '',
+  });
+  const offer = proposal.methods.find((item) => item.method === method) ?? proposal.methods[0];
+  const set = (field: keyof typeof values) => (value: string) => {
+    setValues((previous) => ({ ...previous, [field]: value }));
+    onEdit();
+  };
+
+  const submit = () => {
+    const trimmed = {
+      payerPhone: values.payerPhone.trim(),
+      externalReference: values.externalReference.trim(),
+      bankName: values.bankName.trim(),
+      payerName: values.payerName.trim(),
+    };
+    const missing: FieldErrors = {};
+    if (method === MOBILE && trimmed.payerPhone === '') {
+      missing.payerPhone = t('subscription.quote.payment.phoneRequired');
+    }
+    if ((method === 'BANK_TRANSFER' || method === 'CHEQUE') && trimmed.externalReference === '') {
+      missing.externalReference = t(`subscription.quote.payment.referenceRequired.${method}`);
+    }
+    if (method === 'CHEQUE' && trimmed.bankName === '') {
+      missing.bankName = t('subscription.quote.payment.bankRequired');
+    }
+    if (Object.keys(missing).length > 0) {
+      onInvalid(missing);
+      return;
+    }
+    const optional = (field: 'externalReference' | 'bankName' | 'payerName') =>
+      trimmed[field] === '' ? {} : { [field]: trimmed[field] };
+    switch (method) {
+      case 'ORANGE_MONEY':
+        return onSubmit({ method, payerPhone: trimmed.payerPhone });
+      case 'CASH':
+        return onSubmit({ method, ...optional('payerName') });
+      case 'BANK_TRANSFER':
+        return onSubmit({ method, ...optional('externalReference'), ...optional('payerName') });
+      case 'CHEQUE':
+        return onSubmit({ method, ...optional('externalReference'), ...optional('bankName'), ...optional('payerName') });
+    }
+  };
+
+  const submitLabel =
+    method === MOBILE
+      ? t(again ? 'subscription.quote.payment.again' : 'subscription.quote.payment.request')
+      : t(`subscription.quote.payment.submit.${method}`);
   return (
     <form
       className="subscription-form"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit(payer.trim());
+        submit();
       }}
     >
-      <p className="subscription-hint">{t('subscription.quote.payment.help')}</p>
       <ul className="subscription-payment-proposal">
         <li>{t('subscription.quote.payment.amount', { amount: amountOf(proposal, locale) })}</li>
         <li>
@@ -254,50 +486,142 @@ function PaymentRequestForm({
             instalments: proposal.instalments,
           })}
         </li>
-        {merchant ? (
-          <li>
-            {t('subscription.quote.payment.merchant', {
-              label: t(`subscription.quote.payment.merchantKinds.${merchant.holderKind}`),
-              holder: merchant.holderName,
-              account: merchant.accountCode,
-            })}
-          </li>
-        ) : null}
       </ul>
-      <div className="subscription-field">
-        <label>
-          {t('subscription.quote.payment.phone')}
-          <input
-            type="tel"
-            autoComplete="off"
-            value={payer}
-            onChange={(event) => {
-              setPayer(event.target.value);
-              onEdit();
-            }}
-            aria-invalid={error !== null}
-            aria-describedby={error ? `${id}-hint ${id}-error` : `${id}-hint`}
-          />
-        </label>
-        <p id={`${id}-hint`} className="subscription-hint">
-          {t('subscription.quote.payment.phoneHint')}
+      {proposal.methods.length > 1 ? (
+        <fieldset className="subscription-choices">
+          <legend>{t('subscription.quote.payment.method')}</legend>
+          {proposal.methods.map((item) => (
+            <label key={item.method}>
+              <input
+                type="radio"
+                name="payment-method"
+                value={item.method}
+                checked={method === item.method}
+                onChange={() => {
+                  setMethod(item.method);
+                  onEdit();
+                }}
+              />{' '}
+              {t(`subscription.quote.payment.methods.${item.method}`)}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+      <p className="subscription-hint">{t(`subscription.quote.payment.help.${method}`)}</p>
+      {offer ? (
+        <p className="subscription-payment-account">
+          {t('subscription.quote.payment.merchant', {
+            label: t(
+              `subscription.quote.payment.${method === MOBILE ? 'merchantKinds' : 'bankKinds'}.${offer.merchant.holderKind}`,
+            ),
+            holder: offer.merchant.holderName,
+            account: offer.merchant.accountCode,
+          })}
         </p>
-        {error ? (
-          <p id={`${id}-error`} className="subscription-field-error">
-            {error}
-          </p>
-        ) : null}
-      </div>
+      ) : null}
+      {method === MOBILE ? (
+        <TextField
+          label={t('subscription.quote.payment.phone')}
+          type="tel"
+          value={values.payerPhone}
+          onChange={set('payerPhone')}
+          hint={t('subscription.quote.payment.phoneHint')}
+          error={errors.payerPhone}
+        />
+      ) : null}
+      {method === 'BANK_TRANSFER' || method === 'CHEQUE' ? (
+        <TextField
+          label={t(`subscription.quote.payment.reference.${method}`)}
+          value={values.externalReference}
+          onChange={set('externalReference')}
+          error={errors.externalReference}
+        />
+      ) : null}
+      {method === 'CHEQUE' ? (
+        <TextField
+          label={t('subscription.quote.payment.bank')}
+          value={values.bankName}
+          onChange={set('bankName')}
+          error={errors.bankName}
+        />
+      ) : null}
+      {method !== MOBILE ? (
+        <TextField
+          label={t('subscription.quote.payment.payerName')}
+          value={values.payerName}
+          onChange={set('payerName')}
+          hint={t('subscription.quote.payment.payerNameHint')}
+          error={errors.payerName}
+        />
+      ) : null}
       <div className="subscription-actions">
         <Button type="submit" disabled={busy}>
-          {t(again ? 'subscription.quote.payment.again' : 'subscription.quote.payment.request')}
+          {submitLabel}
         </Button>
       </div>
     </form>
   );
 }
 
-/** Demandes antérieures à la plus récente, avec leur état et le motif d'un refus. */
+/** Confirmation (référence du relevé facultative) ou rejet (motif obligatoire) d'un virement ou d'un chèque. */
+function ValidationForm({
+  mode,
+  busy,
+  errors,
+  onEdit,
+  onClose,
+  onInvalid,
+  onSubmit,
+}: {
+  mode: Validation;
+  busy: boolean;
+  errors: FieldErrors;
+  onEdit: () => void;
+  onClose: () => void;
+  onInvalid: (errors: FieldErrors) => void;
+  onSubmit: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState('');
+  const field: Field = mode === 'confirm' ? 'statementReference' : 'reason';
+  return (
+    <form
+      className="subscription-form"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        const trimmed = value.trim();
+        if (mode === 'reject' && trimmed === '') {
+          onInvalid({ reason: t('subscription.quote.payment.validation.reasonRequired') });
+          return;
+        }
+        onSubmit(trimmed);
+      }}
+    >
+      <TextField
+        label={t(`subscription.quote.payment.validation.${field}`)}
+        value={value}
+        multiline={mode === 'reject'}
+        onChange={(next) => {
+          setValue(next);
+          onEdit();
+        }}
+        hint={t(`subscription.quote.payment.validation.${mode}Hint`)}
+        error={errors[field]}
+      />
+      <div className="subscription-actions">
+        <Button type="submit" disabled={busy}>
+          {t(`subscription.quote.payment.validation.${mode}Submit`)}
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>
+          {t('subscription.quote.payment.validation.close')}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Demandes antérieures à la plus récente, avec leur moyen, leur état et le motif d'un refus. */
 function PaymentHistory({ items }: { items: PaymentRequest[] }) {
   const { t, locale } = useTranslation();
   const id = useId();
@@ -311,6 +635,7 @@ function PaymentHistory({ items }: { items: PaymentRequest[] }) {
           <li key={item.id}>
             {t('subscription.quote.payment.historyItem', {
               reference: item.reference,
+              method: t(`subscription.quote.payment.methods.${item.method}`),
               date: dateTime(item.createdAt, locale),
               amount: amountOf(item, locale),
               status: t(`subscription.quote.payment.statuses.${item.status}`),

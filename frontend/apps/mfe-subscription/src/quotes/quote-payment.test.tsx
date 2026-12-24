@@ -5,7 +5,18 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { API, DIALLO, renderSubscription } from '../clients/test-support';
-import { CATALOG, EVIDENCE, OFFER, payment, PAYMENT_PROPOSAL, payments, READY_TO_BIND, text } from './fixtures';
+import {
+  ALL_METHODS,
+  CATALOG,
+  EVIDENCE,
+  OFFER,
+  offline,
+  payment,
+  PAYMENT_PROPOSAL,
+  payments,
+  READY_TO_BIND,
+  text,
+} from './fixtures';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -198,5 +209,177 @@ describe('paiement Orange Money du devis prêt à émettre', () => {
     expect(text(within(region).getByRole('list', { name: 'Demandes précédentes' }))).toContain('PAI-6J1K8PW3SA');
     expect(within(region).queryByRole('textbox')).not.toBeInTheDocument();
     expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('espèces, virement et chèque', () => {
+  it('l_agent_encaisse_en_especes_et_voit_le_recu', async () => {
+    let paid: PaymentRequest | null = null;
+    let open = false;
+    const calls: Call[] = [];
+    const receipt = offline('CASH', {
+      status: 'CONFIRMED',
+      payerName: 'Aïssatou Bah',
+      receiptNumber: 'REC-2027-000001',
+      cashSessionId: '0194d4e5-0000-7000-8000-0000000000f1',
+      confirmedBy: 'agent',
+      confirmedAt: '2027-01-11T12:30:00Z',
+      transactionId: 'REC-2027-000001',
+      _links: {
+        self: { href: '/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e3' },
+        quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` },
+      },
+    });
+    serve(() => (paid ? payments([paid]) : payments([], ALL_METHODS)));
+    server.use(
+      http.post(PAYMENTS, async ({ request }) => {
+        calls.push({ path: '/api/v1/payment-requests', ifMatch: null, key: null, body: await request.text() });
+        if (!open) {
+          return HttpResponse.json(
+            {
+              type: 'https://skyrocket.example/problems/cash-session-required',
+              title: 'Caisse fermée',
+              status: 409,
+              detail: 'Ouvrez votre caisse avant d’encaisser des espèces.',
+              code: 'CASH_SESSION_REQUIRED',
+              retryable: false,
+            },
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        paid = receipt;
+        return HttpResponse.json(receipt, { status: 201, headers: { ETag: '"0"' } });
+      }),
+    );
+
+    renderSubscription(PAGE);
+    const region = await panel();
+    await userEvent.click(await within(region).findByRole('radio', { name: 'Espèces' }));
+    expect(within(region).queryByLabelText('Téléphone Orange Money du payeur')).not.toBeInTheDocument();
+    expect(text(region)).toContain('Compte bancaire du distributeur : SkyRocket Insurance (GN-ECOBANK-0001)');
+    await userEvent.type(within(region).getByLabelText('Nom du payeur (facultatif)'), 'Aïssatou Bah');
+    await userEvent.click(within(region).getByRole('button', { name: 'Encaisser les espèces' }));
+
+    expect(await within(region).findByRole('alert')).toHaveTextContent('Ouvrez votre caisse avant d’encaisser des espèces.');
+    expect(within(region).getByRole('link', { name: 'Ouvrir ma caisse' })).toHaveAttribute('href', '/souscription/caisse');
+
+    open = true;
+    await userEvent.click(within(region).getByRole('button', { name: 'Encaisser les espèces' }));
+    expect(await within(region).findByText(/Reçu REC-2027-000001/)).toBeInTheDocument();
+    expect(text(region)).toContain('Reçu REC-2027-000001 : 437 500 FG encaissés en espèces le');
+    expect(text(region)).toContain('par agent, payés par Aïssatou Bah.');
+    expect(within(region).queryByRole('button', { name: 'Annuler la demande' })).not.toBeInTheDocument();
+    expect(JSON.parse(calls[1]!.body)).toEqual({ quoteId: READY_TO_BIND.id, method: 'CASH', payerName: 'Aïssatou Bah' });
+  });
+
+  it('l_agent_declare_un_cheque_qui_attend_validation', async () => {
+    let declared: PaymentRequest | null = null;
+    const calls: Call[] = [];
+    const cheque = offline('CHEQUE', { externalReference: '0012345', bankName: 'Ecobank Guinée' });
+    serve(() => (declared ? payments([declared]) : payments([], ALL_METHODS)));
+    server.use(post('/api/v1/payment-requests', calls, () => (declared = cheque), 201));
+
+    renderSubscription(PAGE);
+    const region = await panel();
+    await userEvent.click(await within(region).findByRole('radio', { name: 'Chèque' }));
+    await userEvent.type(within(region).getByLabelText('Numéro du chèque'), '0012345');
+    await userEvent.click(within(region).getByRole('button', { name: 'Déclarer le chèque' }));
+    expect(await within(region).findByText('Indiquez la banque émettrice du chèque.')).toBeInTheDocument();
+    expect(calls).toEqual([]);
+
+    await userEvent.type(within(region).getByLabelText('Banque émettrice'), 'Ecobank Guinée');
+    await userEvent.click(within(region).getByRole('button', { name: 'Déclarer le chèque' }));
+
+    expect(await within(region).findByText(/Chèque n° 0012345 \(Ecobank Guinée\) déclaré le/)).toBeInTheDocument();
+    expect(text(region)).toContain(
+      'En attente de la confirmation de réception par un administrateur autre que le déclarant.',
+    );
+    expect(within(region).queryByRole('button', { name: 'Vérifier le statut' })).not.toBeInTheDocument();
+    expect(within(region).getByRole('button', { name: 'Annuler la demande' })).toBeInTheDocument();
+    expect(JSON.parse(calls[0]!.body)).toEqual({
+      quoteId: READY_TO_BIND.id,
+      method: 'CHEQUE',
+      externalReference: '0012345',
+      bankName: 'Ecobank Guinée',
+    });
+  });
+
+  it('l_administrateur_confirme_un_virement_declare_par_un_autre', async () => {
+    const self = '/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e3';
+    const transfer = offline('BANK_TRANSFER', {
+      externalReference: 'VIR-2027-0042',
+      _links: {
+        self: { href: self },
+        quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` },
+        cancel: { href: `${self}/cancellation` },
+        confirm: { href: `${self}/confirmation` },
+        reject: { href: `${self}/rejection` },
+      },
+    });
+    const confirmed = offline('BANK_TRANSFER', {
+      externalReference: 'VIR-2027-0042',
+      status: 'CONFIRMED',
+      confirmedAt: '2027-01-12T10:05:00Z',
+      confirmedBy: 'adm',
+      transactionId: 'REL-1',
+      version: 1,
+      _links: { self: { href: self }, quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` } },
+    });
+    let done = false;
+    const calls: Call[] = [];
+    serve(() => payments([done ? confirmed : transfer]));
+    server.use(post(`${self}/confirmation`, calls, () => ((done = true), confirmed)));
+
+    renderSubscription(PAGE, ['TENANT_ADMIN']);
+    const region = await panel();
+    expect(await within(region).findByText(/Virement VIR-2027-0042 déclaré le/)).toBeInTheDocument();
+    expect(within(region).getByRole('button', { name: 'Rejeter' })).toBeInTheDocument();
+    await userEvent.click(within(region).getByRole('button', { name: 'Confirmer la réception' }));
+    await userEvent.type(within(region).getByLabelText('Référence du relevé bancaire (facultatif)'), 'REL-1');
+    await userEvent.click(within(region).getByRole('button', { name: 'Confirmer' }));
+
+    expect(await within(region).findByText(/Réception confirmée le .* par adm/)).toBeInTheDocument();
+    expect(text(region)).toContain(': 437 500 FG, référence REL-1, sur le compte SkyRocket Insurance (GN-ECOBANK-0001).');
+    expect(calls).toEqual([
+      { path: `${self}/confirmation`, ifMatch: '"0"', key: expect.any(String), body: JSON.stringify({ statementReference: 'REL-1' }) },
+    ]);
+  });
+
+  it('l_administrateur_rejette_un_cheque_avec_son_motif', async () => {
+    const self = '/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e3';
+    const cheque = offline('CHEQUE', {
+      externalReference: '0012345',
+      bankName: 'Ecobank Guinée',
+      _links: {
+        self: { href: self },
+        quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` },
+        confirm: { href: `${self}/confirmation` },
+        reject: { href: `${self}/rejection` },
+      },
+    });
+    const rejected = offline('CHEQUE', {
+      externalReference: '0012345',
+      bankName: 'Ecobank Guinée',
+      status: 'FAILED',
+      failedAt: '2027-01-12T10:05:00Z',
+      failureReason: 'Chèque sans provision',
+      version: 1,
+      _links: { self: { href: self }, quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` } },
+    });
+    let done = false;
+    const calls: Call[] = [];
+    serve(() => payments([done ? rejected : cheque]));
+    server.use(post(`${self}/rejection`, calls, () => ((done = true), rejected)));
+
+    renderSubscription(PAGE, ['TENANT_ADMIN']);
+    const region = await panel();
+    await userEvent.click(await within(region).findByRole('button', { name: 'Rejeter' }));
+    await userEvent.click(within(region).getByRole('button', { name: 'Confirmer le rejet' }));
+    expect(await within(region).findByText('Indiquez le motif du rejet.')).toBeInTheDocument();
+    await userEvent.type(within(region).getByLabelText('Motif du rejet'), 'Chèque sans provision');
+    await userEvent.click(within(region).getByRole('button', { name: 'Confirmer le rejet' }));
+
+    expect(await within(region).findByText(/Paiement rejeté le .* : Chèque sans provision/)).toBeInTheDocument();
+    expect(calls.map((call) => [call.ifMatch, JSON.parse(call.body)])).toEqual([['"0"', { reason: 'Chèque sans provision' }]]);
   });
 });
