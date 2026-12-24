@@ -3,7 +3,7 @@ package com.skyrocket.core.document;
 import java.util.List;
 import java.util.Objects;
 
-/** Bloc d'un document : titre de section, paragraphe, liste de faits (libellé et valeur) ou tableau. */
+/** Bloc d'un document : titre de section, paragraphe, liste de faits (libellé et valeur), tableau ou QR code. */
 public sealed interface DocumentBlock {
 
     /** Titre de section. */
@@ -32,6 +32,17 @@ public sealed interface DocumentBlock {
         public Fact {
             Objects.requireNonNull(label, "label");
             value = value == null ? "" : value;
+        }
+    }
+
+    /** QR code de {@code payload} (une adresse en général), dessiné en carrés vectoriels, légende dessous. */
+    record QrCode(String payload, String caption) implements DocumentBlock {
+        public QrCode {
+            Objects.requireNonNull(payload, "payload");
+            if (payload.isBlank()) {
+                throw new IllegalArgumentException("Un QR code encode un contenu non vide.");
+            }
+            caption = caption == null ? "" : caption;
         }
     }
 

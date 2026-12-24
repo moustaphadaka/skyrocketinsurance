@@ -135,6 +135,27 @@ class DocumentsTest extends IntegrationTest {
     }
 
     @Test
+    void le_qr_code_se_relit_et_renvoie_l_adresse() throws Exception {
+        UUID tenant = PublishedProducts.newTenant();
+        String url = "https://verif.test/verify/attestations/0193f6d0-0000-7000-8000-0000000000a1?s=Zm9vYmFyYmF6cXV4MTIz";
+
+        StoredDocument stored = generate(tenant, UUID.randomUUID(), content("Aïssatou Bah",
+                List.of(new DocumentBlock.QrCode(url, "Vérifier l’attestation en ligne"))));
+
+        byte[] pdf = bytes(tenant, stored.id());
+        assertThat(text(pdf)).contains("Vérifier l’attestation en ligne");
+        java.awt.image.BufferedImage page;
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            page = new org.apache.pdfbox.rendering.PDFRenderer(document).renderImageWithDPI(0, 150);
+        }
+        com.google.zxing.BinaryBitmap bitmap = new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(
+                new com.google.zxing.client.j2se.BufferedImageLuminanceSource(page)));
+        com.google.zxing.Result decoded = new com.google.zxing.qrcode.QRCodeReader().decode(bitmap,
+                java.util.Map.of(com.google.zxing.DecodeHintType.TRY_HARDER, Boolean.TRUE));
+        assertThat(decoded.getText()).isEqualTo(url);
+    }
+
+    @Test
     void un_long_tableau_continue_sur_une_nouvelle_page() {
         UUID tenant = PublishedProducts.newTenant();
         List<List<String>> rows = IntStream.rangeClosed(1, 120)

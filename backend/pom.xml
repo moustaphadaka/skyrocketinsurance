@@ -36,6 +36,7 @@
     <cel.version>0.16.0</cel.version>
     <poi.version>5.5.1</poi.version>
     <pdfbox.version>3.0.8</pdfbox.version>
+    <zxing.version>3.6.0</zxing.version>
     <!-- Version tirée par poi ; commons-compress en demande une plus ancienne (convergence). -->
     <commons-io.version>2.21.0</commons-io.version>
   </properties>
@@ -83,6 +84,16 @@
         <groupId>org.apache.pdfbox</groupId>
         <artifactId>pdfbox</artifactId>
         <version>${pdfbox.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.google.zxing</groupId>
+        <artifactId>core</artifactId>
+        <version>${zxing.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.google.zxing</groupId>
+        <artifactId>javase</artifactId>
+        <version>${zxing.version}</version>
       </dependency>
     </dependencies>
   </dependencyManagement>

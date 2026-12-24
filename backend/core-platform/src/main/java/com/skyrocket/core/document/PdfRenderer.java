@@ -1,9 +1,16 @@
 package com.skyrocket.core.document;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.EncodeHintType;
+import com.google.zxing.WriterException;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.skyrocket.core.document.DocumentBlock.Fact;
 import com.skyrocket.core.document.DocumentBlock.Facts;
 import com.skyrocket.core.document.DocumentBlock.Heading;
 import com.skyrocket.core.document.DocumentBlock.Paragraph;
+import com.skyrocket.core.document.DocumentBlock.QrCode;
 import com.skyrocket.core.document.DocumentBlock.Table;
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
@@ -40,6 +47,8 @@ final class PdfRenderer {
     private static final float TOP = PAGE.getHeight() - MARGIN;
     private static final float BOTTOM = MARGIN + 24;
     private static final float CELL_PADDING = 4;
+    /** 40 mm en points. */
+    private static final float QR_SIDE = 40 / 25.4f * 72;
     private static final Color RULE = new Color(0xC8, 0xCD, 0xD3);
     private static final Color HEADER_FILL = new Color(0xEE, 0xF1, 0xF4);
     private static final Map<String, Boolean> ENCODABLE = new ConcurrentHashMap<>();
@@ -59,6 +68,7 @@ final class PdfRenderer {
                     case Paragraph paragraph -> layout.paragraph(paragraph.text());
                     case Facts facts -> layout.facts(facts.facts());
                     case Table table -> layout.table(table);
+                    case QrCode qr -> layout.qrCode(qr);
                 }
             }
             layout.finish();
@@ -122,6 +132,18 @@ final class PdfRenderer {
                 return false;
             }
         });
+    }
+
+    private static BitMatrix qrMatrix(String payload) {
+        try {
+            return new QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 0, 0, Map.of(
+                    EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M,
+                    EncodeHintType.MARGIN, 4,
+                    EncodeHintType.CHARACTER_SET, "UTF-8"));
+        } catch (WriterException e) {
+            throw new IllegalArgumentException("Contenu trop long pour un QR code (" + payload.length() + " caractères).",
+                    e);
+        }
     }
 
     private static float width(String cleaned, PDFont font, float size) throws IOException {
@@ -242,6 +264,31 @@ final class PdfRenderer {
                 ensure(13);
                 write(stream, line, regular, 10, MARGIN, y - 10);
                 y -= 13;
+            }
+            y -= 4;
+        }
+
+        /** QR code de 40 mm de côté, aligné à gauche, correction d'erreur M, marge de quatre modules. */
+        void qrCode(QrCode qr) throws IOException {
+            BitMatrix matrix = qrMatrix(qr.payload());
+            float side = QR_SIDE;
+            List<String> caption = qr.caption().isEmpty() ? List.of() : wrap(qr.caption(), regular, 9, WIDTH);
+            ensure(side + 8 + caption.size() * 12);
+            float module = side / matrix.getWidth();
+            float top = y - 4;
+            stream.setNonStrokingColor(Color.BLACK);
+            for (int row = 0; row < matrix.getHeight(); row++) {
+                for (int column = 0; column < matrix.getWidth(); column++) {
+                    if (matrix.get(column, row)) {
+                        stream.addRect(MARGIN + column * module, top - (row + 1) * module, module, module);
+                    }
+                }
+            }
+            stream.fill();
+            y = top - side - 4;
+            for (String line : caption) {
+                write(stream, line, regular, 9, MARGIN, y - 9);
+                y -= 12;
             }
             y -= 4;
         }
