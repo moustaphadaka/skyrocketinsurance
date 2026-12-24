@@ -1,4 +1,4 @@
-import type { ProductOffer, QuoteStatus } from '@skyrocket/api-client';
+import type { PolicyStatus, ProductOffer, QuoteStatus } from '@skyrocket/api-client';
 import type { StatusTone } from '@skyrocket/design-system';
 
 /** Couleur de l'état d'un devis. */
@@ -7,6 +7,7 @@ export function quoteTone(status: QuoteStatus): StatusTone {
     case 'ISSUED':
     case 'ACCEPTED':
     case 'READY_TO_BIND':
+    case 'BOUND':
       return 'success';
     case 'PRICED':
     case 'TRANSFERRED':
@@ -51,4 +52,9 @@ export function formatRate(rate: string, locale: string): string {
 /** Identifiant d'un devis au bout de son lien (« /api/v1/quotes/{id} »). */
 export function quoteIdOf(href: string): string {
   return href.split('/').filter(Boolean).pop() ?? '';
+}
+
+/** Couleur de l'état d'un contrat : en vigueur, ou expiré passé son dernier jour couvert. */
+export function policyTone(status: PolicyStatus): StatusTone {
+  return status === 'IN_FORCE' ? 'success' : 'neutral';
 }

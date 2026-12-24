@@ -38,11 +38,29 @@ function open(payment: PaymentRequest | undefined): boolean {
   return payment?.status === 'CREATED' || payment?.status === 'PENDING';
 }
 
-function amountOf(payment: Pick<PaymentRequest, 'amount' | 'currency'>, locale: Locale): string {
+export function amountOf(payment: Pick<PaymentRequest, 'amount' | 'currency'>, locale: Locale): string {
   return formatMoney({ amount: String(payment.amount), currency: payment.currency }, locale);
 }
 
 const etagOf = (payment: PaymentRequest) => `"${payment.version}"`;
+
+/** Demandes de paiement d'un devis, relues tant qu'une demande Orange Money attend le client. */
+export function useQuotePayments(quoteId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['payments', quoteId],
+    queryFn: () => api.getQuotePaymentRequests(quoteId),
+    refetchInterval: (query) => {
+      const current = query.state.data?.items[0];
+      return open(current) && current?.method === MOBILE ? PAYMENT_REFRESH_MS : false;
+    },
+  });
+}
+
+/** Paiement confirmé de la première échéance, celui qui permet d'émettre le contrat. */
+export function confirmedPayment(list: PaymentRequestList | undefined): PaymentRequest | undefined {
+  return list?.items.find((item) => item.status === 'CONFIRMED' && item.instalment === 1);
+}
 
 /**
  * Paiement du devis prêt à émettre (§5.1 étape 10) : proposition et choix du moyen (Orange Money, espèces en caisse,
@@ -52,15 +70,7 @@ const etagOf = (payment: PaymentRequest) => `"${payment.version}"`;
  */
 export function PaymentPanel({ quoteId }: { quoteId: string }) {
   const { t } = useTranslation();
-  const api = useApi();
-  const list = useQuery({
-    queryKey: ['payments', quoteId],
-    queryFn: () => api.getQuotePaymentRequests(quoteId),
-    refetchInterval: (query) => {
-      const current = query.state.data?.items[0];
-      return open(current) && current?.method === MOBILE ? PAYMENT_REFRESH_MS : false;
-    },
-  });
+  const list = useQuotePayments(quoteId);
   const data = list.data;
   return (
     <Section title={t('subscription.quote.payment.title')}>

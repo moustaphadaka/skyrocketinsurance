@@ -7,10 +7,13 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { API, DIALLO, renderSubscription } from './test-support';
 
-/** La fiche client lit aussi les devis du client : aucun par défaut. */
+/** La fiche client lit aussi les devis et les contrats du client : aucun par défaut. */
 const server = setupServer(
   http.get(`${API}/api/v1/quotes`, () =>
     HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/api/v1/quotes' } } }),
+  ),
+  http.get(`${API}/api/v1/policies`, () =>
+    HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/api/v1/policies' } } }),
   ),
 );
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));

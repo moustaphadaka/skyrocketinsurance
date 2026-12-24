@@ -17,6 +17,7 @@ const STATUSES: readonly QuoteStatus[] = [
   'ACCEPTED',
   'TRANSFERRED',
   'READY_TO_BIND',
+  'BOUND',
   'EXPIRED',
   'SUPERSEDED',
   'CANCELLED',

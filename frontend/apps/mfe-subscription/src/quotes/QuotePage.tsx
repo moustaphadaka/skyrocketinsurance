@@ -11,6 +11,7 @@ import { AcceptancePanel, showsAcceptance } from './AcceptancePanel';
 import { dateTime, day, messageOf, problemOf } from '../format';
 import { Facts, Section } from '../sections';
 import { DeclarationPanel } from './DeclarationPanel';
+import { BindPanel } from './BindPanel';
 import { EvidencePanel } from './EvidencePanel';
 import { PaymentPanel } from './PaymentPanel';
 import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
@@ -517,6 +518,18 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
         <span className="subscription-hint">{audit}</span>
       </p>
       <ReferralNotice quote={quote} />
+      {quote.policy ? (
+        <p className="subscription-accepted">
+          {t('subscription.quote.bound', {
+            number: quote.policy.number,
+            date: dateTime(quote.policy.boundAt, locale),
+            user: quote.policy.boundBy,
+          })}{' '}
+          <Link to={`/contrats/${quote.policy.id}`}>
+            {t('subscription.quote.openPolicy', { number: quote.policy.number })}
+          </Link>
+        </p>
+      ) : null}
       {links.supersededBy ? (
         <p>
           {t('subscription.quote.superseded')}{' '}
@@ -567,6 +580,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       ) : null}
       {showsAcceptance(quote) ? <AcceptancePanel quote={quote} etag={etag} /> : null}
       {showsTransfer(quote) ? <TransferPanel quote={quote} etag={etag} /> : null}
+      {quote.status === 'READY_TO_BIND' ? <BindPanel quote={quote} etag={etag} /> : null}
       {quote.status === 'READY_TO_BIND' ? <PaymentPanel quoteId={quote.id} /> : null}
 
       {comparison && comparison.etag === etag ? (

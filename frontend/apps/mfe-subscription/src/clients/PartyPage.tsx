@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, phone, problemOf } from '../format';
+import { PartyPolicies } from '../policies/PolicyListPage';
 import { PartyQuotes } from '../quotes/QuoteListPage';
 import { Facts, Section } from '../sections';
 import { kycTone } from './labels';
@@ -277,6 +278,7 @@ export function PartyPage() {
       </div>
       <Consents party={party} etag={etag} />
       <PartyQuotes partyId={party.id} />
+      <PartyPolicies partyId={party.id} />
     </>
   );
 }

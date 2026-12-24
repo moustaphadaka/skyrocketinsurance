@@ -1,0 +1,138 @@
+import type { Policy, PolicyPage, PolicySummary, Quote } from '@skyrocket/api-client';
+import { DIALLO } from '../clients/test-support';
+import { offline, READY_TO_BIND } from '../quotes/fixtures';
+
+export const POLICY_ID = '0194e5f6-0000-7000-8000-0000000000a1';
+export const SCHEDULE_ID = '0194e5f6-0000-7000-8000-0000000000b1';
+export const RECEIPT_ID = '0194e5f6-0000-7000-8000-0000000000b2';
+const SELF = `/api/v1/policies/${POLICY_ID}`;
+const QUOTE_SELF = `/api/v1/quotes/${READY_TO_BIND.id}`;
+
+const gnf = (amount: string) => ({ amount, currency: 'GNF' });
+
+/** Paiement en espèces confirmé de la première échéance du devis prêt à émettre. */
+export const CONFIRMED_CASH = offline('CASH', {
+  status: 'CONFIRMED',
+  amount: 162000,
+  instalments: 1,
+  confirmedAt: '2027-01-11T12:40:00Z',
+  receiptNumber: 'REC-2027-000001',
+  _links: { self: { href: '/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e3' }, quote: { href: QUOTE_SELF } },
+});
+
+/** Devis prêt à émettre que l'appelant peut convertir en contrat. */
+export const BINDABLE: Quote = {
+  ...READY_TO_BIND,
+  _links: { ...READY_TO_BIND._links, bind: { href: `${QUOTE_SELF}/bind` } },
+};
+
+/** Devis converti en contrat. */
+export const BOUND: Quote = {
+  ...READY_TO_BIND,
+  status: 'BOUND',
+  policy: { id: POLICY_ID, number: 'POL-2027-000001', boundAt: '2027-01-11T12:45:00Z', boundBy: 'agent' },
+  _links: {
+    self: { href: QUOTE_SELF },
+    party: READY_TO_BIND._links.party,
+    history: READY_TO_BIND._links.history,
+    revisions: READY_TO_BIND._links.revisions,
+    policy: { href: SELF },
+  },
+};
+
+/** Contrat AUTO-PART-GN 0.1 en vigueur, réglé en espèces, avec ses conditions particulières et sa quittance. */
+export function policy(extra: Partial<Policy> = {}): Policy {
+  return {
+    id: POLICY_ID,
+    number: 'POL-2027-000001',
+    status: 'IN_FORCE',
+    quote: { id: READY_TO_BIND.id, reference: READY_TO_BIND.reference },
+    party: { id: DIALLO.id, displayName: 'Mamadou DIALLO' },
+    product: { code: 'AUTO-PART-GN', name: 'Auto Particulier Guinée', version: '0.1' },
+    plan: 'TIERS',
+    options: [],
+    inputs: {},
+    startsAt: '2027-01-15T00:00:00Z',
+    endsOn: '2028-01-14',
+    termMonths: 12,
+    total: gnf('162000'),
+    premium: {
+      netPremium: gnf('135000'),
+      policyFee: gnf('2000'),
+      taxes: gnf('24660'),
+      rounding: gnf('340'),
+      total: gnf('162000'),
+    },
+    issuedAt: '2027-01-11T12:45:00Z',
+    issuedBy: 'agent',
+    invoices: [
+      {
+        id: '0194e5f6-0000-7000-8000-0000000000c1',
+        number: 'QUI-2027-000001',
+        instalment: 1,
+        instalments: 1,
+        dueDate: '2027-01-15',
+        status: 'PAID',
+        netPremium: gnf('135000'),
+        policyFee: gnf('2000'),
+        taxes: gnf('24660'),
+        rounding: gnf('340'),
+        total: gnf('162000'),
+        paymentReference: 'PAI-9H3N2RW5VC',
+        paymentMethod: 'CASH',
+        paidAt: '2027-01-11T12:40:00Z',
+        issuedAt: '2027-01-11T12:45:00Z',
+      },
+    ],
+    documents: [
+      {
+        id: SCHEDULE_ID,
+        kind: 'POLICY_SCHEDULE',
+        fileName: 'POL-2027-000001-conditions-particulieres.pdf',
+        mediaType: 'application/pdf',
+        size: 48211,
+        sha256: 'a'.repeat(64),
+        createdAt: '2027-01-11T12:45:00Z',
+        _links: { download: { href: `${SELF}/documents/${SCHEDULE_ID}` } },
+      },
+      {
+        id: RECEIPT_ID,
+        kind: 'INVOICE',
+        fileName: 'QUI-2027-000001-quittance.pdf',
+        mediaType: 'application/pdf',
+        size: 20480,
+        sha256: 'b'.repeat(64),
+        createdAt: '2027-01-11T12:45:00Z',
+        _links: { download: { href: `${SELF}/documents/${RECEIPT_ID}` } },
+      },
+    ],
+    version: 0,
+    _links: { self: { href: SELF }, quote: { href: QUOTE_SELF }, party: { href: `/api/v1/parties/${DIALLO.id}` } },
+    ...extra,
+  };
+}
+
+/** Résumé d'un contrat dans une liste ; le n-ième contrat change de numéro et d'identifiant. */
+export function policySummary(n = 1): PolicySummary {
+  const full = policy();
+  const id = n === 1 ? POLICY_ID : `0194e5f6-0000-7000-8000-${String(n).padStart(12, '0')}`;
+  return {
+    id,
+    number: `POL-2027-${String(n).padStart(6, '0')}`,
+    status: full.status,
+    quote: full.quote,
+    party: full.party,
+    product: full.product,
+    plan: full.plan,
+    startsAt: full.startsAt,
+    endsOn: full.endsOn,
+    total: full.total,
+    issuedAt: full.issuedAt,
+    issuedBy: full.issuedBy,
+    _links: { self: { href: `/api/v1/policies/${id}` } },
+  };
+}
+
+export function policyPage(items: PolicySummary[], nextCursor: string | null = null): PolicyPage {
+  return { items, nextCursor, _links: { self: { href: '/api/v1/policies' } } };
+}
