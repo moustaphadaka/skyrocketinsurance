@@ -80,6 +80,8 @@ import type {
   CashSessionPage,
   CashSessionQuery,
   CashSessionWithEtag,
+  Attestation,
+  AttestationWithEtag,
   Policy,
   PolicyPage,
   PolicyQuery,
@@ -282,8 +284,14 @@ export interface ApiClient {
   listPolicies(query?: PolicyQuery, page?: PageRequest): Promise<PolicyPage>;
   /** Contrat, ses quittances et ses documents. */
   getPolicy(id: string): Promise<PolicyWithEtag>;
-  /** Octets PDF d'un document du contrat (conditions particulières, quittance). */
+  /** Octets PDF d'un document du contrat (conditions particulières, quittance, attestation). */
   policyDocument(policyId: string, documentId: string): Promise<Blob>;
+  /** Attestation d'assurance la plus récente du contrat, son état et son adresse de vérification. */
+  getPolicyAttestation(policyId: string): Promise<AttestationWithEtag>;
+  /** Attestation d'assurance par son identifiant. */
+  getAttestation(id: string): Promise<AttestationWithEtag>;
+  /** Annule, sous If-Match, une attestation émise par erreur, avec un motif (administrateur). */
+  revokeAttestation(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<AttestationWithEtag>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -367,6 +375,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { policy: (await response.json()) as Policy, etag: response.headers.get('ETag') ?? '' };
   }
 
+  async function attestationOf(response: Response): Promise<AttestationWithEtag> {
+    return { attestation: (await response.json()) as Attestation, etag: response.headers.get('ETag') ?? '' };
+  }
+
   async function paymentOf(response: Response): Promise<PaymentRequestWithEtag> {
     return { payment: (await response.json()) as PaymentRequest, etag: response.headers.get('ETag') ?? '' };
   }
@@ -421,6 +433,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const PAYMENTS = '/api/v1/payment-requests';
   const POLICIES = '/api/v1/policies';
   const policyPath = (id: string) => `${POLICIES}/${encodeURIComponent(id)}`;
+  const attestationPath = (id: string) => `/api/v1/attestations/${encodeURIComponent(id)}`;
   const paymentPath = (id: string) => `${PAYMENTS}/${encodeURIComponent(id)}`;
   const CASH_SESSIONS = '/api/v1/cash-sessions';
   const cashPath = (id: string) => `${CASH_SESSIONS}/${encodeURIComponent(id)}`;
@@ -729,5 +742,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getPolicy: async (id) => policyOf(await send(policyPath(id), {})),
     policyDocument: async (policyId, documentId) =>
       (await send(`${policyPath(policyId)}/documents/${encodeURIComponent(documentId)}`, { accept: 'application/pdf' })).blob(),
+    getPolicyAttestation: async (policyId) => attestationOf(await send(`${policyPath(policyId)}/attestation`, {})),
+    getAttestation: async (id) => attestationOf(await send(attestationPath(id), {})),
+    revokeAttestation: async (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
+      attestationOf(
+        await send(`${attestationPath(id)}/revocation`, { method: 'POST', body: { reason }, headers: guarded(etag, idempotencyKey) }),
+      ),
   };
 }

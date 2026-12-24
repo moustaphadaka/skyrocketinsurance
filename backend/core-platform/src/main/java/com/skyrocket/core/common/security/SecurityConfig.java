@@ -33,7 +33,9 @@ public class SecurityConfig {
         // Boîte des messages de développement : la route n'existe qu'avec skyrocket.messaging.provider=memory.
         "/dev/messages",
         // Téléphone du payeur simulé : la route n'existe qu'avec skyrocket.payments.provider=simulator.
-        "/dev/payments"
+        "/dev/payments",
+        // Vérification publique des attestations (QR code) : protégée par la signature de l'adresse, pas par un jeton.
+        "/verify/attestations/*"
     };
 
     private static final String[] PUBLIC_POST = {

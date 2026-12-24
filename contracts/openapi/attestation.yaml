@@ -1,0 +1,669 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Attestations
+  version: 1.0.0
+  summary: >-
+    Attestation d'assurance délivrée à l'émission du contrat, annulation par l'administrateur et vérification
+    publique par le QR code, sans jeton.
+  description: >-
+    Attestations d'assurance (§5.9 du plan directeur, ADR-0039). L'émission du contrat (bindQuote, contrat
+    policy.yaml) délivre dans la même transaction l'attestation ATT-année-n : assuré, plaque (réponse
+    « immatriculation » du questionnaire, absente sinon), produit, période de garantie, assureur, et son PDF à QR code
+    rangé parmi les documents du contrat. Le QR code porte l'adresse de vérification
+    /verify/attestations/{id}?s={signature}, signée par HMAC-SHA256 : sans la bonne signature, la vérification répond
+    404 comme pour une attestation inconnue. La vérification publique ne demande pas de jeton et ne montre que le
+    strict nécessaire — état (VALID, NOT_YET_VALID, EXPIRED, REVOKED), numéro, plaque, période, assureur —, en page
+    HTML pour un navigateur ou en JSON ; jamais l'assuré ni le motif d'annulation. L'administrateur annule une
+    attestation émise par erreur, avec un motif : la vérification affiche aussitôt « annulée ». Journalisé
+    (attestation.issued, attestation.revoked).
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: attestations
+    description: Attestation d'assurance du contrat, annulation et vérification publique (§5.9, ADR-0039).
+paths:
+  /api/v1/policies/{id}/attestation:
+    get:
+      operationId: getPolicyAttestation
+      summary: Lire l'attestation d'un contrat
+      description: >-
+        Attestation la plus récente du contrat, avec son état à cet instant (VALID, NOT_YET_VALID avant la prise
+        d'effet, EXPIRED après le dernier jour couvert, REVOKED une fois annulée), son adresse de vérification et ses
+        liens ; revoke pour l'administrateur tant qu'elle n'est pas annulée. Rôles UNDERWRITER, BROKER ou
+        TENANT_ADMIN ; 404 pour un contrat inconnu, sans attestation ou d'un autre locataire.
+      tags: [attestations]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AttestationPolicyId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Attestation du contrat.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attestation'
+              examples:
+                valid:
+                  $ref: '#/components/examples/AttestationValid'
+        '401':
+          $ref: '#/components/responses/AttestationUnauthorized'
+        '403':
+          $ref: '#/components/responses/AttestationForbidden'
+        '404':
+          $ref: '#/components/responses/AttestationNotFound'
+  /api/v1/attestations/{id}:
+    get:
+      operationId: getAttestation
+      summary: Lire une attestation
+      description: >-
+        Attestation du locataire par son identifiant, avec son état à cet instant, son adresse de vérification et ses
+        liens (revoke pour l'administrateur tant qu'elle n'est pas annulée). Rôles UNDERWRITER, BROKER ou
+        TENANT_ADMIN ; 404 pour une attestation inconnue ou d'un autre locataire.
+      tags: [attestations]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AttestationId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Attestation.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attestation'
+              examples:
+                valid:
+                  $ref: '#/components/examples/AttestationValid'
+        '401':
+          $ref: '#/components/responses/AttestationUnauthorized'
+        '403':
+          $ref: '#/components/responses/AttestationForbidden'
+        '404':
+          $ref: '#/components/responses/AttestationNotFound'
+  /api/v1/attestations/{id}/revocation:
+    post:
+      operationId: revokeAttestation
+      summary: Annuler une attestation
+      description: >-
+        Annule, sous If-Match de l'attestation, une attestation émise par erreur : motif obligatoire (1 à 500
+        caractères). La vérification publique affiche aussitôt « annulée ». Rôle TENANT_ADMIN seulement (403 sinon) ;
+        409 INVALID_STATE_TRANSITION pour une attestation déjà annulée ; 400 sans motif. Le duplicata et l'annulation
+        à la résiliation viennent avec les avenants. Journalisé (attestation.revoked).
+      tags: [attestations]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/AttestationId'
+        - $ref: '#/components/parameters/AttestationIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttestationRevocation'
+            example:
+              reason: Émise sur le mauvais véhicule
+      responses:
+        '200':
+          description: Attestation annulée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attestation'
+              examples:
+                revoked:
+                  $ref: '#/components/examples/AttestationRevoked'
+        '400':
+          $ref: '#/components/responses/AttestationBadRequest'
+        '401':
+          $ref: '#/components/responses/AttestationUnauthorized'
+        '403':
+          $ref: '#/components/responses/AttestationForbidden'
+        '404':
+          $ref: '#/components/responses/AttestationNotFound'
+        '409':
+          $ref: '#/components/responses/AttestationConflict'
+        '412':
+          $ref: '#/components/responses/AttestationPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/AttestationPreconditionRequired'
+  /verify/attestations/{id}:
+    get:
+      operationId: verifyAttestation
+      summary: Vérifier une attestation (public, QR code)
+      description: >-
+        Vérification publique de l'adresse portée par le QR code, sans jeton : état à cet instant (VALID,
+        NOT_YET_VALID, EXPIRED, REVOKED), numéro, plaque, période de garantie, assureur et date d'annulation, rien
+        d'autre. Page HTML autonome (sans script) quand le client demande text/html, JSON sinon. Sans la bonne
+        signature s, pour un identifiant illisible ou inconnu : 404, sans révéler l'existence de l'attestation.
+        Réponses jamais mises en cache (Cache-Control no-store), non indexées (X-Robots-Tag), sans référent.
+      tags: [attestations]
+      x-agent-risk: read
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identifiant de l'attestation, tel que porté par le QR code.
+          schema:
+            type: string
+          example: 0194f7a8-0000-7000-8000-0000000000a1
+        - name: s
+          in: query
+          required: true
+          description: Signature de l'adresse (HMAC-SHA256 tronqué, base64url, 22 caractères), portée par le QR code.
+          schema:
+            type: string
+          example: q3J9cT0pXnV2a1R4eWlQZw
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Attestation retrouvée et son état.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttestationVerification'
+              examples:
+                valid:
+                  $ref: '#/components/examples/AttestationVerificationValid'
+            text/html:
+              schema:
+                type: string
+              example: >-
+                <!DOCTYPE html><html lang="fr"><head><title>Attestation valide — ATT-2027-000001</title></head>
+                <body><main><h1>Attestation valide</h1></main></body></html>
+        '404':
+          description: Aucune attestation ne correspond à ce lien (signature absente ou fausse, identifiant inconnu).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: https://api.skyrocket.example/problems/resource-not-found
+                title: Ressource introuvable
+                status: 404
+                detail: Aucune attestation ne correspond à ce lien de vérification.
+                instance: /verify/attestations/0194f7a8-0000-7000-8000-0000000000a1
+                code: RESOURCE_NOT_FOUND
+                retryable: false
+                errors: []
+                remediation: []
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+            text/html:
+              schema:
+                type: string
+              example: >-
+                <!DOCTYPE html><html lang="fr"><head><title>Attestation introuvable</title></head>
+                <body><main><h1>Attestation introuvable</h1></main></body></html>
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    AttestationPolicyId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-0000000000a1
+    AttestationId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant de l'attestation.
+      schema:
+        type: string
+        format: uuid
+      example: 0194f7a8-0000-7000-8000-0000000000a1
+    AttestationIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de l'attestation lue (sa version) ; 428 sans l'en-tête, 412 si elle a changé.
+      schema:
+        type: string
+      example: '"0"'
+  headers:
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+  examples:
+    AttestationValid:
+      summary: Attestation délivrée, garantie en cours
+      value:
+        id: 0194f7a8-0000-7000-8000-0000000000a1
+        number: ATT-2027-000001
+        status: VALID
+        policy:
+          id: 0194e5f6-0000-7000-8000-0000000000a1
+          number: POL-2027-000001
+        holder: Mamadou DIALLO
+        plate: RC-4521-AB
+        product: Auto Particulier Guinée
+        startsAt: '2027-01-15T00:00:00Z'
+        endsOn: '2028-01-14'
+        insurer: SkyRocket Guinée
+        issuedAt: '2027-01-11T10:00:00Z'
+        issuedBy: agent
+        verificationUrl: https://api.skyrocket.example/verify/attestations/0194f7a8-0000-7000-8000-0000000000a1?s=q3J9cT0pXnV2a1R4eWlQZw
+        version: 0
+        _links:
+          self: { href: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1 }
+          policy: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+          verification: { href: 'https://api.skyrocket.example/verify/attestations/0194f7a8-0000-7000-8000-0000000000a1?s=q3J9cT0pXnV2a1R4eWlQZw' }
+          revoke: { href: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1/revocation }
+    AttestationRevoked:
+      summary: Attestation annulée par l'administrateur
+      value:
+        id: 0194f7a8-0000-7000-8000-0000000000a1
+        number: ATT-2027-000001
+        status: REVOKED
+        policy:
+          id: 0194e5f6-0000-7000-8000-0000000000a1
+          number: POL-2027-000001
+        holder: Mamadou DIALLO
+        plate: RC-4521-AB
+        product: Auto Particulier Guinée
+        startsAt: '2027-01-15T00:00:00Z'
+        endsOn: '2028-01-14'
+        insurer: SkyRocket Guinée
+        issuedAt: '2027-01-11T10:00:00Z'
+        issuedBy: agent
+        revokedAt: '2027-01-12T08:30:00Z'
+        revokedBy: adm
+        revocationReason: Émise sur le mauvais véhicule
+        verificationUrl: https://api.skyrocket.example/verify/attestations/0194f7a8-0000-7000-8000-0000000000a1?s=q3J9cT0pXnV2a1R4eWlQZw
+        version: 1
+        _links:
+          self: { href: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1 }
+          policy: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+          verification: { href: 'https://api.skyrocket.example/verify/attestations/0194f7a8-0000-7000-8000-0000000000a1?s=q3J9cT0pXnV2a1R4eWlQZw' }
+    AttestationVerificationValid:
+      summary: Vérification publique d'une attestation valide
+      value:
+        number: ATT-2027-000001
+        status: VALID
+        plate: RC-4521-AB
+        startsAt: '2027-01-15T00:00:00Z'
+        endsOn: '2028-01-14'
+        insurer: SkyRocket Guinée
+        checkedAt: '2027-03-02T14:05:00Z'
+  responses:
+    AttestationBadRequest:
+      description: Motif d'annulation absent ou trop long (champ /reason).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: Le motif d'annulation est obligatoire.
+            instance: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1/revocation
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /reason
+                code: REQUIRED
+                message: Motif de 1 à 500 caractères.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    AttestationUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    AttestationForbidden:
+      description: >-
+        Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; annulation TENANT_ADMIN. Ou locataire absent
+        du jeton.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : TENANT_ADMIN).'
+            instance: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1/revocation
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    AttestationNotFound:
+      description: Contrat sans attestation, attestation inconnue ou d'un autre locataire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucune attestation 0194f7a8-0000-7000-8000-0000000000a1 dans votre locataire.
+            instance: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    AttestationConflict:
+      description: >-
+        Conflit : attestation déjà annulée (INVALID_STATE_TRANSITION) ; même clé d'idempotence encore en cours
+        (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/invalid-state-transition
+            title: Action impossible dans l'état actuel
+            status: 409
+            detail: L'attestation ATT-2027-000001 est déjà annulée.
+            instance: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1/revocation
+            code: INVALID_STATE_TRANSITION
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    AttestationPreconditionFailed:
+      description: L'attestation a changé depuis la lecture (If-Match périmé) ; la relire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: La ressource a changé depuis votre lecture (version actuelle 1).
+            instance: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1/revocation
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation:
+              - action: reload
+                description: Relire la ressource pour obtenir sa version actuelle.
+                method: GET
+                href: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    AttestationPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est requis : renvoyez l'ETag de la version que vous modifiez."
+            instance: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1/revocation
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors:
+              - pointer: /headers/If-Match
+                code: REQUIRED
+                message: En-tête obligatoire.
+            remediation:
+              - action: reload
+                description: Relire la ressource pour obtenir sa version actuelle.
+                method: GET
+                href: /api/v1/attestations/0194f7a8-0000-7000-8000-0000000000a1
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    AttestationStatus:
+      type: string
+      description: >-
+        État à l'instant de la lecture : VALID pendant la période de garantie, NOT_YET_VALID avant la prise d'effet,
+        EXPIRED à partir de minuit UTC le lendemain du dernier jour couvert, REVOKED une fois annulée (prioritaire).
+      enum: [VALID, NOT_YET_VALID, EXPIRED, REVOKED]
+    AttestationPolicyRef:
+      type: object
+      description: Contrat de l'attestation.
+      required: [id, number]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^POL-[0-9]{4}-[0-9]{6,}$'
+    AttestationRevocation:
+      type: object
+      description: Motif de l'annulation, gardé au journal et sur l'attestation, jamais montré par la vérification publique.
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    Attestation:
+      type: object
+      description: >-
+        Attestation d'assurance pour les utilisateurs du locataire : numéro, état, contrat, assuré, plaque (absente si
+        le devis n'en déclare pas), produit, période (début horodaté, dernier jour couvert inclus), assureur,
+        délivrance, annulation le cas échéant, adresse de vérification du QR code et liens.
+      required: [id, number, status, policy, holder, plate, product, startsAt, endsOn, insurer, issuedAt, issuedBy,
+        verificationUrl, version, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^ATT-[0-9]{4}-[0-9]{6,}$'
+        status:
+          $ref: '#/components/schemas/AttestationStatus'
+        policy:
+          $ref: '#/components/schemas/AttestationPolicyRef'
+        holder:
+          type: string
+        plate:
+          type: [string, 'null']
+        product:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsOn:
+          type: string
+          format: date
+        insurer:
+          type: string
+        issuedAt:
+          type: string
+          format: date-time
+        issuedBy:
+          type: string
+        revokedAt:
+          type: string
+          format: date-time
+        revokedBy:
+          type: string
+        revocationReason:
+          type: string
+        verificationUrl:
+          type: string
+          format: uri
+          description: Adresse publique de vérification portée par le QR code.
+        version:
+          type: integer
+          format: int64
+        _links:
+          type: object
+          required: [self, policy, verification]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            policy:
+              $ref: '#/components/schemas/Link'
+            verification:
+              $ref: '#/components/schemas/Link'
+            revoke:
+              $ref: '#/components/schemas/Link'
+    AttestationVerification:
+      type: object
+      description: >-
+        Vérification publique : le strict nécessaire (§5.9) — numéro, état à l'instant checkedAt, plaque, période,
+        assureur, date d'annulation. Ni l'assuré, ni le contrat, ni le motif d'annulation.
+      required: [number, status, plate, startsAt, endsOn, insurer, checkedAt]
+      properties:
+        number:
+          type: string
+          pattern: '^ATT-[0-9]{4}-[0-9]{6,}$'
+        status:
+          $ref: '#/components/schemas/AttestationStatus'
+        plate:
+          type: [string, 'null']
+        startsAt:
+          type: string
+          format: date-time
+        endsOn:
+          type: string
+          format: date
+        insurer:
+          type: string
+        revokedAt:
+          type: string
+          format: date-time
+        checkedAt:
+          type: string
+          format: date-time
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête
+            Retry-After).

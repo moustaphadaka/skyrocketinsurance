@@ -92,6 +92,16 @@ public class Attestations {
         return new Issued(attestation, document);
     }
 
+    /** Liens d'action de l'attestation pour l'acteur : {@code revoke} pour l'administrateur tant qu'elle est valide. */
+    public boolean canRevoke(Actor actor, Attestation attestation) {
+        return actor.has(TENANT_ADMIN) && !attestation.revoked();
+    }
+
+    /** État de l'attestation à cet instant. */
+    public AttestationStatus statusNow(Attestation attestation) {
+        return attestation.status(clock.instant());
+    }
+
     /** Attestation la plus récente du contrat, dans le locataire courant : rôles de lecture des contrats. */
     @Transactional(readOnly = true)
     public Optional<Attestation> forPolicy(Actor actor, UUID policyId) {
@@ -164,7 +174,7 @@ public class Attestations {
         Instant now = clock.instant();
         return TenantContext.callAs(tenant.get(), () -> readOnly.execute(status -> repository.find(id)))
                 .map(found -> new PublicAttestation(found.number(), found.status(now), found.plate(),
-                        found.startsAt(), found.endsOn(), found.insurer(), found.revokedAt()));
+                        found.startsAt(), found.endsOn(), found.insurer(), found.revokedAt(), now));
     }
 
     private Attestation existing(UUID id, boolean forUpdate) {

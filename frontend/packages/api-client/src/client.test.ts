@@ -5,6 +5,8 @@ import {
   ApiProblemError,
   createApiClient,
   type AcceptanceChannel,
+  type Attestation,
+  type AttestationStatus,
   type EvidenceDocument,
   type EvidenceFile,
   type CashSession,
@@ -1672,6 +1674,88 @@ describe('devis', () => {
       { method: 'GET', path: '/api/v1/policies', search: `?partyId=${policy.party.id}&limit=20`, ifMatch: null, key: null, accept: 'application/json' },
       { method: 'GET', path: `/api/v1/policies/${id}`, search: '', ifMatch: null, key: null, accept: 'application/json' },
       { method: 'GET', path: `/api/v1/policies/${id}/documents/${documentId}`, search: '', ifMatch: null, key: null, accept: 'application/pdf' },
+    ]);
+  });
+  it('lit_et_revoque_l_attestation', async () => {
+    const policyId = '0194e5f6-0000-7000-8000-0000000000a1';
+    const id = '0194f7a8-0000-7000-8000-0000000000a1';
+    const url = `http://localhost:8080/verify/attestations/${id}?s=q3J9cT0pXnV2a1R4eWlQZw`;
+    const status: AttestationStatus = 'VALID';
+    const attestation: Attestation = {
+      id,
+      number: 'ATT-2027-000001',
+      status,
+      policy: { id: policyId, number: 'POL-2027-000001' },
+      holder: 'Mamadou DIALLO',
+      plate: 'RC-4521-AB',
+      product: 'Auto Particulier Guinée',
+      startsAt: '2027-01-15T00:00:00Z',
+      endsOn: '2028-01-14',
+      insurer: 'SkyRocket Guinée',
+      issuedAt: '2027-01-11T10:00:00Z',
+      issuedBy: 'agent',
+      verificationUrl: url,
+      version: 0,
+      _links: {
+        self: { href: `/api/v1/attestations/${id}` },
+        policy: { href: `/api/v1/policies/${policyId}` },
+        verification: { href: url },
+        revoke: { href: `/api/v1/attestations/${id}/revocation` },
+      },
+    };
+    const revoked: Attestation = {
+      ...attestation,
+      status: 'REVOKED',
+      revokedAt: '2027-01-12T08:30:00Z',
+      revokedBy: 'adm',
+      revocationReason: 'Émise sur le mauvais véhicule',
+      version: 1,
+      _links: { self: attestation._links.self, policy: attestation._links.policy, verification: attestation._links.verification },
+    };
+    const calls: { method: string; path: string; ifMatch: string | null; key: string | null; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key') === null ? null : 'set',
+        body: request.method === 'POST' ? await request.json() : null,
+      });
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/policies/:id/attestation`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(attestation, { headers: { ETag: '"0"' } });
+      }),
+      http.get(`${BASE}/api/v1/attestations/:id`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(attestation, { headers: { ETag: '"0"' } });
+      }),
+      http.post(`${BASE}/api/v1/attestations/:id/revocation`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(revoked, { headers: { ETag: '"1"' } });
+      }),
+    );
+
+    const ofPolicy = await client().getPolicyAttestation(policyId);
+    const read = await client().getAttestation(id);
+    const done = await client().revokeAttestation(id, '"0"', 'Émise sur le mauvais véhicule');
+
+    expect(ofPolicy).toEqual({ attestation, etag: '"0"' });
+    expect(read.attestation.verificationUrl).toBe(url);
+    expect(done.etag).toBe('"1"');
+    expect(done.attestation.status).toBe('REVOKED');
+    expect(calls).toEqual([
+      { method: 'GET', path: `/api/v1/policies/${policyId}/attestation`, ifMatch: null, key: null, body: null },
+      { method: 'GET', path: `/api/v1/attestations/${id}`, ifMatch: null, key: null, body: null },
+      {
+        method: 'POST',
+        path: `/api/v1/attestations/${id}/revocation`,
+        ifMatch: '"0"',
+        key: 'set',
+        body: { reason: 'Émise sur le mauvais véhicule' },
+      },
     ]);
   });
 });

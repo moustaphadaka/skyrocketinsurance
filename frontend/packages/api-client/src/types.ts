@@ -1,3 +1,4 @@
+import type { components as attestation } from './generated/attestation';
 import type { components as billing } from './generated/billing';
 import type { components as policy } from './generated/policy';
 import type { components as catalog } from './generated/catalog';
@@ -270,6 +271,16 @@ export interface PolicyQuery {
 /** Contrat et son ETag. */
 export interface PolicyWithEtag {
   policy: Policy;
+  etag: string;
+}
+
+export type AttestationStatus = attestation['schemas']['AttestationStatus'];
+export type Attestation = attestation['schemas']['Attestation'];
+export type AttestationVerification = attestation['schemas']['AttestationVerification'];
+
+/** Attestation d'assurance et son ETag, à renvoyer dans If-Match pour l'annuler. */
+export interface AttestationWithEtag {
+  attestation: Attestation;
   etag: string;
 }
 
