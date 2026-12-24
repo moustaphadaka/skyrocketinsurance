@@ -93,6 +93,26 @@ class DevSeedTest {
     }
 
     @Test
+    void l_auto_de_demonstration_se_declare_par_son_questionnaire() throws Exception {
+        mvc.perform(get("/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer")
+                        .with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT).claim("preferred_username", "agent")
+                                .claim("realm_access", Map.of("roles", List.of("UNDERWRITER"))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questionnaire.steps[*].code")
+                        .value(contains("BESOIN", "VEHICULE", "CIRCULATION", "CONDITIONS")))
+                .andExpect(jsonPath("$.questionnaire.steps[*].purpose").value(contains("NEED", "RISK", "RISK", "SALE")))
+                .andExpect(jsonPath("$.questionnaire.questions[*].code").value(contains(
+                        "usage", "protectionVol", "puissanceFiscale", "energie", "valeurVenale", "antivol",
+                        "antivolMarque", "zone", "transportRemunere", "remise")))
+                .andExpect(jsonPath("$.questionnaire.questions[4].type").value("AMOUNT"))
+                .andExpect(jsonPath("$.questionnaire.questions[6].label").value("Marque et modèle de l’antivol"))
+                .andExpect(jsonPath("$.questionnaire.questions[6].showIf[0].question").value("antivol"))
+                .andExpect(jsonPath("$.questionnaire.questions[6].showIf[0].values[0]").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[8].contractual").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[9].contractual").value(false));
+    }
+
+    @Test
     void le_profil_dev_amorce_l_organisation_de_skyrocket_guinee() throws Exception {
         try (Connection owner = connectDev();
                 ResultSet entities = owner.createStatement().executeQuery(

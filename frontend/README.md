@@ -14,6 +14,7 @@ pnpm piloté par Nx.
 | `packages/auth` | Session OIDC (oidc-client-ts, code + PKCE), rôles métier |
 | `packages/design-system` | Variables CSS, thème par locataire, composants (`Button`, `MoneyText`, `StatusBadge`…) |
 | `packages/i18n` | Français et anglais, formats des montants et des dates, adaptateur React (`@skyrocket/i18n/react`) |
+| `packages/questionnaire` | Questionnaire dynamique (§5.1) : modèle, conditions d'affichage, contrôle et conversion des réponses, formulaire accessible par étape (`QuestionnaireForm`) et textes fr/en ; partagé par la souscription et l'aperçu mobile de l'atelier |
 | `packages/mfe-runtime` | Contrat des props d'un microfrontend, limite d'erreur `RemoteBoundary` et événement `skyrocket:tasks-changed` (`notifyTasksChanged`) par lequel la corbeille fait relire le compteur du shell |
 
 Les paquets internes sont consommés en source (pas de build séparé). Un microfrontend n'importe jamais un autre

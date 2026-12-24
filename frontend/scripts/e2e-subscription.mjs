@@ -5,8 +5,11 @@
 // Puis les devis (§5.1) : l'agent établit un devis Auto Particulier pour ce client, le tarife, compare les
 // formules et l'émet (prix figé, validité) ; il le révise, change la puissance fiscale, tarife et émet la
 // révision R2 ; la liste des devis montre R1 « Remplacé » et R2 « Émis ».
+// Le devis se déclare par le questionnaire du produit (§5.1) : l'agent répond oui à l'antivol, la question « Marque
+// et modèle de l'antivol » apparaît ; la tarification sans sa réponse est refusée sous elle, puis acceptée ; le
+// devis émis montre la déclaration archivée et sa portée contractuelle.
 // Enfin les règles de souscription et la remise bornée (§4.2, §3.6.3) : l'agent demande 12 % de remise, au-delà
-// de sa délégation (10 %) — refus sous le champ — puis 10 % ; une valeur vénale de 200 000 000 renvoie le devis
+// de sa délégation (10 %) — refus sous la question — puis 10 % ; une valeur vénale de 200 000 000 renvoie le devis
 // au niveau 2, que l'agent (niveau 1) ne peut pas arbitrer ; le souscripteur du siège trouve la tâche dans sa
 // corbeille, ouvre le devis et accorde le renvoi ; l'agent émet le devis.
 //
@@ -28,6 +31,7 @@ const CLIENT = 'Mamadou DIALLO';
 const MARKETING = 'Communications commerciales';
 const PRODUCT = 'Auto Particulier Guinée (0.1)';
 const DISCOUNT = 'Remise commerciale (%)';
+const LOCK_BRAND = 'Marque et modèle de l’antivol';
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -107,6 +111,37 @@ async function quoteHeading(page, revision) {
   const heading = page.getByRole('heading', { level: 1, name: new RegExp(`^Devis DEV-\\d{4}-\\d{6} R${revision}$`) });
   await heading.waitFor();
   return ((await heading.textContent()) ?? '').trim().replace(/^Devis /, '');
+}
+
+/** Répond oui ou non à une question du questionnaire. */
+async function yesNo(page, question, value) {
+  await page.getByRole('group', { name: question, exact: true }).getByRole('radio', { name: value ? 'Oui' : 'Non' }).check();
+}
+
+/**
+ * Répond au questionnaire d'Auto Particulier : usage privé, sans souhait de couverture vol ; 7 CV, essence,
+ * 5 000 000 GNF, antivol selon `antivol` ; Conakry, sans transport rémunéré ; remise `discount`.
+ */
+async function answerQuestionnaire(page, { antivol = false, discount = '0' } = {}) {
+  await page.getByLabel('Usage du véhicule').selectOption('PRIVE');
+  await yesNo(page, 'Souhaitez-vous être couvert contre le vol ?', false);
+  await page.getByLabel('Puissance fiscale').fill('7');
+  await page.getByLabel('Énergie').selectOption('ESSENCE');
+  await page.getByLabel('Valeur vénale').fill('5 000 000');
+  await yesNo(page, 'Antivol agréé', antivol);
+  await page.getByLabel('Zone de circulation').selectOption('CONAKRY');
+  await yesNo(page, 'Le véhicule transporte-t-il des personnes contre rémunération ?', false);
+  await page.getByLabel(DISCOUNT).fill(discount);
+}
+
+/** Texte des éléments qui décrivent un champ (aide, bornes, erreur), par son aria-describedby. */
+async function describedText(page, field) {
+  const ids = ((await field.getAttribute('aria-describedby')) ?? '').split(/\s+/).filter(Boolean);
+  const texts = [];
+  for (const id of ids) {
+    texts.push((await page.locator(`[id="${id}"]`).textContent()) ?? '');
+  }
+  return texts.join(' ');
 }
 
 /** État affiché sous l'en-tête du devis. */
@@ -200,19 +235,32 @@ try {
     await agent.getByRole('heading', { level: 1, name: 'Nouveau devis' }).waitFor();
     await agent.getByLabel('Produit').selectOption({ label: PRODUCT });
     await agent.getByLabel('Formule').selectOption({ label: 'Tiers' });
-    await agent.getByLabel('Puissance fiscale').fill('7');
-    await agent.getByLabel('Énergie').selectOption('ESSENCE');
-    await agent.getByLabel('Zone de circulation').selectOption('CONAKRY');
-    await agent.getByLabel('Valeur vénale').fill('5 000 000');
-    await agent.getByLabel(DISCOUNT).fill('0');
+    await agent.getByRole('group', { name: 'Votre besoin', exact: true }).waitFor();
+    if ((await agent.getByLabel(LOCK_BRAND).count()) !== 0) {
+      throw new Error(`« ${LOCK_BRAND} » posée avant la réponse à l’antivol`);
+    }
+    await answerQuestionnaire(agent, { antivol: true });
+    await agent.getByLabel(LOCK_BRAND).waitFor();
     await agent.getByRole('button', { name: 'Enregistrer' }).click();
     r1 = await quoteHeading(agent, 1);
     await expectStatus(agent, 'Brouillon');
   });
 
-  await step('agent tarife : la prime TTC et l’échéancier s’affichent ; la comparaison montre chaque formule', async () => {
+  await step('agent tarife sans la marque de l’antivol : refus sous la question ; avec elle, le devis est tarifé', async () => {
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await agent.locator('.questionnaire-field-error').filter({ hasText: 'Champ obligatoire.' }).waitFor();
+    const brand = agent.getByLabel(LOCK_BRAND);
+    const described = await describedText(agent, brand);
+    if (!described.includes('Champ obligatoire.')) {
+      throw new Error(`erreur absente sous « ${LOCK_BRAND} » : « ${described} »`);
+    }
+    await expectStatus(agent, 'Brouillon');
+    await brand.fill('Kryptos K2');
     await agent.getByRole('button', { name: 'Tarifer' }).click();
     await expectStatus(agent, 'Tarifé');
+  });
+
+  await step('le prix montre la prime TTC et l’échéancier ; la comparaison montre chaque formule', async () => {
     await expectText(agent.getByRole('region', { name: 'Prix du devis' }), ['Responsabilité civile', 'Prime TTC', 'Échéancier'], 'prix');
     await agent.getByRole('button', { name: 'Comparer les formules' }).click();
     const comparison = agent.getByRole('region', { name: 'Comparaison des formules' });
@@ -229,6 +277,11 @@ try {
       throw new Error('un devis émis reste modifiable');
     }
     await expectText(agent.getByRole('region', { name: 'Historique' }), ['Création', 'Tarification', 'Émission'], 'historique');
+    await expectText(
+      agent.getByRole('region', { name: 'Déclaration' }),
+      ['Déclarée le', 'Analyse du besoin', 'Usage privé', 'Déclaration du risque', LOCK_BRAND, 'Kryptos K2', 'Portée contractuelle'],
+      'déclaration',
+    );
   });
 
   await step('agent révise : la révision R2 s’ouvre en brouillon et R1 est remplacée', async () => {
@@ -253,7 +306,7 @@ try {
   });
 
   let referred;
-  await step('agent demande 12 % de remise : refus sous le champ (sa délégation : 10 %) ; 10 % passe', async () => {
+  await step('agent demande 12 % de remise : refus sous la question (sa délégation : 10 %) ; 10 % passe', async () => {
     await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Clients' }).click();
     await agent.getByRole('heading', { level: 1, name: 'Clients' }).waitFor();
     const row = await search(agent, '622 12 34 56');
@@ -263,18 +316,18 @@ try {
     await agent.getByRole('heading', { level: 1, name: 'Nouveau devis' }).waitFor();
     await agent.getByLabel('Produit').selectOption({ label: PRODUCT });
     await agent.getByLabel('Formule').selectOption({ label: 'Tiers' });
-    await agent.getByLabel('Puissance fiscale').fill('7');
-    await agent.getByLabel('Énergie').selectOption('ESSENCE');
-    await agent.getByLabel('Zone de circulation').selectOption('CONAKRY');
-    await agent.getByLabel('Valeur vénale').fill('5 000 000');
-    await agent.getByLabel(DISCOUNT).fill('-12');
+    await answerQuestionnaire(agent, { discount: '-12' });
     await agent.getByRole('button', { name: 'Enregistrer' }).click();
     referred = await quoteHeading(agent, 1);
     await agent.getByRole('button', { name: 'Tarifer' }).click();
     const field = agent.getByLabel(DISCOUNT);
-    await agent.locator('.subscription-field-error').filter({ hasText: 'Remise de 12 % refusée' }).waitFor();
-    const described = await field.getAttribute('aria-describedby');
-    await expectText(agent.locator(`[id="${described}"]`), ['Remise de 12 % refusée', 'AG-KALOUM'], 'erreur de remise');
+    await agent.locator('.questionnaire-field-error').filter({ hasText: 'Remise de 12 % refusée' }).waitFor();
+    const described = await describedText(agent, field);
+    for (const fragment of ['Remise de 12 % refusée', 'AG-KALOUM']) {
+      if (!described.includes(fragment)) {
+        throw new Error(`erreur de remise : « ${fragment} » absent de « ${described} »`);
+      }
+    }
     await expectStatus(agent, 'Brouillon');
     await field.fill('-10');
     await agent.getByRole('button', { name: 'Tarifer' }).click();

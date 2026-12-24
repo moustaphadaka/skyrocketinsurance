@@ -1,10 +1,10 @@
 // Parcours complet du circuit produit (§4.5) sur la pile locale réelle, dans Chromium : le concepteur
 // (dt) crée un produit, saisit une définition puis un modèle tarifaire (variable, table de décision,
 // étape de calcul, tarif minimum RC du pack juridictionnel, deux jeux de tests dont un attend la prime
-// TTC) qui passent les neuf contrôles, vérifie le bilan des tests, exporte les jeux de tests en Excel et
+// TTC) qui passent les dix contrôles, vérifie le bilan des tests, exporte les jeux de tests en Excel et
 // les réimporte tels quels, ajoute une propriété (la prime ne diminue pas quand la puissance augmente),
 // vérifie le simulateur et la quittance du pack, exporte la table RC en Excel et la réimporte telle
-// quelle, et soumet la version ; la direction
+// quelle, crée le questionnaire depuis les variables (aperçu mobile, contrôle n°8) et soumet la version ; la direction
 // juridique (dj) trouve la revue dans sa corbeille de tâches, l'ouvre et vise ; l'assureur porteur
 // (porteur) vise ; l'administration (adm) publie. dt ne voit jamais la revue de sa propre version ;
 // après la publication, plus aucune tâche de la version n'est ouverte. Le catalogue doit alors afficher
@@ -130,7 +130,7 @@ async function enterTest(form, n, testCode, label, power, premium, invoiceTotal)
 }
 
 /**
- * Modèle tarifaire qui passe les neuf contrôles : variable puissanceFiscale, table RC_BASE
+ * Modèle tarifaire qui passe les dix contrôles : variable puissanceFiscale, table RC_BASE
  * ([1..8[ → 100000, >= 8 → 150000), prime RC lue dans la table puis portée au tarif minimum RC du
  * pack GN, un test par ligne de la table. À 10 CV, la quittance du pack de développement donne
  * 150 000 + 5 000 (coût de police) + 15 500 (taxe sur les contrats) + 3 750 (fonds de garantie)
@@ -241,7 +241,7 @@ try {
 
   await step('dt saisit une définition complète et l’enregistre', () => enterDefinition(page));
 
-  await step('dt saisit le modèle tarifaire, le tarif minimum RC du pack et deux jeux de tests ; les neuf contrôles passent', () =>
+  await step('dt saisit le modèle tarifaire, le tarif minimum RC du pack et deux jeux de tests ; les dix contrôles passent', () =>
     enterPricing(page),
   );
 
@@ -361,6 +361,29 @@ try {
     if (sum !== ttc) {
       throw new Error(`somme des échéances ${sum} différente de la prime TTC ${ttc}`);
     }
+  });
+
+  await step('dt crée le questionnaire depuis les variables et l’enregistre ; l’aperçu mobile s’affiche et le contrôle « Questionnaire » passe', async () => {
+    await page.getByRole('tab', { name: 'Questionnaire', exact: true }).click();
+    const panel = page.getByRole('tabpanel', { name: 'Questionnaire', exact: true });
+    await panel.getByText('Cette version n’a pas de questionnaire : la vente demande chaque variable tarifaire.').waitFor();
+    await panel.getByRole('button', { name: 'Créer le questionnaire depuis les variables' }).click();
+    const form = page.getByRole('form', { name: 'Questionnaire' });
+    await form.getByRole('group', { name: 'Question 2', exact: true }).waitFor();
+    await form.getByRole('button', { name: 'Enregistrer' }).click();
+    await page.getByRole('status').filter({ hasText: 'Questionnaire enregistré.' }).waitFor();
+    await form.getByRole('button', { name: 'Fermer l’éditeur' }).click();
+    const preview = panel.getByRole('region', { name: 'Aperçu mobile' });
+    await preview.getByLabel('Puissance fiscale').waitFor();
+    await preview.getByLabel('Fractionnement').waitFor();
+    const risk = (await panel.getByRole('region', { name: 'Déclaration du risque' }).textContent()) ?? '';
+    if (!risk.includes('puissanceFiscale') || !risk.includes('Nombre')) {
+      throw new Error(`étape RISQUE inattendue : « ${risk.slice(0, 200)} »`);
+    }
+    await page.getByRole('tab', { name: 'Contrôles', exact: true }).click();
+    const check = page.getByRole('listitem', { name: 'Questionnaire et variables tarifaires', exact: true });
+    await check.getByText('Satisfait').waitFor();
+    await page.getByText('Tous les contrôles sont satisfaits.').waitFor();
   });
 
   await step('dt soumet la version au juridique', () => act(page, 'Soumettre au juridique', 'Soumise'));
