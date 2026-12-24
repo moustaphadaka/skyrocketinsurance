@@ -240,3 +240,32 @@
   align-items: center;
   gap: 0.5rem;
 }
+
+/* Aperçu mobile du questionnaire : largeur d'un téléphone. */
+.studio-mobile-preview {
+  width: 360px;
+  max-width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--sr-color-border);
+  border-radius: var(--sr-radius-lg, var(--sr-radius-md));
+  padding: var(--sr-space-3);
+  background: var(--sr-color-surface);
+}
+.studio-questionnaire {
+  display: grid;
+  gap: var(--sr-space-4);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+@media (max-width: 60rem) {
+  .studio-questionnaire {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.studio-section {
+  margin-block-end: var(--sr-space-4);
+}
+.studio-hint {
+  color: var(--sr-color-text-muted, inherit);
+  font-size: 0.875rem;
+}

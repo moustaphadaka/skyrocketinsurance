@@ -63,6 +63,12 @@ export type ChecksReport = studio['schemas']['ChecksReport'];
 export type CheckResult = ChecksReport['checks'][number];
 export type HistoryPage = studio['schemas']['HistoryPage'];
 export type PricingModel = studio['schemas']['PricingModel'];
+/** Questionnaire d'une définition de produit (§5.1) : étapes et questions, conditions d'affichage. */
+export type Questionnaire = studio['schemas']['Questionnaire'];
+export type QuestionnaireStep = studio['schemas']['QuestionnaireStep'];
+export type QuestionnaireQuestion = studio['schemas']['Question'];
+export type QuestionnaireOption = studio['schemas']['QuestionOption'];
+export type QuestionnaireCondition = studio['schemas']['QuestionCondition'];
 export type PricingVariable = studio['schemas']['PricingVariable'];
 export type DecisionTable = studio['schemas']['DecisionTable'];
 export type CoveragePricing = studio['schemas']['CoveragePricing'];
