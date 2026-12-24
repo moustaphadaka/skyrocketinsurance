@@ -296,6 +296,29 @@
       ]
     },
     {
+      "username": "souscripteur",
+      "enabled": true,
+      "firstName": "Fatoumata",
+      "lastName": "Camara",
+      "email": "souscripteur@skyrocket.example",
+      "emailVerified": true,
+      "attributes": {
+        "tenant_id": [
+          "0193f6d0-0000-7000-8000-000000000001"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "skyrocket",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "UNDERWRITER"
+      ]
+    },
+    {
       "username": "courtier",
       "enabled": true,
       "firstName": "Kadiatou",

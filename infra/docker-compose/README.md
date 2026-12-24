@@ -62,6 +62,7 @@ Utilisateurs (mot de passe `skyrocket`), tous rattachés au locataire de dévelo
 | `adm2` | Second administrateur (double validation des délégations) | `TENANT_ADMIN` |
 | `plateforme` | Administration de la plateforme (référentiels communs) | `PLATFORM_ADMIN` |
 | `agent` | Agent souscripteur | `UNDERWRITER` |
+| `souscripteur` | Souscripteur du siège (arbitre les renvois de niveau 2) | `UNDERWRITER` |
 | `courtier` | Courtier | `BROKER` |
 | `sinistres` | Gestionnaire sinistres | `CLAIMS_HANDLER` |
 

@@ -5,6 +5,10 @@
 // Puis les devis (§5.1) : l'agent établit un devis Auto Particulier pour ce client, le tarife, compare les
 // formules et l'émet (prix figé, validité) ; il le révise, change la puissance fiscale, tarife et émet la
 // révision R2 ; la liste des devis montre R1 « Remplacé » et R2 « Émis ».
+// Enfin les règles de souscription et la remise bornée (§4.2, §3.6.3) : l'agent demande 12 % de remise, au-delà
+// de sa délégation (10 %) — refus sous le champ — puis 10 % ; une valeur vénale de 200 000 000 renvoie le devis
+// au niveau 2, que l'agent (niveau 1) ne peut pas arbitrer ; le souscripteur du siège trouve la tâche dans sa
+// corbeille, ouvre le devis et accorde le renvoi ; l'agent émet le devis.
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -16,13 +20,14 @@
 //
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
 import { chromium } from 'playwright';
-import { dists, requireBuilds, serve, stop, subscriptionOrigin } from './browser-support.mjs';
+import { dists, openInbox, requireBuilds, serve, stop, subscriptionOrigin, tasksOrigin } from './browser-support.mjs';
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
 const TIMEOUT = Number(process.env.E2E_TIMEOUT ?? 20000);
 const CLIENT = 'Mamadou DIALLO';
 const MARKETING = 'Communications commerciales';
 const PRODUCT = 'Auto Particulier Guinée (0.1)';
+const DISCOUNT = 'Remise commerciale (%)';
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -30,6 +35,7 @@ if (!shellUrl) {
   requireBuilds();
   servers.push(await serve(dists.shell, 3000));
   servers.push(await serve(dists.subscription, Number(new URL(subscriptionOrigin()).port)));
+  servers.push(await serve(dists.tasks, Number(new URL(tasksOrigin()).port)));
   shellUrl = 'http://localhost:3000';
 }
 
@@ -198,6 +204,7 @@ try {
     await agent.getByLabel('Énergie').selectOption('ESSENCE');
     await agent.getByLabel('Zone de circulation').selectOption('CONAKRY');
     await agent.getByLabel('Valeur vénale').fill('5 000 000');
+    await agent.getByLabel(DISCOUNT).fill('0');
     await agent.getByRole('button', { name: 'Enregistrer' }).click();
     r1 = await quoteHeading(agent, 1);
     await expectStatus(agent, 'Brouillon');
@@ -243,6 +250,82 @@ try {
     const r2 = r1.replace(/R1$/, 'R2');
     await table.getByRole('row').filter({ hasText: r2 }).getByText('Émis').waitFor();
     await expectText(table.getByRole('row').filter({ hasText: r1 }), ['Remplacé', CLIENT], 'liste, R1');
+  });
+
+  let referred;
+  await step('agent demande 12 % de remise : refus sous le champ (sa délégation : 10 %) ; 10 % passe', async () => {
+    await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Clients' }).click();
+    await agent.getByRole('heading', { level: 1, name: 'Clients' }).waitFor();
+    const row = await search(agent, '622 12 34 56');
+    await row.getByRole('link', { name: CLIENT }).click();
+    await agent.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await agent.getByRole('link', { name: 'Nouveau devis' }).click();
+    await agent.getByRole('heading', { level: 1, name: 'Nouveau devis' }).waitFor();
+    await agent.getByLabel('Produit').selectOption({ label: PRODUCT });
+    await agent.getByLabel('Formule').selectOption({ label: 'Tiers' });
+    await agent.getByLabel('Puissance fiscale').fill('7');
+    await agent.getByLabel('Énergie').selectOption('ESSENCE');
+    await agent.getByLabel('Zone de circulation').selectOption('CONAKRY');
+    await agent.getByLabel('Valeur vénale').fill('5 000 000');
+    await agent.getByLabel(DISCOUNT).fill('-12');
+    await agent.getByRole('button', { name: 'Enregistrer' }).click();
+    referred = await quoteHeading(agent, 1);
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    const field = agent.getByLabel(DISCOUNT);
+    await agent.locator('.subscription-field-error').filter({ hasText: 'Remise de 12 % refusée' }).waitFor();
+    const described = await field.getAttribute('aria-describedby');
+    await expectText(agent.locator(`[id="${described}"]`), ['Remise de 12 % refusée', 'AG-KALOUM'], 'erreur de remise');
+    await expectStatus(agent, 'Brouillon');
+    await field.fill('-10');
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(agent, 'Tarifé');
+  });
+
+  await step('agent déclare 200 000 000 de valeur vénale : renvoi au niveau 2, sans « Accorder le renvoi » pour lui', async () => {
+    await agent.getByLabel('Valeur vénale').fill('200 000 000');
+    await agent.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(agent, 'Renvoyé');
+    await agent.getByText('Renvoyé au niveau 2 : en attente d’arbitrage.').waitFor();
+    await expectText(
+      agent.getByRole('table', { name: 'Règles de souscription' }),
+      ['Renvoi niveau 2', 'Valeur vénale supérieure à 150 000 000 GNF', 'Avertissement', 'sans antivol agréé'],
+      'règles',
+    );
+    for (const name of ['Accorder le renvoi', 'Émettre le devis']) {
+      if ((await agent.getByRole('button', { name }).count()) !== 0) {
+        throw new Error(`« ${name} » offert à l'agent sur un devis renvoyé au niveau 2`);
+      }
+    }
+  });
+
+  await step('souscripteur trouve le renvoi dans sa corbeille, ouvre le devis et l’accorde avec un commentaire', async () => {
+    const session = await signIn('souscripteur', '/taches');
+    sessions.push(session);
+    const arbitrator = session.page;
+    const title = `Renvoi du devis ${referred} (niveau 2)`;
+    const row = (await openInbox(arbitrator)).getByRole('row').filter({ hasText: title });
+    await row.waitFor();
+    await row.getByRole('link', { name: title }).click();
+    await quoteHeading(arbitrator, 1);
+    const decision = arbitrator.getByRole('region', { name: 'Arbitrage du renvoi' });
+    await decision.getByLabel('Commentaire').fill('Véhicule expertisé, valeur justifiée.');
+    await decision.getByRole('button', { name: 'Accorder le renvoi' }).click();
+    await expectStatus(arbitrator, 'Tarifé');
+    await arbitrator.getByText(/^Renvoi de niveau 2 accordé par souscripteur le /).waitFor();
+    await arbitrator.getByText('Commentaire : Véhicule expertisé, valeur justifiée.').waitFor();
+  });
+
+  await step('agent émet le devis arbitré ; l’historique montre le renvoi puis l’accord', async () => {
+    await agent.reload();
+    await quoteHeading(agent, 1);
+    await expectStatus(agent, 'Tarifé');
+    await agent.getByRole('button', { name: 'Émettre le devis' }).click();
+    await expectStatus(agent, 'Émis');
+    await expectText(
+      agent.getByRole('region', { name: 'Historique' }),
+      ['Renvoi pour arbitrage', 'Renvoi accordé', 'souscripteur', 'Émission'],
+      'historique',
+    );
   });
 } finally {
   for (const session of sessions) {
