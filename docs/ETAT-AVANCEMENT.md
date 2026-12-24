@@ -1,8 +1,8 @@
 # État d'avancement de l'implémentation
 
 - **Date** : 24 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.20, feuille de route du §15.2
-- **Dernier incrément** : 2G (paiement Orange Money), sur la branche `claude/suite-plan-directeur`,
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.21, feuille de route du §15.2
+- **Dernier incrément** : 2H (caisse agence, virement et chèque), sur la branche `claude/suite-plan-directeur`,
   empilée sur 1D (pull request pas encore ouverte)
 
 ## En bref
@@ -27,7 +27,7 @@
     classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
   - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
     référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
-- **Phase 2, souscription** : commencée, environ 46 %.
+- **Phase 2, souscription** : commencée, environ 50 %.
   - « Clients et KYC » est livré (2A) : recherche tolérante aux fautes et à la phonétique, alerte de doublon
     avant création, consentements tracés, niveau de KYC calculé, dans un nouveau microfrontend de souscription.
   - « Devis et révisions » est livré (2B) : devis établi depuis la fiche du client sur un produit publié,
@@ -46,17 +46,19 @@
   - « Transmission courtier → agent » est livré (2F) : le courtier transmet le devis accepté à la corbeille des
     agents souscripteurs avec un message ; l'agent demande des compléments, prend le dossier en charge (« Prêt à
     émettre ») ou le refuse avec un motif ; chaque échange est tracé et le courtier suit son dossier.
-  - « Paiements » est à moitié livré (2G : Orange Money) : sur le devis prêt à émettre, l'agent demande le paiement
-    au téléphone du client, vers le compte marchand du locataire ; les notifications signées de l'opérateur et une
+  - « Paiements » est livré (2G, 2H) : sur le devis prêt à émettre, l'agent demande le paiement Orange Money au
+    téléphone du client, vers le compte marchand du locataire ; les notifications signées de l'opérateur et une
     interrogation de secours confirment le paiement une seule fois ; une confirmation tardive, en double ou d'un
     autre montant ouvre une tâche de régularisation. L'agent seul passe le devis accepté au « prêt à émettre »
-    par un contrôle final. Le simulateur tient lieu d'Orange Money jusqu'au contrat marchand ; caisse agence,
-    virement et chèque suivent (2H).
+    par un contrôle final. Le simulateur tient lieu d'Orange Money jusqu'au contrat marchand. En agence, l'agent
+    encaisse aussi des espèces dans sa caisse (reçu immédiat, plafond par session), clôture avec un écart
+    justifié qu'un autre administrateur approuve ; un virement ou un chèque se déclare et n'est acquis qu'une fois
+    confirmé (ou rejeté avec un motif) par un administrateur qui ne l'a pas déclaré.
 - **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **38 % du lot 1** du P0 ;
-  - environ **29 % du P0 complet** (lots 1 et 2) ;
-  - environ **17 %** du programme jusqu'à la phase 6.
+  - environ **39 % du lot 1** du P0 ;
+  - environ **30 % du P0 complet** (lots 1 et 2) ;
+  - environ **18 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -85,18 +87,21 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2E — acceptation par code et dossier de preuve | branche `claude/suite-plan-directeur` | Code à usage unique par SMS ou WhatsApp (empreinte HMAC, 10 minutes, 5 essais, débit limité avec 429 et `Retry-After`) ; état `ACCEPTED` du devis ; module `evidence` : étapes chaînées par empreinte SHA-256 et cachetées Ed25519, intégrité recalculée à la lecture ; module `messaging` : port d'envoi et boîte de développement ; API et client front ; souscription : panneaux d'acceptation et de dossier de preuve ; ADR-0034 | Poussée, à fusionner |
 | 2F — transmission du courtier vers l'agent | branche `claude/suite-plan-directeur` | États `TRANSFERRED` et `READY_TO_BIND` du devis ; trace de la transmission (mot du courtier, échanges de compléments, prise en charge ou refus motivé) ; tâches `QUOTE_TRANSFER` (corbeille des agents, 72 h) et `QUOTE_COMPLEMENT` (confiée au courtier) ; l'auteur ne traite pas son dossier ; API et client front ; souscription : panneau « Transmission », filtres et signal « Complément demandé » ; ADR-0035 | Poussée, à fusionner |
 | 2G — paiement Orange Money | branche `claude/suite-plan-directeur` | Contrôle final du devis accepté (`READY_TO_BIND`) ; module `billing` (schéma `billing`) : demandes de paiement à référence `PAI-…`, montant tiré du devis figé, compte marchand par locataire, une demande active par devis ; port `MobileMoneyGateway` et simulateur ; notifications signées HMAC (horodatage, rejeu sans effet, locataire retrouvé par la référence), interrogation de secours et expiration ; verrou de ligne ; anomalies `PAYMENT_ANOMALY` (tardive, en double, montant différent) ; contrat `billing` et client front ; souscription : panneau « Paiement » ; ADR-0036 | Poussée, à fusionner |
+| 2H — caisse agence, virement et chèque | branche `claude/suite-plan-directeur` | Moyens `CASH`, `BANK_TRANSFER` et `CHEQUE` dans les demandes de paiement ; compte bancaire du locataire et proposition par moyen ; sessions de caisse (fonds, une ouverte par caissier, plafond, reçus `REC-…`, clôture avec écart calculé et justifié, bordereau) ; tâches `CASH_CLOSING` et `PAYMENT_VALIDATION` ; approbation, confirmation et rejet par un administrateur qui n'est pas l'auteur ; verrou par devis ; contrat `billing` étendu et client front ; souscription : choix du moyen, reçu, validation, page « Caisse » ; ADR-0037 | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
 - les tests du backend (Testcontainers sur PostgreSQL 18) ;
 - les tests du frontend et les budgets de taille ;
-- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2G, le parcours du produit compte
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2H, le parcours du produit compte
   23 étapes, de la création du produit à la comparaison de sa version suivante, questionnaire et corbeilles de
-  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 31 (clients,
+  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 37 (clients,
   devis déclaré par questionnaire, acceptation par code lu dans la boîte de développement et dossier de preuve,
   remise bornée et renvoi arbitré depuis la corbeille du souscripteur, puis devis du courtier accepté, transmis
   à la corbeille de l'agent, complément demandé et fourni d'une corbeille à l'autre, prise en charge, contrôle
-  final, paiement refusé puis confirmé par le simulateur d'Orange Money et suivi par le courtier).
+  final, paiement refusé puis confirmé par le simulateur d'Orange Money et suivi par le courtier, chèque déclaré
+  puis rejeté par un second valideur, caisse ouverte, encaissement en espèces avec reçu, clôture avec écart
+  justifié approuvée depuis la corbeille de `adm`).
 
 ## Phase par phase (§15.2)
 
@@ -152,7 +157,7 @@ Critères de sortie de la phase 1 :
 
 ### Phase 2 — Souscription de bout en bout
 
-🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G). Elle réutilise directement :
+🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H). Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
@@ -167,12 +172,11 @@ Critères de sortie de la phase 1 :
 | Acceptation par code à usage unique et dossier de preuve | ✅ Livré (2E) | Documents PDF/A et cachet X.509 PAdES ; stockage à verrouillage d'objets (Alfresco) ; envoi réel par SMS et WhatsApp ; géolocalisation consentie ; acceptation depuis l'espace client ou par lien ; refus explicite du client ; signature qualifiée (P1) |
 | Transmission courtier → agent | ✅ Livré (2F) | Choix d'un agent nommé et routage automatique (convention de distribution) ; transmission d'un agent à un confrère ; relance à mi-délai et escalade au superviseur ; périmètre par organisation ; pièces et mandat dans le dossier ; rémunération |
 | Questionnaire dynamique | ✅ Livré (2D) | Types photo, géolocalisation et signature ; préremplissage depuis le client ou un devis précédent ; glisser-déposer dans l'éditeur ; questionnaire exigé pour publier ; bibliothèque de questionnaires ; recommandation de produit à l'étape « besoin » ; questionnaires des deux autres produits de démonstration |
-| Paiements : Orange Money, caisse agence, virement et chèque | 🟡 ½ (2G : Orange Money) | Caisse agence, virement et chèque (2H) ; adaptateur Orange Money réel (contrat marchand) ; remboursements par le même canal ; rapprochement quotidien et traitement des orphelines ; reversements à l'assureur et bordereaux ; mandat d'encaissement du courtier ; rôle Finance ; écran des comptes marchands ; carte, prélèvement et autres portefeuilles |
+| Paiements : Orange Money, caisse agence, virement et chèque | ✅ Livré (2G, 2H) | Adaptateur Orange Money réel (contrat marchand) ; import des relevés bancaires et rapprochement automatique ; annulation de reçu et remboursements ; impression du reçu (avec l'émission) ; dépôt bancaire rapproché ; plafond par agent ou agence ; rapprochement quotidien et traitement des orphelines ; reversements à l'assureur et bordereaux ; mandat d'encaissement du courtier ; rôles Finance et superviseur ; écran des comptes ; carte, prélèvement et autres portefeuilles |
 
 Livrables suivants :
 
 - pièces et IA documentaire v1, avec la console de revue ;
-- paiements : caisse agence, virement et chèque (fin du livrable) ;
 - émission : contrat, conditions particulières, quittance, attestation à QR code ;
 - SMS et WhatsApp ;
 - espace client ;
@@ -222,15 +226,15 @@ Elle se termine par la **mise en production du lot 1**.
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
-| 2 — Souscription | 14 semaines | ≈ 46 % | 6,5 semaines |
+| 2 — Souscription | 14 semaines | ≈ 50 % | 7,0 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 38 %** | **18,9 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 39 %** | **19,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 29 %** | **18,9 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 30 %** | **19,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 17 %** | **18,9 semaines** |
+| **Programme** | **109 semaines** | **≈ 18 %** | **19,4 semaines** |
 
 **Méthode et limites**
 

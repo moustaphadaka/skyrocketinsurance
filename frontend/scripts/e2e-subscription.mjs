@@ -23,6 +23,9 @@
 // R2 ; sur le devis du courtier, il demande le paiement au téléphone du client ; le client refuse (échec simulé par
 // POST /dev/payments/{référence}/failure) et le motif s'affiche sans recharger ; une nouvelle demande est confirmée
 // par le simulateur : « Paiement confirmé » avec la transaction ; le courtier voit le paiement confirmé.
+// Hors ligne (ADR-0037) : sur R2, l'agent déclare un chèque ; adm trouve « Paiement à valider » dans sa corbeille et
+// le rejette (« Chèque sans provision ») ; l'agent ouvre sa caisse avec un fonds, encaisse R2 en espèces (reçu
+// REC-…) et clôture avec un écart justifié ; adm trouve « Clôture de caisse » et l'approuve.
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -387,7 +390,9 @@ try {
     await agent.getByRole('region', { name: 'Historique' }).getByText('Acceptation du client').waitFor();
   });
 
+  let r2Path;
   await step('agent fait le contrôle final de R2 : le devis est « Prêt à émettre » ; le paiement se propose', async () => {
+    r2Path = new URL(agent.url()).pathname;
     await agent.getByRole('button', { name: 'Contrôle final' }).click();
     await expectStatus(agent, 'Prêt à émettre');
     await agent.getByRole('region', { name: 'Historique' }).getByText('Contrôle final').waitFor();
@@ -611,6 +616,89 @@ try {
     if ((await panel.getByRole('button').count()) !== 0) {
       throw new Error('le courtier a des actions de paiement');
     }
+  });
+
+  await step('agent déclare un chèque sur R2 : la demande attend un administrateur autre que lui', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    await panel.getByRole('radio', { name: 'Chèque' }).check();
+    await expectText(panel, ['Compte bancaire du distributeur : SkyRocket Guinée (GN-BANK-DEV-0001)'], 'compte du chèque');
+    await panel.getByLabel('Numéro du chèque').fill('0012345');
+    await panel.getByLabel('Banque émettrice').fill('Ecobank Guinée');
+    await panel.getByRole('button', { name: 'Déclarer le chèque' }).click();
+    await panel.getByText(/^Chèque n° 0012345 \(Ecobank Guinée\) déclaré le .+ par agent/).waitFor();
+    await panel.getByText('En attente de la confirmation de réception par un administrateur autre que le déclarant.').waitFor();
+    if ((await panel.getByRole('button', { name: 'Confirmer la réception' }).count()) !== 0) {
+      throw new Error('le déclarant peut confirmer son propre chèque');
+    }
+  });
+
+  let admin;
+  await step('adm trouve « Paiement à valider » dans sa corbeille, ouvre R2 et rejette le chèque sans provision', async () => {
+    const session = await signIn('adm', '/taches');
+    sessions.push(session);
+    admin = session.page;
+    const r2 = r1.replace(/R1$/, 'R2');
+    const row = (await openInbox(admin, 'Toutes')).getByRole('row').filter({ hasText: `devis ${r2}` }).filter({ hasText: 'Paiement à valider' });
+    await row.first().waitFor();
+    await row.first().getByRole('link').click();
+    await quoteHeading(admin, 2);
+    const panel = admin.getByRole('region', { name: 'Paiement' });
+    await panel.getByRole('button', { name: 'Rejeter' }).click();
+    await panel.getByLabel('Motif du rejet').fill('Chèque sans provision');
+    await panel.getByRole('button', { name: 'Confirmer le rejet' }).click();
+    await panel.getByText(/^Paiement rejeté le .+ : Chèque sans provision$/).waitFor();
+  });
+
+  await step('agent ouvre sa caisse avec 50 000 FG de fonds', async () => {
+    await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Caisse' }).click();
+    const mine = agent.getByRole('region', { name: 'Ma caisse' });
+    await mine.getByLabel('Fonds de caisse').fill('50 000');
+    await mine.getByRole('button', { name: 'Ouvrir la caisse' }).click();
+    await mine.getByText('Aucun encaissement dans cette caisse.').waitFor();
+    await mine.getByText(/^Caisse ouverte depuis le /).waitFor();
+  });
+
+  let receipt;
+  await step('agent encaisse R2 en espèces : reçu REC-… ; la caisse liste le reçu', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    await panel.getByText(/^Paiement rejeté le .+ : Chèque sans provision$/).waitFor();
+    await panel.getByRole('radio', { name: 'Espèces' }).check();
+    await panel.getByLabel('Nom du payeur (facultatif)').fill('Aïssatou Bah');
+    await panel.getByRole('button', { name: 'Encaisser les espèces' }).click();
+    const line = panel.getByText(/^Reçu REC-\d{4}-\d{6} : .+ encaissés en espèces le .+ par agent, payés par Aïssatou Bah\.$/);
+    await line.waitFor();
+    receipt = /REC-\d{4}-\d{6}/.exec((await line.textContent()) ?? '')?.[0];
+    await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Caisse' }).click();
+    const receipts = agent.getByRole('region', { name: 'Ma caisse' }).getByRole('table', { name: 'Reçus' });
+    await expectText(receipts, [receipt, 'Aïssatou Bah', r1.replace(/R1$/, 'R2')], 'reçus de la caisse');
+  });
+
+  await step('agent clôture sa caisse avec 1 000 FG de moins, écart justifié : la caisse attend l’approbation', async () => {
+    const mine = agent.getByRole('region', { name: 'Ma caisse' });
+    const expected = mine.locator('dt', { hasText: 'Attendu en caisse' }).locator('xpath=following-sibling::dd');
+    const amount = Number(((await expected.textContent()) ?? '').replace(/\D/g, ''));
+    await mine.getByLabel('Montant compté').fill(String(amount - 1000));
+    await expectText(mine, ['Écart avec le montant attendu : -1 000 FG'], 'écart affiché');
+    await mine.getByLabel('Justification de l’écart').fill('Billet de 1 000 rendu en trop.');
+    await mine.getByLabel('Bordereau de dépôt (facultatif)').fill('BRD-DEV-0001');
+    await mine.getByRole('button', { name: 'Clôturer la caisse' }).click();
+    await mine.getByText(/^Caisse close le .+ : en attente d’approbation par un administrateur\.$/).waitFor();
+    await expectText(agent.getByRole('table', { name: 'Mes caisses précédentes' }), ['Close, à approuver', '-1 000 FG'], 'caisses précédentes');
+  });
+
+  await step('adm trouve « Clôture de caisse » dans sa corbeille et approuve la clôture', async () => {
+    const row = (await openInbox(admin, 'Toutes')).getByRole('row').filter({ hasText: 'Clôture de caisse : agent' });
+    await row.first().waitFor();
+    await row.first().getByRole('link').click();
+    const region = admin.getByRole('region', { name: /^Caisse de agent du / });
+    await expectText(region, ['Billet de 1 000 rendu en trop.', 'BRD-DEV-0001', receipt], 'caisse à approuver');
+    await region.getByLabel('Commentaire (facultatif)').fill('Conforme au bordereau.');
+    await region.getByRole('button', { name: 'Approuver la clôture' }).click();
+    await region.getByText(/^Approuvée le .+ par adm\.$/).waitFor();
   });
 } finally {
   for (const session of sessions) {
