@@ -2,10 +2,12 @@ package com.skyrocket.core.product;
 
 import java.math.BigDecimal;
 import java.util.List;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Offre de vente d'une version publiée : formules dans l'ordre de la définition, garanties incluses ou
- * optionnelles, variables tarifaires à saisir, et variables de durée et de fractionnement s'il y en a.
+ * optionnelles, variables tarifaires à saisir, variables de durée et de fractionnement s'il y en a, et questionnaire
+ * (null sans questionnaire : la vente demande alors chaque variable).
  */
 public record Offer(
         String productCode,
@@ -16,11 +18,86 @@ public record Offer(
         List<OfferPlan> plans,
         List<OfferVariable> variables,
         String termVariable,
-        String instalmentVariable) {
+        String instalmentVariable,
+        OfferQuestionnaire questionnaire) {
 
     public Offer {
         plans = List.copyOf(plans);
         variables = List.copyOf(variables);
+    }
+
+    /** Offre sans questionnaire. */
+    public Offer(
+            String productCode,
+            LocalizedText productName,
+            String versionNumber,
+            String jurisdiction,
+            String currency,
+            List<OfferPlan> plans,
+            List<OfferVariable> variables,
+            String termVariable,
+            String instalmentVariable) {
+        this(productCode, productName, versionNumber, jurisdiction, currency, plans, variables, termVariable,
+                instalmentVariable, null);
+    }
+
+    /** Questionnaire de l'offre : étapes, et questions dans l'ordre d'affichage (étape par étape). */
+    public record OfferQuestionnaire(List<OfferStep> steps, List<OfferQuestion> questions) {
+
+        public OfferQuestionnaire {
+            steps = List.copyOf(steps);
+            questions = List.copyOf(questions);
+        }
+
+        /** Question liée à la variable {@code variable}, ou null. */
+        public OfferQuestion askingFor(String variable) {
+            return questions.stream().filter(question -> variable.equals(question.variable())).findFirst().orElse(null);
+        }
+    }
+
+    /** Étape : code, titre, nature (NEED, RISK, SALE). */
+    public record OfferStep(String code, LocalizedText title, String purpose) {}
+
+    /**
+     * Question : type (TEXT, NUMBER, AMOUNT, DATE, LIST, BOOLEAN), libellé et aide, obligatoire, portée contractuelle,
+     * variable liée, options, bornes (celles de la variable pour une question liée), longueur maximale d'un texte,
+     * conditions d'affichage.
+     */
+    public record OfferQuestion(
+            String code,
+            String step,
+            String type,
+            LocalizedText label,
+            LocalizedText help,
+            boolean required,
+            boolean contractual,
+            String variable,
+            List<OfferOption> options,
+            BigDecimal minimum,
+            BigDecimal maximum,
+            Integer maxLength,
+            List<OfferCondition> showIf) {
+
+        public OfferQuestion {
+            options = options == null ? List.of() : List.copyOf(options);
+            showIf = showIf == null ? List.of() : List.copyOf(showIf);
+        }
+
+        /** Option dont la valeur est {@code value}, ou null. */
+        public OfferOption option(String value) {
+            return options.stream().filter(option -> option.value().equals(value)).findFirst().orElse(null);
+        }
+    }
+
+    /** Option d'une liste : valeur et libellé. */
+    public record OfferOption(String value, LocalizedText label) {}
+
+    /** Condition d'affichage : valeurs admises (null pour des bornes), ou bornes incluses d'une réponse numérique. */
+    public record OfferCondition(String question, List<JsonNode> values, BigDecimal minimum, BigDecimal maximum) {
+
+        public OfferCondition {
+            values = values == null ? null : List.copyOf(values);
+        }
     }
 
     /** Formule et ses garanties. */

@@ -1,4 +1,4 @@
-import type { Party, Quote, QuotePrice, StudioVersion } from './types';
+import type { Party, ProductOfferQuestion, ProductOfferQuestionnaire, Quote, QuotePrice, StudioVersion } from './types';
 
 /** Version d'atelier de test : brouillon AUTO-TEST-GN 1.0, sans gabarit, à compléter par `overrides`. */
 export function studioVersion(overrides: Partial<StudioVersion> = {}): StudioVersion {
@@ -136,6 +136,65 @@ export function quote(overrides: Partial<Quote> = {}): Quote {
       compare: { href: `${self}/plan-comparisons` },
       cancel: { href: `${self}/cancellation` },
     },
+    ...overrides,
+  };
+}
+
+function question(
+  code: string,
+  step: string,
+  type: ProductOfferQuestion['type'],
+  label: string,
+  more: Partial<ProductOfferQuestion> = {},
+): ProductOfferQuestion {
+  return { code, step, type, label, required: true, contractual: true, ...more };
+}
+
+/**
+ * Questionnaire d'« Auto Particulier Guinée » 0.1 tel que l'offre le rend en français : besoin (usage), véhicule
+ * (puissance, énergie, valeur vénale, antivol et sa marque si oui), circulation (zone, transport rémunéré).
+ */
+export function offerQuestionnaire(overrides: Partial<ProductOfferQuestionnaire> = {}): ProductOfferQuestionnaire {
+  return {
+    steps: [
+      { code: 'BESOIN', title: 'Votre besoin', purpose: 'NEED' },
+      { code: 'VEHICULE', title: 'Le véhicule', purpose: 'RISK' },
+      { code: 'CIRCULATION', title: 'La circulation', purpose: 'RISK' },
+    ],
+    questions: [
+      question('usage', 'BESOIN', 'LIST', 'Usage du véhicule', {
+        contractual: false,
+        options: [
+          { value: 'PRIVE', label: 'Privé' },
+          { value: 'PROFESSIONNEL', label: 'Professionnel' },
+        ],
+      }),
+      question('puissanceFiscale', 'VEHICULE', 'NUMBER', 'Puissance fiscale (CV)', {
+        variable: 'puissanceFiscale', minimum: '1', maximum: '50',
+      }),
+      question('energie', 'VEHICULE', 'LIST', 'Énergie', {
+        variable: 'energie',
+        options: [
+          { value: 'ESSENCE', label: 'Essence' },
+          { value: 'DIESEL', label: 'Gazole' },
+        ],
+      }),
+      question('valeurVenale', 'VEHICULE', 'AMOUNT', 'Valeur vénale (GNF)', { variable: 'valeurVenale', minimum: '0' }),
+      question('antivol', 'VEHICULE', 'BOOLEAN', 'Antivol agréé', {
+        variable: 'antivol', help: "Dispositif homologué par l'assureur.",
+      }),
+      question('antivolMarque', 'VEHICULE', 'TEXT', "Marque de l'antivol", {
+        maxLength: 100, showIf: [{ question: 'antivol', values: [true] }],
+      }),
+      question('zone', 'CIRCULATION', 'LIST', 'Zone de circulation', {
+        variable: 'zone',
+        options: [
+          { value: 'CONAKRY', label: 'Conakry' },
+          { value: 'INTERIEUR', label: 'Intérieur du pays' },
+        ],
+      }),
+      question('transportRemunere', 'CIRCULATION', 'BOOLEAN', 'Transport rémunéré de personnes', { contractual: true }),
+    ],
     ...overrides,
   };
 }

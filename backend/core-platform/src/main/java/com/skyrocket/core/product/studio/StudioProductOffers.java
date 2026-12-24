@@ -9,7 +9,9 @@ import com.skyrocket.core.product.studio.definition.Coverage;
 import com.skyrocket.core.product.studio.definition.Inclusion;
 import com.skyrocket.core.product.studio.definition.PricingModel;
 import com.skyrocket.core.product.studio.definition.PricingStep;
+import com.skyrocket.core.product.studio.definition.PricingVariable;
 import com.skyrocket.core.product.studio.definition.ProductDefinition;
+import com.skyrocket.core.product.studio.definition.Questionnaire;
 import com.skyrocket.core.product.studio.definition.StepType;
 import com.skyrocket.core.product.studio.pricing.Instalment;
 import com.skyrocket.core.product.studio.pricing.PricingRequest;
@@ -89,7 +91,50 @@ class StudioProductOffers implements ProductOffers {
                 plans,
                 variables,
                 pricing == null || pricing.term() == null ? null : pricing.term().variable(),
-                pricing == null || pricing.instalments() == null ? null : pricing.instalments().variable());
+                pricing == null || pricing.instalments() == null ? null : pricing.instalments().variable(),
+                questionnaire(definition));
+    }
+
+    /** Questionnaire de l'offre : questions dans l'ordre d'affichage, bornes des variables liées reprises. */
+    static Offer.OfferQuestionnaire questionnaire(ProductDefinition definition) {
+        Questionnaire questionnaire = definition.questionnaire();
+        if (questionnaire == null) {
+            return null;
+        }
+        Map<String, PricingVariable> variables = definition.pricing() == null
+                ? Map.of()
+                : definition.pricing().variables().stream()
+                        .collect(Collectors.toMap(PricingVariable::code, Function.identity(), (a, b) -> a));
+        return new Offer.OfferQuestionnaire(
+                questionnaire.steps().stream()
+                        .map(step -> new Offer.OfferStep(step.code(), step.title(), step.purpose().name()))
+                        .toList(),
+                questionnaire.displayOrder().stream()
+                        .map(question -> {
+                            PricingVariable variable =
+                                    question.variable() == null ? null : variables.get(question.variable());
+                            boolean inherited = variable != null && question.type().numeric();
+                            return new Offer.OfferQuestion(
+                                    question.code(),
+                                    question.step(),
+                                    question.type().name(),
+                                    question.label(),
+                                    question.help(),
+                                    question.required(),
+                                    question.contractual(),
+                                    question.variable(),
+                                    question.options().stream()
+                                            .map(option -> new Offer.OfferOption(option.value(), option.label()))
+                                            .toList(),
+                                    inherited ? variable.minimum() : question.minimum(),
+                                    inherited ? variable.maximum() : question.maximum(),
+                                    question.maxLength(),
+                                    question.showIf().stream()
+                                            .map(condition -> new Offer.OfferCondition(condition.question(),
+                                                    condition.values(), condition.minimum(), condition.maximum()))
+                                            .toList());
+                        })
+                        .toList());
     }
 
     @Override

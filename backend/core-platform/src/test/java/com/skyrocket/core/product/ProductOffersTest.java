@@ -133,6 +133,30 @@ class ProductOffersTest extends IntegrationTest {
     }
 
     @Test
+    void l_offre_porte_le_questionnaire_et_les_bornes_des_variables_liees() {
+        UUID other = PublishedProducts.newTenant();
+        PublishedProducts.auto(other, "PUBLISHED", Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing()));
+
+        Offer.OfferQuestionnaire questionnaire = callAs(other, () -> offers.offer(AUTO, AUTO_VERSION)).questionnaire();
+
+        assertThat(questionnaire.steps()).extracting(Offer.OfferStep::code, Offer.OfferStep::purpose).containsExactly(
+                tuple("BESOIN", "NEED"), tuple("VEHICULE", "RISK"), tuple("CIRCULATION", "RISK"));
+        assertThat(questionnaire.questions()).extracting(Offer.OfferQuestion::code).containsExactly(
+                "usage", "puissanceFiscale", "energie", "valeurVenale", "antivol", "antivolMarque", "dateAchat", "zone",
+                "transportRemunere");
+        Offer.OfferQuestion puissance = questionnaire.questions().get(1);
+        assertThat(puissance.variable()).isEqualTo("puissanceFiscale");
+        assertThat(puissance.minimum()).isEqualByComparingTo("1");
+        assertThat(puissance.maximum()).isEqualByComparingTo("50");
+        assertThat(questionnaire.questions().get(3).minimum()).isEqualByComparingTo("0");
+        assertThat(questionnaire.questions().get(2).options()).extracting(Offer.OfferOption::value)
+                .containsExactly("ESSENCE", "DIESEL");
+        assertThat(questionnaire.questions().get(5).showIf()).singleElement()
+                .extracting(Offer.OfferCondition::question).isEqualTo("antivol");
+        assertThat(callAs(tenant, () -> offers.offer(AUTO, AUTO_VERSION)).questionnaire()).isNull();
+    }
+
+    @Test
     void une_version_suspendue_ou_inconnue_ne_se_vend_pas() {
         assertThat(refusal(() -> offers.offer(AUTO, "9.9")).code()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
 

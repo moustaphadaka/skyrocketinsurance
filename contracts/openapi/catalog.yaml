@@ -142,8 +142,9 @@ paths:
       description: >-
         Ce qu'il faut pour établir un devis sur une version publiée : formules dans l'ordre de la définition,
         garanties incluses ou optionnelles (à demander), obligation légale, variables tarifaires à saisir avec leur
-        type, leurs valeurs admises et leurs bornes, et variables de durée et de fractionnement s'il y en a.
-        Libellés dans la langue demandée. Réservé aux rôles de vente (UNDERWRITER, BROKER, TENANT_ADMIN). Une
+        type, leurs valeurs admises et leurs bornes, variables de durée et de fractionnement s'il y en a, et
+        questionnaire de la version s'il y en a un (le devis se déclare alors par ses réponses). Libellés dans la
+        langue demandée. Réservé aux rôles de vente (UNDERWRITER, BROKER, TENANT_ADMIN). Une
         version suspendue ou retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE).
       tags: [catalog]
       x-agent-risk: read
@@ -193,6 +194,13 @@ paths:
                   - { code: zone, label: Zone de circulation, type: TEXT, values: [CONAKRY, INTERIEUR], adjustment: false }
                   - { code: antivol, label: Antivol agréé, type: BOOLEAN, values: [], adjustment: false }
                   - { code: remise, label: Remise commerciale (%), type: NUMBER, values: [], minimum: '-25', maximum: '0', adjustment: true }
+                questionnaire:
+                  steps:
+                    - { code: VEHICULE, title: Le véhicule, purpose: RISK }
+                  questions:
+                    - { code: puissanceFiscale, step: VEHICULE, type: NUMBER, label: Puissance fiscale (CV), required: true, contractual: true, variable: puissanceFiscale, minimum: '1', maximum: '50' }
+                    - { code: antivol, step: VEHICULE, type: BOOLEAN, label: Antivol agréé, help: Dispositif homologué par l'assureur., required: true, contractual: true, variable: antivol }
+                    - { code: antivolMarque, step: VEHICULE, type: TEXT, label: Marque de l'antivol, required: true, contractual: true, maxLength: 100, showIf: [{ question: antivol, values: [true] }] }
                 _links:
                   self: { href: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer }
                   version: { href: /api/v1/catalog/products/AUTO-PART-GN/versions/0.1 }
@@ -465,6 +473,8 @@ components:
         instalmentVariable:
           type: string
           description: Variable qui porte le fractionnement, absente sans fractionnement.
+        questionnaire:
+          $ref: '#/components/schemas/ProductOfferQuestionnaire'
         _links:
           type: object
           required: [self, version]
@@ -473,6 +483,101 @@ components:
               $ref: '#/components/schemas/Link'
             version:
               $ref: '#/components/schemas/Link'
+    ProductOfferQuestionnaire:
+      type: object
+      description: >-
+        Questionnaire de la version, absent sans questionnaire (la vente demande alors chaque variable). Les questions
+        viennent dans l'ordre d'affichage. Une question n'est posée que si toutes ses conditions tiennent ; une
+        condition sur une question masquée ou sans réponse est fausse.
+      required: [steps, questions]
+      properties:
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductOfferStep'
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductOfferQuestion'
+    ProductOfferStep:
+      type: object
+      required: [code, title, purpose]
+      properties:
+        code:
+          type: string
+        title:
+          type: string
+        purpose:
+          type: string
+          enum: [NEED, RISK, SALE]
+          description: Besoin (devoir de conseil), déclaration du risque, conditions de vente.
+    ProductOfferQuestion:
+      type: object
+      required: [code, step, type, label, required, contractual]
+      properties:
+        code:
+          type: string
+          description: Clé de la réponse dans « answers ».
+        step:
+          type: string
+        type:
+          type: string
+          enum: [TEXT, NUMBER, AMOUNT, DATE, LIST, BOOLEAN]
+        label:
+          type: string
+        help:
+          type: string
+        required:
+          type: boolean
+        contractual:
+          type: boolean
+          description: Libellé et réponse archivés avec le devis et le contrat.
+        variable:
+          type: string
+          description: Variable tarifaire que la réponse renseigne.
+        options:
+          type: array
+          description: Options d'une question LIST.
+          items:
+            type: object
+            required: [value, label]
+            properties:
+              value:
+                type: string
+              label:
+                type: string
+        minimum:
+          type: string
+          description: Borne basse d'une réponse numérique, en chaîne décimale (celle de la variable liée).
+        maximum:
+          type: string
+          description: Borne haute d'une réponse numérique, en chaîne décimale (celle de la variable liée).
+        maxLength:
+          type: integer
+          description: Longueur maximale d'une réponse texte (200 si absente).
+        showIf:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductOfferCondition'
+    ProductOfferCondition:
+      type: object
+      description: >-
+        La question « question » a pour réponse l'une des « values », ou une réponse numérique entre « minimum » et
+        « maximum » inclus.
+      required: [question]
+      properties:
+        question:
+          type: string
+        values:
+          type: array
+          items:
+            oneOf:
+              - type: boolean
+              - type: string
+        minimum:
+          type: string
+        maximum:
+          type: string
     ProductOfferPlan:
       type: object
       required: [code, name, coverages]

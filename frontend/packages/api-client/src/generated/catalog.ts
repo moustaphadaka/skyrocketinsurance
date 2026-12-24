@@ -53,7 +53,7 @@ export interface paths {
         };
         /**
          * Lire l'offre de vente d'une version publiée
-         * @description Ce qu'il faut pour établir un devis sur une version publiée : formules dans l'ordre de la définition, garanties incluses ou optionnelles (à demander), obligation légale, variables tarifaires à saisir avec leur type, leurs valeurs admises et leurs bornes, et variables de durée et de fractionnement s'il y en a. Libellés dans la langue demandée. Réservé aux rôles de vente (UNDERWRITER, BROKER, TENANT_ADMIN). Une version suspendue ou retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE).
+         * @description Ce qu'il faut pour établir un devis sur une version publiée : formules dans l'ordre de la définition, garanties incluses ou optionnelles (à demander), obligation légale, variables tarifaires à saisir avec leur type, leurs valeurs admises et leurs bornes, variables de durée et de fractionnement s'il y en a, et questionnaire de la version s'il y en a un (le devis se déclare alors par ses réponses). Libellés dans la langue demandée. Réservé aux rôles de vente (UNDERWRITER, BROKER, TENANT_ADMIN). Une version suspendue ou retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE).
          */
         get: operations["getProductOffer"];
         put?: never;
@@ -146,10 +146,58 @@ export interface components {
             termVariable?: string;
             /** @description Variable qui porte le fractionnement, absente sans fractionnement. */
             instalmentVariable?: string;
+            questionnaire?: components["schemas"]["ProductOfferQuestionnaire"];
             _links: {
                 self: components["schemas"]["Link"];
                 version: components["schemas"]["Link"];
             };
+        };
+        /** @description Questionnaire de la version, absent sans questionnaire (la vente demande alors chaque variable). Les questions viennent dans l'ordre d'affichage. Une question n'est posée que si toutes ses conditions tiennent ; une condition sur une question masquée ou sans réponse est fausse. */
+        ProductOfferQuestionnaire: {
+            steps: components["schemas"]["ProductOfferStep"][];
+            questions: components["schemas"]["ProductOfferQuestion"][];
+        };
+        ProductOfferStep: {
+            code: string;
+            title: string;
+            /**
+             * @description Besoin (devoir de conseil), déclaration du risque, conditions de vente.
+             * @enum {string}
+             */
+            purpose: "NEED" | "RISK" | "SALE";
+        };
+        ProductOfferQuestion: {
+            /** @description Clé de la réponse dans « answers ». */
+            code: string;
+            step: string;
+            /** @enum {string} */
+            type: "TEXT" | "NUMBER" | "AMOUNT" | "DATE" | "LIST" | "BOOLEAN";
+            label: string;
+            help?: string;
+            required: boolean;
+            /** @description Libellé et réponse archivés avec le devis et le contrat. */
+            contractual: boolean;
+            /** @description Variable tarifaire que la réponse renseigne. */
+            variable?: string;
+            /** @description Options d'une question LIST. */
+            options?: {
+                value: string;
+                label: string;
+            }[];
+            /** @description Borne basse d'une réponse numérique, en chaîne décimale (celle de la variable liée). */
+            minimum?: string;
+            /** @description Borne haute d'une réponse numérique, en chaîne décimale (celle de la variable liée). */
+            maximum?: string;
+            /** @description Longueur maximale d'une réponse texte (200 si absente). */
+            maxLength?: number;
+            showIf?: components["schemas"]["ProductOfferCondition"][];
+        };
+        /** @description La question « question » a pour réponse l'une des « values », ou une réponse numérique entre « minimum » et « maximum » inclus. */
+        ProductOfferCondition: {
+            question: string;
+            values?: (boolean | string)[];
+            minimum?: string;
+            maximum?: string;
         };
         ProductOfferPlan: {
             code: string;
@@ -585,6 +633,55 @@ export interface operations {
                      *           "adjustment": true
                      *         }
                      *       ],
+                     *       "questionnaire": {
+                     *         "steps": [
+                     *           {
+                     *             "code": "VEHICULE",
+                     *             "title": "Le véhicule",
+                     *             "purpose": "RISK"
+                     *           }
+                     *         ],
+                     *         "questions": [
+                     *           {
+                     *             "code": "puissanceFiscale",
+                     *             "step": "VEHICULE",
+                     *             "type": "NUMBER",
+                     *             "label": "Puissance fiscale (CV)",
+                     *             "required": true,
+                     *             "contractual": true,
+                     *             "variable": "puissanceFiscale",
+                     *             "minimum": "1",
+                     *             "maximum": "50"
+                     *           },
+                     *           {
+                     *             "code": "antivol",
+                     *             "step": "VEHICULE",
+                     *             "type": "BOOLEAN",
+                     *             "label": "Antivol agréé",
+                     *             "help": "Dispositif homologué par l'assureur.",
+                     *             "required": true,
+                     *             "contractual": true,
+                     *             "variable": "antivol"
+                     *           },
+                     *           {
+                     *             "code": "antivolMarque",
+                     *             "step": "VEHICULE",
+                     *             "type": "TEXT",
+                     *             "label": "Marque de l'antivol",
+                     *             "required": true,
+                     *             "contractual": true,
+                     *             "maxLength": 100,
+                     *             "showIf": [
+                     *               {
+                     *                 "question": "antivol",
+                     *                 "values": [
+                     *                   true
+                     *                 ]
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       },
                      *       "_links": {
                      *         "self": {
                      *           "href": "/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer"

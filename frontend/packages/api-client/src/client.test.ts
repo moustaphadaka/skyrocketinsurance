@@ -15,6 +15,10 @@ import {
   type JurisdictionPack,
   type Problem,
   type ProductOffer,
+  type ProductOfferCondition,
+  type ProductOfferQuestion,
+  type ProductOfferQuestionnaire,
+  type ProductOfferStep,
   type Quote,
   type ReferentialItemPage,
   type ReferentialPage,
@@ -26,7 +30,7 @@ import {
   type TestResults,
   XLSX_MEDIA_TYPE,
 } from './index';
-import { party as partyFixture, quote as quoteFixture, studioVersion } from './testing';
+import { offerQuestionnaire, party as partyFixture, quote as quoteFixture, studioVersion } from './testing';
 
 const BASE = 'http://api.test';
 const server = setupServer();
@@ -873,6 +877,31 @@ describe('tâches', () => {
 
 describe('devis', () => {
   const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+  it('lit_le_questionnaire_de_l_offre', async () => {
+    const questionnaire: ProductOfferQuestionnaire = offerQuestionnaire();
+    server.use(
+      http.get(`${BASE}/api/v1/catalog/products/:code/versions/:version/offer`, () =>
+        HttpResponse.json({
+          productCode: 'AUTO-PART-GN', productName: 'Auto Particulier Guinée', versionNumber: '0.1',
+          jurisdiction: 'GN', currency: 'GNF', plans: [], variables: [], questionnaire,
+          _links: { self: { href: '/x' }, version: { href: '/y' } },
+        }),
+      ),
+    );
+
+    const offer = await client().getProductOffer('AUTO-PART-GN', '0.1');
+
+    const antivolMarque: ProductOfferQuestion | undefined =
+      offer.questionnaire?.questions.find((question) => question.code === 'antivolMarque');
+    const condition: ProductOfferCondition | undefined = antivolMarque?.showIf?.[0];
+    const step: ProductOfferStep | undefined = offer.questionnaire?.steps[0];
+    expect(step?.purpose).toBe('NEED');
+    expect(condition).toEqual({ question: 'antivol', values: [true] });
+    expect(offer.questionnaire?.questions.map((question) => question.code)).toEqual([
+      'usage', 'puissanceFiscale', 'energie', 'valeurVenale', 'antivol', 'antivolMarque', 'zone', 'transportRemunere',
+    ]);
+  });
 
   it('cree_tarife_emet_et_revise_un_devis_sous_if_match', async () => {
     const quote: Quote = quoteFixture();

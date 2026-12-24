@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.skyrocket.core.product.studio.Fixtures;
 import com.skyrocket.core.product.studio.PublishedProducts;
 import com.skyrocket.core.support.IntegrationTest;
 import java.util.UUID;
@@ -29,6 +30,40 @@ class ProductOfferApiTest extends IntegrationTest {
     void publishedAuto() {
         tenant = PublishedProducts.newTenant();
         PublishedProducts.auto(tenant);
+    }
+
+    @Test
+    void l_offre_publiee_expose_son_questionnaire() throws Exception {
+        mvc.perform(get(OFFER).with(user("agent", tenant, "UNDERWRITER")))
+                .andExpect(jsonPath("$.questionnaire").doesNotExist());
+        UUID other = PublishedProducts.newTenant();
+        PublishedProducts.auto(other, "PUBLISHED", Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing()));
+
+        mvc.perform(get(OFFER).with(user("agent", other, "UNDERWRITER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.questionnaire.steps[0].code").value("BESOIN"))
+                .andExpect(jsonPath("$.questionnaire.steps[0].title").value("Votre besoin"))
+                .andExpect(jsonPath("$.questionnaire.steps[0].purpose").value("NEED"))
+                .andExpect(jsonPath("$.questionnaire.questions[1].code").value("puissanceFiscale"))
+                .andExpect(jsonPath("$.questionnaire.questions[1].type").value("NUMBER"))
+                .andExpect(jsonPath("$.questionnaire.questions[1].variable").value("puissanceFiscale"))
+                .andExpect(jsonPath("$.questionnaire.questions[1].minimum").value("1"))
+                .andExpect(jsonPath("$.questionnaire.questions[1].maximum").value("50"))
+                .andExpect(jsonPath("$.questionnaire.questions[1].required").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[1].contractual").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[2].options[1].value").value("DIESEL"))
+                .andExpect(jsonPath("$.questionnaire.questions[2].options[1].label").value("Gazole"))
+                .andExpect(jsonPath("$.questionnaire.questions[4].help").value("Dispositif homologué par l'assureur."))
+                .andExpect(jsonPath("$.questionnaire.questions[5].maxLength").value(100))
+                .andExpect(jsonPath("$.questionnaire.questions[5].showIf[0].question").value("antivol"))
+                .andExpect(jsonPath("$.questionnaire.questions[5].showIf[0].values[0]").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[6].showIf[0].minimum").value("50000000"))
+                .andExpect(jsonPath("$.questionnaire.questions[0].variable").doesNotExist())
+                .andExpect(jsonPath("$.questionnaire.questions[0].help").doesNotExist());
+
+        mvc.perform(get(OFFER).header("Accept-Language", "en").with(user("agent", other, "UNDERWRITER")))
+                .andExpect(jsonPath("$.questionnaire.steps[0].title").value("Your needs"))
+                .andExpect(jsonPath("$.questionnaire.questions[2].options[1].label").value("Diesel"));
     }
 
     @Test

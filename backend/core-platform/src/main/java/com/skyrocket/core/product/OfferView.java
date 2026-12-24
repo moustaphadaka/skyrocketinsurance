@@ -5,6 +5,7 @@ import com.skyrocket.core.common.web.Link;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import tools.jackson.databind.JsonNode;
 
 /** Offre de vente ({@code ProductOffer} du contrat), libellés dans la langue de la réponse. */
 record OfferView(
@@ -17,6 +18,7 @@ record OfferView(
         List<VariableView> variables,
         @JsonInclude(JsonInclude.Include.NON_NULL) String termVariable,
         @JsonInclude(JsonInclude.Include.NON_NULL) String instalmentVariable,
+        @JsonInclude(JsonInclude.Include.NON_NULL) QuestionnaireView questionnaire,
         Map<String, Link> _links) {
 
     static OfferView of(Offer offer, String language, Map<String, Link> links) {
@@ -50,6 +52,7 @@ record OfferView(
                         .toList(),
                 offer.termVariable(),
                 offer.instalmentVariable(),
+                offer.questionnaire() == null ? null : QuestionnaireView.of(offer.questionnaire(), language),
                 links);
     }
 
@@ -58,6 +61,68 @@ record OfferView(
     }
 
     record PlanView(String code, String name, List<CoverageView> coverages) {}
+
+    record QuestionnaireView(List<StepView> steps, List<QuestionView> questions) {
+
+        static QuestionnaireView of(Offer.OfferQuestionnaire questionnaire, String language) {
+            return new QuestionnaireView(
+                    questionnaire.steps().stream()
+                            .map(step -> new StepView(step.code(), step.title().in(language), step.purpose()))
+                            .toList(),
+                    questionnaire.questions().stream()
+                            .map(question -> new QuestionView(
+                                    question.code(),
+                                    question.step(),
+                                    question.type(),
+                                    question.label().in(language),
+                                    question.help() == null ? null : question.help().in(language),
+                                    question.required(),
+                                    question.contractual(),
+                                    question.variable(),
+                                    question.options().isEmpty()
+                                            ? null
+                                            : question.options().stream()
+                                                    .map(option -> new OptionView(
+                                                            option.value(), option.label().in(language)))
+                                                    .toList(),
+                                    plain(question.minimum()),
+                                    plain(question.maximum()),
+                                    question.maxLength(),
+                                    question.showIf().isEmpty()
+                                            ? null
+                                            : question.showIf().stream()
+                                                    .map(condition -> new ConditionView(
+                                                            condition.question(),
+                                                            condition.values(),
+                                                            plain(condition.minimum()),
+                                                            plain(condition.maximum())))
+                                                    .toList()))
+                            .toList());
+        }
+    }
+
+    record StepView(String code, String title, String purpose) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record QuestionView(
+            String code,
+            String step,
+            String type,
+            String label,
+            String help,
+            boolean required,
+            boolean contractual,
+            String variable,
+            List<OptionView> options,
+            String minimum,
+            String maximum,
+            Integer maxLength,
+            List<ConditionView> showIf) {}
+
+    record OptionView(String value, String label) {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record ConditionView(String question, List<JsonNode> values, String minimum, String maximum) {}
 
     record CoverageView(String code, String name, boolean included, boolean mandatoryByLaw) {}
 
