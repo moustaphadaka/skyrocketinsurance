@@ -48,6 +48,7 @@ final class QuoteViews {
             Map.entry("requestComplement", "/complement-request"),
             Map.entry("sendComplement", "/complement"),
             Map.entry("claimTransfer", "/transfer-claim"),
+            Map.entry("finalCheck", "/final-check"),
             Map.entry("rejectTransfer", "/transfer-rejection"));
 
     /**

@@ -159,6 +159,11 @@ class QuoteController {
         return ok(service.claimTransfer(Actor.current(), id, ifMatch(request, id)), request);
     }
 
+    @PostMapping(path = QuoteViews.QUOTES + "/{id}/final-check", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<QuoteViews.QuoteView> completeQuoteFinalCheck(@PathVariable UUID id, HttpServletRequest request) {
+        return ok(service.finalCheck(Actor.current(), id, ifMatch(request, id)), request);
+    }
+
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/transfer-rejection", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<QuoteViews.QuoteView> rejectQuoteTransfer(
             @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {

@@ -1240,6 +1240,29 @@ describe('devis', () => {
     expect(calls.every((call) => (call.key ?? '').length > 0)).toBe(true);
   });
 
+  it('fait_le_controle_final', async () => {
+    const accepted = quoteFixture({ status: 'ACCEPTED' });
+    const calls: { path: string; ifMatch: string | null; key: string | null }[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/final-check`, ({ request }) => {
+        calls.push({
+          path: new URL(request.url).pathname,
+          ifMatch: request.headers.get('If-Match'),
+          key: request.headers.get('Idempotency-Key'),
+        });
+        return HttpResponse.json({ ...accepted, status: 'READY_TO_BIND' }, { headers: { ETag: '"8"' } });
+      }),
+    );
+
+    const ready = await client().completeQuoteFinalCheck(accepted.id, '"7"');
+
+    expect(ready.quote.status).toBe('READY_TO_BIND');
+    expect(ready.etag).toBe('"8"');
+    expect(calls).toEqual([
+      { path: `/api/v1/quotes/${accepted.id}/final-check`, ifMatch: '"7"', key: expect.any(String) },
+    ]);
+  });
+
   it('lit_le_dossier_de_preuve', async () => {
     const id = quoteFixture().id;
     const file: EvidenceFile = {

@@ -157,6 +157,23 @@ class QuoteTransferApiTest extends IntegrationTest {
     }
 
     @Test
+    void le_controle_final_rend_le_devis_pret_a_emettre() throws Exception {
+        String[] quote = accepted();
+        mvc.perform(get(quote[0]).with(agent()))
+                .andExpect(jsonPath("$._links.finalCheck.href").value(endsWith("/final-check")));
+        mvc.perform(action(quote[0] + "/final-check", quote[1], null).with(broker()))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(action(quote[0] + "/final-check", quote[1], null).with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("READY_TO_BIND"))
+                .andExpect(jsonPath("$.transfer").doesNotExist())
+                .andExpect(jsonPath("$._links.finalCheck").doesNotExist());
+        mvc.perform(get(quote[0] + "/history").with(agent()))
+                .andExpect(jsonPath("$.items[-1].action").value("QUOTE_FINAL_CHECKED"));
+    }
+
+    @Test
     void un_motif_vide_rend_400_sous_reason() throws Exception {
         String[] quote = transferred();
 

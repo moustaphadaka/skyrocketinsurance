@@ -313,7 +313,7 @@ class QuoteServiceTest extends IntegrationTest {
                 + issued.id() + "'");
         Quote accepted = as(() -> service.find(AGENT, issued.id()));
         assertThat(accepted.effectiveStatus(LocalDate.now(ZoneOffset.UTC))).isEqualTo(QuoteStatus.ACCEPTED);
-        assertThat(as(() -> service.allowedActions(AGENT, accepted))).isEmpty();
+        assertThat(as(() -> service.allowedActions(AGENT, accepted))).containsExactly("finalCheck");
         assertThat(refusal(() -> service.cancel(AGENT, issued.id(), ANY)).detail().in("fr")).contains("accepté");
 
         OwnerDatabase.execute("update quote.quote set valid_until = current_date - 1 where id = '" + issued.id() + "'");

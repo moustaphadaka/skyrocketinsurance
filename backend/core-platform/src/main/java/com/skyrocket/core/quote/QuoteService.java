@@ -393,6 +393,21 @@ public class QuoteService {
         return rejected;
     }
 
+    /**
+     * Contrôle final de l'agent qui travaille seul (agent souscripteur ou administrateur) : le devis accepté et valable
+     * devient prêt à émettre ({@code READY_TO_BIND}), sans transmission.
+     */
+    @Transactional
+    public Quote finalCheck(Actor actor, UUID id, LongConsumer precondition) {
+        actor.requireAnyRole(UNDERWRITER, TENANT_ADMIN);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "finalCheck", QuoteStatus.ACCEPTED);
+        Quote ready = save(current.finalChecked(actor.username()), current);
+        record("quote.final_checked", ready, actor, Map.of());
+        return ready;
+    }
+
     /** Devis transmis traité par un agent : rôle UNDERWRITER, pas l'auteur de la transmission, état TRANSFERRED. */
     private Quote transferHandled(Actor actor, UUID id, String action, LongConsumer precondition) {
         actor.requireAnyRole(UNDERWRITER);
@@ -558,7 +573,7 @@ public class QuoteService {
                     : Set.of("update", "compare");
             case ISSUED -> issuedActions(actor, quote);
             case EXPIRED -> Set.of("revise");
-            case ACCEPTED -> transmits(actor) ? Set.of("transfer") : Set.of();
+            case ACCEPTED -> acceptedActions(actor);
             case TRANSFERRED -> transferActions(actor, quote);
             case READY_TO_BIND, SUPERSEDED, CANCELLED -> Set.of();
         };
@@ -580,6 +595,18 @@ public class QuoteService {
         }
         if (transmits(actor) && pending) {
             actions.add("sendComplement");
+        }
+        return Set.copyOf(actions);
+    }
+
+    /** Devis accepté : le courtier (ou l'administrateur) le transmet ; l'agent (ou l'administrateur) fait le contrôle final. */
+    private static Set<String> acceptedActions(Actor actor) {
+        Set<String> actions = new TreeSet<>();
+        if (transmits(actor)) {
+            actions.add("transfer");
+        }
+        if (actor.has(UNDERWRITER) || actor.has(TENANT_ADMIN)) {
+            actions.add("finalCheck");
         }
         return Set.copyOf(actions);
     }
@@ -887,6 +914,7 @@ public class QuoteService {
             case "sendComplement" -> LocalizedMessage.of("recevoir de complément", "receive a complement");
             case "claimTransfer" -> LocalizedMessage.of("être pris en charge", "be taken on");
             case "rejectTransfer" -> LocalizedMessage.of("voir son dossier refusé", "have its file rejected");
+            case "finalCheck" -> LocalizedMessage.of("passer le contrôle final", "pass the final check");
             default -> LocalizedMessage.of("s'abandonner", "be cancelled");
         };
         LocalizedMessage state = stateLabel(status);

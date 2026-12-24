@@ -295,7 +295,16 @@ function QuoteFacts({ quote, offer }: { quote: Quote; offer: ProductOffer | unde
   );
 }
 
-type Action = 'save' | 'price' | 'compare' | 'issue' | 'revise' | 'cancel' | 'approveReferral' | 'rejectReferral';
+type Action =
+  | 'save'
+  | 'price'
+  | 'compare'
+  | 'issue'
+  | 'revise'
+  | 'cancel'
+  | 'approveReferral'
+  | 'rejectReferral'
+  | 'finalCheck';
 
 /** Action demandée ; le commentaire de l'arbitre accompagne un accord ou un refus de renvoi. */
 interface ActionRequest {
@@ -304,7 +313,7 @@ interface ActionRequest {
 }
 
 /** Actions qui portent sur le devis tel qu'il est enregistré : la saisie modifiée n'est pas enregistrée avant. */
-const AS_STORED: ReadonlySet<Action> = new Set(['cancel', 'approveReferral', 'rejectReferral']);
+const AS_STORED: ReadonlySet<Action> = new Set(['cancel', 'approveReferral', 'rejectReferral', 'finalCheck']);
 
 interface Outcome {
   saved: QuoteWithEtag;
@@ -371,6 +380,8 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
           return { saved: await api.approveQuoteReferral(quote.id, current.etag, comment) };
         case 'rejectReferral':
           return { saved: await api.rejectQuoteReferral(quote.id, current.etag, comment ?? '') };
+        case 'finalCheck':
+          return { saved: await api.completeQuoteFinalCheck(quote.id, current.etag) };
       }
     },
     onMutate: () => {
@@ -453,6 +464,11 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       {links.issue ? (
         <Button disabled={pending} onClick={() => run('issue')}>
           {t('subscription.quote.actions.issue')}
+        </Button>
+      ) : null}
+      {links.finalCheck ? (
+        <Button disabled={pending} onClick={() => run('finalCheck')}>
+          {t('subscription.quote.actions.finalCheck')}
         </Button>
       ) : null}
       {links.revise ? (

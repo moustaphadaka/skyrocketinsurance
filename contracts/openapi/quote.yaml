@@ -12,7 +12,7 @@ info:
     par un code à usage unique envoyé au client par SMS ou WhatsApp (ACCEPTED), avec un dossier de preuve chaîné
     et cacheté (ADR-0034). Le courtier transmet un devis accepté à la corbeille des agents souscripteurs
     (TRANSFERRED) ; l'agent demande des compléments, prend le dossier en charge (READY_TO_BIND) ou le refuse
-    (ADR-0035). Un devis émis ou accepté dont la date de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
+    (ADR-0035). L'agent qui travaille seul fait le contrôle final d'un devis accepté (READY_TO_BIND). Un devis émis ou accepté dont la date de validité est passée se lit EXPIRED. À l'émission, le devis est re-tarifé : si la prime TTC a changé, le
     nouveau prix est enregistré et l'émission est refusée (409 QUOTE_PRICE_CHANGED) ; une version suspendue ou
     retirée ne se vend plus (409 PRODUCT_NOT_SELLABLE). Les liens _links d'un devis annoncent les actions permises
     dans son état. Ouvert aux rôles UNDERWRITER, BROKER et TENANT_ADMIN ; chaque transition est journalisée.
@@ -954,6 +954,49 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+  /api/v1/quotes/{id}/final-check:
+    post:
+      operationId: completeQuoteFinalCheck
+      summary: Faire le contrôle final d'un devis accepté
+      description: >-
+        Fait, sous If-Match, le contrôle final d'un devis ACCEPTED et valable, quand l'agent travaille seul (sans
+        transmission) : le devis passe READY_TO_BIND, prêt à émettre, et n'expire plus. Rôles UNDERWRITER ou
+        TENANT_ADMIN (403 pour le courtier, qui transmet). Hors devis accepté valable : 409
+        INVALID_STATE_TRANSITION. Journalisé (quote.final_checked).
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/QuoteId'
+        - $ref: '#/components/parameters/QuoteIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Contrôle final fait, devis prêt à émettre.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+              examples:
+                result:
+                  $ref: '#/components/examples/QuoteFinalChecked'
+        '400':
+          $ref: '#/components/responses/QuoteBadRequest'
+        '401':
+          $ref: '#/components/responses/QuoteUnauthorized'
+        '403':
+          $ref: '#/components/responses/QuoteForbidden'
+        '404':
+          $ref: '#/components/responses/QuoteNotFound'
+        '409':
+          $ref: '#/components/responses/QuoteConflict'
+        '412':
+          $ref: '#/components/responses/QuotePreconditionFailed'
+        '428':
+          $ref: '#/components/responses/QuotePreconditionRequired'
   /api/v1/quotes/{id}/transfer-rejection:
     post:
       operationId: rejectQuoteTransfer
@@ -1331,6 +1374,43 @@ components:
         createdAt: '2027-01-09T09:40:00Z'
         createdBy: agent
         updatedAt: '2027-01-11T09:03:00Z'
+        updatedBy: agent
+        rules: []
+        acceptance:
+          channel: SMS
+          recipient: '+224621000012'
+          codeSentAt: '2027-01-11T09:00:00Z'
+          acceptedAt: '2027-01-11T09:03:00Z'
+          acceptedBy: agent
+        _links:
+          self: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1 }
+          party: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
+          history: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/history }
+          revisions: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/revisions }
+          evidence: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/evidence }
+          finalCheck: { href: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/final-check }
+    QuoteFinalChecked:
+      summary: Contrôle final fait par l'agent, devis prêt à émettre
+      value:
+        id: 0194b2c3-0000-7000-8000-0000000000d1
+        number: DEV-2027-000001
+        revision: 1
+        reference: DEV-2027-000001 R1
+        status: READY_TO_BIND
+        party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO, kycLevel: IDENTIFIED }
+        product: { code: AUTO-PART-GN, name: Auto Particulier Guinée, version: '0.1' }
+        plan: TIERS
+        options: []
+        inputs: { puissanceFiscale: 7, energie: ESSENCE, zone: CONAKRY, valeurVenale: 5000000, antivol: false }
+        answers: {}
+        effectiveDate: '2027-01-15'
+        total: { amount: '162000', currency: GNF }
+        validUntil: '2027-02-08'
+        issuedAt: '2027-01-09T10:00:00Z'
+        issuedBy: agent
+        createdAt: '2027-01-09T09:40:00Z'
+        createdBy: agent
+        updatedAt: '2027-01-11T09:20:00Z'
         updatedBy: agent
         rules: []
         acceptance:
@@ -1883,7 +1963,7 @@ components:
         habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par
         l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique,
         valable), TRANSFERRED (transmis par le courtier à la corbeille des agents, n'expire pas), READY_TO_BIND
-        (pris en charge par un agent, prêt à émettre, n'expire pas), EXPIRED (émis ou accepté, validité passée),
+        (pris en charge par un agent ou contrôle final fait, prêt à émettre, n'expire pas), EXPIRED (émis ou accepté, validité passée),
         SUPERSEDED (remplacé par une révision), CANCELLED (abandonné). DECLINED couvre aussi un dossier transmis
         refusé par l'agent, définitivement.
       enum: [DRAFT, PRICED, REFERRED, DECLINED, ISSUED, ACCEPTED, TRANSFERRED, READY_TO_BIND, EXPIRED, SUPERSEDED,
@@ -2177,6 +2257,8 @@ components:
             claimTransfer:
               $ref: '#/components/schemas/Link'
             rejectTransfer:
+              $ref: '#/components/schemas/Link'
+            finalCheck:
               $ref: '#/components/schemas/Link'
             evidence:
               $ref: '#/components/schemas/Link'

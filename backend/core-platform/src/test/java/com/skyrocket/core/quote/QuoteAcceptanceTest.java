@@ -156,7 +156,7 @@ class QuoteAcceptanceTest extends IntegrationTest {
         assertThat(accepted.acceptance().recipient()).isEqualTo(phone);
         assertThat(accepted.acceptance().acceptedBy()).isEqualTo("agent");
         assertThat(accepted.acceptance().acceptedAt()).isAfterOrEqualTo(accepted.acceptance().codeSentAt());
-        assertThat(as(() -> service.allowedActions(AGENT, accepted))).isEmpty();
+        assertThat(as(() -> service.allowedActions(AGENT, accepted))).containsExactly("finalCheck");
         assertThat(as(() -> service.pendingAcceptance(accepted))).isEmpty();
         EvidenceFile file = evidence(accepted);
         assertThat(file.steps()).extracting(EvidenceStep::step)

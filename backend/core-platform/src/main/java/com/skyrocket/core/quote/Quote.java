@@ -306,6 +306,11 @@ public record Quote(
         return withTransfer(QuoteStatus.READY_TO_BIND, newTransfer, by);
     }
 
+    /** Contrôle final de l'agent qui travaille seul : le devis accepté est prêt à émettre ({@code READY_TO_BIND}). */
+    public Quote finalChecked(String by) {
+        return withTransfer(QuoteStatus.READY_TO_BIND, transfer, by);
+    }
+
     /** Dossier refusé par l'agent : {@code DECLINED}, définitif. */
     public Quote transferRejected(Transfer newTransfer, String by) {
         return withTransfer(QuoteStatus.DECLINED, newTransfer, by);

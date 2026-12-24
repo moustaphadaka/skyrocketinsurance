@@ -120,7 +120,7 @@ class QuoteTransferTest extends IntegrationTest {
     void le_courtier_transmet_un_devis_accepte_a_la_corbeille_des_agents() {
         Quote accepted = accepted();
         assertThat(as(() -> service.allowedActions(BROKER, accepted))).containsExactly("transfer");
-        assertThat(as(() -> service.allowedActions(AGENT, accepted))).isEmpty();
+        assertThat(as(() -> service.allowedActions(AGENT, accepted))).containsExactly("finalCheck");
 
         Quote transferred = as(() -> service.transfer(BROKER, accepted.id(), "  Client pressé.  ", ANY));
 
@@ -166,7 +166,7 @@ class QuoteTransferTest extends IntegrationTest {
     void l_administrateur_transmet_aussi() {
         Actor admin = new Actor("sub-adm", "adm", Set.of("TENANT_ADMIN"));
         Quote accepted = accepted();
-        assertThat(as(() -> service.allowedActions(admin, accepted))).containsExactly("transfer");
+        assertThat(as(() -> service.allowedActions(admin, accepted))).containsExactlyInAnyOrder("finalCheck", "transfer");
 
         Quote transferred = as(() -> service.transfer(admin, accepted.id(), null, ANY));
 

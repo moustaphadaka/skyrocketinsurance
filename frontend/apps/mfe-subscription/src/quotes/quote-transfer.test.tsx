@@ -124,6 +124,29 @@ describe('transmission du courtier vers l’agent', () => {
     expect(calls).toEqual([{ path: 'transfer-claim', ifMatch: '"6"', key: expect.any(String), body: '' }]);
   });
 
+  it('l_agent_fait_le_controle_final', async () => {
+    const checkable: Quote = {
+      ...ACCEPTED,
+      _links: { ...ACCEPTED._links, finalCheck: { href: `${ACCEPTED._links.self.href}/final-check` } },
+    };
+    let current = { quote: checkable, etag: '"5"' };
+    const calls: Call[] = [];
+    serve(() => current);
+    server.use(
+      action('final-check', calls, () => {
+        current = { quote: { ...ACCEPTED, status: 'READY_TO_BIND' }, etag: '"6"' };
+        return current;
+      }),
+    );
+
+    renderSubscription(PAGE);
+    await userEvent.click(await screen.findByRole('button', { name: 'Contrôle final' }));
+
+    expect((await screen.findAllByText('Prêt à émettre')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Contrôle final' })).not.toBeInTheDocument();
+    expect(calls).toEqual([{ path: 'final-check', ifMatch: '"5"', key: expect.any(String), body: '' }]);
+  });
+
   it('l_agent_demande_un_complement_et_le_courtier_le_fournit', async () => {
     let current = { quote: TRANSFERRED, etag: '"6"' };
     const calls: Call[] = [];

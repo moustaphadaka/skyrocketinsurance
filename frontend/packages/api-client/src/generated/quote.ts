@@ -316,6 +316,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quotes/{id}/final-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Faire le contrôle final d'un devis accepté
+         * @description Fait, sous If-Match, le contrôle final d'un devis ACCEPTED et valable, quand l'agent travaille seul (sans transmission) : le devis passe READY_TO_BIND, prêt à émettre, et n'expire plus. Rôles UNDERWRITER ou TENANT_ADMIN (403 pour le courtier, qui transmet). Hors devis accepté valable : 409 INVALID_STATE_TRANSITION. Journalisé (quote.final_checked).
+         */
+        post: operations["completeQuoteFinalCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quotes/{id}/transfer-rejection": {
         parameters: {
             query?: never;
@@ -386,7 +406,7 @@ export interface components {
             href: string;
         };
         /**
-         * @description État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique, valable), TRANSFERRED (transmis par le courtier à la corbeille des agents, n'expire pas), READY_TO_BIND (pris en charge par un agent, prêt à émettre, n'expire pas), EXPIRED (émis ou accepté, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné). DECLINED couvre aussi un dossier transmis refusé par l'agent, définitivement.
+         * @description État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique, valable), TRANSFERRED (transmis par le courtier à la corbeille des agents, n'expire pas), READY_TO_BIND (pris en charge par un agent ou contrôle final fait, prêt à émettre, n'expire pas), EXPIRED (émis ou accepté, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné). DECLINED couvre aussi un dossier transmis refusé par l'agent, définitivement.
          * @enum {string}
          */
         QuoteStatus: "DRAFT" | "PRICED" | "REFERRED" | "DECLINED" | "ISSUED" | "ACCEPTED" | "TRANSFERRED" | "READY_TO_BIND" | "EXPIRED" | "SUPERSEDED" | "CANCELLED";
@@ -540,6 +560,7 @@ export interface components {
                 sendComplement?: components["schemas"]["Link"];
                 claimTransfer?: components["schemas"]["Link"];
                 rejectTransfer?: components["schemas"]["Link"];
+                finalCheck?: components["schemas"]["Link"];
                 evidence?: components["schemas"]["Link"];
             };
         };
@@ -2169,6 +2190,56 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Dossier pris en charge, devis prêt à émettre. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    completeQuoteFinalCheck: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contrôle final fait, devis prêt à émettre. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];

@@ -231,6 +231,8 @@ export interface ApiClient {
   sendQuoteComplement(id: string, etag: string, message: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   /** Prend en charge le dossier transmis (agent) : le devis est prêt à émettre ; 409 pendant un complément. */
   claimQuoteTransfer(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Contrôle final d'un devis accepté par l'agent qui travaille seul : le devis devient prêt à émettre. */
+  completeQuoteFinalCheck(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   /** Refuse le dossier transmis (agent), motif obligatoire : le devis est refusé définitivement. */
   rejectQuoteTransfer(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
 }
@@ -594,6 +596,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       quoteMessage(`${quotePath(id)}/complement`, etag, { message }, idempotencyKey),
     claimQuoteTransfer: (id, etag, idempotencyKey = newIdempotencyKey()) =>
       quoteAction(`${quotePath(id)}/transfer-claim`, etag, idempotencyKey),
+    completeQuoteFinalCheck: (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      quoteAction(`${quotePath(id)}/final-check`, etag, idempotencyKey),
     rejectQuoteTransfer: (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
       quoteMessage(`${quotePath(id)}/transfer-rejection`, etag, { reason }, idempotencyKey),
   };
