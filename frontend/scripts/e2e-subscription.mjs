@@ -726,7 +726,7 @@ try {
     const heading = agent.getByRole('heading', { level: 1, name: /^Contrat POL-\d{4}-\d{6}$/ });
     await heading.waitFor();
     policyNumber = ((await heading.textContent()) ?? '').trim().replace(/^Contrat /, '');
-    await expectText(agent.locator('.subscription-quote-status'), ['En vigueur', 'par agent'], 'état du contrat');
+    await expectText(agent.locator('.subscription-policy-status'), ['En vigueur', 'par agent'], 'état du contrat');
     await expectText(agent.getByRole('region', { name: 'Période' }), ['12 mois'], 'période du contrat');
     const invoices = agent.getByRole('table', { name: 'Quittances' });
     await expectText(invoices, ['Payée', 'Espèces', '1 sur 1'], 'quittances');

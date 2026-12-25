@@ -20,6 +20,7 @@ import com.skyrocket.kernel.error.FieldViolation;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -120,7 +121,9 @@ class OfflinePaymentTest extends IntegrationTest {
                 values ('%s', 'PAI-%s', 'QUOTE', uuidv7(), 'D-TEST', 'CASH', 'cash-desk', 19999999, 'GNF', 1,
                     1, 'DISTRIBUTOR', 'SkyRocket Insurance', 'GN-ECOBANK', 'CONFIRMED', now(), 'agent', now(),
                     'REC-2000-000001', 'REC-2000-000001', '%s', 'agent')
-                """.formatted(fixtures.tenant, String.valueOf(System.nanoTime()).substring(3, 13), session.id()));
+                """.formatted(fixtures.tenant,
+                        UUID.randomUUID().toString().replace("-", "").substring(0, 10).toUpperCase(),
+                        session.id()));
 
         assertThat(refusal(fixtures, () -> payments.request(AGENT, ready.id(), cash)).code())
                 .isEqualTo(ErrorCode.CASH_CEILING_EXCEEDED);

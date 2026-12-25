@@ -45,7 +45,7 @@ function PolicyView({ policy }: { policy: Policy }) {
         title={t('subscription.policy.title', { number: policy.number })}
         subtitle={`${policy.party.displayName} · ${policy.product.name} (${policy.product.version})`}
       />
-      <p className="subscription-quote-status">
+      <p className="subscription-quote-status subscription-policy-status">
         <StatusBadge tone={policyTone(policy.status)}>{t(`subscription.policy.statuses.${policy.status}`)}</StatusBadge>{' '}
         <span className="subscription-hint">
           {t('subscription.policy.issued', { date: dateTime(policy.issuedAt, locale), user: policy.issuedBy })}
