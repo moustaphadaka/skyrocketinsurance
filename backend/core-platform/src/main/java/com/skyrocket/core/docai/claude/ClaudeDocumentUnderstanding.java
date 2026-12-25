@@ -46,7 +46,12 @@ public class ClaudeDocumentUnderstanding implements DocumentUnderstandingPort {
     private final AnthropicClient client;
     private final ClaudeProperties properties;
 
+    /** Échoue sans clé d'API : avec {@code provider=claude}, l'application ne démarre pas. */
     public ClaudeDocumentUnderstanding(ClaudeProperties properties) {
+        if (properties.apiKey() == null) {
+            throw new IllegalStateException(
+                    "skyrocket.docai.claude.api-key est requis avec skyrocket.docai.provider=claude");
+        }
         this.properties = properties;
         AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder()
                 .apiKey(properties.apiKey())

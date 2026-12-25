@@ -183,7 +183,9 @@ class ClaudeDocumentUnderstandingTest {
 
     @Test
     void la_cle_est_requise() {
-        assertThatThrownBy(() -> new ClaudeProperties(" ", null, null, null, 0, null, -1))
+        ClaudeProperties withoutKey = new ClaudeProperties(" ", null, null, null, 0, null, -1);
+
+        assertThatThrownBy(() -> new ClaudeDocumentUnderstanding(withoutKey))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("skyrocket.docai.claude.api-key est requis");
     }

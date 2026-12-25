@@ -6,17 +6,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * Lecture des pièces par Claude ({@code skyrocket.docai.claude}) : clé d'API (variable d'environnement
  * {@code ANTHROPIC_API_KEY}, jamais en clair dans la configuration), adresse du service (vide : celle du SDK), modèle,
- * effort, plafond de jetons de sortie, délai d'un appel et nombre de nouveaux essais du SDK.
+ * effort, plafond de jetons de sortie, délai d'un appel et nombre de nouveaux essais du SDK. Lues quel que soit le
+ * lecteur ; la clé n'est exigée qu'à la création de l'adaptateur Claude.
  */
 @ConfigurationProperties("skyrocket.docai.claude")
 public record ClaudeProperties(String apiKey, String baseUrl, String model, String effort, long maxTokens,
         Duration timeout, int maxRetries) {
 
     public ClaudeProperties {
-        if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException(
-                    "skyrocket.docai.claude.api-key est requis avec skyrocket.docai.provider=claude");
-        }
+        apiKey = apiKey == null || apiKey.isBlank() ? null : apiKey;
         baseUrl = baseUrl == null || baseUrl.isBlank() ? null : baseUrl;
         model = model == null || model.isBlank() ? "claude-opus-5-6" : model;
         effort = effort == null || effort.isBlank() ? "medium" : effort;
