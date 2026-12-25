@@ -1,0 +1,41 @@
+package com.skyrocket.core.docai.checks;
+
+import com.skyrocket.core.docai.DocumentType;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Lecture d'une pièce par le modèle : lisible ou non, type reconnu (nul si autre document), champs lus, bande de
+ * lecture automatique (lignes brutes), versions du modèle effectivement utilisé, du prompt et du schéma, jetons
+ * consommés. Le modèle lit ; il ne décide pas.
+ */
+public record Extraction(
+        boolean readable,
+        DocumentType detectedType,
+        Map<String, ExtractedField> fields,
+        List<String> mrz,
+        String model,
+        String promptVersion,
+        String schemaVersion,
+        long inputTokens,
+        long outputTokens) {
+
+    public Extraction {
+        fields = fields == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(fields));
+        mrz = mrz == null ? List.of() : List.copyOf(mrz);
+    }
+
+    /** Pièce illisible (ou lecture refusée par le modèle). */
+    public static Extraction unreadable(String model, String promptVersion, String schemaVersion, long inputTokens,
+            long outputTokens) {
+        return new Extraction(false, null, Map.of(), List.of(), model, promptVersion, schemaVersion, inputTokens,
+                outputTokens);
+    }
+
+    /** Champ lu, ou champ vide de confiance nulle. */
+    public ExtractedField field(String name) {
+        return fields.getOrDefault(name, new ExtractedField(null, 0));
+    }
+}

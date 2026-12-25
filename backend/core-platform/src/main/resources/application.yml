@@ -102,6 +102,20 @@ skyrocket:
     simulator:
       webhook-secret: ${SKYROCKET_PAYMENTS_SIMULATOR_SECRET:}
       callback-url: http://localhost:8080/webhooks/payments/simulator
+  # IA documentaire (§7, ADR-0012, ADR-0013) : politiques de décision par produit (fichiers JSON versionnés), lecteur
+  # des pièces (none : lecture indisponible, pièces mises à vérifier ; specimen : spécimens de développement, jamais en
+  # production ; claude : modèles Claude), taille maximale d'un fichier, worker de lecture et de décision.
+  docai:
+    policies:
+      locations:
+        - classpath*:docai-policies/*.json
+    provider: none
+    max-file-size: 10MB
+    worker:
+      enabled: false
+      interval: 2s
+      max-attempts: 5
+      retry-base: 30s
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120
