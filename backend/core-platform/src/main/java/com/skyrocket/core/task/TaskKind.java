@@ -40,6 +40,9 @@ public enum TaskKind {
     CASH_CLOSING(24, LocalizedMessage.of(
             "vérifier la clôture de caisse et l'approuver dans la souscription",
             "check the cash desk closing and approve it in subscription")),
+    DOCUMENT_REVIEW(72, LocalizedMessage.of(
+            "valider ou refuser la pièce du dossier dans la souscription",
+            "validate or reject the dossier document in subscription")),
     MANUAL(72, null);
 
     private final int defaultDueHours;

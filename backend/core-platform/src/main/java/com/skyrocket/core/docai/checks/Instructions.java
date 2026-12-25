@@ -52,7 +52,7 @@ public final class Instructions {
                 "The photo is blurred: retake it flat, holding still, in daylight and without glare.");
     }
 
-    static LocalizedMessage readable() {
+    public static LocalizedMessage readable() {
         return LocalizedMessage.of("La pièce est illisible : reprenez la photo en entier, nette et sans reflet.",
                 "The document cannot be read: retake the whole document, sharp and without glare.");
     }

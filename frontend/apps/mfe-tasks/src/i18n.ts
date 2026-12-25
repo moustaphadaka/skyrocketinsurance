@@ -47,6 +47,7 @@ const tasksResources = {
         PAYMENT_ANOMALY: 'Anomalie de paiement',
         PAYMENT_VALIDATION: 'Paiement à valider',
         CASH_CLOSING: 'Clôture de caisse',
+        DOCUMENT_REVIEW: 'Pièce à vérifier',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -136,6 +137,7 @@ const tasksResources = {
         PAYMENT_ANOMALY: 'Payment anomaly',
         PAYMENT_VALIDATION: 'Payment to validate',
         CASH_CLOSING: 'Cash desk closing',
+        DOCUMENT_REVIEW: 'Document to check',
         MANUAL: 'Free task',
       },
       outcomes: {

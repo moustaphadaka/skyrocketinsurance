@@ -105,6 +105,71 @@ class PieceRepository {
                 .list();
     }
 
+    /** Pièce de la file dont l'heure est venue, avec son locataire et ses essais déjà faits. */
+    record Due(UUID pieceId, UUID tenantId, int attempts) {}
+
+    /**
+     * Réserve jusqu'à {@code limit} pièces dont l'heure est venue, tous locataires confondus : leur prochain essai est
+     * repoussé à {@code lease}, le temps de les traiter ; une pièce abandonnée par un worker arrêté revient ensuite.
+     */
+    List<Due> claimDue(Instant now, Instant lease, int limit) {
+        return jdbc.sql("""
+                        update docai.piece_queue set next_attempt_at = :lease
+                        where piece_id in (select piece_id from docai.piece_queue where next_attempt_at <= :now
+                                           order by next_attempt_at limit :limit for update skip locked)
+                        returning piece_id, tenant_id, attempts
+                        """)
+                .param("lease", Timestamp.from(lease))
+                .param("now", Timestamp.from(now))
+                .param("limit", limit)
+                .query((rs, row) -> new Due(rs.getObject("piece_id", UUID.class), rs.getObject("tenant_id", UUID.class),
+                        rs.getInt("attempts")))
+                .list();
+    }
+
+    void reschedule(UUID pieceId, int attempts, Instant next) {
+        jdbc.sql("update docai.piece_queue set attempts = :attempts, next_attempt_at = :next where piece_id = :id")
+                .param("attempts", attempts)
+                .param("next", Timestamp.from(next))
+                .param("id", pieceId)
+                .update();
+    }
+
+    void dequeue(UUID pieceId) {
+        jdbc.sql("delete from docai.piece_queue where piece_id = :id").param("id", pieceId).update();
+    }
+
+    Optional<Piece> findForUpdate(UUID id) {
+        return jdbc.sql("select " + COLUMNS + " from docai.piece where id = :id for update")
+                .param("id", id)
+                .query(PieceRepository::piece)
+                .optional();
+    }
+
+    /**
+     * Enregistre la décision sur la pièce de version {@code version} encore dans l'état {@code from} ; faux si elle a
+     * changé entre-temps.
+     */
+    boolean decide(UUID id, long version, PieceStatus from, PieceStatus status, PieceDecision decision, Instant at,
+            String by, String policyCode, String policyVersion) {
+        return jdbc.sql("""
+                        update docai.piece set status = :status, decision = cast(:decision as jsonb), decided_at = :at,
+                          decided_by = :by, policy_code = :policyCode, policy_version = :policyVersion,
+                          version = version + 1
+                        where id = :id and version = :version and status = :from
+                        """)
+                .param("status", status.name())
+                .param("decision", JSON.writeValueAsString(decision))
+                .param("at", Timestamp.from(at))
+                .param("by", by)
+                .param("policyCode", policyCode)
+                .param("policyVersion", policyVersion)
+                .param("id", id)
+                .param("version", version)
+                .param("from", from.name())
+                .update() == 1;
+    }
+
     private static Piece piece(ResultSet rs, int row) throws SQLException {
         Timestamp decidedAt = rs.getTimestamp("decided_at");
         String decision = rs.getString("decision");

@@ -37,6 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class DocumentPieces {
 
     static final String SUBJECT = "QUOTE";
+    /** Sujet des tâches de revue : la pièce. */
+    static final String PIECE_SUBJECT = "DOCUMENT_PIECE";
     static final Set<String> MEDIA_TYPES = Set.of("image/jpeg", "image/png", "application/pdf");
     private static final Set<QuoteStatus> OPEN = EnumSet.of(QuoteStatus.DRAFT, QuoteStatus.PRICED,
             QuoteStatus.REFERRED, QuoteStatus.ISSUED, QuoteStatus.ACCEPTED, QuoteStatus.TRANSFERRED,

@@ -127,6 +127,7 @@ skyrocket:
       PAYMENT_ANOMALY: 72
       PAYMENT_VALIDATION: 72
       CASH_CLOSING: 24
+      DOCUMENT_REVIEW: 72
       MANUAL: 72
 
 management:
