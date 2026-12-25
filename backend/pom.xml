@@ -37,6 +37,7 @@
     <poi.version>5.5.1</poi.version>
     <pdfbox.version>3.0.8</pdfbox.version>
     <zxing.version>3.6.0</zxing.version>
+    <anthropic-java.version>3.24.0</anthropic-java.version>
     <!-- Version tirée par poi ; commons-compress en demande une plus ancienne (convergence). -->
     <commons-io.version>2.21.0</commons-io.version>
   </properties>
@@ -84,6 +85,11 @@
         <groupId>org.apache.pdfbox</groupId>
         <artifactId>pdfbox</artifactId>
         <version>${pdfbox.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>com.anthropic</groupId>
+        <artifactId>anthropic-java</artifactId>
+        <version>${anthropic-java.version}</version>
       </dependency>
       <dependency>
         <groupId>com.google.zxing</groupId>

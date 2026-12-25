@@ -117,6 +117,16 @@ skyrocket:
       interval: 2s
       max-attempts: 5
       retry-base: 30s
+    # Lecture par Claude (provider: claude, ADR-0013). Clé dans l'environnement uniquement. Claude Opus 5.6 exige une
+    # rétention des données de 30 jours : sous rétention nulle (ZDR), SKYROCKET_DOCAI_MODEL=claude-opus-5-5.
+    claude:
+      api-key: ${ANTHROPIC_API_KEY:}
+      base-url:
+      model: ${SKYROCKET_DOCAI_MODEL:claude-opus-5-6}
+      effort: medium
+      max-tokens: 16000
+      timeout: 60s
+      max-retries: 2
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120

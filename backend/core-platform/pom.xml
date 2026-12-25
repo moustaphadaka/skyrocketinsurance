@@ -70,6 +70,11 @@
       <artifactId>pdfbox</artifactId>
     </dependency>
     <dependency>
+      <!-- IA documentaire : lecture des pièces par Claude, SDK Java officiel (ADR-0013). -->
+      <groupId>com.anthropic</groupId>
+      <artifactId>anthropic-java</artifactId>
+    </dependency>
+    <dependency>
       <!-- QR codes de vérification des attestations (module document). -->
       <groupId>com.google.zxing</groupId>
       <artifactId>core</artifactId>
