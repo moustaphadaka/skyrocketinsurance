@@ -4,6 +4,12 @@ spring:
   threads:
     virtual:
       enabled: true
+  # Pièces du dossier (multipart) : au-delà de skyrocket.docai.max-file-size (10 Mo), le service répond 400 TOO_LARGE ;
+  # au-delà de ces plafonds, le conteneur refuse l'envoi (même réponse, par le filtre d'idempotence).
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 13MB
   datasource:
     # Rôle applicatif : ne possède aucune table, soumis à l'isolation des locataires (RLS).
     url: jdbc:postgresql://localhost:5432/skyrocket

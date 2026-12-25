@@ -82,6 +82,11 @@ import type {
   CashSessionWithEtag,
   Attestation,
   AttestationWithEtag,
+  DocumentPiece,
+  DocumentPieceDecision,
+  DocumentPieceWithEtag,
+  DocumentType,
+  QuoteDocuments,
   Policy,
   PolicyPage,
   PolicyQuery,
@@ -292,6 +297,27 @@ export interface ApiClient {
   getAttestation(id: string): Promise<AttestationWithEtag>;
   /** Annule, sous If-Match, une attestation émise par erreur, avec un motif (administrateur). */
   revokeAttestation(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<AttestationWithEtag>;
+  /** Pièces exigées pour le dossier du devis, la pièce courante de chaque type et l'indicateur complete. */
+  getQuoteDocuments(quoteId: string): Promise<QuoteDocuments>;
+  /** Dépose une pièce (photo JPEG ou PNG, ou PDF) : en attente de lecture (202), décision à relire. */
+  uploadQuoteDocument(
+    quoteId: string,
+    type: DocumentType,
+    file: Blob,
+    fileName: string,
+    idempotencyKey?: string,
+  ): Promise<DocumentPieceWithEtag>;
+  /** Pièce du dossier, sa décision et son ETag. */
+  getQuoteDocument(quoteId: string, pieceId: string): Promise<DocumentPieceWithEtag>;
+  /** Valide ou refuse, sous If-Match et avec un motif, une pièce à vérifier ou refusée (agent habilité). */
+  decideQuoteDocument(
+    quoteId: string,
+    pieceId: string,
+    etag: string,
+    decision: DocumentPieceDecision,
+    reason: string,
+    idempotencyKey?: string,
+  ): Promise<DocumentPieceWithEtag>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -299,7 +325,10 @@ type Query = Record<string, string | number | readonly string[] | undefined>;
 interface SendOptions {
   method?: 'GET' | 'POST' | 'PUT';
   query?: Query;
-  /** Corps JSON, ou contenu brut (Blob) envoyé tel quel avec {@link SendOptions.contentType}. */
+  /**
+   * Corps JSON, contenu brut (Blob) envoyé tel quel avec {@link SendOptions.contentType}, ou formulaire multipart
+   * (FormData, en-tête Content-Type et frontière posés par fetch).
+   */
   body?: unknown;
   contentType?: string;
   accept?: string;
@@ -332,7 +361,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   ) {
     const headers = new Headers({ Accept: accept, 'Accept-Language': options.locale, ...extra });
     const raw = body instanceof Blob;
-    if (body !== undefined) {
+    const form = body instanceof FormData;
+    if (body !== undefined && !form) {
       headers.set('Content-Type', contentType ?? 'application/json');
     }
     const token = await options.getAccessToken();
@@ -343,7 +373,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       method,
       headers,
       // Contenu brut lu en ArrayBuffer : accepté par tout fetch, quel que soit le domaine d'origine du Blob.
-      body: body === undefined ? null : raw ? await body.arrayBuffer() : JSON.stringify(body),
+      body: body === undefined ? null : form ? body : raw ? await body.arrayBuffer() : JSON.stringify(body),
     });
     if (!response.ok) {
       throw new ApiProblemError(response.status, await problemOf(response));
@@ -373,6 +403,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   async function policyOf(response: Response): Promise<PolicyWithEtag> {
     return { policy: (await response.json()) as Policy, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function pieceOf(response: Response): Promise<DocumentPieceWithEtag> {
+    return { piece: (await response.json()) as DocumentPiece, etag: response.headers.get('ETag') ?? '' };
   }
 
   async function attestationOf(response: Response): Promise<AttestationWithEtag> {
@@ -434,6 +468,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const POLICIES = '/api/v1/policies';
   const policyPath = (id: string) => `${POLICIES}/${encodeURIComponent(id)}`;
   const attestationPath = (id: string) => `/api/v1/attestations/${encodeURIComponent(id)}`;
+  const documentsPath = (quoteId: string) => `/api/v1/quotes/${encodeURIComponent(quoteId)}/documents`;
+  const piecePath = (quoteId: string, pieceId: string) => `${documentsPath(quoteId)}/${encodeURIComponent(pieceId)}`;
   const paymentPath = (id: string) => `${PAYMENTS}/${encodeURIComponent(id)}`;
   const CASH_SESSIONS = '/api/v1/cash-sessions';
   const cashPath = (id: string) => `${CASH_SESSIONS}/${encodeURIComponent(id)}`;
@@ -747,6 +783,24 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     revokeAttestation: async (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
       attestationOf(
         await send(`${attestationPath(id)}/revocation`, { method: 'POST', body: { reason }, headers: guarded(etag, idempotencyKey) }),
+      ),
+    getQuoteDocuments: (quoteId) => get<QuoteDocuments>(documentsPath(quoteId)),
+    uploadQuoteDocument: async (quoteId, type, file, fileName, idempotencyKey = newIdempotencyKey()) => {
+      const form = new FormData();
+      form.append('type', type);
+      form.append('file', file, fileName);
+      return pieceOf(
+        await send(documentsPath(quoteId), { method: 'POST', body: form, headers: { 'Idempotency-Key': idempotencyKey } }),
+      );
+    },
+    getQuoteDocument: async (quoteId, pieceId) => pieceOf(await send(piecePath(quoteId, pieceId), {})),
+    decideQuoteDocument: async (quoteId, pieceId, etag, decision, reason, idempotencyKey = newIdempotencyKey()) =>
+      pieceOf(
+        await send(`${piecePath(quoteId, pieceId)}/decision`, {
+          method: 'POST',
+          body: { decision, reason },
+          headers: guarded(etag, idempotencyKey),
+        }),
       ),
   };
 }

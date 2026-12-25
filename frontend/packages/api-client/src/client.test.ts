@@ -6,6 +6,8 @@ import {
   createApiClient,
   type AcceptanceChannel,
   type Attestation,
+  type DocumentPiece,
+  type QuoteDocuments,
   type AttestationStatus,
   type EvidenceDocument,
   type EvidenceFile,
@@ -1755,6 +1757,93 @@ describe('devis', () => {
         ifMatch: '"0"',
         key: 'set',
         body: { reason: 'Émise sur le mauvais véhicule' },
+      },
+    ]);
+  });
+});
+
+describe('pièces du dossier', () => {
+  it('depose_lit_et_decide_une_piece', async () => {
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 't', locale: 'fr' });
+    const quoteId = '0194e1c2-0000-7000-8000-0000000000a1';
+    const pieceId = '0194e9d1-0000-7000-8000-0000000000b1';
+    const self = `/api/v1/quotes/${quoteId}/documents/${pieceId}`;
+    const piece: DocumentPiece = {
+      id: pieceId,
+      type: 'IDENTITY',
+      label: "Pièce d'identité",
+      status: 'TO_REVIEW',
+      fileName: 'cni.jpg',
+      mediaType: 'image/jpeg',
+      size: 4,
+      uploadedAt: '2026-12-25T09:12:04Z',
+      uploadedBy: 'agent',
+      checks: [{ code: 'CONSENT', outcome: 'FAILED', message: 'Sans consentement' }],
+      fields: [],
+      version: 1,
+      _links: { self: { href: self }, decide: { href: `${self}/decision` } },
+    };
+    const documents: QuoteDocuments = {
+      policy: { code: 'AUTO-PART-GN', version: '2026.1' },
+      complete: false,
+      requirements: [{ type: 'IDENTITY', label: "Pièce d'identité", required: true, piece }],
+    };
+    const seen: { method: string; path: string; ifMatch: string | null; key: string | null; type: string | null; file: string | null; body: unknown }[] = [];
+    server.use(
+      http.get(`${BASE}/api/v1/quotes/:id/documents`, ({ request }) => {
+        seen.push({ method: 'GET', path: new URL(request.url).pathname, ifMatch: null, key: null, type: null, file: null, body: null });
+        return HttpResponse.json(documents);
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/documents`, async ({ request }) => {
+        const form = await request.formData();
+        const file = form.get('file') as File;
+        seen.push({
+          method: 'POST',
+          path: new URL(request.url).pathname,
+          ifMatch: request.headers.get('If-Match'),
+          key: request.headers.get('Idempotency-Key') === null ? null : 'set',
+          type: form.get('type') as string,
+          file: `${file.name} ${file.type} ${file.size}`,
+          body: null,
+        });
+        return HttpResponse.json({ ...piece, status: 'PENDING', version: 0 }, { status: 202, headers: { ETag: '"0"', Location: self } });
+      }),
+      http.get(`${BASE}/api/v1/quotes/:id/documents/:pieceId`, () => HttpResponse.json(piece, { headers: { ETag: '"1"' } })),
+      http.post(`${BASE}/api/v1/quotes/:id/documents/:pieceId/decision`, async ({ request }) => {
+        seen.push({
+          method: 'POST',
+          path: new URL(request.url).pathname,
+          ifMatch: request.headers.get('If-Match'),
+          key: request.headers.get('Idempotency-Key') === null ? null : 'set',
+          type: null,
+          file: null,
+          body: await request.json(),
+        });
+        return HttpResponse.json({ ...piece, status: 'VALIDATED', version: 2, _links: { self: { href: self } } }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const listed = await client.getQuoteDocuments(quoteId);
+    const uploaded = await client.uploadQuoteDocument(quoteId, 'IDENTITY', new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' }), 'cni.jpg');
+    const read = await client.getQuoteDocument(quoteId, pieceId);
+    const decided = await client.decideQuoteDocument(quoteId, pieceId, read.etag, 'VALIDATED', 'Vérifiée sur original');
+
+    expect(listed.requirements[0]?.piece?.status).toBe('TO_REVIEW');
+    expect(uploaded).toEqual({ piece: { ...piece, status: 'PENDING', version: 0 }, etag: '"0"' });
+    expect(read.etag).toBe('"1"');
+    expect(decided.piece.status).toBe('VALIDATED');
+    expect(decided.etag).toBe('"2"');
+    expect(seen).toEqual([
+      { method: 'GET', path: `/api/v1/quotes/${quoteId}/documents`, ifMatch: null, key: null, type: null, file: null, body: null },
+      { method: 'POST', path: `/api/v1/quotes/${quoteId}/documents`, ifMatch: null, key: 'set', type: 'IDENTITY', file: 'cni.jpg image/jpeg 4', body: null },
+      {
+        method: 'POST',
+        path: `${self}/decision`,
+        ifMatch: '"1"',
+        key: 'set',
+        type: null,
+        file: null,
+        body: { decision: 'VALIDATED', reason: 'Vérifiée sur original' },
       },
     ]);
   });

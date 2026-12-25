@@ -14,16 +14,21 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Part;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -82,7 +87,14 @@ public class IdempotencyFilter extends OncePerRequestFilter {
             problems.write(invalidKey(), request, response);
             return;
         }
-        byte[] body = request.getInputStream().readAllBytes();
+        boolean multipart = isMultipart(request);
+        byte[] body;
+        try {
+            body = multipart ? partsDigest(request) : request.getInputStream().readAllBytes();
+        } catch (IllegalStateException | ServletException tooLarge) {
+            problems.write(unreadableParts(), request, response);
+            return;
+        }
         switch (store.reserve(tenant.get(), key, requestHash(request, body))) {
             case IdempotencyStore.Replay replay -> replay.response().writeTo(response);
             case IdempotencyStore.Mismatch mismatch -> problems.write(reused(), request, response);
@@ -91,7 +103,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
                 problems.write(inUse(), request, response);
             }
             case IdempotencyStore.Reserved reserved -> process(
-                    tenant.get(), key, new CachedBodyRequest(request, body), response, chain);
+                    tenant.get(), key, multipart ? request : new CachedBodyRequest(request, body), response, chain);
         }
     }
 
@@ -137,6 +149,46 @@ public class IdempotencyFilter extends OncePerRequestFilter {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 indisponible", e);
         }
+    }
+
+    private static boolean isMultipart(HttpServletRequest request) {
+        String type = request.getContentType();
+        return type != null && type.toLowerCase(Locale.ROOT).startsWith("multipart/");
+    }
+
+    /**
+     * Corps d'un envoi multipart pour l'empreinte : nom, nom de fichier, type et contenu de chaque partie, dans l'ordre
+     * des noms. Les parties sont lues par le conteneur (et gardées pour le traitement) au lieu du flux brut, que le
+     * conteneur ne pourrait plus relire.
+     */
+    private static byte[] partsDigest(HttpServletRequest request) throws IOException, ServletException {
+        List<Part> parts = new ArrayList<>(request.getParts());
+        parts.sort(Comparator.comparing(Part::getName).thenComparing(part -> String.valueOf(part.getSubmittedFileName())));
+        try {
+            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+            for (Part part : parts) {
+                for (String text : new String[] {part.getName(), String.valueOf(part.getSubmittedFileName()),
+                    String.valueOf(part.getContentType())}) {
+                    sha256.update(text.getBytes(StandardCharsets.UTF_8));
+                    sha256.update((byte) '\n');
+                }
+                try (InputStream content = part.getInputStream()) {
+                    sha256.update(content.readAllBytes());
+                }
+                sha256.update((byte) '\n');
+            }
+            return sha256.digest();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 indisponible", e);
+        }
+    }
+
+    private static BusinessException unreadableParts() {
+        LocalizedMessage message = LocalizedMessage.of(
+                "Envoi illisible ou trop volumineux : une pièce fait 10 Mo au plus.",
+                "Unreadable or too large upload: a document is 10 MB at most.");
+        return new BusinessException(ErrorCode.VALIDATION_FAILED, message,
+                List.of(new FieldViolation("/file", "TOO_LARGE", message)), List.of());
     }
 
     private static BusinessException missingKey() {

@@ -1,5 +1,6 @@
 import type { components as attestation } from './generated/attestation';
 import type { components as billing } from './generated/billing';
+import type { components as docai } from './generated/docai';
 import type { components as policy } from './generated/policy';
 import type { components as catalog } from './generated/catalog';
 import type { components as organization } from './generated/organization';
@@ -281,6 +282,18 @@ export type AttestationVerification = attestation['schemas']['AttestationVerific
 /** Attestation d'assurance et son ETag, à renvoyer dans If-Match pour l'annuler. */
 export interface AttestationWithEtag {
   attestation: Attestation;
+  etag: string;
+}
+
+export type DocumentType = docai['schemas']['DocaiDocumentType'];
+export type PieceStatus = docai['schemas']['DocaiPieceStatus'];
+export type DocumentPiece = docai['schemas']['DocaiDocumentPiece'];
+export type QuoteDocuments = docai['schemas']['DocaiQuoteDocuments'];
+export type DocumentPieceDecision = docai['schemas']['DocaiDecision']['decision'];
+
+/** Pièce du dossier et son ETag, à renvoyer dans If-Match pour la décider. */
+export interface DocumentPieceWithEtag {
+  piece: DocumentPiece;
   etag: string;
 }
 

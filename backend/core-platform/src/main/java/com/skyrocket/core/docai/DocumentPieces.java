@@ -3,6 +3,8 @@ package com.skyrocket.core.docai;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.docai.checks.CheckCode;
+import com.skyrocket.core.docai.checks.CheckResult;
 import com.skyrocket.core.docai.policy.DecisionPolicies;
 import com.skyrocket.core.docai.policy.DecisionPolicy;
 import com.skyrocket.core.document.Documents;
@@ -10,6 +12,8 @@ import com.skyrocket.core.document.StoredDocument;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.core.quote.QuoteStatus;
+import com.skyrocket.core.task.TaskKind;
+import com.skyrocket.core.task.Tasks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -24,14 +28,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongConsumer;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Pièces du dossier de souscription (§7.2) : exigences de la politique du produit, dépôt (stocké, en attente de
- * lecture, mis en file ; il remplace la pièce précédente du même type), consultation et verrou avant l'émission. Les
- * pièces suivent le numéro du dossier : une révision du devis garde ses pièces.
+ * lecture, mis en file ; il remplace la pièce précédente du même type), consultation, décision d'un agent habilité sur
+ * une pièce à vérifier ou refusée (§7.6) et verrou avant l'émission. Les pièces suivent le numéro du dossier : une
+ * révision du devis garde ses pièces.
  */
 @Service
 public class DocumentPieces {
@@ -43,6 +49,9 @@ public class DocumentPieces {
     private static final Set<QuoteStatus> OPEN = EnumSet.of(QuoteStatus.DRAFT, QuoteStatus.PRICED,
             QuoteStatus.REFERRED, QuoteStatus.ISSUED, QuoteStatus.ACCEPTED, QuoteStatus.TRANSFERRED,
             QuoteStatus.READY_TO_BIND);
+    /** Rôles habilités à décider d'une pièce à la place de l'IA documentaire. */
+    static final String[] DECIDERS = {"UNDERWRITER", "TENANT_ADMIN"};
+    static final int REASON_MAX = 500;
 
     private final QuoteService quotes;
     private final DecisionPolicies policies;
@@ -50,10 +59,12 @@ public class DocumentPieces {
     private final Documents documents;
     private final AuditTrail audit;
     private final DocaiProperties properties;
+    private final Tasks tasks;
     private final Clock clock = Clock.systemUTC();
 
     DocumentPieces(QuoteService quotes, DecisionPolicies policies, PieceRepository repository, Documents documents,
-            AuditTrail audit, DocaiProperties properties) {
+            AuditTrail audit, DocaiProperties properties, Tasks tasks) {
+        this.tasks = tasks;
         this.quotes = quotes;
         this.policies = policies;
         this.repository = repository;
@@ -126,9 +137,88 @@ public class DocumentPieces {
         Quote quote = quotes.find(actor, quoteId);
         return repository.find(pieceId)
                 .filter(piece -> piece.quoteNumber().equals(quote.number()))
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, LocalizedMessage.of(
-                        "Pièce introuvable dans le dossier " + quote.number() + ".",
-                        "Document not found in dossier " + quote.number() + ".")));
+                .orElseThrow(() -> notFound(quote));
+    }
+
+    /**
+     * Décision d'un agent sur une pièce à vérifier, ou refusée par l'IA (forçage, §7.6) : rôles UNDERWRITER ou
+     * TENANT_ADMIN (403), pièce du dossier (404), version attendue ({@code precondition} : 428 ou 412), pièce
+     * {@code TO_REVIEW} ou {@code REJECTED} (409), décision {@code VALIDATED} ou {@code REJECTED} et motif de 1 à 500
+     * caractères (400). Le contrôle {@code HUMAN} s'ajoute aux contrôles de l'IA ; la tâche {@code DOCUMENT_REVIEW}
+     * de la pièce se ferme ; journal {@code document.decided}.
+     */
+    @Transactional
+    public Piece decide(Actor actor, UUID quoteId, UUID pieceId, PieceStatus decision, String reason,
+            LongConsumer precondition) {
+        actor.requireAnyRole(DECIDERS);
+        Quote quote = quotes.find(actor, quoteId);
+        repository.lockDossier(quote.number());
+        Piece piece = repository.findForUpdate(pieceId)
+                .filter(candidate -> candidate.quoteNumber().equals(quote.number()))
+                .orElseThrow(() -> notFound(quote));
+        precondition.accept(piece.version());
+        if (!decidable(piece.status())) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "La pièce « " + piece.type().label().fr() + " » est " + piece.status().name()
+                            + " : seule une pièce à vérifier ou refusée se décide.",
+                    "The document \"" + piece.type().label().en() + "\" is " + piece.status().name()
+                            + ": only a document to check or rejected can be decided."));
+        }
+        List<FieldViolation> violations = new ArrayList<>();
+        if (decision != PieceStatus.VALIDATED && decision != PieceStatus.REJECTED) {
+            violations.add(new FieldViolation("/decision", "INVALID_VALUE", LocalizedMessage.of(
+                    "Décision VALIDATED ou REJECTED.", "Decision VALIDATED or REJECTED.")));
+        }
+        String motive = reason == null ? "" : reason.strip();
+        if (motive.isEmpty() || motive.length() > REASON_MAX) {
+            violations.add(new FieldViolation("/reason", motive.isEmpty() ? "REQUIRED" : "TOO_LONG",
+                    LocalizedMessage.of("Motif de 1 à " + REASON_MAX + " caractères.",
+                            "Reason of 1 to " + REASON_MAX + " characters.")));
+        }
+        if (!violations.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
+                    "La décision doit être VALIDATED ou REJECTED, avec un motif de 1 à " + REASON_MAX + " caractères.",
+                    "The decision must be VALIDATED or REJECTED, with a reason of 1 to " + REASON_MAX
+                            + " characters."), violations, List.of());
+        }
+        boolean validated = decision == PieceStatus.VALIDATED;
+        LocalizedMessage human = validated
+                ? LocalizedMessage.of("Validée par " + actor.username() + " : " + motive,
+                        "Validated by " + actor.username() + ": " + motive)
+                : LocalizedMessage.of("Refusée par " + actor.username() + " : " + motive,
+                        "Rejected by " + actor.username() + ": " + motive);
+        PieceDecision previous = piece.decision();
+        List<CheckResult> checks = new ArrayList<>(previous == null ? List.of() : previous.checks());
+        checks.add(new CheckResult(CheckCode.HUMAN,
+                validated ? CheckResult.Outcome.PASSED : CheckResult.Outcome.FAILED, human));
+        PieceDecision recorded = previous == null
+                ? new PieceDecision(checks, validated ? null : human, Map.of(), null, null, null, 0, 0, 0, motive)
+                : new PieceDecision(checks, validated ? null : human, previous.fields(), previous.model(),
+                        previous.promptVersion(), previous.schemaVersion(), previous.latencyMs(),
+                        previous.inputTokens(), previous.outputTokens(), motive);
+        Instant now = clock.instant();
+        repository.decide(piece.id(), piece.version(), piece.status(), decision, recorded, now, actor.username(),
+                piece.policyCode(), piece.policyVersion());
+        tasks.closeFor(PIECE_SUBJECT, piece.id(), Set.of(TaskKind.DOCUMENT_REVIEW), decision.name(), actor);
+        audit.record(new AuditRecord("document.decided", SUBJECT, quote.id(), quote.reference(), actor, Map.of(
+                "type", piece.type().name(), "pieceId", piece.id().toString(), "from", piece.status().name(),
+                "decision", decision.name())));
+        return repository.find(piece.id()).orElseThrow();
+    }
+
+    /** Vrai si l'acteur peut décider de la pièce : rôle habilité et pièce à vérifier ou refusée. */
+    public static boolean canDecide(Actor actor, Piece piece) {
+        return decidable(piece.status()) && (actor.has(DECIDERS[0]) || actor.has(DECIDERS[1]));
+    }
+
+    private static boolean decidable(PieceStatus status) {
+        return status == PieceStatus.TO_REVIEW || status == PieceStatus.REJECTED;
+    }
+
+    private static BusinessException notFound(Quote quote) {
+        return new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, LocalizedMessage.of(
+                "Pièce introuvable dans le dossier " + quote.number() + ".",
+                "Document not found in dossier " + quote.number() + "."));
     }
 
     /**
