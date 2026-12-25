@@ -1,0 +1,199 @@
+package com.skyrocket.core.docai;
+
+import com.skyrocket.core.audit.AuditRecord;
+import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.docai.policy.DecisionPolicies;
+import com.skyrocket.core.docai.policy.DecisionPolicy;
+import com.skyrocket.core.document.Documents;
+import com.skyrocket.core.document.StoredDocument;
+import com.skyrocket.core.quote.Quote;
+import com.skyrocket.core.quote.QuoteService;
+import com.skyrocket.core.quote.QuoteStatus;
+import com.skyrocket.kernel.error.BusinessException;
+import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.FieldViolation;
+import com.skyrocket.kernel.error.LocalizedMessage;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Pièces du dossier de souscription (§7.2) : exigences de la politique du produit, dépôt (stocké, en attente de
+ * lecture, mis en file ; il remplace la pièce précédente du même type), consultation et verrou avant l'émission. Les
+ * pièces suivent le numéro du dossier : une révision du devis garde ses pièces.
+ */
+@Service
+public class DocumentPieces {
+
+    static final String SUBJECT = "QUOTE";
+    static final Set<String> MEDIA_TYPES = Set.of("image/jpeg", "image/png", "application/pdf");
+    private static final Set<QuoteStatus> OPEN = EnumSet.of(QuoteStatus.DRAFT, QuoteStatus.PRICED,
+            QuoteStatus.REFERRED, QuoteStatus.ISSUED, QuoteStatus.ACCEPTED, QuoteStatus.TRANSFERRED,
+            QuoteStatus.READY_TO_BIND);
+
+    private final QuoteService quotes;
+    private final DecisionPolicies policies;
+    private final PieceRepository repository;
+    private final Documents documents;
+    private final AuditTrail audit;
+    private final DocaiProperties properties;
+    private final Clock clock = Clock.systemUTC();
+
+    DocumentPieces(QuoteService quotes, DecisionPolicies policies, PieceRepository repository, Documents documents,
+            AuditTrail audit, DocaiProperties properties) {
+        this.quotes = quotes;
+        this.policies = policies;
+        this.repository = repository;
+        this.documents = documents;
+        this.audit = audit;
+        this.properties = properties;
+    }
+
+    /** Pièces exigées pour le dossier du devis et leur état. */
+    @Transactional(readOnly = true)
+    public QuoteDocuments forQuote(Actor actor, UUID quoteId) {
+        return view(quotes.find(actor, quoteId));
+    }
+
+    /**
+     * Dépose une pièce : devis ouvert (409 {@code INVALID_STATE_TRANSITION} sinon), type prévu par la politique du
+     * produit, photo JPEG ou PNG ou PDF, non vide et sous la taille maximale (400 {@code VALIDATION_FAILED} sinon).
+     * Journal {@code document.uploaded} (type et dossier ; ni nom de fichier ni contenu).
+     */
+    @Transactional
+    public Piece upload(Actor actor, UUID quoteId, DocumentType type, String fileName, String mediaType, byte[] bytes) {
+        Quote quote = quotes.find(actor, quoteId);
+        QuoteStatus status = quote.effectiveStatus(quotes.today());
+        if (!OPEN.contains(status)) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "Le devis " + quote.reference() + " est " + status.name() + " : ses pièces ne se déposent plus.",
+                    "Quote " + quote.reference() + " is " + status.name() + ": its documents can no longer be"
+                            + " uploaded."));
+        }
+        DecisionPolicy policy = policies.forProduct(quote.productCode())
+                .filter(candidate -> candidate.rule(type).isPresent())
+                .orElseThrow(() -> invalid("/type", "UNKNOWN_VALUE", LocalizedMessage.of(
+                        "Cette pièce n'est pas demandée pour ce produit : " + type.label().fr() + ".",
+                        "This document is not requested for this product: " + type.label().en() + ".")));
+        String media = mediaType == null ? "" : mediaType.toLowerCase(Locale.ROOT).trim();
+        if (!MEDIA_TYPES.contains(media)) {
+            throw invalid("/file", "UNSUPPORTED_FORMAT", LocalizedMessage.of(
+                    "Format non pris en charge : envoyez une photo JPEG ou PNG, ou un PDF.",
+                    "Unsupported format: send a JPEG or PNG photo, or a PDF."));
+        }
+        if (bytes == null || bytes.length == 0) {
+            throw invalid("/file", "REQUIRED", LocalizedMessage.of(
+                    "Fichier vide : envoyez la photo ou le scan de la pièce.",
+                    "Empty file: send the photo or scan of the document."));
+        }
+        long max = properties.maxFileSize().toBytes();
+        if (bytes.length > max) {
+            long megabytes = properties.maxFileSize().toMegabytes();
+            throw invalid("/file", "TOO_LARGE", LocalizedMessage.of(
+                    "Fichier trop volumineux : " + megabytes + " Mo au plus.",
+                    "File too large: " + megabytes + " MB at most."));
+        }
+        Instant now = clock.instant();
+        repository.lockDossier(quote.number());
+        repository.supersede(quote.number(), type);
+        StoredDocument stored = documents.store(SUBJECT, quote.id(), "PIECE_" + type.name(), storedName(type, media),
+                media, bytes, now, actor.username());
+        Piece piece = repository.insert(new Piece(null, quote.number(), quote.id(), type, stored.id(),
+                originalName(fileName), media, bytes.length, stored.sha256(), PieceStatus.PENDING, policy.code(),
+                policy.version(), now, actor.username(), null, null, null, 0));
+        repository.enqueue(piece.id(), now);
+        audit.record(new AuditRecord("document.uploaded", SUBJECT, quote.id(), quote.reference(), actor,
+                Map.of("type", type.name(), "quoteNumber", quote.number(), "pieceId", piece.id().toString())));
+        return piece;
+    }
+
+    /** Pièce du dossier du devis (404 si elle n'appartient pas à ce dossier). */
+    @Transactional(readOnly = true)
+    public Piece find(Actor actor, UUID quoteId, UUID pieceId) {
+        Quote quote = quotes.find(actor, quoteId);
+        return repository.find(pieceId)
+                .filter(piece -> piece.quoteNumber().equals(quote.number()))
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, LocalizedMessage.of(
+                        "Pièce introuvable dans le dossier " + quote.number() + ".",
+                        "Document not found in dossier " + quote.number() + ".")));
+    }
+
+    /**
+     * Verrou avant l'émission : 409 {@code DOCUMENTS_INCOMPLETE} si une pièce obligatoire manque ou n'est pas validée.
+     * S'exécute dans la transaction de l'appelant.
+     */
+    public void requireComplete(Quote quote) {
+        QuoteDocuments view = view(quote);
+        if (view.complete()) {
+            return;
+        }
+        List<DocumentType> missing = view.requirements().stream().filter(QuoteDocuments.Requirement::missing)
+                .map(QuoteDocuments.Requirement::type).toList();
+        throw new BusinessException(ErrorCode.DOCUMENTS_INCOMPLETE, LocalizedMessage.of(
+                "Pièces à valider avant l'émission du devis " + quote.reference() + " : " + labels(missing, "fr")
+                        + ".",
+                "Documents to validate before issuing quote " + quote.reference() + ": " + labels(missing, "en")
+                        + "."));
+    }
+
+    QuoteDocuments view(Quote quote) {
+        Optional<DecisionPolicy> found = policies.forProduct(quote.productCode());
+        if (found.isEmpty()) {
+            return QuoteDocuments.none();
+        }
+        DecisionPolicy policy = found.get();
+        List<Piece> pieces = repository.forDossier(quote.number());
+        List<QuoteDocuments.Requirement> requirements = new ArrayList<>();
+        for (var rule : policy.documents()) {
+            Piece current = pieces.stream()
+                    .filter(piece -> piece.type() == rule.type() && piece.status() != PieceStatus.SUPERSEDED)
+                    .findFirst().orElse(null);
+            requirements.add(new QuoteDocuments.Requirement(rule.type(), rule.required(), current));
+        }
+        boolean complete = requirements.stream().noneMatch(QuoteDocuments.Requirement::missing);
+        return new QuoteDocuments(policy.code(), policy.version(), complete, requirements);
+    }
+
+    private static String labels(List<DocumentType> types, String language) {
+        return types.stream().map(type -> type.label().in(language)).collect(Collectors.joining(", "));
+    }
+
+    private static BusinessException invalid(String pointer, String code, LocalizedMessage message) {
+        return new BusinessException(ErrorCode.VALIDATION_FAILED, message,
+                List.of(new FieldViolation(pointer, code, message)), List.of());
+    }
+
+    /** Nom du fichier stocké, sans donnée personnelle : {@code piece-identity.jpg}. */
+    private static String storedName(DocumentType type, String mediaType) {
+        String extension = switch (mediaType) {
+            case "image/png" -> "png";
+            case "application/pdf" -> "pdf";
+            default -> "jpg";
+        };
+        return "piece-" + type.name().toLowerCase(Locale.ROOT).replace('_', '-') + "." + extension;
+    }
+
+    /** Nom d'origine sans chemin, borné à 255 caractères ; « piece » s'il est vide. */
+    private static String originalName(String fileName) {
+        if (fileName == null) {
+            return "piece";
+        }
+        String name = fileName.substring(Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\')) + 1)
+                .replaceAll("\\p{Cntrl}", "").trim();
+        if (name.isEmpty()) {
+            return "piece";
+        }
+        return name.length() > 255 ? name.substring(0, 255) : name;
+    }
+}

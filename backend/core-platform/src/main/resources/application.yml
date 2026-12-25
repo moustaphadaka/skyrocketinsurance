@@ -32,6 +32,7 @@ spring:
       - classpath:db/migration/document
       - classpath:db/migration/policy
       - classpath:db/migration/attestation
+      - classpath:db/migration/docai
     default-schema: flyway
     schemas: flyway
     placeholders:

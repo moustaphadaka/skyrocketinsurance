@@ -4,6 +4,7 @@ import static com.skyrocket.core.common.tenancy.TenantContext.callAs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.docai.DocaiFixtures;
 import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.messaging.internal.MemoryMessageBox;
 import com.skyrocket.core.product.studio.Fixtures;
@@ -164,10 +165,12 @@ public final class BillingFixtures {
         return ready(LocalDate.now(ZoneOffset.UTC).plusDays(10));
     }
 
-    /** Devis accepté avec effet à la date donnée, puis prêt à émettre. */
+    /** Devis accepté avec effet à la date donnée, puis prêt à émettre, ses pièces obligatoires validées. */
     public Quote ready(LocalDate effectiveDate) {
         Quote accepted = accepted(effectiveDate);
-        return as(() -> quotes.finalCheck(AGENT, accepted.id(), ANY));
+        Quote ready = as(() -> quotes.finalCheck(AGENT, accepted.id(), ANY));
+        DocaiFixtures.validateAll(tenant, ready);
+        return ready;
     }
 
     /** Fait passer l'échéance de la demande. */

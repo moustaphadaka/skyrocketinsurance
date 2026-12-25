@@ -177,6 +177,21 @@ class PolicyServiceTest extends IntegrationTest {
     }
 
     @Test
+    void l_emission_attend_les_pieces_obligatoires() {
+        BillingFixtures fixtures = fixtures();
+        Quote accepted = fixtures.accepted();
+        Quote ready = fixtures.as(() -> quotes.finalCheck(AGENT, accepted.id(), ANY));
+        paidInCash(fixtures, ready);
+
+        BusinessException refused = refusal(fixtures, () -> policies.bind(AGENT, ready.id(), ANY));
+
+        assertThat(refused.code()).isEqualTo(ErrorCode.DOCUMENTS_INCOMPLETE);
+        assertThat(refused.detail().fr()).isEqualTo("Pièces à valider avant l'émission du devis " + ready.reference()
+                + " : Pièce d'identité, Permis de conduire, Carte grise.");
+        assertThat(fixtures.as(() -> quotes.find(AGENT, ready.id())).status()).isEqualTo(QuoteStatus.READY_TO_BIND);
+    }
+
+    @Test
     void sans_paiement_confirme_409_payment_required() {
         BillingFixtures fixtures = fixtures();
         Quote ready = fixtures.ready();

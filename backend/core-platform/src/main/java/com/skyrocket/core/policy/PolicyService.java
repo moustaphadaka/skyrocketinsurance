@@ -13,6 +13,7 @@ import com.skyrocket.core.billing.PaymentService;
 import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
+import com.skyrocket.core.docai.DocumentPieces;
 import com.skyrocket.core.document.Documents;
 import com.skyrocket.core.document.StoredDocument;
 import com.skyrocket.core.evidence.EvidenceDocument;
@@ -70,11 +71,12 @@ public class PolicyService {
     private final Branding branding;
     private final ProductOffers offers;
     private final Attestations attestations;
+    private final DocumentPieces pieces;
     private final Clock clock = Clock.systemUTC();
 
     PolicyService(PolicyRepository policies, QuoteService quotes, PaymentService payments, Invoices invoices,
             PartyService parties, AuditTrail audit, Documents documents, EvidenceFiles evidence, Branding branding,
-            ProductOffers offers, Attestations attestations) {
+            ProductOffers offers, Attestations attestations, DocumentPieces pieces) {
         this.policies = policies;
         this.quotes = quotes;
         this.payments = payments;
@@ -86,12 +88,14 @@ public class PolicyService {
         this.branding = branding;
         this.offers = offers;
         this.attestations = attestations;
+        this.pieces = pieces;
     }
 
     /**
      * Émet le contrat du devis : agent souscripteur ou administrateur, devis {@code READY_TO_BIND} (verrouillé pendant
-     * l'émission, version vérifiée par {@code quotePrecondition}), première échéance payée (409 {@code PAYMENT_REQUIRED}
-     * sinon). Le devis devient {@code BOUND} ; l'attestation d'assurance est délivrée dans la même transaction (503
+     * l'émission, version vérifiée par {@code quotePrecondition}), pièces obligatoires du dossier validées (409
+     * {@code DOCUMENTS_INCOMPLETE} sinon), première échéance payée (409 {@code PAYMENT_REQUIRED} sinon). Le devis
+     * devient {@code BOUND} ; l'attestation d'assurance est délivrée dans la même transaction (503
      * {@code ATTESTATION_UNAVAILABLE} sans clé de vérification) ; journal {@code policy.issued} et {@code quote.bound}.
      */
     @Transactional
@@ -107,6 +111,7 @@ public class PolicyService {
     }
 
     private Policy issue(Actor actor, Quote quote) {
+        pieces.requireComplete(quote);
         PaymentRequest payment = payments.confirmedPayment(quote.id())
                 .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_REQUIRED, LocalizedMessage.of(
                         "Le devis " + quote.reference() + " n'est pas payé : le contrat s'émet une fois la première"

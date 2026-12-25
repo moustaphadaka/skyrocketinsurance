@@ -48,7 +48,8 @@ public enum ErrorCode {
     ATTESTATION_UNAVAILABLE(503, true, "Délivrance des attestations indisponible", "Certificate issuance unavailable"),
     CASH_SESSION_REQUIRED(409, false, "Caisse fermée", "Cash desk closed"),
     CASH_CEILING_EXCEEDED(409, false, "Plafond de caisse atteint", "Cash desk ceiling reached"),
-    PAYMENT_REQUIRED(409, false, "Paiement requis", "Payment required");
+    PAYMENT_REQUIRED(409, false, "Paiement requis", "Payment required"),
+    DOCUMENTS_INCOMPLETE(409, false, "Pièces du dossier incomplètes", "Dossier documents incomplete");
 
     private final int status;
     private final boolean retryable;

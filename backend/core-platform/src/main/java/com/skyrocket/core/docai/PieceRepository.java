@@ -1,0 +1,120 @@
+package com.skyrocket.core.docai;
+
+import com.skyrocket.core.common.tenancy.TenantContext;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Pièces du locataire courant ({@code docai.piece}, sous isolation) et file de lecture ({@code docai.piece_queue}, hors
+ * isolation : le worker la parcourt pour tous les locataires).
+ */
+@Repository
+class PieceRepository {
+
+    static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final String COLUMNS = "id, quote_number, quote_id, document_type, document_id, file_name,"
+            + " media_type, size_bytes, sha256, status, policy_code, policy_version, uploaded_at, uploaded_by,"
+            + " decided_at, decided_by, decision, version";
+
+    private final JdbcClient jdbc;
+
+    PieceRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    /** Sérialise les dépôts d'un même dossier jusqu'à la fin de la transaction. */
+    void lockDossier(String quoteNumber) {
+        jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:key, 0))")
+                .param("key", "docai.piece:" + TenantContext.require() + ":" + quoteNumber)
+                .query((rs, row) -> 1)
+                .single();
+    }
+
+    Piece insert(Piece piece) {
+        UUID id = jdbc.sql("""
+                        insert into docai.piece (tenant_id, quote_number, quote_id, document_type, document_id,
+                          file_name, media_type, size_bytes, sha256, status, policy_code, policy_version, uploaded_at,
+                          uploaded_by)
+                        values (:tenant, :quoteNumber, :quoteId, :type, :documentId, :fileName, :mediaType, :size,
+                          :sha256, :status, :policyCode, :policyVersion, :uploadedAt, :uploadedBy)
+                        returning id
+                        """)
+                .param("tenant", TenantContext.require())
+                .param("quoteNumber", piece.quoteNumber())
+                .param("quoteId", piece.quoteId())
+                .param("type", piece.type().name())
+                .param("documentId", piece.documentId())
+                .param("fileName", piece.fileName())
+                .param("mediaType", piece.mediaType())
+                .param("size", piece.size())
+                .param("sha256", piece.sha256())
+                .param("status", piece.status().name())
+                .param("policyCode", piece.policyCode())
+                .param("policyVersion", piece.policyVersion())
+                .param("uploadedAt", Timestamp.from(piece.uploadedAt()))
+                .param("uploadedBy", piece.uploadedBy())
+                .query(UUID.class)
+                .single();
+        return find(id).orElseThrow();
+    }
+
+    /** Remplace les pièces du type dans le dossier et les retire de la file ; nombre de pièces remplacées. */
+    int supersede(String quoteNumber, DocumentType type) {
+        List<UUID> superseded = jdbc.sql("update docai.piece set status = 'SUPERSEDED', version = version + 1"
+                        + " where quote_number = :number and document_type = :type and status <> 'SUPERSEDED'"
+                        + " returning id")
+                .param("number", quoteNumber)
+                .param("type", type.name())
+                .query(UUID.class)
+                .list();
+        if (!superseded.isEmpty()) {
+            jdbc.sql("delete from docai.piece_queue where piece_id in (:ids)").param("ids", superseded).update();
+        }
+        return superseded.size();
+    }
+
+    void enqueue(UUID pieceId, Instant at) {
+        jdbc.sql("insert into docai.piece_queue (piece_id, tenant_id, next_attempt_at) values (:id, :tenant, :at)")
+                .param("id", pieceId)
+                .param("tenant", TenantContext.require())
+                .param("at", Timestamp.from(at))
+                .update();
+    }
+
+    Optional<Piece> find(UUID id) {
+        return jdbc.sql("select " + COLUMNS + " from docai.piece where id = :id")
+                .param("id", id)
+                .query(PieceRepository::piece)
+                .optional();
+    }
+
+    /** Pièces du dossier, les plus récentes d'abord. */
+    List<Piece> forDossier(String quoteNumber) {
+        return jdbc.sql("select " + COLUMNS + " from docai.piece where quote_number = :number order by id desc")
+                .param("number", quoteNumber)
+                .query(PieceRepository::piece)
+                .list();
+    }
+
+    private static Piece piece(ResultSet rs, int row) throws SQLException {
+        Timestamp decidedAt = rs.getTimestamp("decided_at");
+        String decision = rs.getString("decision");
+        return new Piece(rs.getObject("id", UUID.class), rs.getString("quote_number"),
+                rs.getObject("quote_id", UUID.class), DocumentType.valueOf(rs.getString("document_type")),
+                rs.getObject("document_id", UUID.class), rs.getString("file_name"), rs.getString("media_type"),
+                rs.getLong("size_bytes"), rs.getString("sha256"), PieceStatus.valueOf(rs.getString("status")),
+                rs.getString("policy_code"), rs.getString("policy_version"), rs.getTimestamp("uploaded_at").toInstant(),
+                rs.getString("uploaded_by"), decidedAt == null ? null : decidedAt.toInstant(),
+                rs.getString("decided_by"), decision == null ? null : JSON.readValue(decision, PieceDecision.class),
+                rs.getLong("version"));
+    }
+}

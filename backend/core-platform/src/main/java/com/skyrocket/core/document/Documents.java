@@ -11,8 +11,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Documents générés : rendu PDF d'un contenu structuré et stockage dans le locataire courant, avec l'empreinte SHA-256
- * des octets. Un document n'est jamais modifié : un document corrigé est un nouveau document.
+ * Documents générés (rendu PDF d'un contenu structuré) et fichiers déposés (pièces du dossier), stockés dans le
+ * locataire courant avec l'empreinte SHA-256 des octets. Un document n'est jamais modifié : un document corrigé est un
+ * nouveau document.
  */
 @Service
 public class Documents {
@@ -32,6 +33,17 @@ public class Documents {
         byte[] pdf = PdfRenderer.render(content, at);
         return repository.insert(new StoredDocument(null, subjectType, subjectId, kind, fileName, PDF, pdf.length,
                 sha256(pdf), at, createdBy), pdf);
+    }
+
+    /**
+     * Stocke un fichier déposé (photo ou scan d'une pièce : JPEG, PNG ou PDF), dans la transaction de l'appelant s'il
+     * en a une.
+     */
+    @Transactional
+    public StoredDocument store(String subjectType, UUID subjectId, String kind, String fileName, String mediaType,
+            byte[] bytes, Instant at, String createdBy) {
+        return repository.insert(new StoredDocument(null, subjectType, subjectId, kind, fileName, mediaType,
+                bytes.length, sha256(bytes), at, createdBy), bytes);
     }
 
     /** Octets d'un document du locataire courant ; vide pour un document inconnu ou d'un autre locataire. */
