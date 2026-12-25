@@ -26,6 +26,11 @@
 // Hors ligne (ADR-0037) : sur R2, l'agent déclare un chèque ; adm trouve « Paiement à valider » dans sa corbeille et
 // le rejette (« Chèque sans provision ») ; l'agent ouvre sa caisse avec un fonds, encaisse R2 en espèces (reçu
 // REC-…) et clôture avec un écart justifié ; adm trouve « Clôture de caisse » et l'approuve.
+// Émission (ADR-0038) : l'agent émet le contrat de R2 payé, télécharge ses conditions particulières ; le courtier lit
+// le contrat sans pouvoir émettre. Attestation (ADR-0039) : la plaque RC-4521-AB saisie au questionnaire figure sur
+// l'attestation du contrat ; sa page de vérification s'ouvre sans connexion (état, plaque, assureur, jamais le nom du
+// client), une signature modifiée donne « Attestation introuvable » ; adm annule l'attestation avec un motif et la page
+// publique affiche aussitôt « Attestation annulée ».
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -47,6 +52,8 @@ const MARKETING = 'Communications commerciales';
 const PRODUCT = 'Auto Particulier Guinée (0.1)';
 const DISCOUNT = 'Remise commerciale (%)';
 const LOCK_BRAND = 'Marque et modèle de l’antivol';
+const PLATE_LABEL = 'Immatriculation (facultatif)';
+const PLATE = 'RC-4521-AB';
 const API_URL = process.env.E2E_API_URL ?? 'http://localhost:8080';
 const CLIENT_PHONE = '+224622123456';
 
@@ -136,12 +143,16 @@ async function yesNo(page, question, value) {
 }
 
 /**
- * Répond au questionnaire d'Auto Particulier : usage privé, sans souhait de couverture vol ; 7 CV, essence,
- * 5 000 000 GNF, antivol selon `antivol` ; Conakry, sans transport rémunéré ; remise `discount`.
+ * Répond au questionnaire d'Auto Particulier : usage privé, sans souhait de couverture vol ; plaque `plate` si
+ * donnée ; 7 CV, essence, 5 000 000 GNF, antivol selon `antivol` ; Conakry, sans transport rémunéré ; remise
+ * `discount`.
  */
-async function answerQuestionnaire(page, { antivol = false, discount = '0' } = {}) {
+async function answerQuestionnaire(page, { antivol = false, discount = '0', plate } = {}) {
   await page.getByLabel('Usage du véhicule').selectOption('PRIVE');
   await yesNo(page, 'Souhaitez-vous être couvert contre le vol ?', false);
+  if (plate) {
+    await page.getByLabel(PLATE_LABEL).fill(plate);
+  }
   await page.getByLabel('Puissance fiscale').fill('7');
   await page.getByLabel('Énergie').selectOption('ESSENCE');
   await page.getByLabel('Valeur vénale').fill('5 000 000');
@@ -288,7 +299,7 @@ try {
     if ((await agent.getByLabel(LOCK_BRAND).count()) !== 0) {
       throw new Error(`« ${LOCK_BRAND} » posée avant la réponse à l’antivol`);
     }
-    await answerQuestionnaire(agent, { antivol: true });
+    await answerQuestionnaire(agent, { antivol: true, plate: PLATE });
     await agent.getByLabel(LOCK_BRAND).waitFor();
     await agent.getByRole('button', { name: 'Enregistrer' }).click();
     r1 = await quoteHeading(agent, 1);
@@ -703,6 +714,7 @@ try {
   });
 
   let policyNumber;
+  let policyPath;
   await step('agent émet le contrat de R2 payé en espèces : il arrive sur le contrat en vigueur, quittance payée', async () => {
     await agent.goto(`${shellUrl}${r2Path}`);
     await quoteHeading(agent, 2);
@@ -723,9 +735,82 @@ try {
     }
     await expectText(
       agent.getByRole('region', { name: 'Documents' }),
-      ['Conditions particulières', 'Quittance de prime', `${policyNumber}-conditions-particulieres.pdf`],
+      ['Conditions particulières', 'Quittance de prime', 'Attestation d’assurance', `${policyNumber}-conditions-particulieres.pdf`],
       'documents du contrat',
     );
+    policyPath = new URL(agent.url()).pathname;
+  });
+
+  let verificationUrl;
+  let attestationNumber;
+  await step('la page du contrat montre l’attestation d’assurance avec la plaque et son lien de vérification', async () => {
+    const panel = agent.getByRole('region', { name: 'Attestation d’assurance' });
+    await panel.getByText(/^ATT-\d{4}-\d{6}$/).waitFor();
+    attestationNumber = ((await panel.getByText(/^ATT-\d{4}-\d{6}$/).textContent()) ?? '').trim();
+    await expectText(panel, [PLATE, 'par agent', 'inclus'], 'attestation du contrat');
+    const status = ((await panel.locator('.subscription-attestation-status').textContent()) ?? '').trim();
+    if (!/^(Valide|Pas encore en vigueur)/.test(status)) {
+      throw new Error(`état de l’attestation « ${status} »`);
+    }
+    if ((await panel.getByRole('button', { name: 'Annuler l’attestation' }).count()) !== 0) {
+      throw new Error('l’agent peut annuler l’attestation');
+    }
+    const link = panel.getByRole('link', { name: /^Vérifier en ligne/ });
+    verificationUrl = (await link.getAttribute('href')) ?? '';
+    if (!verificationUrl.startsWith(`${API_URL}/verify/attestations/`) || !/\?s=[\w-]{22}$/.test(verificationUrl)) {
+      throw new Error(`adresse de vérification « ${verificationUrl} »`);
+    }
+  });
+
+  let publicPage;
+  await step('la vérification s’ouvre sans connexion : état, plaque et assureur, sans le nom du client', async () => {
+    const context = await browser.newContext({ locale: 'fr-FR' });
+    context.setDefaultTimeout(TIMEOUT);
+    publicPage = await context.newPage();
+    sessions.push({ context, page: publicPage });
+    publicPage.on('pageerror', (error) => errors.push(`public : ${error.message}`));
+    const response = await publicPage.goto(verificationUrl);
+    if (response?.status() !== 200 || !(response.headers()['cache-control'] ?? '').includes('no-store')) {
+      throw new Error(`réponse ${response?.status()} (Cache-Control « ${response?.headers()['cache-control']} »)`);
+    }
+    await publicPage.getByRole('heading', { level: 1, name: /^Attestation (valide|pas encore en vigueur)$/ }).waitFor();
+    const body = (await publicPage.locator('body').textContent()) ?? '';
+    for (const fragment of [attestationNumber, PLATE, 'Période de garantie', 'Assureur']) {
+      if (!body.includes(fragment)) {
+        throw new Error(`« ${fragment} » absent de la page publique`);
+      }
+    }
+    for (const secret of ['DIALLO', policyNumber]) {
+      if (body.includes(secret)) {
+        throw new Error(`la page publique montre « ${secret} »`);
+      }
+    }
+  });
+
+  await step('une signature modifiée d’un caractère donne « Attestation introuvable » (404)', async () => {
+    const tampered = verificationUrl.slice(0, -1) + (verificationUrl.endsWith('A') ? 'B' : 'A');
+    const response = await publicPage.goto(tampered);
+    if (response?.status() !== 404) {
+      throw new Error(`réponse ${response?.status()}`);
+    }
+    await publicPage.getByRole('heading', { level: 1, name: 'Attestation introuvable' }).waitFor();
+  });
+
+  await step('adm annule l’attestation avec un motif ; la vérification publique affiche aussitôt « Attestation annulée »', async () => {
+    await admin.goto(`${shellUrl}${policyPath}`);
+    const panel = admin.getByRole('region', { name: 'Attestation d’assurance' });
+    await panel.getByRole('button', { name: 'Annuler l’attestation' }).click();
+    await panel.getByText(/^L’annulation est définitive/).waitFor();
+    await panel.getByLabel('Motif de l’annulation').fill('Émise sur le mauvais véhicule');
+    await panel.getByRole('button', { name: 'Confirmer l’annulation' }).click();
+    await panel.locator('.subscription-attestation-status').getByText('Annulée', { exact: true }).waitFor();
+    await expectText(panel, ['Émise sur le mauvais véhicule', 'par adm'], 'attestation annulée');
+    await publicPage.goto(verificationUrl);
+    await publicPage.getByRole('heading', { level: 1, name: 'Attestation annulée' }).waitFor();
+    const body = (await publicPage.locator('body').textContent()) ?? '';
+    if (!body.includes('Annulée le') || body.includes('mauvais véhicule')) {
+      throw new Error('la page publique annulée ne montre pas la date ou montre le motif');
+    }
   });
 
   await step('agent télécharge les conditions particulières : un PDF au nom du contrat', async () => {
@@ -767,9 +852,10 @@ try {
     await policies.getByRole('link', { name: policyNumber }).click();
     await broker.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
     const documents = broker.getByRole('region', { name: 'Documents' });
-    if ((await documents.getByRole('button', { name: /^Télécharger / }).count()) !== 2) {
-      throw new Error('le courtier ne voit pas les deux documents du contrat');
+    if ((await documents.getByRole('button', { name: /^Télécharger / }).count()) !== 3) {
+      throw new Error('le courtier ne voit pas les trois documents du contrat');
     }
+    await broker.getByRole('region', { name: 'Attestation d’assurance' }).getByText('Annulée', { exact: true }).waitFor();
   });
 } finally {
   for (const session of sessions) {

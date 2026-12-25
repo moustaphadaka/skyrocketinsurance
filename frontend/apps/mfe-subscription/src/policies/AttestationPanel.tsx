@@ -61,7 +61,7 @@ function AttestationView({ attestation, etag, policyId }: { attestation: Attesta
   const to = day(attestation.endsOn, locale);
   return (
     <>
-      <p className="subscription-quote-status">
+      <p className="subscription-attestation-status">
         <StatusBadge tone={TONES[attestation.status]}>
           {t(`subscription.policy.attestation.statuses.${attestation.status}`)}
         </StatusBadge>{' '}

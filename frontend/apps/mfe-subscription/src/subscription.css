@@ -173,7 +173,8 @@
   margin: 0;
   min-width: 0;
 }
-.subscription-quote-status {
+.subscription-quote-status,
+.subscription-attestation-status {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
