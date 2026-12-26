@@ -15,6 +15,7 @@ spring:
       - classpath:db/migration/document
       - classpath:db/migration/policy
       - classpath:db/migration/attestation
+      - classpath:db/migration/docai
       - classpath:db/dev-seed
 
 logging:
@@ -43,6 +44,16 @@ skyrocket:
     provider: memory
   # Paiements par le simulateur d'Orange Money : GET /dev/payments?phone=+224… pour voir les demandes, POST
   # /dev/payments/{référence}/confirmation ou /failure pour jouer le client. Secret de signature sans valeur réelle.
+  # Pièces du dossier lues par l'adaptateur de spécimens (bloc PNG skyrocket-specimen, frontend/scripts/fixtures/specimens),
+  # sans appel à un modèle ; politique de développement d'Auto Particulier Guinée, file traitée chaque seconde.
+  docai:
+    provider: specimen
+    policies:
+      locations:
+        - classpath*:docai-policies-dev/*.json
+    worker:
+      enabled: true
+      interval: 1s
   payments:
     provider: simulator
     simulator:

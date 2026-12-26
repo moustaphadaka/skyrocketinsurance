@@ -25,8 +25,8 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0009](0009-hal-forms-et-rfc-9457.md) | HAL-FORMS pour les actions possibles et RFC 9457 pour les erreurs | Acceptée |
 | [ADR-0010](0010-idempotence-etag-operations-longues.md) | Idempotence, ETag et opérations longues | Acceptée |
 | ADR-0011 | Serveur MCP dans une passerelle dédiée, sans droits propres | Décidée au plan, à rédiger |
-| ADR-0012 | Chaîne d'IA documentaire : « le modèle lit, les règles décident » | Décidée au plan, à rédiger |
-| ADR-0013 | Abstraction du fournisseur de modèles et politique de données | Décidée au plan, à rédiger |
+| [ADR-0012](0012-chaine-ia-documentaire.md) | Chaîne d'IA documentaire : « le modèle lit, les règles décident » | Acceptée |
+| [ADR-0013](0013-fournisseur-de-modeles.md) | Abstraction du fournisseur de modèles et politique de données | Acceptée |
 | [ADR-0014](0014-microfrontends.md) | Microfrontends avec Module Federation 2 et design system partagé | Acceptée |
 | ADR-0015 | Messagerie RabbitMQ, CloudEvents et boîte d'envoi transactionnelle | Décidée au plan, à rédiger |
 | [ADR-0016](0016-moteur-de-taches-interne.md) | Moteur de tâches interne plutôt qu'un moteur BPMN au P0 | Acceptée |

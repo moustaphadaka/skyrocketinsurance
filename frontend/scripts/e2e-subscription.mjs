@@ -26,6 +26,10 @@
 // Hors ligne (ADR-0037) : sur R2, l'agent déclare un chèque ; adm trouve « Paiement à valider » dans sa corbeille et
 // le rejette (« Chèque sans provision ») ; l'agent ouvre sa caisse avec un fonds, encaisse R2 en espèces (reçu
 // REC-…) et clôture avec un écart justifié ; adm trouve « Clôture de caisse » et l'approuve.
+// Pièces du dossier (ADR-0012, spécimens de frontend/scripts/fixtures/specimens lus par l'adaptateur du profil dev) :
+// les trois pièces d'Auto Particulier sont « À fournir » et l'émission est désactivée ; une pièce d'identité expirée
+// est « Refusée » avec sa date ; la valide et le permis B sont « Validée » ; la carte grise au nom de l'épouse est
+// « À vérifier » et l'agent la valide avec un motif ; l'émission s'active.
 // Émission (ADR-0038) : l'agent émet le contrat de R2 payé, télécharge ses conditions particulières ; le courtier lit
 // le contrat sans pouvoir émettre. Attestation (ADR-0039) : la plaque RC-4521-AB saisie au questionnaire figure sur
 // l'attestation du contrat ; sa page de vérification s'ouvre sans connexion (état, plaque, assureur, jamais le nom du
@@ -56,6 +60,11 @@ const PLATE_LABEL = 'Immatriculation (facultatif)';
 const PLATE = 'RC-4521-AB';
 const API_URL = process.env.E2E_API_URL ?? 'http://localhost:8080';
 const CLIENT_PHONE = '+224622123456';
+const DOCUMENTS = 'Pièces du dossier';
+const IDENTITY = "Pièce d'identité";
+const LICENCE = 'Permis de conduire';
+const REGISTRATION = 'Carte grise';
+const SPECIMENS = new URL('./fixtures/specimens/', import.meta.url).pathname;
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -112,13 +121,33 @@ async function expectText(locator, expected, what) {
   }
 }
 
-/** Saisit l'identité et le téléphone principal de Mamadou Diallo, avec le consentement au traitement des données. */
+/**
+ * Saisit l'identité et le téléphone principal de Mamadou Diallo, avec le consentement au traitement des données et
+ * au traitement automatisé des pièces.
+ */
 async function fillDiallo(page) {
   await page.getByRole('heading', { level: 1, name: 'Nouveau client' }).waitFor();
   await page.getByLabel('Prénom', { exact: true }).fill('Mamadou');
   await page.getByLabel('Nom', { exact: true }).fill('Diallo');
   await page.getByLabel('Téléphone 1', { exact: true }).fill('622 12 34 56');
   await page.getByLabel('Traitement des données personnelles (obligatoire)').check();
+  await page.getByLabel('Traitement automatisé des pièces').check();
+}
+
+/** Ligne de la pièce `label` dans la section « Pièces du dossier » du devis affiché. */
+function pieceRow(page, label) {
+  return page
+    .getByRole('region', { name: DOCUMENTS })
+    .getByRole('listitem')
+    .filter({ has: page.locator('strong', { hasText: label }) });
+}
+
+/** Envoie le spécimen `file` comme pièce `label`, attend son état `status` et vérifie les textes `expected`. */
+async function sendPiece(page, label, file, status, expected) {
+  const row = pieceRow(page, label);
+  await row.getByLabel(`Envoyer la pièce : ${label}`).setInputFiles(`${SPECIMENS}${file}`);
+  await row.getByText(status, { exact: true }).waitFor();
+  await expectText(row, expected, `pièce ${label}`);
 }
 
 /** Cherche un texte depuis la recherche des clients et rend la ligne du client attendu. */
@@ -711,6 +740,50 @@ try {
     await region.getByLabel('Commentaire (facultatif)').fill('Conforme au bordereau.');
     await region.getByRole('button', { name: 'Approuver la clôture' }).click();
     await region.getByText(/^Approuvée le .+ par adm\.$/).waitFor();
+  });
+
+  await step('R2 attend ses pièces : trois pièces « À fournir » et l’émission désactivée', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    for (const label of [IDENTITY, LICENCE, REGISTRATION]) {
+      await pieceRow(agent, label).getByText('À fournir', { exact: true }).waitFor();
+    }
+    const panel = agent.getByRole('region', { name: 'Émission' });
+    await panel.getByText(`Pièces à valider avant l’émission : ${IDENTITY}, ${LICENCE}, ${REGISTRATION}.`).waitFor();
+    if (!(await panel.getByRole('button', { name: 'Émettre le contrat' }).isDisabled())) {
+      throw new Error('l’émission est possible sans les pièces');
+    }
+  });
+
+  await step('agent envoie une pièce d’identité expirée : « Refusée », avec la date d’expiration', async () => {
+    await sendPiece(agent, IDENTITY, 'identite-expiree.png', 'Refusée', ['a expiré le 31/05/2024']);
+  });
+
+  await step('agent envoie la pièce d’identité valide, puis le permis B : les deux sont « Validée »', async () => {
+    await sendPiece(agent, IDENTITY, 'identite-valide.png', 'Validée', ['DIALLO', 'GN1234567']);
+    await sendPiece(agent, LICENCE, 'permis-b.png', 'Validée', ['GN-PC-2009-118']);
+  });
+
+  await step('la carte grise au nom de l’épouse est « À vérifier » : un agent vérifiera le lien', async () => {
+    await sendPiece(agent, REGISTRATION, 'carte-grise-conjoint.png', 'À vérifier', ['AISSATOU BAH', 'un agent vérifiera le lien']);
+  });
+
+  await step('agent valide la carte grise avec un motif : elle est « Validée » et l’émission s’active', async () => {
+    const row = pieceRow(agent, REGISTRATION);
+    await row.getByRole('button', { name: 'Valider la pièce' }).click();
+    await row.getByRole('button', { name: 'Confirmer' }).click();
+    await row.getByText('Indiquez le motif de la décision.').waitFor();
+    await row.getByLabel('Motif de la décision').fill('Véhicule au nom de l’épouse du client.');
+    await row.getByRole('button', { name: 'Confirmer' }).click();
+    await row.getByText('Validée', { exact: true }).waitFor();
+    await expectText(row, ['Motif : Véhicule au nom de l’épouse du client.', 'par agent'], 'carte grise validée');
+    const button = agent.getByRole('region', { name: 'Émission' }).getByRole('button', { name: 'Émettre le contrat' });
+    for (let i = 0; i < 20 && (await button.isDisabled()); i += 1) {
+      await agent.waitForTimeout(250);
+    }
+    if (await button.isDisabled()) {
+      throw new Error('l’émission reste désactivée avec les pièces validées');
+    }
   });
 
   let policyNumber;

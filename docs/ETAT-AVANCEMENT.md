@@ -1,8 +1,8 @@
 # État d'avancement de l'implémentation
 
-- **Date** : 24 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.23, feuille de route du §15.2
-- **Dernier incrément** : 2J (attestation d'assurance à QR code et vérification publique), sur la branche
+- **Date** : 25 décembre 2026
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.24, feuille de route du §15.2
+- **Dernier incrément** : 2K (pièces du dossier et IA documentaire v1), sur la branche
   `claude/suite-plan-directeur`,
   empilée sur 1D (pull request pas encore ouverte)
 
@@ -62,10 +62,15 @@
     preuve. Le courtier lit le contrat et télécharge ses documents. L'attestation `ATT-…` porte la plaque déclarée
     et un QR code signé : sa page de vérification s'ouvre sans compte et ne montre que l'état, la plaque, la période
     et l'assureur ; l'administrateur l'annule avec un motif, et la page affiche aussitôt « annulée ».
+  - « Pièces du dossier » est livrée en première version (2K) : l'agent dépose la pièce d'identité, le permis et la
+    carte grise exigés par la politique du produit ; un modèle multimodal lit chaque pièce (Claude par le SDK
+    officiel, ou des spécimens en développement) et des règles versionnées décident : « Validée », « Refusée » avec
+    une consigne claire, ou « À vérifier » par un agent, qui décide avec un motif. L'émission attend que toutes les
+    pièces obligatoires soient validées. La console de revue dédiée vient au 2L.
 - **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **41 % du lot 1** du P0 ;
-  - environ **31 % du P0 complet** (lots 1 et 2) ;
+  - environ **42 % du lot 1** du P0 ;
+  - environ **32 % du P0 complet** (lots 1 et 2) ;
   - environ **19 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
@@ -98,20 +103,23 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2H — caisse agence, virement et chèque | branche `claude/suite-plan-directeur` | Moyens `CASH`, `BANK_TRANSFER` et `CHEQUE` dans les demandes de paiement ; compte bancaire du locataire et proposition par moyen ; sessions de caisse (fonds, une ouverte par caissier, plafond, reçus `REC-…`, clôture avec écart calculé et justifié, bordereau) ; tâches `CASH_CLOSING` et `PAYMENT_VALIDATION` ; approbation, confirmation et rejet par un administrateur qui n'est pas l'auteur ; verrou par devis ; contrat `billing` étendu et client front ; souscription : choix du moyen, reçu, validation, page « Caisse » ; ADR-0037 | Poussée, à fusionner |
 | 2I — émission du contrat, conditions particulières et quittance | branche `claude/suite-plan-directeur` | État `BOUND` du devis et émission sous `If-Match` (paiement confirmé exigé, 409 `PAYMENT_REQUIRED`) ; module `policy` (schéma `policy`) : contrat `POL-…`, période de garantie, état du jour ; quittance payée `QUI-…` dans `billing` ; module `document` : PDF PDFBox stockés en base avec empreinte ; conditions particulières et quittance bilingues, à la marque du distributeur, empreintes au dossier de preuve ; contrat `policy.yaml` et client front ; souscription : panneau « Émission », page et liste des contrats, section de la fiche client ; ADR-0038 | Poussée, à fusionner |
 | 2J — attestation à QR code et vérification publique | branche `claude/suite-plan-directeur` | Bloc QR code dans les PDF (ZXing, vectoriel) ; module `attestation` (schéma `attestation`) : attestation `ATT-…` délivrée à l'émission, plaque tirée de la réponse `immatriculation`, PDF bilingue au dossier de preuve ; adresse de vérification signée HMAC-SHA256 (404 sans la bonne signature) ; vérification publique sans jeton, JSON minimal ou page HTML autonome (no-store, noindex, CSP stricte), jamais le nom de l'assuré ; annulation par l'administrateur sous `If-Match` avec motif ; contrat `attestation.yaml` et client front ; souscription : section « Attestation d'assurance » de la page du contrat ; ADR-0039 | Poussée, à fusionner |
+| 2K — pièces du dossier et IA documentaire v1 | branche `claude/suite-plan-directeur` | Module `docai` (schéma `docai`, RLS) : pièces rattachées au dossier du devis, dépôt multipart (JPEG, PNG, PDF, 10 Mo) sous verrou du dossier, remplacement par type ; file en base et worker planifié (bail, `SKIP LOCKED`, reprises exponentielles, revue après 5 échecs) ; qualité d'image, consentement au traitement automatisé, lecture par le port `DocumentUnderstandingPort` (adaptateur Claude par le SDK Java officiel, sortie contrainte par JSON Schema, repli serveur ; adaptateur de spécimens en dev) ; contrôles déterministes (validité, majorité, MRZ, rapprochement des noms avec dictionnaire de variantes, catégorie de permis, plaque, puissance, VIN, titulaire) et politique JSON versionnée (`BLOCKING`/`REVIEW`) ; consignes bilingues fixes ; tâche `DOCUMENT_REVIEW` et décision motivée d'un agent sous `If-Match` ; émission refusée sans les pièces (409 `DOCUMENTS_INCOMPLETE`) ; empreinte d'idempotence des envois multipart ; contrat `docai.yaml` et client front ; souscription : section « Pièces du dossier » ; ADR-0012 et ADR-0013 | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
 - les tests du backend (Testcontainers sur PostgreSQL 18) ;
 - les tests du frontend et les budgets de taille ;
-- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2J, le parcours du produit compte
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2K, le parcours du produit compte
   23 étapes, de la création du produit à la comparaison de sa version suivante, questionnaire et corbeilles de
-  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 45 (clients,
+  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 50 (clients,
   devis déclaré par questionnaire, acceptation par code lu dans la boîte de développement et dossier de preuve,
   remise bornée et renvoi arbitré depuis la corbeille du souscripteur, puis devis du courtier accepté, transmis
   à la corbeille de l'agent, complément demandé et fourni d'une corbeille à l'autre, prise en charge, contrôle
   final, paiement refusé puis confirmé par le simulateur d'Orange Money et suivi par le courtier, chèque déclaré
   puis rejeté par un second valideur, caisse ouverte, encaissement en espèces avec reçu, clôture avec écart
-  justifié approuvée depuis la corbeille de `adm`, émission du contrat du devis payé en espèces, téléchargement
+  justifié approuvée depuis la corbeille de `adm`, pièces du dossier (identité expirée refusée, pièces valides
+  validées, carte grise au nom de l'épouse vérifiée par l'agent avec un motif), émission du contrat du devis payé
+  en espèces, téléchargement
   de ses conditions particulières en PDF, attestation à la plaque déclarée, vérification publique sans connexion,
   signature modifiée refusée, annulation par `adm` aussitôt visible sur la page publique, devis converti renvoyant
   au contrat, lecture du contrat par le courtier).
@@ -170,7 +178,7 @@ Critères de sortie de la phase 1 :
 
 ### Phase 2 — Souscription de bout en bout
 
-🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J). Elle réutilise directement :
+🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J, 2K). Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
@@ -187,17 +195,18 @@ Critères de sortie de la phase 1 :
 | Questionnaire dynamique | ✅ Livré (2D) | Types photo, géolocalisation et signature ; préremplissage depuis le client ou un devis précédent ; glisser-déposer dans l'éditeur ; questionnaire exigé pour publier ; bibliothèque de questionnaires ; recommandation de produit à l'étape « besoin » ; questionnaires des deux autres produits de démonstration |
 | Paiements : Orange Money, caisse agence, virement et chèque | ✅ Livré (2G, 2H) | Adaptateur Orange Money réel (contrat marchand) ; import des relevés bancaires et rapprochement automatique ; annulation de reçu et remboursements ; impression du reçu (avec l'émission) ; dépôt bancaire rapproché ; plafond par agent ou agence ; rapprochement quotidien et traitement des orphelines ; reversements à l'assureur et bordereaux ; mandat d'encaissement du courtier ; rôles Finance et superviseur ; écran des comptes ; carte, prélèvement et autres portefeuilles |
 | Émission : contrat, conditions particulières, quittance, attestation à QR code | ✅ Livré (2I, 2J) | Attestations papier numérotées et cartes brunes CEDEAO, plateforme nationale (phase 3) ; duplicata et annulation à la résiliation (phase 3) ; limitation de débit de la vérification publique et rotation de sa clé ; quittancement des échéances suivantes ; envoi des documents au client par SMS, WhatsApp ou courriel ; PDF/A, police embarquée et cachet ; stockage objet (Alfresco) ; règle de prise d'effet guinéenne confirmée par le pack ; impression du reçu de caisse |
+| Pièces et IA documentaire v1 | 🟡 Partiel (2K) | Console de revue `mfe-docai-review` (2L) ; processus `docai-worker` séparé ; photos du véhicule ; classification par un modèle distinct ; authenticité et fraude (empreinte perceptuelle, réutilisation, retouches) ; antivirus, HEIC et PDF multipages ; stockage objet ; jeu d'évaluation `docai-evals` (≥ 60 % de décisions automatiques, < 1 % de faux acceptés) et audit par échantillonnage ; arrêt d'urgence par type de pièce ; politique de production validée par la souscription ; pièces dans l'espace client |
 
 Livrables suivants :
 
-- pièces et IA documentaire v1, avec la console de revue ;
+- console de revue des pièces ;
 - SMS et WhatsApp ;
 - espace client ;
 - parcours mobile hors-ligne ;
 - serveur MCP (outils `read` et `low`) ;
 - workflows Arazzo.
 
-Ordre de grandeur : 4 à 6 incréments restants.
+Ordre de grandeur : 3 à 5 incréments restants.
 
 ### Phase 3 — Gestion des contrats et sinistres
 
@@ -239,15 +248,15 @@ Elle se termine par la **mise en production du lot 1**.
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
-| 2 — Souscription | 14 semaines | ≈ 57 % | 8,0 semaines |
+| 2 — Souscription | 14 semaines | ≈ 61 % | 8,5 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 41 %** | **20,4 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 42 %** | **20,9 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 31 %** | **20,4 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 32 %** | **20,9 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 19 %** | **20,4 semaines** |
+| **Programme** | **109 semaines** | **≈ 19 %** | **20,9 semaines** |
 
 **Méthode et limites**
 
@@ -257,7 +266,7 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 19 à 24 pour les phases 2 et 3.
+  produits réels attend l'actuariat. Il en reste 18 à 23 pour les phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
 

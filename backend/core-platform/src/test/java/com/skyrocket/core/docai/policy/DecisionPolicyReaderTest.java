@@ -41,6 +41,26 @@ class DecisionPolicyReaderTest {
     }
 
     @Test
+    void la_politique_de_dev_couvre_auto_particulier_guinee() throws Exception {
+        DecisionPolicy policy;
+        try (InputStream in = getClass().getResourceAsStream("/docai-policies-dev/auto-part-gn.json")) {
+            policy = DecisionPolicyReader.read(in);
+        }
+
+        assertThat(policy.code()).isEqualTo("AUTO-GN");
+        assertThat(policy.version()).isEqualTo("2026.1");
+        assertThat(policy.products()).containsExactly("AUTO-PART-GN");
+        assertThat(policy.documents()).extracting(DocumentRule::type).containsExactly(DocumentType.IDENTITY,
+                DocumentType.DRIVING_LICENCE, DocumentType.VEHICLE_REGISTRATION);
+        assertThat(policy.documents()).allMatch(DocumentRule::required);
+        assertThat(policy.rule(DocumentType.DRIVING_LICENCE).orElseThrow().licenceCategory()).isEqualTo("B");
+        assertThat(policy.rule(DocumentType.VEHICLE_REGISTRATION).orElseThrow().checks())
+                .containsEntry(CheckCode.OWNER, Severity.REVIEW).containsEntry(CheckCode.PLATE, Severity.BLOCKING);
+        assertThat(policy.rule(DocumentType.IDENTITY).orElseThrow().checks())
+                .containsEntry(CheckCode.NOT_EXPIRED, Severity.BLOCKING);
+    }
+
+    @Test
     void refuse_un_controle_inconnu() {
         assertThatThrownBy(() -> read(policy("\"checks\": {\"COLOUR\": \"BLOCKING\"}")))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("contrôle inconnu");
