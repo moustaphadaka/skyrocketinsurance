@@ -2,6 +2,9 @@ package com.skyrocket.core.party;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyrocket.core.common.web.Link;
+import com.skyrocket.core.messaging.MessageChannel;
+import com.skyrocket.core.messaging.MessageHistory;
+import com.skyrocket.core.messaging.MessageStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -85,6 +88,7 @@ final class PartyViews {
             ConsentsView consents,
             KycLevel kycLevel,
             String preferredLanguage,
+            MessageChannel preferredChannel,
             Instant createdAt,
             String createdBy,
             Instant updatedAt,
@@ -99,6 +103,7 @@ final class PartyViews {
             Map<String, Link> links = new LinkedHashMap<>();
             links.put("self", new Link(self));
             links.put("consents", new Link(self + "/consents"));
+            links.put("messages", new Link(self + "/messages"));
             return new PartyView(
                     party.id(),
                     party.kind(),
@@ -122,11 +127,46 @@ final class PartyViews {
                             party.consents().stream().map(ConsentView::of).toList()),
                     party.kycLevel(LocalDate.now()),
                     party.preferredLanguage(),
+                    party.preferredChannel(),
                     party.createdAt(),
                     party.createdBy(),
                     party.updatedAt(),
                     party.updatedBy(),
                     links);
+        }
+    }
+
+    /** Message envoyé au client : numéro masqué sauf ses quatre derniers chiffres, texte absent une fois expurgé. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record MessageView(
+            UUID id,
+            MessageChannel channel,
+            String template,
+            String purpose,
+            UUID subjectId,
+            MessageStatus status,
+            String recipient,
+            String text,
+            Instant createdAt,
+            Instant sentAt,
+            Instant deliveredAt,
+            Instant readAt,
+            Instant failedAt,
+            String error,
+            UUID fallbackOf) {
+
+        static MessageView of(MessageHistory.Entry entry) {
+            return new MessageView(entry.id(), entry.channel(), entry.template(), entry.purpose(), entry.subjectId(),
+                    entry.status(), masked(entry.recipient()), entry.text(), entry.createdAt(), entry.sentAt(),
+                    entry.deliveredAt(), entry.readAt(), entry.failedAt(), entry.error(), entry.fallbackOf());
+        }
+
+        /** « •••••••••3456 » : seuls les quatre derniers caractères du numéro restent lisibles. */
+        static String masked(String recipient) {
+            if (recipient == null || recipient.length() <= 4) {
+                return recipient;
+            }
+            return "•".repeat(recipient.length() - 4) + recipient.substring(recipient.length() - 4);
         }
     }
 }

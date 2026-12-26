@@ -195,6 +195,10 @@ export type SearchPartiesRequest = party['schemas']['SearchPartiesRequest'];
 export type PartySummary = party['schemas']['PartySummary'];
 export type PartySummaryList = party['schemas']['PartySummaryList'];
 export type Party = party['schemas']['Party'];
+export type MessageChannel = party['schemas']['MessageChannel'];
+export type MessageStatus = party['schemas']['MessageStatus'];
+export type PartyMessage = party['schemas']['PartyMessage'];
+export type PartyMessagePage = party['schemas']['PartyMessagePage'];
 
 /** Fiche d'un client et son ETag, à renvoyer dans If-Match. */
 export interface PartyWithEtag {

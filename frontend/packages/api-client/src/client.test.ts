@@ -35,6 +35,7 @@ import {
   type Me,
   type Organization,
   type Party,
+  type PartyMessage,
   type PermissionDecision,
   type JurisdictionPack,
   type Problem,
@@ -1876,6 +1877,45 @@ describe('console de revue des pièces', () => {
       review: { href: `/revue-pieces/devis/${quoteId}/pieces/${pieceId}` },
     },
   };
+
+  it('lit_l_historique_des_messages_d_un_client_et_envoie_le_canal_prefere', async () => {
+    const party: Party = partyFixture();
+    const queries: string[] = [];
+    let sent: unknown;
+    const message: PartyMessage = {
+      id: '0194f0a1-0000-7000-8000-0000000000d2',
+      channel: 'WHATSAPP',
+      template: 'QUOTE_ISSUED',
+      purpose: 'CLIENT_NOTIFICATION',
+      status: 'DELIVERED',
+      recipient: '•••••••••3456',
+      text: 'SkyRocket : votre devis est prêt.',
+      createdAt: '2026-12-26T09:00:00Z',
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/parties/:id/messages`, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.json({ items: [message], nextCursor: null, _links: { self: { href: '/' } } });
+      }),
+      http.put(`${BASE}/api/v1/parties/:id`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ ...party, preferredChannel: 'SMS' }, { headers: { ETag: '"1"' } });
+      }),
+    );
+
+    const page = await client().listPartyMessages(party.id, { limit: 10, cursor: 'abc' });
+    await client().listPartyMessages(party.id);
+    const updated = await client().updateParty(
+      party.id,
+      { kind: 'PERSON', contacts: [{ kind: 'PHONE', value: '622 12 34 56' }], preferredChannel: 'SMS' },
+      '"0"',
+    );
+
+    expect(page.items[0]?.recipient).toBe('•••••••••3456');
+    expect(queries).toEqual(['?cursor=abc&limit=10', '']);
+    expect(sent).toMatchObject({ preferredChannel: 'SMS' });
+    expect(updated.party.preferredChannel).toBe('SMS');
+  });
 
   it('lit_la_file_de_revue', async () => {
     const queries: string[] = [];

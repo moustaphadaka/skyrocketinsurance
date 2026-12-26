@@ -29,6 +29,7 @@ import type {
   CreatePartyRequest,
   PartyConsentInput,
   PartyInput,
+  PartyMessagePage,
   PartySummaryList,
   PartyWithEtag,
   SearchPartiesRequest,
@@ -211,6 +212,8 @@ export interface ApiClient {
   updateParty(id: string, request: PartyInput, etag: string): Promise<PartyWithEtag>;
   /** Consentement accordé ou refusé, ajouté à l'historique. */
   addPartyConsent(id: string, request: PartyConsentInput, etag: string, idempotencyKey?: string): Promise<PartyWithEtag>;
+  /** SMS et WhatsApp envoyés au client, du plus récent au plus ancien ; numéro masqué, texte sensible expurgé. */
+  listPartyMessages(id: string, page?: PageRequest): Promise<PartyMessagePage>;
   /** Offre de vente d'une version publiée : formules, garanties, variables à saisir. */
   getProductOffer(code: string, version: string): Promise<ProductOffer>;
   /** Devis du locataire, les plus récents d'abord ; filtres client, états et « mes devis ». */
@@ -718,6 +721,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
         }),
       ),
+    listPartyMessages: (id, page = {}) =>
+      get<PartyMessagePage>(`${partyPath(id)}/messages`, filled({
+        cursor: page.cursor,
+        limit: page.limit === undefined ? undefined : String(page.limit),
+      })),
     getProductOffer: (code, version) =>
       get<ProductOffer>(
         `/api/v1/catalog/products/${encodeURIComponent(code)}/versions/${encodeURIComponent(version)}/offer`,

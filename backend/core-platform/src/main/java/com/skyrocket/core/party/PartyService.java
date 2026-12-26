@@ -4,6 +4,7 @@ import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
+import com.skyrocket.core.messaging.MessageHistory;
 import com.skyrocket.core.party.PartyRequests.ConsentInput;
 import com.skyrocket.core.party.PartyRequests.CreatePartyRequest;
 import com.skyrocket.core.party.PartyRequests.PartyInput;
@@ -16,8 +17,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
@@ -41,9 +42,12 @@ public class PartyService {
     private final PartyRepository parties;
     private final AuditTrail audit;
 
-    PartyService(PartyRepository parties, AuditTrail audit) {
+    private final MessageHistory history;
+
+    PartyService(PartyRepository parties, AuditTrail audit, MessageHistory history) {
         this.parties = parties;
         this.audit = audit;
+        this.history = history;
     }
 
     @Transactional(readOnly = true)
@@ -115,6 +119,16 @@ public class PartyService {
         actor.requireAnyRole(ROLES);
         TenantContext.require();
         return existing(id);
+    }
+
+    /**
+     * Messages envoyés au client, du plus récent au plus ancien : mêmes droits que la lecture de la fiche (404 pour un
+     * client inconnu ou d'un autre locataire) ; {@code max} messages au plus, plus anciens que {@code before}.
+     */
+    @Transactional(readOnly = true)
+    public List<MessageHistory.Entry> messages(Actor actor, UUID id, UUID before, int max) {
+        find(actor, id);
+        return history.forParty(id, before, max);
     }
 
     /** Résumés (nom, téléphone principal, KYC) des clients demandés du locataire, par identifiant. */

@@ -2,10 +2,12 @@ package com.skyrocket.core.messaging.internal;
 
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.messaging.MessageChannel;
+import com.skyrocket.core.messaging.MessageHistory;
 import com.skyrocket.core.messaging.MessageStatus;
 import com.skyrocket.core.messaging.OutboundMessage;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -259,5 +261,32 @@ public class MessageRepository {
                 JSON.readValue(rs.getString("params"), PARAMS));
         return new Stored(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), message,
                 MessageStatus.valueOf(rs.getString("status")), rs.getInt("attempts"));
+    }
+
+    /** Messages d'un client, du plus récent au plus ancien (identifiants v7, croissants dans le temps). */
+    public List<MessageHistory.Entry> history(UUID partyId, UUID before, int max) {
+        return jdbc.sql("""
+                        select id, channel, template, purpose, subject_id, status, recipient, text, created_at, sent_at,
+                          delivered_at, read_at, failed_at, last_error, fallback_of
+                        from messaging.message
+                        where party_id = :party and (cast(:before as uuid) is null or id < cast(:before as uuid))
+                        order by id desc
+                        limit :max""")
+                .param("party", partyId)
+                .param("before", before)
+                .param("max", max)
+                .query((rs, n) -> new MessageHistory.Entry(rs.getObject("id", UUID.class),
+                        MessageChannel.valueOf(rs.getString("channel")), rs.getString("template"),
+                        rs.getString("purpose"), rs.getObject("subject_id", UUID.class),
+                        MessageStatus.valueOf(rs.getString("status")), rs.getString("recipient"),
+                        REDACTED.equals(rs.getString("text")) ? null : rs.getString("text"), at(rs, "created_at"),
+                        at(rs, "sent_at"), at(rs, "delivered_at"), at(rs, "read_at"), at(rs, "failed_at"),
+                        rs.getString("last_error"), rs.getObject("fallback_of", UUID.class)))
+                .list();
+    }
+
+    private static Instant at(ResultSet rs, String column) throws SQLException {
+        Timestamp value = rs.getTimestamp(column);
+        return value == null ? null : value.toInstant();
     }
 }

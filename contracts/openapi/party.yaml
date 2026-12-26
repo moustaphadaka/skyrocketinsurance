@@ -262,6 +262,7 @@ paths:
               contacts:
                 - { kind: PHONE, value: '+224622123456', primary: true, whatsapp: true }
               preferredLanguage: fr
+              preferredChannel: SMS
       responses:
         '200':
           description: Fiche modifiée.
@@ -289,6 +290,66 @@ paths:
           $ref: '#/components/responses/PartyPreconditionFailed'
         '428':
           $ref: '#/components/responses/PartyPreconditionRequired'
+  /api/v1/parties/{id}/messages:
+    get:
+      operationId: listPartyMessages
+      summary: Lister les messages envoyés à un client
+      description: >-
+        SMS et WhatsApp envoyés au client (§8.7), du plus récent au plus ancien : modèle, objet (devis ou contrat),
+        canal, statut de livraison (QUEUED, SENT, DELIVERED, READ, FAILED, FALLBACK quand un WhatsApp a basculé en
+        SMS) et horodatages. Le numéro est masqué sauf ses quatre derniers chiffres ; le texte d'un message sensible
+        (code d'acceptation) est expurgé après l'envoi et n'est pas rendu. Mêmes droits que la lecture de la fiche ;
+        un client inconnu ou d'un autre locataire rend 404.
+      tags: [parties]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PartyId'
+        - $ref: '#/components/parameters/PartyCursor'
+        - $ref: '#/components/parameters/PartyLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de l'historique des messages.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PartyMessagePage'
+              example:
+                items:
+                  - id: 0194f0a1-0000-7000-8000-0000000000d2
+                    channel: WHATSAPP
+                    template: QUOTE_ISSUED
+                    purpose: CLIENT_NOTIFICATION
+                    subjectId: 0194e1c2-0000-7000-8000-0000000000a1
+                    status: DELIVERED
+                    recipient: •••••••••3456
+                    text: >-
+                      SkyRocket : votre devis DEV-2026-000042 R1 est prêt : prime TTC 1 250 000 GNF, valable jusqu'au
+                      25/01/2027. Votre conseiller vous accompagne pour la suite.
+                    createdAt: '2026-12-26T09:00:00Z'
+                    sentAt: '2026-12-26T09:00:01Z'
+                    deliveredAt: '2026-12-26T09:00:04Z'
+                  - id: 0194f0a1-0000-7000-8000-0000000000d1
+                    channel: SMS
+                    template: QUOTE_ACCEPTANCE_CODE
+                    purpose: QUOTE_ACCEPTANCE
+                    subjectId: 0194e1c2-0000-7000-8000-0000000000a1
+                    status: SENT
+                    recipient: •••••••••3456
+                    createdAt: '2026-12-26T08:55:00Z'
+                    sentAt: '2026-12-26T08:55:01Z'
+                nextCursor: null
+                _links:
+                  self:
+                    href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1/messages
+        '400':
+          $ref: '#/components/responses/PartyBadRequest'
+        '401':
+          $ref: '#/components/responses/PartyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PartyForbidden'
+        '404':
+          $ref: '#/components/responses/PartyNotFound'
   /api/v1/parties/{id}/consents:
     post:
       operationId: addPartyConsent
@@ -390,6 +451,22 @@ components:
         type: string
         format: uuid
       example: 0194a1b2-0000-7000-8000-0000000000c1
+    PartyCursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: MDE5NGYwYTEtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGQy
+    PartyLimit:
+      name: limit
+      in: query
+      description: Nombre maximal de messages renvoyés (1 à 100, 20 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
   headers:
     ETag:
       description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
@@ -418,11 +495,13 @@ components:
             - { purpose: MARKETING, granted: true, channel: ASSISTED, recordedAt: '2026-12-24T09:00:00Z', recordedBy: agent }
         kycLevel: IDENTIFIED
         preferredLanguage: fr
+        preferredChannel: WHATSAPP
         createdAt: '2026-12-24T09:00:00Z'
         createdBy: agent
         _links:
           self: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1 }
           consents: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1/consents }
+          messages: { href: /api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1/messages }
   responses:
     PartyBadRequest:
       description: 'Requête invalide : toutes les erreurs de saisie, chacune avec le pointeur JSON du champ.'
@@ -590,6 +669,86 @@ components:
         href:
           type: string
           description: Cible du lien, relative à la racine de l'API ou absolue.
+    MessageChannel:
+      type: string
+      description: Canal des messages de l'assureur au client.
+      enum: [WHATSAPP, SMS]
+    MessageStatus:
+      type: string
+      description: >-
+        QUEUED en file, SENT remis au fournisseur, DELIVERED livré, READ lu (WhatsApp), FAILED en échec définitif,
+        FALLBACK WhatsApp abandonné au profit d'un SMS (le SMS porte fallbackOf).
+      enum: [QUEUED, SENT, DELIVERED, READ, FAILED, FALLBACK]
+    PartyMessage:
+      type: object
+      description: Message envoyé au client.
+      required: [id, channel, purpose, status, recipient, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        channel:
+          $ref: '#/components/schemas/MessageChannel'
+        template:
+          type: string
+          description: Modèle du message (QUOTE_ACCEPTANCE_CODE, QUOTE_ISSUED, DOCUMENT_REJECTED, PAYMENT_CONFIRMED, POLICY_ISSUED).
+        purpose:
+          type: string
+          description: Raison de l'envoi (QUOTE_ACCEPTANCE, CLIENT_NOTIFICATION).
+        subjectId:
+          type: string
+          format: uuid
+          description: Devis ou contrat concerné.
+        status:
+          $ref: '#/components/schemas/MessageStatus'
+        recipient:
+          type: string
+          description: Numéro masqué sauf ses quatre derniers chiffres.
+        text:
+          type: string
+          description: Texte envoyé ; absent pour un message sensible, expurgé après l'envoi.
+        createdAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: string
+          format: date-time
+        deliveredAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+        failedAt:
+          type: string
+          format: date-time
+        error:
+          type: string
+          description: Dernière erreur du fournisseur.
+        fallbackOf:
+          type: string
+          format: uuid
+          description: WhatsApp dont ce SMS a pris le relais.
+    PartyMessagePage:
+      type: object
+      description: Page de l'historique des messages d'un client.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PartyMessage'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
     PartyKind:
       type: string
       description: Nature du client — PERSON (personne physique) ou ORGANIZATION (personne morale).
@@ -761,7 +920,7 @@ components:
       type: object
       description: >-
         Fiche d'un client, telle qu'on la vérifie, la crée ou la remplace : person pour une personne physique,
-        organization pour une personne morale ; un téléphone au moins ; langue fr par défaut.
+        organization pour une personne morale ; un téléphone au moins ; langue fr et canal WHATSAPP par défaut.
       required: [kind, contacts]
       properties:
         kind:
@@ -784,6 +943,8 @@ components:
         preferredLanguage:
           type: string
           enum: [fr, en]
+        preferredChannel:
+          $ref: '#/components/schemas/MessageChannel'
     CreatePartyRequest:
       description: >-
         Création : la fiche, les consentements recueillis (DATA_PROCESSING obligatoire) et les clients qui
@@ -867,7 +1028,8 @@ components:
       type: object
       description: Fiche d'un client.
       required:
-        [id, kind, displayName, identifiers, contacts, consents, kycLevel, preferredLanguage, createdAt, createdBy, _links]
+        [id, kind, displayName, identifiers, contacts, consents, kycLevel, preferredLanguage, preferredChannel, createdAt,
+         createdBy, _links]
       properties:
         id:
           type: string
@@ -909,6 +1071,8 @@ components:
         preferredLanguage:
           type: string
           enum: [fr, en]
+        preferredChannel:
+          $ref: '#/components/schemas/MessageChannel'
         createdAt:
           type: string
           format: date-time
@@ -921,12 +1085,14 @@ components:
           type: string
         _links:
           type: object
-          description: Liens de la fiche (self, consents).
-          required: [self, consents]
+          description: Liens de la fiche (self, consents, messages).
+          required: [self, consents, messages]
           properties:
             self:
               $ref: '#/components/schemas/Link'
             consents:
+              $ref: '#/components/schemas/Link'
+            messages:
               $ref: '#/components/schemas/Link'
     Problem:
       type: object

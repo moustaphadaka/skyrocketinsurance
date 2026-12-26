@@ -1,17 +1,21 @@
 package com.skyrocket.core.party;
 
 import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.web.EntityTags;
 import com.skyrocket.core.common.web.Languages;
+import com.skyrocket.core.messaging.MessageHistory;
 import com.skyrocket.core.party.PartyRequests.ConsentInput;
 import com.skyrocket.core.party.PartyRequests.CreatePartyRequest;
 import com.skyrocket.core.party.PartyRequests.PartyInput;
 import com.skyrocket.core.party.PartyRequests.SearchPartiesRequest;
 import com.skyrocket.core.party.PartyViews.Items;
+import com.skyrocket.core.party.PartyViews.MessageView;
 import com.skyrocket.core.party.PartyViews.PartyView;
 import com.skyrocket.core.party.PartyViews.SummaryView;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -21,11 +25,15 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Clients (§5.1 étape 1, contrat {@code party.yaml}) : recherche, doublons, fiche et consentements. */
 @RestController
 class PartyController {
+
+    static final int MESSAGES_LIMIT = 20;
+    static final int MESSAGES_MAX = 100;
 
     private final PartyService service;
 
@@ -92,6 +100,20 @@ class PartyController {
         Party updated = service.addConsent(Actor.current(), id, body,
                 current -> EntityTags.requireMatch(request, current, PartyViews.party(id)));
         return ok(updated, request);
+    }
+
+    @GetMapping(path = PartyViews.PARTIES + "/{id}/messages", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<CursorPage<MessageView>> listPartyMessages(@PathVariable UUID id,
+            @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit,
+            HttpServletRequest request) {
+        CursorPage.Request page = CursorPage.Request.of(cursor, limit, MESSAGES_LIMIT, MESSAGES_MAX);
+        List<MessageHistory.Entry> rows = service.messages(Actor.current(), id, page.afterAs(UUID::fromString),
+                page.fetchSize());
+        CursorPage<MessageHistory.Entry> entries = CursorPage.of(rows, page, entry -> entry.id().toString(), request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_LANGUAGE, Languages.resolve(request))
+                .body(new CursorPage<>(entries.items().stream().map(MessageView::of).toList(), entries.nextCursor(),
+                        entries._links()));
     }
 
     private static ResponseEntity<PartyView> ok(Party party, HttpServletRequest request) {

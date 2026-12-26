@@ -122,6 +122,11 @@ public class MessagingConfiguration {
     }
 
     @Bean
+    MessageHistory messageHistory(MessageRepository repository) {
+        return new MessageHistory(repository);
+    }
+
+    @Bean
     MessageDispatcher messageDispatcher(MessageRepository repository, ObjectProvider<MessageProvider> providers,
             ProviderCircuits circuits, MessageTemplates templates, PlatformTransactionManager transactions) {
         return new MessageDispatcher(repository, providers.orderedStream().toList(), circuits, templates, transactions);
