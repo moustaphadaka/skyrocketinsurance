@@ -1,17 +1,20 @@
 import type {
   CatalogProductPage,
+  DocumentPiece,
+  DocumentType,
   EvidenceFile,
   PaymentProposal,
   PaymentRequest,
   PaymentRequestList,
   ProductOffer,
   Quote,
+  QuoteDocuments,
   QuotePendingAcceptance,
   QuoteTransfer,
   QuoteTransferExchange,
 } from '@skyrocket/api-client';
 import { offerQuestionnaire, quote, quotePrice } from '@skyrocket/api-client/testing';
-import { HttpResponse } from 'msw';
+import { http, HttpResponse } from 'msw';
 
 /** Offre de test d'AUTO-PART-GN 0.1 : trois formules, l'option Vol en Tiers Plus, cinq variables. */
 export const OFFER: ProductOffer = {
@@ -406,3 +409,81 @@ export function payments(items: PaymentRequest[], proposal?: PaymentProposal): P
     },
   };
 }
+
+const LABELS: Record<DocumentType, string> = {
+  IDENTITY: 'Pièce d’identité',
+  DRIVING_LICENCE: 'Permis de conduire',
+  VEHICLE_REGISTRATION: 'Carte grise',
+  VEHICLE_PHOTO: 'Photo du véhicule',
+};
+
+/** Pièce du dossier (par défaut : pièce d'identité validée, nom et numéro lus) ; en analyse ou à vérifier, sans décision. */
+export function piece(type: DocumentType = 'IDENTITY', extra: Partial<DocumentPiece> = {}): DocumentPiece {
+  const id = `0194e9d1-0000-7000-8000-${String(Object.keys(LABELS).indexOf(type) + 1).padStart(12, '0')}`;
+  const self = `${SELF}/documents/${id}`;
+  const built: DocumentPiece = {
+    id,
+    type,
+    label: LABELS[type],
+    status: 'VALIDATED',
+    fileName: 'piece.jpg',
+    mediaType: 'image/jpeg',
+    size: 48_213,
+    uploadedAt: '2027-01-11T09:00:00Z',
+    uploadedBy: 'agent',
+    decidedAt: '2027-01-11T09:00:04Z',
+    decidedBy: 'docai',
+    checks: [],
+    fields: [
+      { name: 'surname', value: 'DIALLO', confidence: 0.98 },
+      { name: 'givenNames', value: 'Mamadou', confidence: 0.97 },
+      { name: 'documentNumber', value: 'GN1234567', confidence: 0.95 },
+    ],
+    version: 1,
+    _links: { self: { href: self } },
+    ...extra,
+  };
+  if (built.status === 'PENDING' || built.status === 'TO_REVIEW') {
+    const { decidedAt, decidedBy, ...undecided } = built;
+    void decidedAt;
+    void decidedBy;
+    return undecided;
+  }
+  return built;
+}
+
+/** Pièce à vérifier par un agent, avec sa consigne et le lien de décision. */
+export function pieceToReview(type: DocumentType = 'IDENTITY'): DocumentPiece {
+  const base = piece(type);
+  return piece(type, {
+    status: 'TO_REVIEW',
+    instruction: 'Le nom lu ne correspond pas au souscripteur : vérifiez la pièce.',
+    fields: [],
+    _links: { self: base._links.self, decide: { href: `${base._links.self.href}/decision` } },
+  });
+}
+
+/** Pièces exigées par AUTO-PART-GN 2026.1 : identité et carte grise obligatoires, photo facultative. */
+export function quoteDocuments(pieces: Partial<Record<DocumentType, DocumentPiece>> = {}): QuoteDocuments {
+  const requirements = (
+    [
+      ['IDENTITY', true],
+      ['VEHICLE_REGISTRATION', true],
+      ['VEHICLE_PHOTO', false],
+    ] as const
+  ).map(([type, required]) => {
+    const current = pieces[type];
+    return { type, label: LABELS[type], required, ...(current ? { piece: current } : {}) };
+  });
+  return {
+    policy: { code: 'AUTO-PART-GN', version: '2026.1' },
+    complete: requirements.every((requirement) => !requirement.required || requirement.piece?.status === 'VALIDATED'),
+    requirements,
+  };
+}
+
+/** Produit sans politique de pièces : rien à fournir. */
+export const NO_DOCUMENTS: QuoteDocuments = { complete: true, requirements: [] };
+
+/** Pièces d'un devis d'un produit sans politique, pour les tests qui ne portent pas sur les pièces. */
+export const noDocuments = http.get('http://api.test/api/v1/quotes/:id/documents', () => HttpResponse.json(NO_DOCUMENTS));

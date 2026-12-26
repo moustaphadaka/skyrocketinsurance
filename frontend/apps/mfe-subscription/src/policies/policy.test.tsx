@@ -4,7 +4,16 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { API, DIALLO, renderSubscription } from '../clients/test-support';
-import { CATALOG, EVIDENCE, OFFER, payment, payments, READY_TO_BIND, text } from '../quotes/fixtures';
+import {
+  CATALOG,
+  EVIDENCE,
+  noDocuments,
+  OFFER,
+  payment,
+  payments,
+  READY_TO_BIND,
+  text,
+} from '../quotes/fixtures';
 import {
   attestation,
   BINDABLE,
@@ -37,6 +46,7 @@ function serveQuoteReads() {
     http.get(`${API}/api/v1/parties/${DIALLO.id}`, () => HttpResponse.json(DIALLO, { headers: { ETag: '"0"' } })),
     http.get(`${API}/api/v1/quotes/:id/history`, () => HttpResponse.json(empty)),
     http.get(`${API}/api/v1/quotes/:id/revisions`, () => HttpResponse.json(empty)),
+    noDocuments,
     http.get(`${QUOTE}/evidence`, () => HttpResponse.json(EVIDENCE)),
   );
 }

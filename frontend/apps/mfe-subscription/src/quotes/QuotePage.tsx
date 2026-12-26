@@ -12,6 +12,7 @@ import { dateTime, day, messageOf, problemOf } from '../format';
 import { Facts, Section } from '../sections';
 import { DeclarationPanel } from './DeclarationPanel';
 import { BindPanel } from './BindPanel';
+import { DocumentsPanel } from './DocumentsPanel';
 import { EvidencePanel } from './EvidencePanel';
 import { PaymentPanel } from './PaymentPanel';
 import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
@@ -580,6 +581,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       ) : null}
       {showsAcceptance(quote) ? <AcceptancePanel quote={quote} etag={etag} /> : null}
       {showsTransfer(quote) ? <TransferPanel quote={quote} etag={etag} /> : null}
+      <DocumentsPanel quote={quote} />
       {quote.status === 'READY_TO_BIND' ? <BindPanel quote={quote} etag={etag} /> : null}
       {quote.status === 'READY_TO_BIND' ? <PaymentPanel quoteId={quote.id} /> : null}
 

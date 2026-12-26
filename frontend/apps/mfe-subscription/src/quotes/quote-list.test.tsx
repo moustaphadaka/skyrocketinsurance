@@ -5,7 +5,14 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { API, DIALLO, renderSubscription } from '../clients/test-support';
-import { DRAFT, ISSUED, OFFER, PRICED, text } from './fixtures';
+import {
+  DRAFT,
+  ISSUED,
+  noDocuments,
+  OFFER,
+  PRICED,
+  text,
+} from './fixtures';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -49,6 +56,7 @@ function serveQuote() {
     http.get(`${API}/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer`, () => HttpResponse.json(OFFER)),
     http.get(`${API}${R1}/history`, () => HttpResponse.json({ items: [], _links: { self: { href: `${R1}/history` } } })),
     http.get(`${API}${R1}/revisions`, () => HttpResponse.json({ items: [], _links: { self: { href: `${R1}/revisions` } } })),
+    noDocuments,
   );
 }
 

@@ -325,14 +325,44 @@ type Query = Record<string, string | number | readonly string[] | undefined>;
 interface SendOptions {
   method?: 'GET' | 'POST' | 'PUT';
   query?: Query;
-  /**
-   * Corps JSON, contenu brut (Blob) envoyé tel quel avec {@link SendOptions.contentType}, ou formulaire multipart
-   * (FormData, en-tête Content-Type et frontière posés par fetch).
-   */
+  /** Corps JSON, ou contenu brut (Blob ou octets) envoyé tel quel avec {@link SendOptions.contentType}. */
   body?: unknown;
   contentType?: string;
   accept?: string;
   headers?: Record<string, string>;
+}
+
+/** Valeur d'un paramètre Content-Disposition : guillemets et fins de ligne encodés comme le fait un navigateur. */
+const dispositionValue = (value: string) => value.replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/"/g, '%22');
+
+/**
+ * Corps multipart/form-data construit en octets : un FormData ou un Blob d'un autre domaine (jsdom dans les tests)
+ * n'est pas lu par tous les fetch, alors que des octets le sont partout.
+ */
+async function multipartBody(
+  fields: readonly (readonly [string, string])[],
+  file: { field: string; name: string; content: Blob },
+): Promise<{ body: Uint8Array<ArrayBuffer>; contentType: string }> {
+  const boundary = `----skyrocket-${newIdempotencyKey()}`;
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = fields.map(([name, value]) =>
+    encoder.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${dispositionValue(name)}"\r\n\r\n${value}\r\n`),
+  );
+  chunks.push(
+    encoder.encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${dispositionValue(file.field)}"; ` +
+        `filename="${dispositionValue(file.name)}"\r\nContent-Type: ${file.content.type || 'application/octet-stream'}\r\n\r\n`,
+    ),
+    new Uint8Array(await file.content.arrayBuffer()),
+    encoder.encode(`\r\n--${boundary}--\r\n`),
+  );
+  const body = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
 /** Client des API SkyRocket : jeton, langue, et erreurs converties en {@link ApiProblemError}. */
@@ -360,9 +390,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     { method = 'GET', query = {}, body, contentType, accept = 'application/json', headers: extra = {} }: SendOptions,
   ) {
     const headers = new Headers({ Accept: accept, 'Accept-Language': options.locale, ...extra });
-    const raw = body instanceof Blob;
-    const form = body instanceof FormData;
-    if (body !== undefined && !form) {
+    const bytes = body instanceof Uint8Array;
+    const raw = bytes || body instanceof Blob;
+    if (body !== undefined) {
       headers.set('Content-Type', contentType ?? 'application/json');
     }
     const token = await options.getAccessToken();
@@ -373,7 +403,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       method,
       headers,
       // Contenu brut lu en ArrayBuffer : accepté par tout fetch, quel que soit le domaine d'origine du Blob.
-      body: body === undefined ? null : form ? body : raw ? await body.arrayBuffer() : JSON.stringify(body),
+      body:
+        body === undefined
+          ? null
+          : bytes
+            ? (body as Uint8Array<ArrayBuffer>)
+            : raw
+              ? await (body as Blob).arrayBuffer()
+              : JSON.stringify(body),
     });
     if (!response.ok) {
       throw new ApiProblemError(response.status, await problemOf(response));
@@ -786,11 +823,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       ),
     getQuoteDocuments: (quoteId) => get<QuoteDocuments>(documentsPath(quoteId)),
     uploadQuoteDocument: async (quoteId, type, file, fileName, idempotencyKey = newIdempotencyKey()) => {
-      const form = new FormData();
-      form.append('type', type);
-      form.append('file', file, fileName);
+      const form = await multipartBody([['type', type]], { field: 'file', name: fileName, content: file });
       return pieceOf(
-        await send(documentsPath(quoteId), { method: 'POST', body: form, headers: { 'Idempotency-Key': idempotencyKey } }),
+        await send(documentsPath(quoteId), {
+          method: 'POST',
+          body: form.body,
+          contentType: form.contentType,
+          headers: { 'Idempotency-Key': idempotencyKey },
+        }),
       );
     },
     getQuoteDocument: async (quoteId, pieceId) => pieceOf(await send(piecePath(quoteId, pieceId), {})),

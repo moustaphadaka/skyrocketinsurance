@@ -7,11 +7,13 @@ import { useNavigate } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, problemOf } from '../format';
 import { Section } from '../sections';
+import { missingPieces, useQuoteDocuments } from './DocumentsPanel';
 import { amountOf, confirmedPayment, useQuotePayments } from './PaymentPanel';
 
 /**
  * Émission (§5.4, ADR-0038) : sur un devis prêt à émettre dont la prime est réglée, l'agent émet le contrat après
- * confirmation ; il arrive sur la page du contrat. Sans paiement confirmé, le panneau n'apparaît pas.
+ * confirmation ; il arrive sur la page du contrat. Sans paiement confirmé, le panneau n'apparaît pas ; tant qu'une pièce
+ * obligatoire du dossier n'est pas validée (ADR-0012), le bouton reste désactivé et la liste des pièces est donnée.
  */
 export function BindPanel({ quote, etag }: { quote: Quote; etag: string }) {
   const payments = useQuotePayments(quote.id);
@@ -41,6 +43,7 @@ function BindContent({
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
+  const missing = missingPieces(useQuoteDocuments(quote.id).data);
   const bind = useMutation({
     mutationFn: () => api.bindQuote(quote.id, etag),
     onSuccess: async (saved) => {
@@ -75,12 +78,17 @@ function BindContent({
           months: quote.price?.termMonths ?? 12,
         })}
       </p>
+      {missing.length > 0 ? (
+        <p className="subscription-hint">
+          {t('subscription.quote.bind.documentsMissing', { labels: missing.join(', ') })}
+        </p>
+      ) : null}
       {alert ? (
         <p role="alert" className="subscription-error">
           {alert}
         </p>
       ) : null}
-      {confirming ? (
+      {confirming && missing.length === 0 ? (
         <div className="subscription-row">
           <p>{t('subscription.quote.bind.prompt')}</p>
           <Button disabled={bind.isPending} onClick={() => bind.mutate()}>
@@ -92,6 +100,7 @@ function BindContent({
         </div>
       ) : (
         <Button
+          disabled={missing.length > 0}
           onClick={() => {
             setAlert(null);
             setConfirming(true);
