@@ -8,22 +8,52 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Messages sortants (sous RLS) et file d'envoi (hors RLS) ; les instants sont fournis par l'appelant. */
 public class MessageRepository {
 
+    /** Message à enfiler : texte rendu et, s'il vient d'un modèle, son code, sa version, sa langue et ses paramètres. */
+    public record NewMessage(MessageChannel channel, String recipient, String text, String purpose, UUID subjectId,
+            UUID partyId, String template, Integer templateVersion, String language, Map<String, String> params) {
+
+        public NewMessage {
+            params = params == null ? Map.of() : Map.copyOf(params);
+        }
+
+        static NewMessage of(OutboundMessage message) {
+            return new NewMessage(message.channel(), message.recipient(), message.text(), message.purpose(),
+                    message.subjectId(), null, null, null, null, Map.of());
+        }
+
+        /** Le même message sur un autre canal. */
+        NewMessage on(MessageChannel other) {
+            return new NewMessage(other, recipient, text, purpose, subjectId, partyId, template, templateVersion,
+                    language, params);
+        }
+    }
+
     /** Message en file, tel que le répartiteur le lit. */
-    public record Stored(UUID id, UUID tenantId, MessageChannel channel, String recipient, String text, String purpose,
-            UUID subjectId, UUID partyId, MessageStatus status, int attempts) {}
+    public record Stored(UUID id, UUID tenantId, NewMessage message, MessageStatus status, int attempts) {
+
+        public MessageChannel channel() {
+            return message.channel();
+        }
+    }
 
     /** Message dû de la file : identifiant et locataire. */
     public record Due(UUID messageId, UUID tenantId) {}
 
     private static final String COLUMNS = "id, tenant_id, channel, recipient, text, purpose, subject_id, party_id, "
-            + "status, attempts";
+            + "template, template_version, language, params::text as params, status, attempts";
+    private static final String REDACTED = "••••••";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final TypeReference<Map<String, String>> PARAMS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
 
@@ -32,12 +62,13 @@ public class MessageRepository {
     }
 
     /** Enregistre le message en file et l'enfile, dû à {@code now} ; rend son identifiant. */
-    public UUID insert(OutboundMessage message, UUID fallbackOf, Instant now) {
+    public UUID insert(NewMessage message, UUID fallbackOf, Instant now) {
         UUID tenant = TenantContext.require();
         UUID id = jdbc.sql("""
                         insert into messaging.message (tenant_id, channel, recipient, text, purpose, subject_id,
-                          status, fallback_of, created_at)
-                        values (:tenant, :channel, :recipient, :text, :purpose, :subject, 'QUEUED', :fallbackOf, :now)
+                          party_id, template, template_version, language, params, status, fallback_of, created_at)
+                        values (:tenant, :channel, :recipient, :text, :purpose, :subject, :party, :template, :version,
+                          :language, cast(:params as jsonb), 'QUEUED', :fallbackOf, :now)
                         returning id""")
                 .param("tenant", tenant)
                 .param("channel", message.channel().name())
@@ -45,6 +76,11 @@ public class MessageRepository {
                 .param("text", message.text())
                 .param("purpose", message.purpose())
                 .param("subject", message.subjectId())
+                .param("party", message.partyId())
+                .param("template", message.template())
+                .param("version", message.templateVersion())
+                .param("language", message.language())
+                .param("params", JSON.writeValueAsString(message.params()))
                 .param("fallbackOf", fallbackOf)
                 .param("now", java.sql.Timestamp.from(now))
                 .query(UUID.class)
@@ -88,8 +124,11 @@ public class MessageRepository {
                 .optional();
     }
 
-    /** Message accepté par le fournisseur : état, référence et correspondance pour les accusés ; sort de la file. */
-    public void sent(UUID id, String provider, String reference, int attempts, Instant at) {
+    /**
+     * Message accepté par le fournisseur : état, référence et correspondance pour les accusés ; sort de la file. Un
+     * message {@code redact} (modèle sensible) perd son texte et ses paramètres.
+     */
+    public void sent(UUID id, String provider, String reference, int attempts, Instant at, boolean redact) {
         jdbc.sql("""
                         update messaging.message set status = 'SENT', provider = :provider, provider_ref = :reference,
                           attempts = :attempts, last_error = null, sent_at = :at
@@ -108,6 +147,9 @@ public class MessageRepository {
                 .param("tenant", TenantContext.require())
                 .param("id", id)
                 .update();
+        if (redact) {
+            redact(id);
+        }
         dequeue(id);
     }
 
@@ -130,7 +172,7 @@ public class MessageRepository {
     }
 
     /** Échec définitif ({@code FAILED}) ou remplacement par un SMS ({@code FALLBACK}) ; sort de la file. */
-    public void close(UUID id, MessageStatus status, int attempts, String error, Instant at) {
+    public void close(UUID id, MessageStatus status, int attempts, String error, Instant at, boolean redact) {
         jdbc.sql("""
                         update messaging.message set status = :status, attempts = :attempts, last_error = :error,
                           failed_at = :at
@@ -141,7 +183,17 @@ public class MessageRepository {
                 .param("error", error)
                 .param("at", java.sql.Timestamp.from(at))
                 .update();
+        if (redact) {
+            redact(id);
+        }
         dequeue(id);
+    }
+
+    private void redact(UUID id) {
+        jdbc.sql("update messaging.message set text = :redacted, params = '{}'::jsonb where id = :id")
+                .param("id", id)
+                .param("redacted", REDACTED)
+                .update();
     }
 
     private void dequeue(UUID id) {
@@ -149,9 +201,12 @@ public class MessageRepository {
     }
 
     private static Stored stored(ResultSet rs, int row) throws SQLException {
-        return new Stored(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class),
-                MessageChannel.valueOf(rs.getString("channel")), rs.getString("recipient"), rs.getString("text"),
-                rs.getString("purpose"), rs.getObject("subject_id", UUID.class), rs.getObject("party_id", UUID.class),
+        Integer version = rs.getObject("template_version", Integer.class);
+        NewMessage message = new NewMessage(MessageChannel.valueOf(rs.getString("channel")), rs.getString("recipient"),
+                rs.getString("text"), rs.getString("purpose"), rs.getObject("subject_id", UUID.class),
+                rs.getObject("party_id", UUID.class), rs.getString("template"), version, rs.getString("language"),
+                JSON.readValue(rs.getString("params"), PARAMS));
+        return new Stored(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), message,
                 MessageStatus.valueOf(rs.getString("status")), rs.getInt("attempts"));
     }
 }

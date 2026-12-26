@@ -4,8 +4,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.skyrocket.core.messaging.internal.MemoryMessageBox;
 import com.skyrocket.core.support.IntegrationTest;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
@@ -13,7 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class DevMessagesTest extends IntegrationTest {
 
     @Autowired
-    OutboundMessages messages;
+    MemoryMessageBox box;
 
     @Autowired
     MockMvc mvc;
@@ -21,9 +21,9 @@ class DevMessagesTest extends IntegrationTest {
     @Test
     void la_boite_rend_les_messages_d_un_destinataire_du_plus_recent_au_plus_ancien() throws Exception {
         String recipient = "+22462" + String.valueOf(System.nanoTime()).substring(0, 7);
-        messages.send(new OutboundMessage(MessageChannel.SMS, recipient, "premier", "TEST", UUID.randomUUID()));
-        messages.send(new OutboundMessage(MessageChannel.SMS, "+224620000000", "autre", "TEST", UUID.randomUUID()));
-        messages.send(new OutboundMessage(MessageChannel.WHATSAPP, recipient, "second", "TEST", UUID.randomUUID()));
+        box.record(MessageChannel.SMS, recipient, "premier");
+        box.record(MessageChannel.SMS, "+224620000000", "autre");
+        box.record(MessageChannel.WHATSAPP, recipient, "second");
 
         mvc.perform(get("/dev/messages").param("recipient", recipient))
                 .andExpect(status().isOk())

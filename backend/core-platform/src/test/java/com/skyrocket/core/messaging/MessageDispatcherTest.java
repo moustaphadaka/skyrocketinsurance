@@ -190,8 +190,49 @@ class MessageDispatcherTest extends IntegrationTest {
     }
 
     @Test
+    void le_code_d_acceptation_est_expurge_apres_l_envoi() {
+        UUID party = UUID.randomUUID();
+        TenantContext.callAs(tenant, () -> tx.execute(status -> {
+            messages.send(new TemplatedMessage("QUOTE_ACCEPTANCE_CODE", "en", java.util.Map.of("code", "482913",
+                    "reference", "DEV-2026-000042", "total", "165,000", "currency", "GNF", "minutes", "10"),
+                    MessageChannel.SMS, phone, "QUOTE_ACCEPTANCE", UUID.randomUUID(), party));
+            return null;
+        }));
+
+        assertThat(box.to(phone)).singleElement()
+                .satisfies(stored -> assertThat(stored.text()).startsWith("SkyRocket: your code 482913 accepts"));
+        record Stored(String text, String params, String template, int version, String language, UUID party) {}
+        Stored stored = TenantContext.callAs(tenant, () -> jdbc.sql("""
+                        select text, params::text as params, template, template_version, language, party_id
+                        from messaging.message where recipient = :recipient""")
+                .param("recipient", phone)
+                .query((rs, n) -> new Stored(rs.getString("text"), rs.getString("params"), rs.getString("template"),
+                        rs.getInt("template_version"), rs.getString("language"), rs.getObject("party_id", UUID.class)))
+                .single());
+        assertThat(stored.text()).isEqualTo("••••••");
+        assertThat(stored.params()).isEqualTo("{}");
+        assertThat(stored).extracting(Stored::template, Stored::version, Stored::language, Stored::party)
+                .containsExactly("QUOTE_ACCEPTANCE_CODE", 1, "en", party);
+    }
+
+    @Test
+    void un_modele_non_sensible_garde_son_texte_et_ses_parametres() {
+        TenantContext.callAs(tenant, () -> tx.execute(status -> {
+            messages.send(new TemplatedMessage("PAYMENT_CONFIRMED", "fr", java.util.Map.of("amount", "165 000",
+                    "currency", "GNF", "reference", "DEV-2026-000042"), MessageChannel.SMS, phone, "PAYMENT",
+                    UUID.randomUUID(), null));
+            return null;
+        }));
+
+        String text = TenantContext.callAs(tenant, () -> jdbc.sql(
+                        "select text from messaging.message where recipient = :recipient")
+                .param("recipient", phone).query(String.class).single());
+        assertThat(text).isEqualTo(box.to(phone).getFirst().text()).contains("165 000 GNF");
+    }
+
+    @Test
     void sans_fournisseur_le_canal_est_indisponible() {
-        QueuedMessages none = new QueuedMessages(List.of(), null, null);
+        QueuedMessages none = new QueuedMessages(List.of(), null, null, null);
 
         assertThatThrownBy(() -> none.send(message(MessageChannel.SMS)))
                 .isInstanceOfSatisfying(BusinessException.class,

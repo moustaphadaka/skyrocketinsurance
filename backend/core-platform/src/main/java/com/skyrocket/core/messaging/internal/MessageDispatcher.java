@@ -4,7 +4,7 @@ import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.messaging.MessageProvider;
 import com.skyrocket.core.messaging.MessageStatus;
-import com.skyrocket.core.messaging.OutboundMessage;
+import com.skyrocket.core.messaging.MessageTemplates;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,14 +38,16 @@ public class MessageDispatcher {
     private final MessageRepository repository;
     private final Map<MessageChannel, MessageProvider> providers = new EnumMap<>(MessageChannel.class);
     private final ProviderCircuits circuits;
+    private final MessageTemplates templates;
     private final TransactionTemplate tx;
     private final Clock clock = Clock.systemUTC();
 
     public MessageDispatcher(MessageRepository repository, List<MessageProvider> providers, ProviderCircuits circuits,
-            PlatformTransactionManager transactions) {
+            MessageTemplates templates, PlatformTransactionManager transactions) {
         this.repository = repository;
         providers.forEach(provider -> this.providers.put(provider.channel(), provider));
         this.circuits = circuits;
+        this.templates = templates;
         this.tx = new TransactionTemplate(transactions);
         this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -97,11 +99,14 @@ public class MessageDispatcher {
             return;
         }
         int attempts = message.attempts() + 1;
+        boolean redact = sensitive(message);
+        MessageRepository.NewMessage content = message.message();
         try {
-            MessageProvider.ProviderReceipt receipt = provider.send(
-                    new MessageProvider.Delivery(id, message.recipient(), message.text()));
+            MessageProvider.ProviderReceipt receipt = provider.send(new MessageProvider.Delivery(id, content.recipient(),
+                    content.text(), content.template(), content.language(), content.params()));
             circuits.success(circuit);
-            tx.executeWithoutResult(status -> repository.sent(id, provider.name(), receipt.reference(), attempts, now));
+            tx.executeWithoutResult(status ->
+                    repository.sent(id, provider.name(), receipt.reference(), attempts, now, redact));
         } catch (RuntimeException failure) {
             circuits.failure(circuit, now);
             String error = error(failure);
@@ -112,9 +117,16 @@ public class MessageDispatcher {
             } else if (canFallBack(message)) {
                 fallBack(message, attempts, error, now);
             } else {
-                tx.executeWithoutResult(status -> repository.close(id, MessageStatus.FAILED, attempts, error, now));
+                tx.executeWithoutResult(status ->
+                        repository.close(id, MessageStatus.FAILED, attempts, error, now, redact));
             }
         }
+    }
+
+    /** Modèle sensible (code à usage unique) : texte et paramètres expurgés dès que le message quitte la file. */
+    private boolean sensitive(MessageRepository.Stored message) {
+        String template = message.message().template();
+        return template != null && templates.codes().contains(template) && templates.template(template).sensitive();
     }
 
     private boolean canFallBack(MessageRepository.Stored message) {
@@ -124,9 +136,8 @@ public class MessageDispatcher {
     /** Clôt le WhatsApp ({@code FALLBACK}) et enfile le même texte par SMS, envoyé aussitôt. */
     private void fallBack(MessageRepository.Stored message, int attempts, String reason, Instant now) {
         UUID sms = tx.execute(status -> {
-            repository.close(message.id(), MessageStatus.FALLBACK, attempts, reason, now);
-            return repository.insert(new OutboundMessage(MessageChannel.SMS, message.recipient(), message.text(),
-                    message.purpose(), message.subjectId()), message.id(), now);
+            repository.close(message.id(), MessageStatus.FALLBACK, attempts, reason, now, sensitive(message));
+            return repository.insert(message.message().on(MessageChannel.SMS), message.id(), now);
         });
         attempt(sms, now);
     }

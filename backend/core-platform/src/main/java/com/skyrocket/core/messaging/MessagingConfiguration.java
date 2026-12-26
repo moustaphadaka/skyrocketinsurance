@@ -59,6 +59,11 @@ public class MessagingConfiguration {
     }
 
     @Bean
+    MessageTemplates messageTemplates() {
+        return MessageTemplates.load();
+    }
+
+    @Bean
     ProviderCircuits providerCircuits() {
         return new ProviderCircuits();
     }
@@ -70,14 +75,14 @@ public class MessagingConfiguration {
 
     @Bean
     MessageDispatcher messageDispatcher(MessageRepository repository, ObjectProvider<MessageProvider> providers,
-            ProviderCircuits circuits, PlatformTransactionManager transactions) {
-        return new MessageDispatcher(repository, providers.orderedStream().toList(), circuits, transactions);
+            ProviderCircuits circuits, MessageTemplates templates, PlatformTransactionManager transactions) {
+        return new MessageDispatcher(repository, providers.orderedStream().toList(), circuits, templates, transactions);
     }
 
     @Bean
     QueuedMessages queuedMessages(ObjectProvider<MessageProvider> providers, MessageRepository repository,
-            MessageDispatcher dispatcher) {
-        return new QueuedMessages(providers.orderedStream().toList(), repository, dispatcher);
+            MessageDispatcher dispatcher, MessageTemplates templates) {
+        return new QueuedMessages(providers.orderedStream().toList(), repository, dispatcher, templates);
     }
 
     /** Reprise de la file toutes les {@code skyrocket.messaging.dispatcher.interval}. */

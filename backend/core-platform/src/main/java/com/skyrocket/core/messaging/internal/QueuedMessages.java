@@ -3,8 +3,10 @@ package com.skyrocket.core.messaging.internal;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.messaging.MessageProvider;
+import com.skyrocket.core.messaging.MessageTemplates;
 import com.skyrocket.core.messaging.OutboundMessage;
 import com.skyrocket.core.messaging.OutboundMessages;
+import com.skyrocket.core.messaging.TemplatedMessage;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.LocalizedMessage;
@@ -31,21 +33,41 @@ public class QueuedMessages implements OutboundMessages {
     private final Set<MessageChannel> channels = EnumSet.noneOf(MessageChannel.class);
     private final MessageRepository repository;
     private final MessageDispatcher dispatcher;
+    private final MessageTemplates templates;
 
-    public QueuedMessages(List<MessageProvider> providers, MessageRepository repository, MessageDispatcher dispatcher) {
+    public QueuedMessages(List<MessageProvider> providers, MessageRepository repository, MessageDispatcher dispatcher,
+            MessageTemplates templates) {
         providers.forEach(provider -> channels.add(provider.channel()));
         this.repository = repository;
         this.dispatcher = dispatcher;
+        this.templates = templates;
+    }
+
+    @Override
+    public void send(TemplatedMessage message) {
+        available(message.channel());
+        String language = templates.language(message.language());
+        String text = templates.render(message.template(), language, message.params());
+        enqueue(new MessageRepository.NewMessage(message.channel(), message.recipient(), text, message.purpose(),
+                message.subjectId(), message.partyId(), message.template(),
+                templates.template(message.template()).version(), language, message.params()));
     }
 
     @Override
     public void send(OutboundMessage message) {
-        if (!channels.contains(message.channel())
-                && !(message.channel() == MessageChannel.WHATSAPP && channels.contains(MessageChannel.SMS))) {
+        available(message.channel());
+        enqueue(MessageRepository.NewMessage.of(message));
+    }
+
+    private void available(MessageChannel channel) {
+        if (!channels.contains(channel) && !(channel == MessageChannel.WHATSAPP && channels.contains(MessageChannel.SMS))) {
             throw new BusinessException(ErrorCode.MESSAGING_UNAVAILABLE, LocalizedMessage.of(
-                    "Aucun fournisseur " + message.channel() + " n'est configuré : le message n'a pas été envoyé.",
-                    "No " + message.channel() + " provider is configured: the message was not sent."));
+                    "Aucun fournisseur " + channel + " n'est configuré : le message n'a pas été envoyé.",
+                    "No " + channel + " provider is configured: the message was not sent."));
         }
+    }
+
+    private void enqueue(MessageRepository.NewMessage message) {
         UUID tenant = TenantContext.require();
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
         UUID id = repository.insert(message, null, now);

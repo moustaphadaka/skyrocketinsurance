@@ -1,0 +1,58 @@
+[
+  {
+    "code": "QUOTE_ACCEPTANCE_CODE",
+    "version": 1,
+    "sensitive": true,
+    "fr": "SkyRocket : votre code {{code}} vaut acceptation du devis {{reference}} (prime TTC {{total}} {{currency}}). Valable {{minutes}} min. Ne le donnez que pour accepter ce devis.",
+    "en": "SkyRocket: your code {{code}} accepts quote {{reference}} (total premium {{total}} {{currency}}). Valid {{minutes}} min. Only share it to accept this quote.",
+    "whatsapp": {
+      "name": "quote_acceptance_code",
+      "parameters": ["code", "reference", "total", "currency", "minutes"],
+      "copyCode": "code"
+    }
+  },
+  {
+    "code": "QUOTE_ISSUED",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : votre devis {{reference}} ({{product}}) est prêt : prime TTC {{total}} {{currency}}. Votre conseiller vous accompagne pour la suite.",
+    "en": "SkyRocket: your quote {{reference}} ({{product}}) is ready: total premium {{total}} {{currency}}. Your adviser will guide you through the next steps.",
+    "whatsapp": {
+      "name": "quote_issued",
+      "parameters": ["reference", "product", "total", "currency"]
+    }
+  },
+  {
+    "code": "DOCUMENT_REJECTED",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : la pièce « {{document}} » du devis {{reference}} n'a pas pu être acceptée : {{reason}}. Merci d'en remettre une nouvelle à votre conseiller.",
+    "en": "SkyRocket: the document \"{{document}}\" for quote {{reference}} could not be accepted: {{reason}}. Please give a new one to your adviser.",
+    "whatsapp": {
+      "name": "document_rejected",
+      "parameters": ["document", "reference", "reason"]
+    }
+  },
+  {
+    "code": "PAYMENT_CONFIRMED",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : nous avons bien reçu votre paiement de {{amount}} {{currency}} pour le devis {{reference}}. Merci.",
+    "en": "SkyRocket: we have received your payment of {{amount}} {{currency}} for quote {{reference}}. Thank you.",
+    "whatsapp": {
+      "name": "payment_confirmed",
+      "parameters": ["amount", "currency", "reference"]
+    }
+  },
+  {
+    "code": "POLICY_ISSUED",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : votre contrat {{policy}} est émis. Vous êtes couvert du {{start}} au {{end}}. Gardez votre attestation à bord du véhicule.",
+    "en": "SkyRocket: your policy {{policy}} has been issued. You are covered from {{start}} to {{end}}. Keep your certificate in the vehicle.",
+    "whatsapp": {
+      "name": "policy_issued",
+      "parameters": ["policy", "start", "end"]
+    }
+  }
+]

@@ -1,5 +1,6 @@
 package com.skyrocket.core.messaging;
 
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -18,8 +19,12 @@ public interface MessageProvider {
     /** Envoie le message ; rend la référence du fournisseur, qui identifie ses accusés. */
     ProviderReceipt send(Delivery delivery);
 
-    /** Message à remettre : identifiant, téléphone E.164 et texte rendu. */
-    record Delivery(UUID messageId, String recipient, String text) {}
+    /**
+     * Message à remettre : identifiant, téléphone E.164, texte rendu et, s'il vient d'un modèle, son code, sa langue et
+     * ses paramètres (un fournisseur WhatsApp envoie le modèle approuvé correspondant).
+     */
+    record Delivery(UUID messageId, String recipient, String text, String template, String language,
+            Map<String, String> params) {}
 
     /** Accusé d'acceptation du fournisseur. */
     record ProviderReceipt(String reference) {}

@@ -6,8 +6,8 @@ import com.skyrocket.core.evidence.EvidenceDocument;
 import com.skyrocket.core.evidence.EvidenceFiles;
 import com.skyrocket.core.evidence.EvidenceRecord;
 import com.skyrocket.core.messaging.MessageChannel;
-import com.skyrocket.core.messaging.OutboundMessage;
 import com.skyrocket.core.messaging.OutboundMessages;
+import com.skyrocket.core.messaging.TemplatedMessage;
 import com.skyrocket.core.party.ContactKind;
 import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyContact;
@@ -38,6 +38,7 @@ import tools.jackson.databind.ObjectMapper;
 class QuoteAcceptance {
 
     static final String PURPOSE = "QUOTE_ACCEPTANCE";
+    static final String TEMPLATE = "QUOTE_ACCEPTANCE_CODE";
     private static final Duration HOUR = Duration.ofHours(1);
 
     private final AcceptanceCodes codes;
@@ -155,8 +156,8 @@ class QuoteAcceptance {
         details.put("recipient", recipient);
         details.put("expiresAt", expiresAt.toString());
         evidence.record(record(quote, "CODE_SENT", actor, context, List.of(), details));
-        messages.send(new OutboundMessage(channel, recipient, text(quote, party.preferredLanguage(), code), PURPOSE,
-                quote.id()));
+        messages.send(new TemplatedMessage(TEMPLATE, party.preferredLanguage(),
+                params(quote, party.preferredLanguage(), code), channel, recipient, PURPOSE, quote.id(), party.id()));
     }
 
     /** Code en attente et encore valable du devis, avec les essais restants. */
@@ -238,18 +239,10 @@ class QuoteAcceptance {
         return documents;
     }
 
-    /** Message du code, dans la langue du client ; il dit ce que le code engage. */
-    private String text(Quote quote, String language, String code) {
-        long minutes = properties.codeValidity().toMinutes();
-        String currency = quote.price().currency();
-        if ("en".equals(language)) {
-            return "SkyRocket: your code " + code + " accepts quote " + quote.reference() + " (total premium "
-                    + amount(quote.total(), language) + " " + currency + "). Valid " + minutes
-                    + " min. Only share it to accept this quote.";
-        }
-        return "SkyRocket : votre code " + code + " vaut acceptation du devis " + quote.reference() + " (prime TTC "
-                + amount(quote.total(), language) + " " + currency + "). Valable " + minutes
-                + " min. Ne le donnez que pour accepter ce devis.";
+    /** Paramètres du modèle du code, montant écrit dans la langue du client ; le texte dit ce que le code engage. */
+    private Map<String, String> params(Quote quote, String language, String code) {
+        return Map.of("code", code, "reference", quote.reference(), "total", amount(quote.total(), language),
+                "currency", quote.price().currency(), "minutes", Long.toString(properties.codeValidity().toMinutes()));
     }
 
     /** « 165 000 » en français, « 165,000 » en anglais ; espaces simples, lisibles par tout téléphone. */
