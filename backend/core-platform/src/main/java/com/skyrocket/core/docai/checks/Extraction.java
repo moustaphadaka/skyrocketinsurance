@@ -49,6 +49,15 @@ public record Extraction(
                 outputTokens, true);
     }
 
+    /** Même lecture, sans les zones qui débordent d'une image de {@code width} × {@code height}. */
+    public Extraction withinImage(int width, int height) {
+        Map<String, ExtractedField> bounded = new LinkedHashMap<>();
+        fields.forEach((name, field) -> bounded.put(name, field.box() == null || field.box().within(width, height)
+                ? field : new ExtractedField(field.value(), field.confidence())));
+        return new Extraction(readable, detectedType, bounded, mrz, model, promptVersion, schemaVersion, inputTokens,
+                outputTokens, refused);
+    }
+
     /** Champ lu, ou champ vide de confiance nulle. */
     public ExtractedField field(String name) {
         return fields.getOrDefault(name, new ExtractedField(null, 0));

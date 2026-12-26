@@ -2,6 +2,7 @@ package com.skyrocket.core.docai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.skyrocket.core.docai.checks.ExtractedField;
 import com.skyrocket.core.docai.checks.Extraction;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,19 @@ class SpecimenDocumentUnderstandingTest {
         assertThat(x.model()).isEqualTo("specimen");
         assertThat(x.promptVersion()).isEqualTo("specimen-1");
         assertThat(x.schemaVersion()).isEqualTo("specimen-1");
+    }
+
+    @Test
+    void lit_les_zones_du_specimen() {
+        byte[] png = Specimens.png(1200, 760, """
+                {"type": "IDENTITY", "fields": {"surname": {"value": "DIALLO", "confidence": 0.98,
+                 "box": [380, 150, 300, 30]}, "givenNames": {"value": "MAMADOU", "confidence": 0.9}}}""");
+
+        Extraction x = reader.read(new UnderstandingRequest(DocumentType.IDENTITY, new byte[] {1}, "image/jpeg", png,
+                "image/png"));
+
+        assertThat(x.field("surname").box()).isEqualTo(new ExtractedField.Box(380, 150, 300, 30));
+        assertThat(x.field("givenNames").box()).isNull();
     }
 
     @Test

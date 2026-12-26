@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.skyrocket.core.docai.DocumentType;
 import com.skyrocket.core.docai.DocumentUnderstandingException;
 import com.skyrocket.core.docai.UnderstandingRequest;
+import com.skyrocket.core.docai.checks.ExtractedField;
 import com.skyrocket.core.docai.checks.Extraction;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -124,10 +125,47 @@ class ClaudeDocumentUnderstandingTest {
         assertThat(x.field("documentNumber").value()).isNull();
         assertThat(x.mrz()).containsExactly("P<GINDIALLO<<MAMADOU<<<<<<<<<<<<<<<<<<<<<<<<");
         assertThat(x.model()).isEqualTo("modele-de-repli");
-        assertThat(x.promptVersion()).isEqualTo("extraction-2026.1");
-        assertThat(x.schemaVersion()).isEqualTo("IDENTITY-2026.1");
+        assertThat(x.promptVersion()).isEqualTo("extraction-2026.2");
+        assertThat(x.schemaVersion()).isEqualTo("IDENTITY-2026.2");
         assertThat(x.inputTokens()).isEqualTo(1200);
         assertThat(x.outputTokens()).isEqualTo(80);
+    }
+
+    @Test
+    void lit_la_zone_de_chaque_champ() {
+        response = message("end_turn", """
+                {"detectedType": "IDENTITY", "readable": true,
+                 "fields": {"surname": {"value": "DIALLO", "confidence": 0.97,
+                                        "box": {"x": 380, "y": 150, "width": 300, "height": 30}},
+                            "givenNames": {"value": "MAMADOU", "confidence": 0.95, "box": null}},
+                 "mrz": []}""");
+
+        Extraction x = adapter().read(identity());
+
+        assertThat(x.field("surname").box()).isEqualTo(new ExtractedField.Box(380, 150, 300, 30));
+        assertThat(x.field("givenNames").box()).isNull();
+        JsonNode field = JSON.readTree(body.get()).path("output_config").path("format").path("schema")
+                .path("properties").path("fields").path("properties").path("surname");
+        assertThat(field.path("required").toString()).contains("box");
+        assertThat(field.path("properties").path("box").path("anyOf").toString())
+                .contains("\"null\"").contains("width");
+    }
+
+    @Test
+    void une_zone_negative_ou_vide_est_ignoree() {
+        response = message("end_turn", """
+                {"detectedType": "IDENTITY", "readable": true,
+                 "fields": {"surname": {"value": "DIALLO", "confidence": 0.97,
+                                        "box": {"x": -4, "y": 150, "width": 300, "height": 30}},
+                            "givenNames": {"value": "MAMADOU", "confidence": 0.95,
+                                           "box": {"x": 380, "y": 200, "width": 0, "height": 30}}},
+                 "mrz": []}""");
+
+        Extraction x = adapter().read(identity());
+
+        assertThat(x.field("surname").value()).isEqualTo("DIALLO");
+        assertThat(x.field("surname").box()).isNull();
+        assertThat(x.field("givenNames").box()).isNull();
     }
 
     @Test

@@ -125,6 +125,16 @@ public class ClaudeDocumentUnderstanding implements DocumentUnderstandingPort {
                 .build();
     }
 
+    /** Zone lue {@code {x, y, width, height}}, ou nulle si absente, incomplète, négative ou vide. */
+    private static ExtractedField.Box box(JsonNode node) {
+        if (node == null || !node.isObject() || !node.path("x").isNumber() || !node.path("y").isNumber()
+                || !node.path("width").isNumber() || !node.path("height").isNumber()) {
+            return null;
+        }
+        return ExtractedField.Box.of(node.path("x").asInt(), node.path("y").asInt(), node.path("width").asInt(),
+                node.path("height").asInt());
+    }
+
     private static Extraction extraction(String text, String model, DocumentType type, long input, long output) {
         JsonNode root;
         try {
@@ -151,7 +161,8 @@ public class ClaudeDocumentUnderstanding implements DocumentUnderstandingPort {
             JsonNode field = nodes.get(name);
             JsonNode value = field.get("value");
             String read = value == null || value.isNull() || value.asString().isBlank() ? null : value.asString();
-            fields.put(name, new ExtractedField(read, Math.clamp(field.path("confidence").asDouble(0), 0, 1)));
+            fields.put(name, new ExtractedField(read, Math.clamp(field.path("confidence").asDouble(0), 0, 1),
+                    box(field.path("box"))));
         }
         List<String> mrz = new ArrayList<>();
         root.path("mrz").forEach(line -> mrz.add(line.asString()));

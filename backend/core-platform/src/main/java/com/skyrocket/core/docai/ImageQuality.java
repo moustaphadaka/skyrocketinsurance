@@ -105,6 +105,12 @@ public final class ImageQuality {
         }
     }
 
+    /** Taille de l'image normalisée envoyée au modèle pour une image d'origine de {@code width} × {@code height}. */
+    static int[] normalizedSize(int width, int height) {
+        double factor = Math.min(1.0, (double) MAX_LONG_SIDE / Math.max(width, height));
+        return new int[] {Math.max(1, (int) Math.round(width * factor)), Math.max(1, (int) Math.round(height * factor))};
+    }
+
     /** Copie RVB réduite pour que le côté long ne dépasse pas {@code longSide} (jamais agrandie). */
     static BufferedImage scaled(BufferedImage image, int longSide) {
         double factor = Math.min(1.0, (double) longSide / Math.max(image.getWidth(), image.getHeight()));

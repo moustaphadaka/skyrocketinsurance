@@ -52,8 +52,12 @@ class SpecimenDocumentUnderstanding implements DocumentUnderstandingPort {
         for (String name : fieldNodes.propertyNames()) {
             JsonNode field = fieldNodes.get(name);
             JsonNode value = field.get("value");
+            JsonNode box = field.path("box");
             fields.put(name, new ExtractedField(value == null || value.isNull() ? null : value.asString(),
-                    field.path("confidence").asDouble(0)));
+                    field.path("confidence").asDouble(0), box.isArray() && box.size() == 4
+                            ? ExtractedField.Box.of(box.get(0).asInt(), box.get(1).asInt(), box.get(2).asInt(),
+                                    box.get(3).asInt())
+                            : null));
         }
         List<String> mrz = new ArrayList<>();
         root.path("mrz").forEach(line -> mrz.add(line.asString()));

@@ -1,8 +1,8 @@
 """Spécimens de pièces du parcours E2E (développement uniquement, jamais de vraies pièces).
 
 Chaque carte est une image PNG de 1 200 × 760 qui porte, dans un bloc tEXt de mot-clé « skyrocket-specimen »,
-les champs que l'adaptateur de spécimens du profil dev rend comme « lus » (ADR-0012). L'image elle-même est
-illustrative : seul le bloc compte. Régénérer : python3 frontend/scripts/fixtures/specimens/generate.py
+les champs que l'adaptateur de spécimens du profil dev rend comme « lus » (ADR-0012), avec la zone en pixels où
+chaque valeur est dessinée (console de revue, ADR-0040). L'image elle-même est illustrative : seul le bloc compte. Régénérer : python3 frontend/scripts/fixtures/specimens/generate.py
 """
 
 import json
@@ -104,7 +104,12 @@ def card(title, content, seed):
     draw.text((95, 300), "PHOTO", fill=(30, 70, 50), font=font)
     y = 150
     for name, value in content["fields"].items():
-        draw.text((380, y), f"{name} : {value['value']}", fill=(20, 20, 20), font=small)
+        label = f"{name} : "
+        draw.text((380, y), label, fill=(20, 20, 20), font=small)
+        x = 380 + round(draw.textlength(label, font=small))
+        draw.text((x, y), value["value"], fill=(20, 20, 20), font=small)
+        left, top, right, bottom = draw.textbbox((x, y), value["value"], font=small)
+        value["box"] = [left, top, right - left, bottom - top]
         y += 52
     draw.text((60, HEIGHT - 90), "SPÉCIMEN SANS VALEUR — DONNÉES FICTIVES", fill=(160, 30, 30), font=small)
     return image
@@ -112,9 +117,10 @@ def card(title, content, seed):
 
 def main():
     for index, (name, (title, content)) in enumerate(SPECIMENS.items()):
+        image = card(title, content, seed=index)
         info = PngInfo()
         info.add_text("skyrocket-specimen", json.dumps(content, ensure_ascii=True, separators=(",", ":")))
-        card(title, content, seed=index).save(HERE / name, pnginfo=info, optimize=True)
+        image.save(HERE / name, pnginfo=info, optimize=True)
         print(name)
 
 

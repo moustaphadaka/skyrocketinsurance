@@ -111,6 +111,14 @@ export interface components {
             name: string;
             value?: string | null;
             confidence: number;
+            box?: components["schemas"]["DocaiFieldBox"];
+        };
+        /** @description Zone où le champ est imprimé, en pixels de l'image de revue (coin supérieur gauche, largeur, hauteur). */
+        DocaiFieldBox: {
+            x: number;
+            y: number;
+            width: number;
+            height: number;
         };
         DocaiDocumentPiece: {
             /** Format: uuid */

@@ -591,6 +591,25 @@ components:
           type: number
           minimum: 0
           maximum: 1
+        box:
+          $ref: '#/components/schemas/DocaiFieldBox'
+    DocaiFieldBox:
+      type: object
+      description: Zone où le champ est imprimé, en pixels de l'image de revue (coin supérieur gauche, largeur, hauteur).
+      required: [x, y, width, height]
+      properties:
+        x:
+          type: integer
+          minimum: 0
+        y:
+          type: integer
+          minimum: 0
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
     DocaiDocumentPiece:
       type: object
       required: [id, type, label, status, fileName, mediaType, size, uploadedAt, uploadedBy, checks, fields, version,

@@ -156,6 +156,7 @@ class DocaiApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.status").value("VALIDATED"))
                 .andExpect(jsonPath("$.decidedBy").value("docai"))
                 .andExpect(jsonPath("$.fields[?(@.name == 'surname')].value").value(hasItem("DIALLO")))
+                .andExpect(jsonPath("$.fields[?(@.name == 'surname')].box.width").value(hasItem(300)))
                 .andExpect(jsonPath("$.checks[*].code").value(hasItem("NAME")))
                 .andExpect(jsonPath("$._links.self.href").value(location))
                 .andExpect(jsonPath("$._links.decide").doesNotExist());

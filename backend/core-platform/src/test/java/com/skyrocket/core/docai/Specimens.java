@@ -78,7 +78,7 @@ public final class Specimens {
                 fields.append(", ");
             }
             fields.append('"').append(fieldValuePairs[i]).append("\": {\"value\": \"").append(fieldValuePairs[i + 1])
-                    .append("\", \"confidence\": 0.97}");
+                    .append("\", \"confidence\": 0.97, \"box\": [380, ").append(150 + 26 * i).append(", 300, 30]}");
         }
         return "{\"type\": \"" + type + "\", \"fields\": {" + fields + "}}";
     }

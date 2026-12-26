@@ -85,7 +85,14 @@ class PieceProcessor {
 
     /** Dossier préparé : soit une décision déjà prise, soit une lecture à faire. */
     private record Prepared(Quote quote, DecisionPolicy policy, DocumentRule rule, DossierContext dossier,
-            List<CheckResult> quality, UnderstandingRequest request, Decision decision) {}
+            List<CheckResult> quality, UnderstandingRequest request, Decision decision, int imageWidth,
+            int imageHeight) {
+
+        Prepared(Quote quote, DecisionPolicy policy, DocumentRule rule, DossierContext dossier,
+                List<CheckResult> quality, UnderstandingRequest request, Decision decision) {
+            this(quote, policy, rule, dossier, quality, request, decision, 0, 0);
+        }
+    }
 
     /** Traite la pièce réservée {@code due} ; l'appelant a placé le contexte de son locataire. */
     void process(PieceRepository.Due due, Instant now) {
@@ -106,6 +113,7 @@ class PieceProcessor {
             return;
         }
         long latency = (System.nanoTime() - started) / 1_000_000;
+        extraction = extraction.withinImage(prepared.imageWidth(), prepared.imageHeight());
         List<CheckResult> results = new ArrayList<>(prepared.quality());
         if (extraction.refused()) {
             results.add(new CheckResult(CheckCode.AUTOMATION, CheckResult.Outcome.FAILED, Instructions.automation()));
@@ -179,7 +187,8 @@ class PieceProcessor {
         }
         UnderstandingRequest request = new UnderstandingRequest(piece.type(), report.normalizedJpeg(), "image/jpeg",
                 original, piece.mediaType());
-        return new Prepared(quote, policy, rule, dossier, quality, request, null);
+        int[] size = ImageQuality.normalizedSize(report.width(), report.height());
+        return new Prepared(quote, policy, rule, dossier, quality, request, null, size[0], size[1]);
     }
 
     private void finish(UUID pieceId, Prepared prepared, Decision decision, List<CheckResult> results,

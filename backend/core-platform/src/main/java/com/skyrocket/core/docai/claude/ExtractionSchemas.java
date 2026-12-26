@@ -13,7 +13,7 @@ import java.util.Map;
  */
 final class ExtractionSchemas {
 
-    static final String VERSION = "2026.1";
+    static final String VERSION = "2026.2";
 
     private ExtractionSchemas() {}
 
@@ -31,9 +31,11 @@ final class ExtractionSchemas {
         List<String> names = new ArrayList<>(type.requiredFields());
         names.addAll(type.optionalFields());
         for (String name : names) {
-            fieldProperties.put(name, object(Map.of(
-                    "value", Map.of("type", List.of("string", "null")),
-                    "confidence", Map.of("type", "number"))));
+            Map<String, Object> field = new LinkedHashMap<>();
+            field.put("value", Map.of("type", List.of("string", "null")));
+            field.put("confidence", Map.of("type", "number"));
+            field.put("box", BOX);
+            fieldProperties.put(name, object(field));
         }
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put("detectedType", Map.of("type", "string", "enum", detected));
@@ -41,6 +43,18 @@ final class ExtractionSchemas {
         properties.put("fields", object(fieldProperties));
         properties.put("mrz", Map.of("type", "array", "items", Map.of("type", "string")));
         return object(properties);
+    }
+
+    /** Zone du champ en pixels de l'image reçue, ou nulle. */
+    private static final Map<String, Object> BOX = Map.of("anyOf", List.of(object(boxProperties()),
+            Map.of("type", "null")));
+
+    private static Map<String, Object> boxProperties() {
+        Map<String, Object> properties = new LinkedHashMap<>();
+        for (String name : List.of("x", "y", "width", "height")) {
+            properties.put(name, Map.of("type", "integer"));
+        }
+        return properties;
     }
 
     private static Map<String, Object> object(Map<String, Object> properties) {

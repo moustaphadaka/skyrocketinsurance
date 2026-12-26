@@ -50,7 +50,8 @@ final class DocaiViews {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record CheckView(String code, String outcome, String message) {}
 
-    record FieldView(String name, String value, double confidence) {}
+    record FieldView(String name, String value, double confidence,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ExtractedField.Box box) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record PieceView(
@@ -80,7 +81,7 @@ final class DocaiViews {
                     .toList();
             List<FieldView> fields = decision == null ? List.of() : decision.fields().entrySet().stream()
                     .map((Map.Entry<String, ExtractedField> field) -> new FieldView(field.getKey(),
-                            field.getValue().value(), field.getValue().confidence()))
+                            field.getValue().value(), field.getValue().confidence(), field.getValue().box()))
                     .toList();
             Map<String, Link> links = new LinkedHashMap<>();
             String self = piece(quoteId, piece.id());
