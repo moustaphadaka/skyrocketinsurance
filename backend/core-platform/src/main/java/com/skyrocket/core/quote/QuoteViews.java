@@ -3,6 +3,10 @@ package com.skyrocket.core.quote;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyrocket.core.audit.AuditEntry;
 import com.skyrocket.core.common.web.Link;
+import com.skyrocket.core.evidence.EvidenceDocument;
+import com.skyrocket.core.evidence.EvidenceFile;
+import com.skyrocket.core.evidence.EvidenceStep;
+import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.party.PartyMatch;
 import com.skyrocket.core.product.SalePrice;
 import java.math.BigDecimal;
@@ -12,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
@@ -28,15 +33,31 @@ final class QuoteViews {
     }
 
     /** Lien de chaque action permise, nommée comme dans {@link QuoteService#allowedActions(com.skyrocket.core.common.security.Actor, Quote)}. */
-    private static final Map<String, String> ACTIONS = Map.of(
-            "update", "",
-            "price", "/pricing",
-            "compare", "/plan-comparisons",
-            "issue", "/issue",
-            "revise", "/revisions",
-            "cancel", "/cancellation",
-            "approveReferral", "/referral-approval",
-            "rejectReferral", "/referral-rejection");
+    private static final Map<String, String> ACTIONS = Map.ofEntries(
+            Map.entry("update", ""),
+            Map.entry("price", "/pricing"),
+            Map.entry("compare", "/plan-comparisons"),
+            Map.entry("issue", "/issue"),
+            Map.entry("revise", "/revisions"),
+            Map.entry("cancel", "/cancellation"),
+            Map.entry("approveReferral", "/referral-approval"),
+            Map.entry("rejectReferral", "/referral-rejection"),
+            Map.entry("requestAcceptance", "/acceptance-request"),
+            Map.entry("accept", "/acceptance"),
+            Map.entry("transfer", "/transfer"),
+            Map.entry("requestComplement", "/complement-request"),
+            Map.entry("sendComplement", "/complement"),
+            Map.entry("claimTransfer", "/transfer-claim"),
+            Map.entry("finalCheck", "/final-check"),
+            Map.entry("bind", "/bind"),
+            Map.entry("rejectTransfer", "/transfer-rejection"));
+
+    /**
+     * Acceptation vue de l'appelant : code en attente (s'il y en a un), canaux joignables (devis émis seulement) et
+     * existence du dossier de preuve.
+     */
+    record AcceptanceState(
+            Optional<QuoteService.PendingAcceptance> pending, List<MessageChannel> channels, boolean evidence) {}
 
     /** Client du devis : identifiant, nom affiché, KYC du jour. */
     record PartyRef(UUID id, String displayName, @JsonInclude(JsonInclude.Include.NON_NULL) String kycLevel) {
@@ -55,6 +76,16 @@ final class QuoteViews {
 
         static Amount of(BigDecimal amount, String currency) {
             return amount == null ? null : new Amount(amount.toPlainString(), currency);
+        }
+    }
+
+    /** Contrat émis depuis le devis : identifiant, numéro, émission et auteur. */
+    record PolicyRef(UUID id, String number, Instant boundAt, String boundBy) {
+
+        static PolicyRef of(Quote.Binding binding) {
+            return binding == null
+                    ? null
+                    : new PolicyRef(binding.policyId(), binding.policyNumber(), binding.boundAt(), binding.boundBy());
         }
     }
 
@@ -84,6 +115,11 @@ final class QuoteViews {
             List<RuleView> rules,
             @JsonInclude(JsonInclude.Include.NON_NULL) ReferralView referral,
             @JsonInclude(JsonInclude.Include.NON_NULL) DeclarationView declaration,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Quote.Acceptance acceptance,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PendingAcceptanceView pendingAcceptance,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> acceptanceChannels,
+            @JsonInclude(JsonInclude.Include.NON_NULL) TransferView transfer,
+            @JsonInclude(JsonInclude.Include.NON_NULL) PolicyRef policy,
             Map<String, Link> _links) {
 
         static QuoteView of(
@@ -92,6 +128,7 @@ final class QuoteViews {
                 PartyRef party,
                 ProductRef product,
                 Set<String> actions,
+                AcceptanceState acceptance,
                 String language) {
             String currency = quote.price() == null ? null : quote.price().currency();
             String self = quote(quote.id());
@@ -107,6 +144,12 @@ final class QuoteViews {
                     .sorted()
                     .filter(actions::contains)
                     .forEach(action -> links.put(action, new Link(self + ACTIONS.get(action))));
+            if (acceptance.evidence()) {
+                links.put("evidence", new Link(self + "/evidence"));
+            }
+            if (quote.binding() != null) {
+                links.put("policy", new Link("/api/v1/policies/" + quote.binding().policyId()));
+            }
             return new QuoteView(
                     quote.id(),
                     quote.number(),
@@ -132,9 +175,84 @@ final class QuoteViews {
                     quote.rules().stream().map(rule -> RuleView.of(rule, language)).toList(),
                     ReferralView.of(quote.referral()),
                     DeclarationView.of(quote.declaration(), language),
+                    quote.acceptance(),
+                    acceptance.pending().map(PendingAcceptanceView::of).orElse(null),
+                    acceptance.channels() == null ? null : acceptance.channels().stream().map(Enum::name).toList(),
+                    TransferView.of(quote.transfer()),
+                    PolicyRef.of(quote.binding()),
                     links);
         }
     }
+
+    /**
+     * Transmission à l'agent : auteur, date et mot du courtier, échanges, complément attendu, prise en charge ou refus.
+     */
+    record TransferView(
+            Instant transferredAt,
+            String transferredBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String comment,
+            List<Quote.Transfer.Exchange> exchanges,
+            boolean complementRequested,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant claimedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String claimedBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant rejectedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String rejectedBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String reason) {
+
+        static TransferView of(Quote.Transfer transfer) {
+            return transfer == null
+                    ? null
+                    : new TransferView(transfer.transferredAt(), transfer.transferredBy(), transfer.comment(),
+                            transfer.exchanges(), transfer.complementRequested(), transfer.claimedAt(),
+                            transfer.claimedBy(), transfer.rejectedAt(), transfer.rejectedBy(), transfer.reason());
+        }
+    }
+
+    /** Code d'acceptation en attente : canal, numéro, envoi, expiration, nouveau code possible, essais restants. */
+    record PendingAcceptanceView(
+            String channel, String recipient, Instant sentAt, Instant expiresAt, Instant resendAfter, int attemptsLeft) {
+
+        static PendingAcceptanceView of(QuoteService.PendingAcceptance pending) {
+            return new PendingAcceptanceView(pending.channel().name(), pending.recipient(), pending.sentAt(),
+                    pending.expiresAt(), pending.resendAfter(), pending.attemptsLeft());
+        }
+    }
+
+    /** Dossier de preuve : étapes chaînées et cachetées, intégrité recalculée, clé publique du cachet. */
+    record EvidenceView(String subjectType, UUID subjectId, List<EvidenceStepView> steps, IntegrityView integrity,
+            EvidenceFile.SealKey seal) {
+
+        static EvidenceView of(EvidenceFile file) {
+            return new EvidenceView(file.subjectType(), file.subjectId(),
+                    file.steps().stream().map(EvidenceStepView::of).toList(),
+                    new IntegrityView(file.integrity().verified(), file.integrity().brokenAt(),
+                            file.integrity().reason()),
+                    file.seal());
+        }
+    }
+
+    record EvidenceStepView(
+            int sequence,
+            Instant occurredAt,
+            String step,
+            String actorName,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String ip,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String userAgent,
+            List<EvidenceDocument> documents,
+            Map<String, Object> details,
+            String hash,
+            String seal) {
+
+        static EvidenceStepView of(EvidenceStep step) {
+            return new EvidenceStepView(step.sequence(), step.occurredAt(), step.step(), step.actorName(), step.ip(),
+                    step.userAgent(), step.documents(), step.details(), step.hash(), step.seal());
+        }
+    }
+
+    record IntegrityView(
+            boolean verified,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer brokenAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String reason) {}
 
     /** Déclaration archivée à l'émission, libellés dans la langue de la réponse. */
     record DeclarationView(Instant declaredAt, List<DeclaredAnswerView> answers) {
@@ -199,13 +317,16 @@ final class QuoteViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate validUntil,
             Instant createdAt,
             String createdBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean complementRequested,
             Map<String, Link> _links) {
 
         static QuoteSummaryView of(Quote quote, QuoteStatus status, PartyRef party, ProductRef product) {
+            boolean pending = status == QuoteStatus.TRANSFERRED && quote.transfer() != null
+                    && quote.transfer().complementRequested();
             return new QuoteSummaryView(quote.id(), quote.number(), quote.revision(), quote.reference(), status.name(),
                     party, product, quote.plan(),
                     Amount.of(quote.total(), quote.price() == null ? null : quote.price().currency()),
-                    quote.validUntil(), quote.createdAt(), quote.createdBy(),
+                    quote.validUntil(), quote.createdAt(), quote.createdBy(), pending ? Boolean.TRUE : null,
                     Map.of("self", new Link(quote(quote.id()))));
         }
     }

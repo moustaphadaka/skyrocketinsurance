@@ -4,6 +4,11 @@ import { ApiProblemError, problemOf } from './problem';
 import { XLSX_MEDIA_TYPE } from './types';
 import type {
   Brand,
+  CheckPreview,
+  DocumentCorrections,
+  DocumentReviewKind,
+  DocumentReviewPage,
+  PieceAuditOutcome,
   BrandRequest,
   BrandWithEtag,
   CreatedUser,
@@ -24,6 +29,7 @@ import type {
   CreatePartyRequest,
   PartyConsentInput,
   PartyInput,
+  PartyMessagePage,
   PartySummaryList,
   PartyWithEtag,
   SearchPartiesRequest,
@@ -61,13 +67,36 @@ import type {
   TestResults,
   VersionWithEtag,
   ProductOffer,
+  EvidenceFile,
   Quote,
+  QuoteAcceptanceCode,
+  QuoteAcceptanceRequest,
   QuoteHistory,
   QuoteInput,
   QuotePage,
   QuotePlanComparisonList,
   QuoteQuery,
   QuoteSummaryList,
+  PaymentRequest,
+  PaymentRequestInput,
+  PaymentRequestList,
+  PaymentRequestWithEtag,
+  CashClosureInput,
+  CashSession,
+  CashSessionPage,
+  CashSessionQuery,
+  CashSessionWithEtag,
+  Attestation,
+  AttestationWithEtag,
+  DocumentPiece,
+  DocumentPieceDecision,
+  DocumentPieceWithEtag,
+  DocumentType,
+  QuoteDocuments,
+  Policy,
+  PolicyPage,
+  PolicyQuery,
+  PolicyWithEtag,
   QuoteWithEtag,
 } from './types';
 
@@ -183,6 +212,8 @@ export interface ApiClient {
   updateParty(id: string, request: PartyInput, etag: string): Promise<PartyWithEtag>;
   /** Consentement accordé ou refusé, ajouté à l'historique. */
   addPartyConsent(id: string, request: PartyConsentInput, etag: string, idempotencyKey?: string): Promise<PartyWithEtag>;
+  /** SMS et WhatsApp envoyés au client, du plus récent au plus ancien ; numéro masqué, texte sensible expurgé. */
+  listPartyMessages(id: string, page?: PageRequest): Promise<PartyMessagePage>;
   /** Offre de vente d'une version publiée : formules, garanties, variables à saisir. */
   getProductOffer(code: string, version: string): Promise<ProductOffer>;
   /** Devis du locataire, les plus récents d'abord ; filtres client, états et « mes devis ». */
@@ -206,6 +237,116 @@ export interface ApiClient {
   /** Refuse le renvoi d'un devis REFERRED, motif obligatoire : le devis est refusé définitivement. */
   rejectQuoteReferral(id: string, etag: string, comment: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   getQuoteHistory(id: string): Promise<QuoteHistory>;
+  /**
+   * Envoie au client un code d'acceptation du devis émis (SMS ou WhatsApp) ; 429 avec retryAfterSeconds si un code
+   * vient de partir ou si trois sont partis dans l'heure.
+   */
+  requestQuoteAcceptance(
+    id: string,
+    etag: string,
+    request: QuoteAcceptanceRequest,
+    idempotencyKey?: string,
+  ): Promise<QuoteWithEtag>;
+  /** Accepte le devis avec le code dicté par le client ; 400 sous /code si le code est faux (un essai compté). */
+  acceptQuote(id: string, etag: string, request: QuoteAcceptanceCode, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Dossier de preuve de l'acceptation : étapes chaînées et cachetées, intégrité recalculée. */
+  getQuoteEvidence(id: string): Promise<EvidenceFile>;
+  /** Transmet un devis accepté à la corbeille des agents (courtier), avec un mot facultatif. */
+  transferQuote(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Demande un complément au courtier sur un devis transmis (agent) ; message obligatoire. */
+  requestQuoteComplement(id: string, etag: string, message: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Répond à la demande de complément (courtier) ; message obligatoire. */
+  sendQuoteComplement(id: string, etag: string, message: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Prend en charge le dossier transmis (agent) : le devis est prêt à émettre ; 409 pendant un complément. */
+  claimQuoteTransfer(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Contrôle final d'un devis accepté par l'agent qui travaille seul : le devis devient prêt à émettre. */
+  completeQuoteFinalCheck(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Refuse le dossier transmis (agent), motif obligatoire : le devis est refusé définitivement. */
+  rejectQuoteTransfer(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Demandes de paiement du devis, les plus récentes d'abord, et paiement que l'appelant peut demander. */
+  getQuotePaymentRequests(quoteId: string): Promise<PaymentRequestList>;
+  /** Envoie au téléphone du payeur la demande de paiement d'un devis prêt à émettre (agent, administrateur). */
+  requestPayment(request: PaymentRequestInput, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  getPaymentRequest(id: string): Promise<PaymentRequestWithEtag>;
+  /** Annule une demande encore en attente, sous If-Match. */
+  cancelPaymentRequest(id: string, etag: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  /** Interroge l'opérateur sur une demande en attente et applique sa réponse. */
+  checkPaymentRequest(id: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  /** Confirme un virement ou un chèque reçu (administrateur qui ne l'a pas déclaré), référence du relevé facultative. */
+  confirmPaymentRequest(
+    id: string,
+    etag: string,
+    statementReference?: string,
+    idempotencyKey?: string,
+  ): Promise<PaymentRequestWithEtag>;
+  /** Rejette un virement ou un chèque (administrateur qui ne l'a pas déclaré), motif obligatoire. */
+  rejectPaymentRequest(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  /** Ouvre la caisse de l'appelant avec son fonds de caisse. */
+  createCashSession(openingFloat: number, idempotencyKey?: string): Promise<CashSessionWithEtag>;
+  /** Sessions de caisse visibles, les plus récentes d'abord. */
+  listCashSessions(query?: CashSessionQuery, page?: PageRequest): Promise<CashSessionPage>;
+  /** Session de caisse et ses reçus. */
+  getCashSession(id: string): Promise<CashSessionWithEtag>;
+  /** Clôture sa caisse avec le montant compté ; l'écart est calculé par le serveur. */
+  closeCashSession(id: string, etag: string, input: CashClosureInput, idempotencyKey?: string): Promise<CashSessionWithEtag>;
+  /** Approuve une clôture de caisse (administrateur qui n'est pas le caissier). */
+  approveCashSession(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<CashSessionWithEtag>;
+  /** Émet, sous If-Match du devis, le contrat d'un devis prêt à émettre et payé (agent, administrateur). */
+  bindQuote(quoteId: string, etag: string, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Contrats, les plus récents d'abord, d'un client ou d'un devis. */
+  listPolicies(query?: PolicyQuery, page?: PageRequest): Promise<PolicyPage>;
+  /** Contrat, ses quittances et ses documents. */
+  getPolicy(id: string): Promise<PolicyWithEtag>;
+  /** Octets PDF d'un document du contrat (conditions particulières, quittance, attestation). */
+  policyDocument(policyId: string, documentId: string): Promise<Blob>;
+  /** Attestation d'assurance la plus récente du contrat, son état et son adresse de vérification. */
+  getPolicyAttestation(policyId: string): Promise<AttestationWithEtag>;
+  /** Attestation d'assurance par son identifiant. */
+  getAttestation(id: string): Promise<AttestationWithEtag>;
+  /** Annule, sous If-Match, une attestation émise par erreur, avec un motif (administrateur). */
+  revokeAttestation(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<AttestationWithEtag>;
+  /** Pièces exigées pour le dossier du devis, la pièce courante de chaque type et l'indicateur complete. */
+  getQuoteDocuments(quoteId: string): Promise<QuoteDocuments>;
+  /** Dépose une pièce (photo JPEG ou PNG, ou PDF) : en attente de lecture (202), décision à relire. */
+  uploadQuoteDocument(
+    quoteId: string,
+    type: DocumentType,
+    file: Blob,
+    fileName: string,
+    idempotencyKey?: string,
+  ): Promise<DocumentPieceWithEtag>;
+  /** Pièce du dossier, sa décision et son ETag. */
+  getQuoteDocument(quoteId: string, pieceId: string): Promise<DocumentPieceWithEtag>;
+  /** Valide ou refuse, sous If-Match et avec un motif, une pièce à vérifier ou refusée (agent habilité). */
+  decideQuoteDocument(
+    quoteId: string,
+    pieceId: string,
+    etag: string,
+    decision: DocumentPieceDecision,
+    reason: string,
+    corrections?: DocumentCorrections,
+    idempotencyKey?: string,
+  ): Promise<DocumentPieceWithEtag>;
+  /** File de la console de revue : pièces à vérifier (REVIEW, défaut) ou validations à auditer (AUDIT). */
+  listDocumentReviews(kind?: DocumentReviewKind, page?: PageRequest): Promise<DocumentReviewPage>;
+  /** Image normalisée de la pièce, en JPEG, telle que l'IA l'a lue (agent habilité, lecture journalisée). */
+  getQuoteDocumentImage(quoteId: string, pieceId: string): Promise<Blob>;
+  /** Rejoue les contrôles sur les champs corrigés, sans rien enregistrer. */
+  checkQuoteDocument(
+    quoteId: string,
+    pieceId: string,
+    corrections: DocumentCorrections,
+    idempotencyKey?: string,
+  ): Promise<CheckPreview>;
+  /** Confirme ou infirme, sous If-Match et avec un motif, une validation automatique tirée pour l'audit. */
+  auditQuoteDocument(
+    quoteId: string,
+    pieceId: string,
+    etag: string,
+    outcome: PieceAuditOutcome,
+    reason: string,
+    idempotencyKey?: string,
+  ): Promise<DocumentPieceWithEtag>;
 }
 
 type Query = Record<string, string | number | readonly string[] | undefined>;
@@ -213,11 +354,44 @@ type Query = Record<string, string | number | readonly string[] | undefined>;
 interface SendOptions {
   method?: 'GET' | 'POST' | 'PUT';
   query?: Query;
-  /** Corps JSON, ou contenu brut (Blob) envoyé tel quel avec {@link SendOptions.contentType}. */
+  /** Corps JSON, ou contenu brut (Blob ou octets) envoyé tel quel avec {@link SendOptions.contentType}. */
   body?: unknown;
   contentType?: string;
   accept?: string;
   headers?: Record<string, string>;
+}
+
+/** Valeur d'un paramètre Content-Disposition : guillemets et fins de ligne encodés comme le fait un navigateur. */
+const dispositionValue = (value: string) => value.replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/"/g, '%22');
+
+/**
+ * Corps multipart/form-data construit en octets : un FormData ou un Blob d'un autre domaine (jsdom dans les tests)
+ * n'est pas lu par tous les fetch, alors que des octets le sont partout.
+ */
+async function multipartBody(
+  fields: readonly (readonly [string, string])[],
+  file: { field: string; name: string; content: Blob },
+): Promise<{ body: Uint8Array<ArrayBuffer>; contentType: string }> {
+  const boundary = `----skyrocket-${newIdempotencyKey()}`;
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = fields.map(([name, value]) =>
+    encoder.encode(`--${boundary}\r\nContent-Disposition: form-data; name="${dispositionValue(name)}"\r\n\r\n${value}\r\n`),
+  );
+  chunks.push(
+    encoder.encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${dispositionValue(file.field)}"; ` +
+        `filename="${dispositionValue(file.name)}"\r\nContent-Type: ${file.content.type || 'application/octet-stream'}\r\n\r\n`,
+    ),
+    new Uint8Array(await file.content.arrayBuffer()),
+    encoder.encode(`\r\n--${boundary}--\r\n`),
+  );
+  const body = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
 /** Client des API SkyRocket : jeton, langue, et erreurs converties en {@link ApiProblemError}. */
@@ -245,7 +419,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     { method = 'GET', query = {}, body, contentType, accept = 'application/json', headers: extra = {} }: SendOptions,
   ) {
     const headers = new Headers({ Accept: accept, 'Accept-Language': options.locale, ...extra });
-    const raw = body instanceof Blob;
+    const bytes = body instanceof Uint8Array;
+    const raw = bytes || body instanceof Blob;
     if (body !== undefined) {
       headers.set('Content-Type', contentType ?? 'application/json');
     }
@@ -257,7 +432,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       method,
       headers,
       // Contenu brut lu en ArrayBuffer : accepté par tout fetch, quel que soit le domaine d'origine du Blob.
-      body: body === undefined ? null : raw ? await body.arrayBuffer() : JSON.stringify(body),
+      body:
+        body === undefined
+          ? null
+          : bytes
+            ? (body as Uint8Array<ArrayBuffer>)
+            : raw
+              ? await (body as Blob).arrayBuffer()
+              : JSON.stringify(body),
     });
     if (!response.ok) {
       throw new ApiProblemError(response.status, await problemOf(response));
@@ -279,6 +461,26 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   async function partyOf(response: Response): Promise<PartyWithEtag> {
     return { party: (await response.json()) as PartyWithEtag['party'], etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function cashOf(response: Response): Promise<CashSessionWithEtag> {
+    return { session: (await response.json()) as CashSession, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function policyOf(response: Response): Promise<PolicyWithEtag> {
+    return { policy: (await response.json()) as Policy, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function pieceOf(response: Response): Promise<DocumentPieceWithEtag> {
+    return { piece: (await response.json()) as DocumentPiece, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function attestationOf(response: Response): Promise<AttestationWithEtag> {
+    return { attestation: (await response.json()) as Attestation, etag: response.headers.get('ETag') ?? '' };
+  }
+
+  async function paymentOf(response: Response): Promise<PaymentRequestWithEtag> {
+    return { payment: (await response.json()) as PaymentRequest, etag: response.headers.get('ETag') ?? '' };
   }
 
   async function quoteOf(response: Response): Promise<QuoteWithEtag> {
@@ -303,6 +505,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     );
   }
 
+  async function quoteMessage(
+    path: string,
+    etag: string,
+    body: Record<string, string>,
+    idempotencyKey: string,
+  ): Promise<QuoteWithEtag> {
+    return quoteOf(
+      await send(path, { method: 'POST', body, headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }),
+    );
+  }
+
   async function brandOf(response: Response): Promise<BrandWithEtag> {
     return { brand: (await response.json()) as Brand, etag: response.headers.get('ETag') ?? '' };
   }
@@ -317,6 +530,16 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
 
   const partyPath = (id: string) => `/api/v1/parties/${encodeURIComponent(id)}`;
   const quotePath = (id: string) => `/api/v1/quotes/${encodeURIComponent(id)}`;
+  const PAYMENTS = '/api/v1/payment-requests';
+  const POLICIES = '/api/v1/policies';
+  const policyPath = (id: string) => `${POLICIES}/${encodeURIComponent(id)}`;
+  const attestationPath = (id: string) => `/api/v1/attestations/${encodeURIComponent(id)}`;
+  const documentsPath = (quoteId: string) => `/api/v1/quotes/${encodeURIComponent(quoteId)}/documents`;
+  const piecePath = (quoteId: string, pieceId: string) => `${documentsPath(quoteId)}/${encodeURIComponent(pieceId)}`;
+  const paymentPath = (id: string) => `${PAYMENTS}/${encodeURIComponent(id)}`;
+  const CASH_SESSIONS = '/api/v1/cash-sessions';
+  const cashPath = (id: string) => `${CASH_SESSIONS}/${encodeURIComponent(id)}`;
+  const guarded = (etag: string, idempotencyKey: string) => ({ 'If-Match': etag, 'Idempotency-Key': idempotencyKey });
   const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
   const delegationPath = (id: string) => `/api/v1/delegations/${encodeURIComponent(id)}`;
   const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
@@ -498,6 +721,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
         }),
       ),
+    listPartyMessages: (id, page = {}) =>
+      get<PartyMessagePage>(`${partyPath(id)}/messages`, filled({
+        cursor: page.cursor,
+        limit: page.limit === undefined ? undefined : String(page.limit),
+      })),
     getProductOffer: (code, version) =>
       get<ProductOffer>(
         `/api/v1/catalog/products/${encodeURIComponent(code)}/versions/${encodeURIComponent(version)}/offer`,
@@ -531,5 +759,140 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       quoteDecision(`${quotePath(id)}/referral-approval`, etag, comment, idempotencyKey),
     rejectQuoteReferral: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
       quoteDecision(`${quotePath(id)}/referral-rejection`, etag, comment, idempotencyKey),
+    requestQuoteAcceptance: async (id, etag, request, idempotencyKey = newIdempotencyKey()) =>
+      quoteOf(
+        await send(`${quotePath(id)}/acceptance-request`, {
+          method: 'POST',
+          body: request,
+          headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    acceptQuote: async (id, etag, request, idempotencyKey = newIdempotencyKey()) =>
+      quoteOf(
+        await send(`${quotePath(id)}/acceptance`, {
+          method: 'POST',
+          body: request,
+          headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    getQuoteEvidence: (id) => get<EvidenceFile>(`${quotePath(id)}/evidence`),
+    transferQuote: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+      quoteDecision(`${quotePath(id)}/transfer`, etag, comment, idempotencyKey),
+    requestQuoteComplement: (id, etag, message, idempotencyKey = newIdempotencyKey()) =>
+      quoteMessage(`${quotePath(id)}/complement-request`, etag, { message }, idempotencyKey),
+    sendQuoteComplement: (id, etag, message, idempotencyKey = newIdempotencyKey()) =>
+      quoteMessage(`${quotePath(id)}/complement`, etag, { message }, idempotencyKey),
+    claimQuoteTransfer: (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      quoteAction(`${quotePath(id)}/transfer-claim`, etag, idempotencyKey),
+    completeQuoteFinalCheck: (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      quoteAction(`${quotePath(id)}/final-check`, etag, idempotencyKey),
+    rejectQuoteTransfer: (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
+      quoteMessage(`${quotePath(id)}/transfer-rejection`, etag, { reason }, idempotencyKey),
+    getQuotePaymentRequests: (quoteId) => get<PaymentRequestList>(PAYMENTS, { quoteId }),
+    requestPayment: async (request, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(await send(PAYMENTS, { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } })),
+    getPaymentRequest: async (id) => paymentOf(await send(paymentPath(id), {})),
+    cancelPaymentRequest: async (id, etag, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(
+        await send(`${paymentPath(id)}/cancellation`, {
+          method: 'POST',
+          headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey },
+        }),
+      ),
+    checkPaymentRequest: async (id, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(
+        await send(`${paymentPath(id)}/status-check`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } }),
+      ),
+    confirmPaymentRequest: async (id, etag, statementReference, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(
+        await send(`${paymentPath(id)}/confirmation`, {
+          method: 'POST',
+          body: statementReference === undefined ? {} : { statementReference },
+          headers: guarded(etag, idempotencyKey),
+        }),
+      ),
+    rejectPaymentRequest: async (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
+      paymentOf(
+        await send(`${paymentPath(id)}/rejection`, { method: 'POST', body: { reason }, headers: guarded(etag, idempotencyKey) }),
+      ),
+    createCashSession: async (openingFloat, idempotencyKey = newIdempotencyKey()) =>
+      cashOf(
+        await send(CASH_SESSIONS, { method: 'POST', body: { openingFloat }, headers: { 'Idempotency-Key': idempotencyKey } }),
+      ),
+    listCashSessions: (query = {}, page = {}) =>
+      get<CashSessionPage>(CASH_SESSIONS, {
+        status: query.status,
+        mine: query.mine === undefined ? undefined : String(query.mine),
+        cursor: page.cursor,
+        limit: page.limit,
+      }),
+    getCashSession: async (id) => cashOf(await send(cashPath(id), {})),
+    closeCashSession: async (id, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      cashOf(await send(`${cashPath(id)}/closure`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) })),
+    approveCashSession: async (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+      cashOf(
+        await send(`${cashPath(id)}/approval`, {
+          method: 'POST',
+          body: comment === undefined ? {} : { comment },
+          headers: guarded(etag, idempotencyKey),
+        }),
+      ),
+    bindQuote: async (quoteId, etag, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`/api/v1/quotes/${encodeURIComponent(quoteId)}/bind`, {
+          method: 'POST',
+          headers: guarded(etag, idempotencyKey),
+        }),
+      ),
+    listPolicies: (query = {}, page = {}) =>
+      get<PolicyPage>(POLICIES, { partyId: query.partyId, quoteId: query.quoteId, cursor: page.cursor, limit: page.limit }),
+    getPolicy: async (id) => policyOf(await send(policyPath(id), {})),
+    policyDocument: async (policyId, documentId) =>
+      (await send(`${policyPath(policyId)}/documents/${encodeURIComponent(documentId)}`, { accept: 'application/pdf' })).blob(),
+    getPolicyAttestation: async (policyId) => attestationOf(await send(`${policyPath(policyId)}/attestation`, {})),
+    getAttestation: async (id) => attestationOf(await send(attestationPath(id), {})),
+    revokeAttestation: async (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
+      attestationOf(
+        await send(`${attestationPath(id)}/revocation`, { method: 'POST', body: { reason }, headers: guarded(etag, idempotencyKey) }),
+      ),
+    getQuoteDocuments: (quoteId) => get<QuoteDocuments>(documentsPath(quoteId)),
+    uploadQuoteDocument: async (quoteId, type, file, fileName, idempotencyKey = newIdempotencyKey()) => {
+      const form = await multipartBody([['type', type]], { field: 'file', name: fileName, content: file });
+      return pieceOf(
+        await send(documentsPath(quoteId), {
+          method: 'POST',
+          body: form.body,
+          contentType: form.contentType,
+          headers: { 'Idempotency-Key': idempotencyKey },
+        }),
+      );
+    },
+    getQuoteDocument: async (quoteId, pieceId) => pieceOf(await send(piecePath(quoteId, pieceId), {})),
+    decideQuoteDocument: async (quoteId, pieceId, etag, decision, reason, corrections, idempotencyKey = newIdempotencyKey()) =>
+      pieceOf(
+        await send(`${piecePath(quoteId, pieceId)}/decision`, {
+          method: 'POST',
+          body: corrections === undefined ? { decision, reason } : { decision, reason, corrections },
+          headers: guarded(etag, idempotencyKey),
+        }),
+      ),
+    listDocumentReviews: (kind, page = {}) =>
+      get<DocumentReviewPage>('/api/v1/document-reviews', filled({
+        kind,
+        cursor: page.cursor,
+        limit: page.limit === undefined ? undefined : String(page.limit),
+      })),
+    getQuoteDocumentImage: async (quoteId, pieceId) =>
+      (await send(`${piecePath(quoteId, pieceId)}/image`, { accept: 'image/jpeg' })).blob(),
+    checkQuoteDocument: (quoteId, pieceId, corrections, idempotencyKey) =>
+      post<CheckPreview>(`${piecePath(quoteId, pieceId)}/checks`, { corrections }, idempotencyKey),
+    auditQuoteDocument: async (quoteId, pieceId, etag, outcome, reason, idempotencyKey = newIdempotencyKey()) =>
+      pieceOf(
+        await send(`${piecePath(quoteId, pieceId)}/audit`, {
+          method: 'POST',
+          body: { outcome, reason },
+          headers: guarded(etag, idempotencyKey),
+        }),
+      ),
   };
 }

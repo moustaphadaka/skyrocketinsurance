@@ -218,3 +218,104 @@
 .subscription-referral p {
   margin: 0 0 var(--sr-space-1);
 }
+
+.subscription-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sr-space-3);
+  margin: var(--sr-space-2) 0;
+  padding: 0;
+  border: 0;
+}
+
+.subscription-channels legend {
+  margin-bottom: var(--sr-space-1);
+  font-size: var(--sr-font-size-sm);
+}
+
+.subscription-code {
+  max-width: 10ch;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+}
+
+.subscription-accepted,
+.subscription-evidence-ok {
+  font-weight: 600;
+}
+
+.subscription-evidence {
+  display: grid;
+  gap: var(--sr-space-3);
+  margin: var(--sr-space-2) 0;
+  padding-left: var(--sr-space-4);
+}
+
+.subscription-evidence h3 {
+  margin: 0;
+  font-size: var(--sr-font-size-md, 1rem);
+}
+
+.subscription-evidence p,
+.subscription-evidence ul {
+  margin: var(--sr-space-1) 0 0;
+}
+
+.subscription-evidence code {
+  font-size: var(--sr-font-size-sm);
+}
+
+.subscription-transfer p {
+  margin: 0 0 var(--sr-space-2);
+}
+
+.subscription-exchanges {
+  display: grid;
+  gap: var(--sr-space-2);
+  margin: var(--sr-space-2) 0;
+  padding-left: var(--sr-space-4);
+}
+
+.subscription-payment p,
+.subscription-payment-proposal {
+  margin: 0 0 var(--sr-space-1);
+}
+
+.subscription-payment-proposal {
+  padding-left: var(--sr-space-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.subscription-payment-history-title {
+  margin: var(--sr-space-3) 0 var(--sr-space-1);
+  font-size: var(--sr-font-size-md, 1rem);
+}
+
+.subscription-payment-history {
+  margin: 0;
+  padding-left: var(--sr-space-4);
+  font-size: var(--sr-font-size-sm);
+}
+.subscription-documents {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--sr-space-3);
+}
+.subscription-documents > li + li {
+  border-top: 1px solid var(--sr-color-border);
+  padding-top: var(--sr-space-3);
+}
+.subscription-document > p {
+  margin: 0 0 var(--sr-space-1);
+}
+.subscription-document-instruction {
+  border-left: 4px solid var(--sr-color-warning);
+  padding-left: var(--sr-space-2);
+}
+.subscription-document-decision {
+  display: grid;
+  gap: var(--sr-space-2);
+  margin-block: var(--sr-space-2);
+}

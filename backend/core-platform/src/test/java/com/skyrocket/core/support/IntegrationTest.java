@@ -57,5 +57,25 @@ public abstract class IntegrationTest {
         registry.add("spring.flyway.password", POSTGRES::getPassword);
         // Packs de test aux valeurs fictives et datés hors du temps réel (2000 et 2999) : aucun test ne dépend du jour.
         registry.add("skyrocket.jurisdiction-packs.locations", () -> "classpath*:jurisdiction-packs-test/*/*.json");
+        // Clé de cachet du dossier de preuve, générée pour les tests.
+        registry.add("skyrocket.evidence.seal-key",
+                () -> "MC4CAQAwBQYDK2VwBCIEIBxAyyWhTtOhkDrDrX0+GoirOj3w+R/8betRYxvHLh27");
+        // Messages gardés en mémoire, lisibles par les tests.
+        // Politique de décision de test (pièces du produit de développement) et lecteur des spécimens.
+        registry.add("skyrocket.docai.policies.locations", () -> "classpath*:docai-policies-test/*.json");
+        registry.add("skyrocket.docai.provider", () -> "specimen");
+        registry.add("skyrocket.messaging.provider", () -> "memory");
+        // File d'envoi reprise à la main par les tests (MessageDispatcher.runOnce), jamais en arrière-plan.
+        registry.add("skyrocket.messaging.dispatcher.enabled", () -> "false");
+        // Secrets des accusés de réception (webhooks) ; les fournisseurs restent ceux de développement.
+        registry.add("skyrocket.messaging.whatsapp.app-secret", () -> "secret-d-application-whatsapp-de-test");
+        registry.add("skyrocket.messaging.whatsapp.verify-token", () -> "jeton-de-verification-de-test");
+        registry.add("skyrocket.messaging.orange.webhook-token", () -> "jeton-des-accuses-orange-de-test");
+        registry.add("skyrocket.acceptance.code-key", () -> "0gBKKwEn3NR71bUVAQAgTaa96bE2mPOHCKr7nQYPki0=");
+        // Clé de signature des adresses de vérification des attestations, générée pour les tests.
+        registry.add("skyrocket.attestation.verification-key", () -> "kq3Vw1yJ2bT6N8a0cR4eU7iO9pL5sD3fG1hJ6kM2nQ8=");
+        // Paiements mobile money par le simulateur signé (secret de test).
+        registry.add("skyrocket.payments.provider", () -> "simulator");
+        registry.add("skyrocket.payments.simulator.webhook-secret", () -> "secret-de-test-des-notifications-0123456789");
     }
 }

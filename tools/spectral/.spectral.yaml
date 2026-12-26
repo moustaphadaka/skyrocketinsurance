@@ -17,7 +17,7 @@ rules:
       field: operationId
       function: pattern
       functionOptions:
-        match: "^(get|list|search|find|create|update|replace|delete|add|remove|submit|approve|reject|request|issue|bind|claim|release|price|check|simulate|compare|explain|publish|suspend|reactivate|retire|transfer|import|export|run|close|cancel|renew|declare|confirm|complete|send|verify|upload|download|diff)[A-Z][A-Za-z0-9]*$"
+        match: "^(get|list|search|find|create|update|replace|delete|add|remove|submit|approve|reject|accept|request|issue|bind|claim|release|price|check|simulate|compare|explain|publish|suspend|reactivate|retire|transfer|import|export|run|close|cancel|revoke|renew|declare|confirm|complete|send|verify|upload|download|diff|decide|audit)[A-Z][A-Za-z0-9]*$"
 
   skyrocket-operation-description-min-length:
     description: Chaque opération est décrite en au moins 80 caractères (objectif, usage, préconditions, effets).

@@ -1,3 +1,7 @@
+import type { components as attestation } from './generated/attestation';
+import type { components as billing } from './generated/billing';
+import type { components as docai } from './generated/docai';
+import type { components as policy } from './generated/policy';
 import type { components as catalog } from './generated/catalog';
 import type { components as organization } from './generated/organization';
 import type { components as party } from './generated/party';
@@ -191,6 +195,10 @@ export type SearchPartiesRequest = party['schemas']['SearchPartiesRequest'];
 export type PartySummary = party['schemas']['PartySummary'];
 export type PartySummaryList = party['schemas']['PartySummaryList'];
 export type Party = party['schemas']['Party'];
+export type MessageChannel = party['schemas']['MessageChannel'];
+export type MessageStatus = party['schemas']['MessageStatus'];
+export type PartyMessage = party['schemas']['PartyMessage'];
+export type PartyMessagePage = party['schemas']['PartyMessagePage'];
 
 /** Fiche d'un client et son ETag, à renvoyer dans If-Match. */
 export interface PartyWithEtag {
@@ -214,6 +222,99 @@ export type QuotePlanComparisonList = quote['schemas']['QuotePlanComparisonList'
 export type QuotePlanComparison = QuotePlanComparisonList['items'][number];
 export type QuoteHistory = quote['schemas']['QuoteHistory'];
 export type QuoteHistoryEntry = QuoteHistory['items'][number];
+export type AcceptanceChannel = quote['schemas']['AcceptanceChannel'];
+export type QuoteAcceptance = quote['schemas']['QuoteAcceptance'];
+export type QuoteTransfer = quote['schemas']['QuoteTransfer'];
+export type QuoteTransferExchange = quote['schemas']['QuoteTransferExchange'];
+export type QuotePendingAcceptance = quote['schemas']['QuotePendingAcceptance'];
+export type QuoteAcceptanceRequest = quote['schemas']['QuoteAcceptanceRequest'];
+export type QuoteAcceptanceCode = quote['schemas']['QuoteAcceptanceCode'];
+export type EvidenceFile = quote['schemas']['EvidenceFile'];
+export type EvidenceStep = quote['schemas']['EvidenceStep'];
+export type EvidenceDocument = quote['schemas']['EvidenceDocument'];
+export type EvidenceIntegrity = quote['schemas']['EvidenceIntegrity'];
+
+export type PaymentStatus = billing['schemas']['PaymentStatus'];
+export type PaymentRequest = billing['schemas']['PaymentRequest'];
+export type PaymentRequestInput = billing['schemas']['PaymentRequestInput'];
+export type PaymentProposal = billing['schemas']['PaymentProposal'];
+export type PaymentRequestList = billing['schemas']['PaymentRequestList'];
+export type PaymentMethod = billing['schemas']['PaymentMethod'];
+export type PaymentMethodOffer = billing['schemas']['PaymentMethodOffer'];
+export type CashSessionStatus = billing['schemas']['CashSessionStatus'];
+export type CashSession = billing['schemas']['CashSession'];
+export type CashReceipt = billing['schemas']['CashReceipt'];
+export type CashSessionPage = billing['schemas']['CashSessionPage'];
+export type CashClosureInput = billing['schemas']['CashClosureInput'];
+
+/** Filtre des sessions de caisse : état, et les siennes seulement (administrateur). */
+export interface CashSessionQuery {
+  status?: CashSessionStatus | undefined;
+  mine?: boolean | undefined;
+}
+
+/** Session de caisse et son ETag, à renvoyer dans If-Match pour la clôturer ou l'approuver. */
+export interface CashSessionWithEtag {
+  session: CashSession;
+  etag: string;
+}
+
+export type PolicyStatus = policy['schemas']['PolicyStatus'];
+export type Policy = policy['schemas']['Policy'];
+export type PolicySummary = policy['schemas']['PolicySummary'];
+export type PolicyPage = policy['schemas']['PolicyPage'];
+export type PolicyInvoice = policy['schemas']['PolicyInvoice'];
+export type PolicyDocument = policy['schemas']['PolicyDocument'];
+export type PolicyAmount = policy['schemas']['PolicyAmount'];
+
+/** Filtre des contrats : client, devis d'origine. */
+export interface PolicyQuery {
+  partyId?: string | undefined;
+  quoteId?: string | undefined;
+}
+
+/** Contrat et son ETag. */
+export interface PolicyWithEtag {
+  policy: Policy;
+  etag: string;
+}
+
+export type AttestationStatus = attestation['schemas']['AttestationStatus'];
+export type Attestation = attestation['schemas']['Attestation'];
+export type AttestationVerification = attestation['schemas']['AttestationVerification'];
+
+/** Attestation d'assurance et son ETag, à renvoyer dans If-Match pour l'annuler. */
+export interface AttestationWithEtag {
+  attestation: Attestation;
+  etag: string;
+}
+
+export type DocumentType = docai['schemas']['DocaiDocumentType'];
+export type PieceStatus = docai['schemas']['DocaiPieceStatus'];
+export type DocumentPiece = docai['schemas']['DocaiDocumentPiece'];
+export type QuoteDocuments = docai['schemas']['DocaiQuoteDocuments'];
+export type DocumentPieceDecision = docai['schemas']['DocaiDecision']['decision'];
+export type DocumentReview = docai['schemas']['DocaiReview'];
+export type DocumentReviewPage = docai['schemas']['DocaiReviewPage'];
+export type DocumentReviewKind = 'REVIEW' | 'AUDIT';
+export type FieldBox = docai['schemas']['DocaiFieldBox'];
+export type DocumentCorrections = docai['schemas']['DocaiCorrections'];
+export type DocumentCorrection = docai['schemas']['DocaiCorrection'];
+export type CheckPreview = docai['schemas']['DocaiCheckPreview'];
+export type PieceAudit = docai['schemas']['DocaiAudit'];
+export type PieceAuditOutcome = docai['schemas']['DocaiAuditRequest']['outcome'];
+
+/** Pièce du dossier et son ETag, à renvoyer dans If-Match pour la décider. */
+export interface DocumentPieceWithEtag {
+  piece: DocumentPiece;
+  etag: string;
+}
+
+/** Demande de paiement et son ETag, à renvoyer dans If-Match pour l'annuler. */
+export interface PaymentRequestWithEtag {
+  payment: PaymentRequest;
+  etag: string;
+}
 
 /** Devis et son ETag, à renvoyer dans If-Match pour toute action. */
 export interface QuoteWithEtag {

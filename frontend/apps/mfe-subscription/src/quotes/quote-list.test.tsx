@@ -5,7 +5,14 @@ import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { API, DIALLO, renderSubscription } from '../clients/test-support';
-import { DRAFT, ISSUED, OFFER, PRICED, text } from './fixtures';
+import {
+  DRAFT,
+  ISSUED,
+  noDocuments,
+  OFFER,
+  PRICED,
+  text,
+} from './fixtures';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -49,10 +56,62 @@ function serveQuote() {
     http.get(`${API}/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer`, () => HttpResponse.json(OFFER)),
     http.get(`${API}${R1}/history`, () => HttpResponse.json({ items: [], _links: { self: { href: `${R1}/history` } } })),
     http.get(`${API}${R1}/revisions`, () => HttpResponse.json({ items: [], _links: { self: { href: `${R1}/revisions` } } })),
+    noDocuments,
   );
 }
 
 describe('liste et historique des devis', () => {
+  it('le_filtre_propose_l_etat_accepte', async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${API}/api/v1/quotes`, ({ request }) => {
+        queries.push(new URL(request.url).searchParams.toString());
+        return HttpResponse.json({
+          items: [{ ...ISSUED_SUMMARY, status: 'ACCEPTED' }],
+          nextCursor: null,
+          _links: { self: { href: '/api/v1/quotes' } },
+        });
+      }),
+    );
+
+    renderSubscription('/souscription/devis');
+    const table = await screen.findByRole('table', { name: 'Devis' });
+    expect(text(within(table).getAllByRole('row')[1]!)).toContain('Accepté');
+    const filter = screen.getByLabelText('État');
+    expect(within(filter).getByRole('option', { name: 'Accepté' })).toHaveValue('ACCEPTED');
+    await userEvent.selectOptions(filter, 'ACCEPTED');
+
+    expect(await screen.findByRole('table', { name: 'Devis' })).toBeInTheDocument();
+    await screen.findByDisplayValue('Accepté');
+    expect(queries.at(-1)).toBe('status=ACCEPTED&limit=50');
+  });
+
+  it('la_liste_signale_le_complement_demande', async () => {
+    server.use(
+      http.get(`${API}/api/v1/quotes`, () =>
+        HttpResponse.json({
+          items: [
+            { ...ISSUED_SUMMARY, status: 'TRANSFERRED', complementRequested: true },
+            { ...summary(), status: 'READY_TO_BIND' },
+          ],
+          nextCursor: null,
+          _links: { self: { href: '/api/v1/quotes' } },
+        }),
+      ),
+    );
+
+    renderSubscription('/souscription/devis');
+    const table = await screen.findByRole('table', { name: 'Devis' });
+    const rows = within(table).getAllByRole('row');
+    expect(text(rows[1]!)).toContain('Transmis');
+    expect(text(rows[1]!)).toContain('Complément demandé');
+    expect(text(rows[2]!)).toContain('Prêt à émettre');
+    expect(text(rows[2]!)).not.toContain('Complément demandé');
+    const filter = screen.getByLabelText('État');
+    expect(within(filter).getByRole('option', { name: 'Transmis' })).toHaveValue('TRANSFERRED');
+    expect(within(filter).getByRole('option', { name: 'Prêt à émettre' })).toHaveValue('READY_TO_BIND');
+  });
+
   it('la_liste_filtre_par_statut_et_ouvre_le_devis', async () => {
     const queries: string[] = [];
     serveQuote();

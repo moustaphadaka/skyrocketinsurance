@@ -6,9 +6,13 @@ import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.common.web.CursorPage;
+import com.skyrocket.core.evidence.EvidenceFile;
+import com.skyrocket.core.evidence.EvidenceFiles;
+import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.org.PermissionAction;
 import com.skyrocket.core.org.PermissionDecision;
 import com.skyrocket.core.org.PermissionService;
+import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
@@ -31,9 +35,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.LongConsumer;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -52,6 +60,10 @@ public class QuoteService {
     static final String OBJECT_TYPE = "QUOTE";
     /** File des tâches de renvoi : les souscripteurs, chacun dans la limite de sa délégation. */
     static final String REFERRAL_QUEUE = "UNDERWRITER";
+    static final String TRANSFER_QUEUE = "UNDERWRITER";
+    static final String BROKER = "BROKER";
+    static final String UNDERWRITER = "UNDERWRITER";
+    static final String TENANT_ADMIN = "TENANT_ADMIN";
     static final int MAX_COMMENT = 1000;
     private static final String EXCLUSION = "EXCLUSION";
     private static final String REFERRAL = "REFERRAL";
@@ -63,6 +75,9 @@ public class QuoteService {
     private final QuoteProperties properties;
     private final PermissionService permissions;
     private final Tasks tasks;
+    private final QuoteAcceptance acceptance;
+    private final EvidenceFiles evidence;
+    private final ApplicationEventPublisher events;
     private final Clock clock = Clock.systemUTC();
 
     QuoteService(
@@ -72,7 +87,10 @@ public class QuoteService {
             AuditTrail audit,
             QuoteProperties properties,
             PermissionService permissions,
-            Tasks tasks) {
+            Tasks tasks,
+            QuoteAcceptance acceptance,
+            EvidenceFiles evidence,
+            ApplicationEventPublisher events) {
         this.quotes = quotes;
         this.offers = offers;
         this.parties = parties;
@@ -80,7 +98,14 @@ public class QuoteService {
         this.properties = properties;
         this.permissions = permissions;
         this.tasks = tasks;
+        this.acceptance = acceptance;
+        this.evidence = evidence;
+        this.events = events;
     }
+
+    /** Code d'acceptation en attente : canal, numéro, envoi, expiration, nouveau code possible, essais restants. */
+    public record PendingAcceptance(MessageChannel channel, String recipient, Instant sentAt, Instant expiresAt,
+            Instant resendAfter, int attemptsLeft) {}
 
     /** Date du jour (UTC, heure de Conakry). */
     public LocalDate today() {
@@ -125,6 +150,9 @@ public class QuoteService {
         precondition.accept(current.version());
         if (current.declinedByArbitrator()) {
             throw declinedByArbitrator(current, LocalizedMessage.of("se modifier", "be updated"));
+        }
+        if (current.transferRejected()) {
+            throw transferRejected(current);
         }
         requireState(current, "update", QuoteStatus.DRAFT, QuoteStatus.PRICED, QuoteStatus.REFERRED,
                 QuoteStatus.DECLINED);
@@ -244,6 +272,188 @@ public class QuoteService {
         return rejected;
     }
 
+    /**
+     * Transmet un devis accepté à la corbeille des agents souscripteurs (courtier ou administrateur, matrice du
+     * §3.3) : le devis passe
+     * {@code TRANSFERRED} et une tâche {@code QUOTE_TRANSFER} s'ouvre dans la file UNDERWRITER, sans l'auteur.
+     */
+    @Transactional
+    public Quote transfer(Actor actor, UUID id, String comment, LongConsumer precondition) {
+        actor.requireAnyRole(BROKER, TENANT_ADMIN);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "transfer", QuoteStatus.ACCEPTED);
+        String text = text(comment, "/comment", false);
+        Quote.Transfer transfer = Quote.Transfer.start(Instant.now(clock), actor.username(), text);
+        Quote transferred = save(current.transferred(transfer, actor.username()), current);
+        tasks.open(new OpenTask(
+                TaskKind.QUOTE_TRANSFER,
+                LocalizedMessage.of(
+                        "Dossier transmis : devis " + transferred.reference() + " par " + actor.username(),
+                        "Transferred file: quote " + transferred.reference() + " by " + actor.username()),
+                OBJECT_TYPE,
+                transferred.id(),
+                transferred.reference(),
+                "/souscription/devis/" + transferred.id(),
+                TRANSFER_QUEUE,
+                Set.of(actor.subject()),
+                Set.of(actor.username())), actor);
+        Map<String, Object> details = new LinkedHashMap<>();
+        if (text != null) {
+            details.put("comment", text);
+        }
+        record("quote.transferred", transferred, actor, details);
+        return transferred;
+    }
+
+    /**
+     * Demande un complément au courtier (agent, pas l'auteur de la transmission, sans demande en attente) : une tâche
+     * {@code QUOTE_COMPLEMENT} est confiée au courtier qui a transmis.
+     */
+    @Transactional
+    public Quote requestComplement(Actor actor, UUID id, String message, LongConsumer precondition) {
+        Quote current = transferHandled(actor, id, "requestComplement", precondition);
+        if (current.transfer().complementRequested()) {
+            throw complementPending(current, LocalizedMessage.of(
+                    "attend déjà un complément du courtier", "is already waiting for a complement from the broker"));
+        }
+        String text = text(message, "/message", true);
+        Quote.Transfer transfer = current.transfer().with(new Quote.Transfer.Exchange(
+                Quote.Transfer.Exchange.REQUEST, Instant.now(clock), actor.username(), text));
+        Quote asked = save(current.transferred(transfer, actor.username()), current);
+        tasks.open(new OpenTask(
+                TaskKind.QUOTE_COMPLEMENT,
+                LocalizedMessage.of(
+                        "Complément demandé : devis " + asked.reference(),
+                        "Complement requested: quote " + asked.reference()),
+                OBJECT_TYPE,
+                asked.id(),
+                asked.reference(),
+                "/souscription/devis/" + asked.id(),
+                null,
+                transfer.transferredBy(),
+                Set.of(),
+                Set.of()), actor);
+        record("quote.complement_requested", asked, actor, Map.of("message", text));
+        return asked;
+    }
+
+    /**
+     * Répond à la demande de complément (courtier ou administrateur, comme la transmission) : la tâche
+     * {@code QUOTE_COMPLEMENT} se ferme ({@code PROVIDED}).
+     */
+    @Transactional
+    public Quote sendComplement(Actor actor, UUID id, String message, LongConsumer precondition) {
+        actor.requireAnyRole(BROKER, TENANT_ADMIN);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "sendComplement", QuoteStatus.TRANSFERRED);
+        if (!current.transfer().complementRequested()) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "Aucun complément n'est demandé pour le devis " + current.reference() + ".",
+                    "No complement is requested for quote " + current.reference() + "."));
+        }
+        String text = text(message, "/message", true);
+        Quote.Transfer transfer = current.transfer().with(new Quote.Transfer.Exchange(
+                Quote.Transfer.Exchange.RESPONSE, Instant.now(clock), actor.username(), text));
+        Quote answered = save(current.transferred(transfer, actor.username()), current);
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_COMPLEMENT), "PROVIDED", actor);
+        record("quote.complement_provided", answered, actor, Map.of("message", text));
+        return answered;
+    }
+
+    /**
+     * Prend en charge le dossier transmis (agent, pas l'auteur, sans complément en attente) : le devis est prêt à
+     * émettre ({@code READY_TO_BIND}) et la tâche {@code QUOTE_TRANSFER} se ferme ({@code CLAIMED}).
+     */
+    @Transactional
+    public Quote claimTransfer(Actor actor, UUID id, LongConsumer precondition) {
+        Quote current = transferHandled(actor, id, "claimTransfer", precondition);
+        if (current.transfer().complementRequested()) {
+            throw complementPending(current, LocalizedMessage.of(
+                    "attend le complément demandé au courtier : il ne peut pas être pris en charge",
+                    "is waiting for the complement requested from the broker: it cannot be taken on"));
+        }
+        Quote.Transfer transfer = current.transfer().claimed(Instant.now(clock), actor.username());
+        Quote claimed = save(current.transferClaimed(transfer, actor.username()), current);
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_TRANSFER), "CLAIMED", actor);
+        record("quote.transfer_claimed", claimed, actor, Map.of("transferredBy", transfer.transferredBy()));
+        return claimed;
+    }
+
+    /**
+     * Refuse le dossier transmis, motif obligatoire (agent, pas l'auteur) : le devis est refusé ({@code DECLINED}),
+     * définitivement ; la tâche de transmission se ferme ({@code REJECTED}), celle d'un complément en attente aussi
+     * ({@code WITHDRAWN}).
+     */
+    @Transactional
+    public Quote rejectTransfer(Actor actor, UUID id, String reason, LongConsumer precondition) {
+        Quote current = transferHandled(actor, id, "rejectTransfer", precondition);
+        String text = text(reason, "/reason", true);
+        Quote.Transfer transfer = current.transfer().rejected(Instant.now(clock), actor.username(), text);
+        Quote rejected = save(current.transferRejected(transfer, actor.username()), current);
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_TRANSFER), "REJECTED", actor);
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_COMPLEMENT), "WITHDRAWN", actor);
+        record("quote.transfer_rejected", rejected, actor, Map.of("reason", text));
+        return rejected;
+    }
+
+    /**
+     * Contrôle final de l'agent qui travaille seul (agent souscripteur ou administrateur) : le devis accepté et valable
+     * devient prêt à émettre ({@code READY_TO_BIND}), sans transmission.
+     */
+    @Transactional
+    public Quote finalCheck(Actor actor, UUID id, LongConsumer precondition) {
+        actor.requireAnyRole(UNDERWRITER, TENANT_ADMIN);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "finalCheck", QuoteStatus.ACCEPTED);
+        Quote ready = save(current.finalChecked(actor.username()), current);
+        record("quote.final_checked", ready, actor, Map.of());
+        return ready;
+    }
+
+    /**
+     * Convertit le devis prêt à émettre en contrat (§5.1 étape 11) : le devis est verrouillé jusqu'à la fin de la
+     * transaction (une seule émission à la fois), sa version vérifiée et son état contrôlé, puis {@code binder} émet le
+     * contrat (module policy) et rend sa référence ; le devis devient {@code BOUND}, définitif. Agent souscripteur ou
+     * administrateur ; le paiement est vérifié par l'émetteur.
+     */
+    @Transactional
+    public Quote bind(Actor actor, UUID id, LongConsumer precondition, Function<Quote, Quote.Binding> binder) {
+        actor.requireAnyRole(UNDERWRITER, TENANT_ADMIN);
+        TenantContext.require();
+        Quote current = quotes.lock(id).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of("Aucun devis " + id + " dans votre locataire.", "No quote " + id + " in your tenant.")));
+        precondition.accept(current.version());
+        requireState(current, "bind", QuoteStatus.READY_TO_BIND);
+        Quote.Binding binding = Objects.requireNonNull(binder.apply(current), "binding");
+        Quote bound = save(current.bound(binding, actor.username()), current);
+        record("quote.bound", bound, actor, Map.of("policy", binding.policyNumber()));
+        return bound;
+    }
+
+    /** Devis transmis traité par un agent : rôle UNDERWRITER, pas l'auteur de la transmission, état TRANSFERRED. */
+    private Quote transferHandled(Actor actor, UUID id, String action, LongConsumer precondition) {
+        actor.requireAnyRole(UNDERWRITER);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, action, QuoteStatus.TRANSFERRED);
+        if (actor.username().equals(current.transfer().transferredBy())) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED, LocalizedMessage.of(
+                    "Vous avez transmis le devis " + current.reference() + " : un autre agent traite le dossier.",
+                    "You transferred quote " + current.reference() + ": another agent handles the file."));
+        }
+        return current;
+    }
+
+    /** 409 : un complément est attendu (ou déjà demandé). */
+    private static BusinessException complementPending(Quote quote, LocalizedMessage what) {
+        return new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                "Le devis " + quote.reference() + " " + what.in("fr") + ".",
+                "Quote " + quote.reference() + " " + what.in("en") + "."));
+    }
+
     /** Tarifie chaque formule de l'offre avec la saisie du devis, sans rien enregistrer ni journaliser. */
     @Transactional(readOnly = true)
     public List<PlanComparison> compare(Actor actor, UUID id) {
@@ -303,6 +513,8 @@ public class QuoteService {
         Map<String, Object> details = priceDetails(issued.price());
         details.put("validUntil", until.toString());
         record("quote.issued", issued, actor, details);
+        events.publishEvent(new QuoteIssued(issued.id(), issued.partyId(), issued.reference(), issued.total(),
+                issued.price().currency(), until, actor.username()));
         return issued;
     }
 
@@ -383,11 +595,157 @@ public class QuoteService {
             case REFERRED -> arbitration(actor, quote).allowed()
                     ? Set.of("update", "compare", "cancel", "approveReferral", "rejectReferral")
                     : Set.of("update", "compare", "cancel");
-            case DECLINED -> quote.declinedByArbitrator() ? Set.of() : Set.of("update", "compare");
-            case ISSUED -> Set.of("compare", "revise", "cancel");
+            case DECLINED -> quote.declinedByArbitrator() || quote.transferRejected()
+                    ? Set.of()
+                    : Set.of("update", "compare");
+            case ISSUED -> issuedActions(actor, quote);
             case EXPIRED -> Set.of("revise");
-            case SUPERSEDED, CANCELLED -> Set.of();
+            case ACCEPTED -> acceptedActions(actor);
+            case TRANSFERRED -> transferActions(actor, quote);
+            case READY_TO_BIND -> actor.has(UNDERWRITER) || actor.has(TENANT_ADMIN) ? Set.of("bind") : Set.of();
+            case BOUND, SUPERSEDED, CANCELLED -> Set.of();
         };
+    }
+
+    /**
+     * Devis transmis : l'agent (pas l'auteur) demande un complément, prend en charge ou refuse, mais ne prend pas en
+     * charge tant qu'un complément est attendu ; le courtier répond au complément demandé.
+     */
+    private static Set<String> transferActions(Actor actor, Quote quote) {
+        boolean pending = quote.transfer().complementRequested();
+        Set<String> actions = new TreeSet<>();
+        if (actor.has(UNDERWRITER) && !actor.username().equals(quote.transfer().transferredBy())) {
+            actions.add("rejectTransfer");
+            if (!pending) {
+                actions.add("requestComplement");
+                actions.add("claimTransfer");
+            }
+        }
+        if (transmits(actor) && pending) {
+            actions.add("sendComplement");
+        }
+        return Set.copyOf(actions);
+    }
+
+    /** Devis accepté : le courtier (ou l'administrateur) le transmet ; l'agent (ou l'administrateur) fait le contrôle final. */
+    private static Set<String> acceptedActions(Actor actor) {
+        Set<String> actions = new TreeSet<>();
+        if (transmits(actor)) {
+            actions.add("transfer");
+        }
+        if (actor.has(UNDERWRITER) || actor.has(TENANT_ADMIN)) {
+            actions.add("finalCheck");
+        }
+        return Set.copyOf(actions);
+    }
+
+    /** Transmet un devis et répond aux compléments : courtier ou administrateur du locataire (§3.3). */
+    private static boolean transmits(Actor actor) {
+        return actor.has(BROKER) || actor.has(TENANT_ADMIN);
+    }
+
+    /** Devis émis : demander l'acceptation si le client est joignable, saisir le code si un code est en attente. */
+    private Set<String> issuedActions(Actor actor, Quote quote) {
+        Set<String> actions = new TreeSet<>(List.of("compare", "revise", "cancel"));
+        if (!acceptanceChannels(actor, quote).isEmpty()) {
+            actions.add("requestAcceptance");
+        }
+        if (acceptance.pending(quote).isPresent()) {
+            actions.add("accept");
+        }
+        return Set.copyOf(actions);
+    }
+
+    /**
+     * Envoie au client un code à usage unique qui vaut acceptation du devis émis (§5.1 étape 8) : le code en attente est
+     * remplacé, le devis touché (nouvelle version), le dossier de preuve complété des documents présentés (première
+     * demande) et de l'envoi du code.
+     */
+    @Transactional
+    public Quote requestAcceptance(Actor actor, UUID id, MessageChannel channel, ClientContext context,
+            LongConsumer precondition) {
+        actor.requireAnyRole(ROLES);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "requestAcceptance", QuoteStatus.ISSUED);
+        acceptance.requireAvailable();
+        if (channel == null) {
+            QuoteRequests.Violations violations = new QuoteRequests.Violations();
+            violations.required("/channel");
+            violations.throwIfAny();
+        }
+        Party party = parties.find(actor, current.partyId());
+        String recipient = acceptance.recipient(party, channel);
+        acceptance.checkRate(current);
+        Quote touched = save(current.touched(actor.username()), current);
+        acceptance.send(actor, touched, party, channel, recipient, context);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("channel", channel.name());
+        details.put("recipient", recipient);
+        record("quote.acceptance_requested", touched, actor, details);
+        return touched;
+    }
+
+    /**
+     * Accepte le devis émis avec le code dicté par le client : un code faux compte un essai, qui reste compté malgré
+     * l'erreur ; le bon code est consommé, le devis passe {@code ACCEPTED} et le consentement entre au dossier.
+     */
+    @Transactional(noRollbackFor = InvalidAcceptanceCodeException.class)
+    public Quote accept(Actor actor, UUID id, String code, ClientContext context, LongConsumer precondition) {
+        actor.requireAnyRole(ROLES);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "accept", QuoteStatus.ISSUED);
+        acceptance.requireAvailable();
+        if (code == null || !code.matches("[0-9]{6}")) {
+            QuoteRequests.Violations violations = new QuoteRequests.Violations();
+            violations.add("/code", "INVALID_VALUE", "Le code compte 6 chiffres.", "The code has 6 digits.");
+            violations.throwIfAny();
+        }
+        QuoteAcceptance.Verdict verdict = acceptance.verify(current, code);
+        if (!verdict.accepted()) {
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("attemptsLeft", verdict.attemptsLeft());
+            details.put("locked", verdict.attemptsLeft() == 0);
+            record("quote.acceptance_failed", current, actor, details);
+            throw new InvalidAcceptanceCodeException(current, verdict.attemptsLeft());
+        }
+        Party party = parties.find(actor, current.partyId());
+        Quote.Acceptance trace = new Quote.Acceptance(verdict.code().channel().name(), verdict.code().recipient(),
+                verdict.code().sentAt(), Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor.username());
+        Quote accepted = save(current.accepted(trace, actor.username()), current);
+        acceptance.consent(actor, accepted, party, verdict.code(), context);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("channel", trace.channel());
+        details.put("recipient", trace.recipient());
+        record("quote.accepted", accepted, actor, details);
+        return accepted;
+    }
+
+    /** Code d'acceptation en attente et valable d'un devis émis non expiré ; vide sinon. */
+    @Transactional(readOnly = true)
+    public Optional<PendingAcceptance> pendingAcceptance(Quote quote) {
+        return quote.effectiveStatus(today()) == QuoteStatus.ISSUED ? acceptance.pending(quote) : Optional.empty();
+    }
+
+    /** Canaux par lesquels le client du devis peut recevoir un code. */
+    @Transactional(readOnly = true)
+    public List<MessageChannel> acceptanceChannels(Actor actor, Quote quote) {
+        return QuoteAcceptance.channels(parties.find(actor, quote.partyId()));
+    }
+
+    /** Vrai si le devis a un dossier de preuve (un code a été demandé). */
+    @Transactional(readOnly = true)
+    public boolean hasEvidence(Quote quote) {
+        return evidence.exists(OBJECT_TYPE, quote.id());
+    }
+
+    /** Dossier de preuve du devis, avec la vérification de son intégrité et la clé publique du cachet. */
+    @Transactional(readOnly = true)
+    public EvidenceFile evidence(Actor actor, UUID id) {
+        actor.requireAnyRole(ROLES);
+        Quote quote = existing(id);
+        return evidence.file(OBJECT_TYPE, quote.id());
     }
 
     /**
@@ -451,16 +809,30 @@ public class QuoteService {
 
     /** Commentaire nettoyé (null s'il est vide) ; 400 sous {@code /comment} s'il manque alors qu'exigé ou dépasse 1000. */
     private static String comment(String comment, boolean required) {
-        String text = comment == null || comment.isBlank() ? null : comment.strip();
+        return text(comment, "/comment", required);
+    }
+
+    /** Texte libre nettoyé (null s'il est vide) ; 400 sous {@code pointer} s'il manque alors qu'exigé ou dépasse 1000. */
+    private static String text(String value, String pointer, boolean required) {
+        String text = value == null || value.isBlank() ? null : value.strip();
         QuoteRequests.Violations violations = new QuoteRequests.Violations();
         if (text == null && required) {
-            violations.required("/comment");
+            violations.required(pointer);
         } else if (text != null && text.length() > MAX_COMMENT) {
-            violations.add("/comment", "TOO_LONG", MAX_COMMENT + " caractères au plus.",
+            violations.add(pointer, "TOO_LONG", MAX_COMMENT + " caractères au plus.",
                     MAX_COMMENT + " characters at most.");
         }
         violations.throwIfAny();
         return text;
+    }
+
+    /** 409 : un dossier refusé par l'agent est définitif. */
+    private static BusinessException transferRejected(Quote quote) {
+        return new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                "Le dossier du devis " + quote.reference() + " a été refusé par l'agent "
+                        + quote.transfer().rejectedBy() + " : il ne peut plus se modifier.",
+                "The file of quote " + quote.reference() + " was rejected by agent " + quote.transfer().rejectedBy()
+                        + ": it can no longer be updated."));
     }
 
     private static Map<String, Object> decisionDetails(Quote quote) {
@@ -479,6 +851,13 @@ public class QuoteService {
                         + " : il ne peut plus " + verb.in("fr") + ".",
                 "Quote " + quote.reference() + " was declined by arbitrator " + quote.referral().decidedBy()
                         + ": it can no longer " + verb.in("en") + "."));
+    }
+
+    /** Client du devis, lu sans acteur pour une notification (usage interne, jamais exposé par l'API). */
+    @Transactional(readOnly = true)
+    public Optional<UUID> partyOf(UUID quoteId) {
+        TenantContext.require();
+        return quotes.find(quoteId).map(Quote::partyId);
     }
 
     private Quote existing(UUID id) {
@@ -562,6 +941,16 @@ public class QuoteService {
             case "revise" -> LocalizedMessage.of("se réviser", "be revised");
             case "approveReferral" -> LocalizedMessage.of("voir son renvoi accordé", "have its referral approved");
             case "rejectReferral" -> LocalizedMessage.of("voir son renvoi refusé", "have its referral rejected");
+            case "requestAcceptance" -> LocalizedMessage.of("se faire accepter", "be accepted");
+            case "accept" -> LocalizedMessage.of("s'accepter", "be accepted");
+            case "transfer" -> LocalizedMessage.of("se transmettre", "be transferred");
+            case "requestComplement" -> LocalizedMessage.of("faire l'objet d'une demande de complément",
+                    "receive a complement request");
+            case "sendComplement" -> LocalizedMessage.of("recevoir de complément", "receive a complement");
+            case "claimTransfer" -> LocalizedMessage.of("être pris en charge", "be taken on");
+            case "rejectTransfer" -> LocalizedMessage.of("voir son dossier refusé", "have its file rejected");
+            case "finalCheck" -> LocalizedMessage.of("passer le contrôle final", "pass the final check");
+            case "bind" -> LocalizedMessage.of("être converti en contrat", "be bound into a policy");
             default -> LocalizedMessage.of("s'abandonner", "be cancelled");
         };
         LocalizedMessage state = stateLabel(status);
@@ -577,6 +966,10 @@ public class QuoteService {
             case REFERRED -> LocalizedMessage.of("renvoyé pour arbitrage", "referred for arbitration");
             case DECLINED -> LocalizedMessage.of("refusé", "declined");
             case ISSUED -> LocalizedMessage.of("émis", "issued");
+            case ACCEPTED -> LocalizedMessage.of("accepté", "accepted");
+            case TRANSFERRED -> LocalizedMessage.of("transmis à l'agent", "transferred to the agent");
+            case READY_TO_BIND -> LocalizedMessage.of("prêt à émettre", "ready to bind");
+            case BOUND -> LocalizedMessage.of("converti en contrat", "bound into a policy");
             case SUPERSEDED -> LocalizedMessage.of("remplacé par une révision", "superseded by a revision");
             case CANCELLED -> LocalizedMessage.of("abandonné", "cancelled");
             case EXPIRED -> LocalizedMessage.of("expiré", "expired");

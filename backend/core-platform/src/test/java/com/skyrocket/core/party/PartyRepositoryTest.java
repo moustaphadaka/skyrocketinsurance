@@ -143,7 +143,7 @@ class PartyRepositoryTest extends IntegrationTest {
         Party created = insert(person("Mamadou", "Diallo", BORN, "+224622123456"));
         Party renamed = new Party(created.id(), PartyKind.PERSON, new Person("Mamadou", "Diallo-Barry", BORN, "M"),
                 null, null, List.of(), List.of(new PartyContact(ContactKind.PHONE, "+224622123457", true, false)),
-                List.of(), "en", created.createdAt(), created.createdBy(), null, "courtier", created.version());
+                List.of(), "en", null, created.createdAt(), created.createdBy(), null, "courtier", created.version());
 
         Party updated = callAs(tenant, () -> parties.update(renamed, 0));
 

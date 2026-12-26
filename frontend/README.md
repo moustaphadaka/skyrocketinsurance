@@ -10,6 +10,7 @@ pnpm piloté par Nx.
 | `apps/mfe-admin` | Administration (port 3002, rôles `TENANT_ADMIN` et `PLATFORM_ADMIN`) : expose `./App` ; référentiels communs (`/administration/referentiels`) : listes, éléments d'une juridiction avec recherche et navigation dans la hiérarchie, statut « à valider », export Excel et, pour `PLATFORM_ADMIN` seulement, import d'un classeur qui remplace la liste |
 | `apps/mfe-tasks` | Corbeille de tâches (port 3003, tous les rôles métier) : expose `./App` ; `/taches` : onglets « À traiter » (tâches attribuées et à prendre dans mes files, par échéance, pastille « En retard »), « Terminées » (issue et commentaire) et, pour `TENANT_ADMIN`, « Toutes » ; actions Prendre, Rendre et Terminer selon les liens de l'API ; lien vers l'objet (version de produit, délégation) ; création d'une tâche libre pour une file ou une personne. Le shell affiche « Tâches (n) », relu toutes les 60 s, à chaque navigation et quand la corbeille signale un changement |
 | `apps/mfe-subscription` | Souscription (port 3004, `UNDERWRITER`, `BROKER`, `TENANT_ADMIN`) : expose `./App` ; `/souscription/clients` : recherche d'un client par nom (même mal orthographié), téléphone ou numéro de pièce, gardée dans l'adresse (`?q=`), avec les raisons de chaque correspondance ; fiche (identité, contacts, pièces, adresse, KYC expliqué, consentements en vigueur à accorder ou retirer sous `If-Match`, historique) ; création avec vérification des doublons (« Ce client existe peut-être déjà », « Ouvrir la fiche », « Créer quand même ») et modification sous `If-Match` ; erreurs 400 sous leur champ ; « Nouveau devis » depuis la fiche (`/souscription/devis/nouveau?client=`) : produit publié, formule et options, une saisie par variable de l'offre, date d'effet ; page du devis (`/souscription/devis/:id`) : actions selon ses liens (enregistrer, tarifer, comparer les formules, émettre, réviser, abandonner), prix figé par garantie avec quittance et échéancier, lecture seule une fois émis avec sa validité, nouveau prix montré si l'émission le refuse, rechargement proposé sur 412, historique et révisions ; règles de souscription déclenchées, état « Renvoyé » (niveau) ou « Refusé » (motif de l'exclusion ou de l'arbitre), arbitrage du renvoi pour qui en a la délégation (accord avec commentaire facultatif, refus avec motif obligatoire), remise refusée au-delà de la délégation sous sa variable ; liste `/souscription/devis` filtrée par état et « Mes devis », devis du client sur sa fiche |
+| `apps/mfe-docai-review` | Console de revue des pièces (port 3005, `UNDERWRITER`, `TENANT_ADMIN`) : expose `./App` ; `/revue-pieces` : onglets « À vérifier » (pièces que l'IA n'a pas validées seule) et « Audit » (validations automatiques tirées pour l'audit, `?file=audit`), par échéance avec la pastille « En retard », le client, le devis et le motif ; page de revue d'une pièce (`/revue-pieces/devis/:quoteId/pieces/:pieceId`) |
 | `packages/api-client` | Types générés depuis `contracts/openapi`, client `fetch`, erreurs RFC 9457, exécution des gabarits HAL-FORMS (`If-Match`, `Idempotency-Key`) ; fixtures de test sous `@skyrocket/api-client/testing` |
 | `packages/auth` | Session OIDC (oidc-client-ts, code + PKCE), rôles métier |
 | `packages/design-system` | Variables CSS, thème par locataire, composants (`Button`, `MoneyText`, `StatusBadge`…) |
@@ -52,17 +53,20 @@ pnpm --filter @skyrocket/mfe-subscription dev
 ```
 
 ```bash
+pnpm --filter @skyrocket/mfe-docai-review dev
+```
+
+```bash
 pnpm --filter @skyrocket/shell dev
 ```
 
 Puis ouvrir http://localhost:3000. Un microfrontend peut aussi s'ouvrir seul, sur http://localhost:3001,
-http://localhost:3002, http://localhost:3003 ou http://localhost:3004 (sans session : les appels protégés de l'API répondent 401).
+http://localhost:3002, http://localhost:3003, http://localhost:3004 ou http://localhost:3005 (sans session : les appels protégés de l'API répondent 401).
 
 Variables de build (préfixe `PUBLIC_`) : `PUBLIC_API_BASE_URL` (défaut `http://localhost:8080`),
 `PUBLIC_OIDC_AUTHORITY` (défaut `http://localhost:8180/realms/skyrocket`), `PUBLIC_OIDC_CLIENT_ID`,
-`PUBLIC_APP_URL`, `PUBLIC_PRODUCT_STUDIO_URL`, `PUBLIC_ADMIN_URL`, `PUBLIC_TASKS_URL` et `PUBLIC_SUBSCRIPTION_URL`
-(adresses des distants, défauts `http://localhost:3001`, `http://localhost:3002`, `http://localhost:3003` et
-`http://localhost:3004`) et, pour un distant, `PUBLIC_SHELL_URL` (seule origine autorisée par son serveur de développement).
+`PUBLIC_APP_URL`, `PUBLIC_PRODUCT_STUDIO_URL`, `PUBLIC_ADMIN_URL`, `PUBLIC_TASKS_URL`, `PUBLIC_SUBSCRIPTION_URL` et
+`PUBLIC_DOCAI_REVIEW_URL` (adresses des distants, défauts `http://localhost:3001` à `http://localhost:3005`) et, pour un distant, `PUBLIC_SHELL_URL` (seule origine autorisée par son serveur de développement).
 
 ## Vérifier
 

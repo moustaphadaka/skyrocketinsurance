@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import com.skyrocket.core.support.IntegrationTest;
+import com.skyrocket.core.support.OwnerDatabase;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -212,5 +213,75 @@ class PartyApiTest extends IntegrationTest {
         mvc.perform(get(PARTIES + "/" + id).with(as(other, "agent", "UNDERWRITER")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
+
+    @Test
+    void la_fiche_porte_le_canal_prefere() throws Exception {
+        String id = createDiallo();
+        mvc.perform(get(PARTIES + "/" + id).with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.preferredChannel").value("WHATSAPP"))
+                .andExpect(jsonPath("$._links.messages.href").value(PARTIES + "/" + id + "/messages"));
+
+        // Le même client dans un autre locataire, qui préfère le SMS.
+        postTo(PARTIES, creation(DIALLO, ", \"preferredChannel\": \"SMS\""),
+                as(PartyFixtures.tenant(), "agent", "UNDERWRITER"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.preferredChannel").value("SMS"));
+    }
+
+    /** Message écrit en base pour le client : texte null pour un message expurgé. */
+    private void message(String party, String template, String text, String createdAt) {
+        OwnerDatabase.execute("""
+                insert into messaging.message (tenant_id, channel, recipient, template, template_version, language,
+                  text, purpose, subject_id, party_id, status, provider, provider_ref, attempts, created_at, sent_at)
+                values ('%s', 'WHATSAPP', '+224622123456', '%s', 1, 'fr', '%s', 'CLIENT_NOTIFICATION', '%s', '%s',
+                  'SENT', 'memory', 'memory-%s', 1, '%s', '%s')
+                """.formatted(tenant, template, text, UUID.randomUUID(), party, UUID.randomUUID(), createdAt,
+                createdAt));
+    }
+
+    @Test
+    void l_historique_des_messages_du_client() throws Exception {
+        String id = createDiallo();
+        message(id, "QUOTE_ACCEPTANCE_CODE", "••••••", "2026-12-26T09:00:00Z");
+        message(id, "QUOTE_ISSUED", "SkyRocket : votre devis DEV-2026-000001 R1 est prêt.", "2026-12-26T10:00:00Z");
+
+        mvc.perform(get(PARTIES + "/" + id + "/messages").with(courtier()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.items[0].template").value("QUOTE_ISSUED"))
+                .andExpect(jsonPath("$.items[0].channel").value("WHATSAPP"))
+                .andExpect(jsonPath("$.items[0].status").value("SENT"))
+                .andExpect(jsonPath("$.items[0].purpose").value("CLIENT_NOTIFICATION"))
+                .andExpect(jsonPath("$.items[0].recipient").value("•••••••••3456"))
+                .andExpect(jsonPath("$.items[0].text").value(startsWith("SkyRocket : votre devis")))
+                .andExpect(jsonPath("$.items[0].createdAt").value("2026-12-26T10:00:00Z"))
+                .andExpect(jsonPath("$.items[1].template").value("QUOTE_ACCEPTANCE_CODE"))
+                .andExpect(jsonPath("$.items[1].text").doesNotExist())
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
+
+        MvcResult first = mvc.perform(get(PARTIES + "/" + id + "/messages").param("limit", "1").with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].template").value("QUOTE_ISSUED"))
+                .andReturn();
+        String cursor = JsonPath.read(first.getResponse().getContentAsString(), "$.nextCursor");
+        mvc.perform(get(PARTIES + "/" + id + "/messages").param("limit", "1").param("cursor", cursor).with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].template").value("QUOTE_ACCEPTANCE_CODE"))
+                .andExpect(jsonPath("$.nextCursor").doesNotExist());
+    }
+
+    @Test
+    void les_messages_suivent_la_regle_de_lecture_de_la_fiche() throws Exception {
+        String id = createDiallo();
+
+        mvc.perform(get(PARTIES + "/" + id + "/messages").with(as(tenant, "lecteur", "CLAIMS_HANDLER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(PARTIES + "/" + UUID.randomUUID() + "/messages").with(courtier()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(PARTIES + "/" + id + "/messages").with(as(PartyFixtures.tenant(), "autre", "BROKER")))
+                .andExpect(status().isNotFound());
     }
 }

@@ -1,11 +1,20 @@
-import type { ConsentChannel, ConsentPurpose, Party, PartyConsent, PartyWithEtag } from '@skyrocket/api-client';
-import { Button, PageHeader, StatusBadge } from '@skyrocket/design-system';
+import type {
+  ConsentChannel,
+  ConsentPurpose,
+  MessageStatus,
+  Party,
+  PartyConsent,
+  PartyMessage,
+  PartyWithEtag,
+} from '@skyrocket/api-client';
+import { Button, PageHeader, StatusBadge, type StatusTone } from '@skyrocket/design-system';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, phone, problemOf } from '../format';
+import { PartyPolicies } from '../policies/PolicyListPage';
 import { PartyQuotes } from '../quotes/QuoteListPage';
 import { Facts, Section } from '../sections';
 import { kycTone } from './labels';
@@ -28,6 +37,7 @@ function Identity({ party }: { party: Party }) {
           [t('subscription.party.fields.legalName'), organization?.legalName],
           [t('subscription.party.fields.legalForm'), organization?.legalForm],
           [t('subscription.party.fields.language'), t(`subscription.party.languages.${party.preferredLanguage}`)],
+          [t('subscription.party.fields.channel'), t(`subscription.party.channels.${party.preferredChannel}`)],
         ]}
       />
     </Section>
@@ -228,7 +238,81 @@ function Consents({ party, etag }: { party: Party; etag: string }) {
   );
 }
 
-/** Fiche d'un client : identité, contacts, pièces, adresse, KYC expliqué et consentements. */
+const MESSAGE_TONES: Record<MessageStatus, StatusTone> = {
+  QUEUED: 'neutral',
+  SENT: 'info',
+  DELIVERED: 'success',
+  READ: 'success',
+  FAILED: 'danger',
+  FALLBACK: 'warning',
+};
+
+/** Dernier horodatage connu d'un message : lu, remis, en échec, envoyé, sinon mis en file. */
+function lastEvent(message: PartyMessage): string {
+  return message.readAt ?? message.deliveredAt ?? message.failedAt ?? message.sentAt ?? message.createdAt;
+}
+
+/** SMS et WhatsApp envoyés au client, du plus récent au plus ancien (50 derniers). */
+function PartyMessages({ partyId }: { partyId: string }) {
+  const { t, locale } = useTranslation();
+  const api = useApi();
+  const loaded = useQuery({ queryKey: ['party-messages', partyId], queryFn: () => api.listPartyMessages(partyId, { limit: 50 }) });
+  const items = loaded.data?.items ?? [];
+  return (
+    <Section title={t('subscription.messages.title')}>
+      {loaded.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
+      {loaded.isError ? (
+        <p role="alert" className="subscription-error">
+          {t('subscription.loadFailed', { message: messageOf(loaded.error) })}
+        </p>
+      ) : null}
+      {loaded.isSuccess && items.length === 0 ? <p>{t('subscription.messages.none')}</p> : null}
+      {items.length > 0 ? (
+        <table className="subscription-table" aria-label={t('subscription.messages.title')}>
+          <thead>
+            <tr>
+              <th scope="col">{t('subscription.messages.columns.date')}</th>
+              <th scope="col">{t('subscription.messages.columns.channel')}</th>
+              <th scope="col">{t('subscription.messages.columns.subject')}</th>
+              <th scope="col">{t('subscription.messages.columns.recipient')}</th>
+              <th scope="col">{t('subscription.messages.columns.status')}</th>
+              <th scope="col">{t('subscription.messages.columns.text')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((message) => (
+              <tr key={message.id}>
+                <td>{dateTime(message.createdAt, locale)}</td>
+                <td>
+                  {t(`subscription.party.channels.${message.channel}`)}
+                  {message.fallbackOf ? <div className="subscription-hint">{t('subscription.messages.fallbackOf')}</div> : null}
+                </td>
+                <td>
+                  {message.template
+                    ? t(`subscription.messages.templates.${message.template}`, { defaultValue: message.template })
+                    : t('subscription.none')}
+                </td>
+                <td>{message.recipient}</td>
+                <td>
+                  <StatusBadge tone={MESSAGE_TONES[message.status]}>{t(`subscription.messages.statuses.${message.status}`)}</StatusBadge>
+                  <div className="subscription-hint">{dateTime(lastEvent(message), locale)}</div>
+                </td>
+                <td>
+                  {message.text ?? <em>{t('subscription.messages.redacted')}</em>}
+                  {message.error ? (
+                    <div className="subscription-error">{t('subscription.messages.error', { error: message.error })}</div>
+                  ) : null}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </Section>
+  );
+}
+
+/** Fiche d'un client : identité, contacts, pièces, adresse, KYC expliqué, consentements et messages envoyés. */
 export function PartyPage() {
   const { t, locale } = useTranslation();
   const api = useApi();
@@ -277,6 +361,8 @@ export function PartyPage() {
       </div>
       <Consents party={party} etag={etag} />
       <PartyQuotes partyId={party.id} />
+      <PartyPolicies partyId={party.id} />
+      <PartyMessages partyId={party.id} />
     </>
   );
 }

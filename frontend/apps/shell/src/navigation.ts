@@ -1,6 +1,6 @@
 /** Modules du back-office montés par le shell, et rôles qui y donnent accès (§7). */
 export interface ShellModule {
-  key: 'tasks' | 'subscription' | 'productStudio' | 'admin';
+  key: 'tasks' | 'subscription' | 'docaiReview' | 'productStudio' | 'admin';
   /** Clé de traduction du libellé. */
   labelKey: string;
   /** Chemin de montage ; le microfrontend gère ses routes en dessous. */
@@ -38,6 +38,13 @@ export const MODULES: readonly ShellModule[] = [
     basePath: '/souscription',
     entryPath: '/souscription/clients',
     roles: ['UNDERWRITER', 'BROKER', 'TENANT_ADMIN'],
+  },
+  {
+    key: 'docaiReview',
+    labelKey: 'shell.modules.docaiReview',
+    basePath: '/revue-pieces',
+    entryPath: '/revue-pieces',
+    roles: ['UNDERWRITER', 'TENANT_ADMIN'],
   },
   {
     key: 'productStudio',

@@ -36,7 +36,20 @@ public enum ErrorCode {
     IDENTITY_PROVIDER_UNAVAILABLE(503, true, "Annuaire des identités indisponible", "Identity provider unavailable"),
     PARTY_DUPLICATE_SUSPECTED(409, false, "Doublon possible", "Possible duplicate"),
     PRODUCT_NOT_SELLABLE(409, false, "Produit non commercialisable", "Product not for sale"),
-    QUOTE_PRICE_CHANGED(409, false, "Prix modifié depuis la tarification", "Price changed since pricing");
+    QUOTE_PRICE_CHANGED(409, false, "Prix modifié depuis la tarification", "Price changed since pricing"),
+    EVIDENCE_SEAL_UNAVAILABLE(503, true, "Cachet du dossier de preuve indisponible", "Evidence seal unavailable"),
+    MESSAGING_UNAVAILABLE(503, true, "Envoi des messages indisponible", "Messaging unavailable"),
+    ACCEPTANCE_CODE_EXPIRED(409, false, "Code d'acceptation expiré", "Acceptance code expired"),
+    CONTACT_CHANNEL_UNAVAILABLE(409, false, "Canal de contact indisponible", "Contact channel unavailable"),
+    TOO_MANY_REQUESTS(429, true, "Trop de demandes", "Too many requests"),
+    ACCEPTANCE_UNAVAILABLE(503, true, "Acceptation par code indisponible", "Code acceptance unavailable"),
+    MERCHANT_ACCOUNT_MISSING(409, false, "Compte marchand absent", "Merchant account missing"),
+    PAYMENT_UNAVAILABLE(503, true, "Paiement mobile indisponible", "Mobile payment unavailable"),
+    ATTESTATION_UNAVAILABLE(503, true, "Délivrance des attestations indisponible", "Certificate issuance unavailable"),
+    CASH_SESSION_REQUIRED(409, false, "Caisse fermée", "Cash desk closed"),
+    CASH_CEILING_EXCEEDED(409, false, "Plafond de caisse atteint", "Cash desk ceiling reached"),
+    PAYMENT_REQUIRED(409, false, "Paiement requis", "Payment required"),
+    DOCUMENTS_INCOMPLETE(409, false, "Pièces du dossier incomplètes", "Dossier documents incomplete");
 
     private final int status;
     private final boolean retryable;

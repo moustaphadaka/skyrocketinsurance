@@ -4,6 +4,7 @@ import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
+import com.skyrocket.core.messaging.MessageHistory;
 import com.skyrocket.core.party.PartyRequests.ConsentInput;
 import com.skyrocket.core.party.PartyRequests.CreatePartyRequest;
 import com.skyrocket.core.party.PartyRequests.PartyInput;
@@ -17,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
@@ -40,9 +42,12 @@ public class PartyService {
     private final PartyRepository parties;
     private final AuditTrail audit;
 
-    PartyService(PartyRepository parties, AuditTrail audit) {
+    private final MessageHistory history;
+
+    PartyService(PartyRepository parties, AuditTrail audit, MessageHistory history) {
         this.parties = parties;
         this.audit = audit;
+        this.history = history;
     }
 
     @Transactional(readOnly = true)
@@ -87,7 +92,7 @@ public class PartyService {
         }
         Party created = parties.insert(new Party(null, candidate.kind(), candidate.person(), candidate.organization(),
                 candidate.address(), candidate.identifiers(), candidate.contacts(), consents,
-                candidate.preferredLanguage(), null, actor.username(), null, null, 0));
+                candidate.preferredLanguage(), candidate.preferredChannel(), null, actor.username(), null, null, 0));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("kind", created.kind().name());
         details.put("kycLevel", created.kycLevel(LocalDate.now()).name());
@@ -99,11 +104,31 @@ public class PartyService {
         return created;
     }
 
+    /**
+     * Fiche du client à qui écrire, lue pour une notification de l'assureur, sans acteur ni contrôle de rôle (usage
+     * interne : jamais exposé par l'API) ; vide si le client n'existe pas dans le locataire courant.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Party> recipient(UUID id) {
+        TenantContext.require();
+        return parties.find(id);
+    }
+
     @Transactional(readOnly = true)
     public Party find(Actor actor, UUID id) {
         actor.requireAnyRole(ROLES);
         TenantContext.require();
         return existing(id);
+    }
+
+    /**
+     * Messages envoyés au client, du plus récent au plus ancien : mêmes droits que la lecture de la fiche (404 pour un
+     * client inconnu ou d'un autre locataire) ; {@code max} messages au plus, plus anciens que {@code before}.
+     */
+    @Transactional(readOnly = true)
+    public List<MessageHistory.Entry> messages(Actor actor, UUID id, UUID before, int max) {
+        find(actor, id);
+        return history.forParty(id, before, max);
     }
 
     /** Résumés (nom, téléphone principal, KYC) des clients demandés du locataire, par identifiant. */
@@ -133,7 +158,8 @@ public class PartyService {
         try {
             updated = parties.update(new Party(id, candidate.kind(), candidate.person(), candidate.organization(),
                     candidate.address(), candidate.identifiers(), candidate.contacts(), List.of(),
-                    candidate.preferredLanguage(), current.createdAt(), current.createdBy(), null, actor.username(),
+                    candidate.preferredLanguage(), candidate.preferredChannel(), current.createdAt(),
+                    current.createdBy(), null, actor.username(),
                     current.version()), current.version());
         } catch (OptimisticLockingFailureException concurrent) {
             throw changedMeanwhile(current);
@@ -246,6 +272,9 @@ public class PartyService {
         }
         if (!before.preferredLanguage().equals(after.preferredLanguage())) {
             changed.add("preferredLanguage");
+        }
+        if (before.preferredChannel() != after.preferredChannel()) {
+            changed.add("preferredChannel");
         }
         return changed;
     }

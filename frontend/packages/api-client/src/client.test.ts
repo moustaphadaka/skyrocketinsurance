@@ -4,6 +4,30 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   ApiProblemError,
   createApiClient,
+  type AcceptanceChannel,
+  type Attestation,
+  type CheckPreview,
+  type DocumentPiece,
+  type DocumentReview,
+  type PieceAudit,
+  type QuoteDocuments,
+  type AttestationStatus,
+  type EvidenceDocument,
+  type EvidenceFile,
+  type CashSession,
+  type Policy,
+  type PolicyStatus,
+  type PolicyInvoice,
+  type PolicyDocument,
+  type PolicySummary,
+  type PaymentRequest,
+  type PaymentRequestList,
+  type EvidenceIntegrity,
+  type EvidenceStep,
+  type QuoteAcceptance,
+  type QuotePendingAcceptance,
+  type QuoteTransfer,
+  type QuoteTransferExchange,
   type CatalogProductPage,
   type CreatedUser,
   type Delegation,
@@ -11,6 +35,7 @@ import {
   type Me,
   type Organization,
   type Party,
+  type PartyMessage,
   type PermissionDecision,
   type JurisdictionPack,
   type Problem,
@@ -1108,5 +1133,862 @@ describe('devis', () => {
     expect(calls.map((call) => call.body)).toEqual([{}, { comment: 'Véhicule expertisé.' }, { comment: 'Risque trop élevé.' }]);
     expect(calls.map((call) => call.ifMatch)).toEqual(['"1"', '"1"', '"2"']);
     expect(calls.every((call) => (call.key ?? '').length > 0 && call.type === 'application/json')).toBe(true);
+  });
+
+  it('demande_et_valide_l_acceptation', async () => {
+    const issued = quoteFixture({ status: 'ISSUED', acceptanceChannels: ['SMS', 'WHATSAPP'] });
+    const pending: QuotePendingAcceptance = {
+      channel: 'SMS',
+      recipient: '+224621000012',
+      sentAt: '2027-01-11T09:00:00Z',
+      expiresAt: '2027-01-11T09:10:00Z',
+      resendAfter: '2027-01-11T09:01:00Z',
+      attemptsLeft: 5,
+    };
+    const acceptance: QuoteAcceptance = {
+      channel: 'SMS',
+      recipient: '+224621000012',
+      codeSentAt: '2027-01-11T09:00:00Z',
+      acceptedAt: '2027-01-11T09:03:00Z',
+      acceptedBy: 'agent',
+    };
+    const calls: { path: string; body: unknown; key: string | null; ifMatch: string | null }[] = [];
+    const record = async ({ request }: { request: Request }) => {
+      calls.push({
+        path: new URL(request.url).pathname,
+        body: JSON.parse(await request.text()),
+        key: request.headers.get('Idempotency-Key'),
+        ifMatch: request.headers.get('If-Match'),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/acceptance-request`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ ...issued, pendingAcceptance: pending }, { headers: { ETag: '"4"' } });
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/acceptance`, async (info) => {
+        await record(info);
+        return HttpResponse.json({ ...issued, status: 'ACCEPTED', acceptance }, { headers: { ETag: '"5"' } });
+      }),
+    );
+
+    const requested = await client().requestQuoteAcceptance(issued.id, '"3"', { channel: 'SMS' });
+    const accepted = await client().acceptQuote(issued.id, requested.etag, { code: '482915' });
+
+    expect(requested).toEqual({ quote: { ...issued, pendingAcceptance: pending }, etag: '"4"' });
+    expect(accepted.quote.status).toBe('ACCEPTED');
+    expect(accepted.quote.acceptance).toEqual(acceptance);
+    expect(accepted.etag).toBe('"5"');
+    expect(calls).toEqual([
+      expect.objectContaining({ path: `/api/v1/quotes/${issued.id}/acceptance-request`, body: { channel: 'SMS' }, ifMatch: '"3"' }),
+      expect.objectContaining({ path: `/api/v1/quotes/${issued.id}/acceptance`, body: { code: '482915' }, ifMatch: '"4"' }),
+    ]);
+    expect(calls.every((call) => (call.key ?? '').length > 0)).toBe(true);
+  });
+
+  it('transmet_complete_et_prend_en_charge_un_devis', async () => {
+    const accepted = quoteFixture({ status: 'ACCEPTED' });
+    const request: QuoteTransferExchange = {
+      kind: 'REQUEST',
+      at: '2027-01-11T10:00:00Z',
+      by: 'agent',
+      message: 'Carte grise ?',
+    };
+    const transfer: QuoteTransfer = {
+      transferredAt: '2027-01-11T09:05:00Z',
+      transferredBy: 'courtier',
+      comment: 'Client pressé.',
+      exchanges: [],
+      complementRequested: false,
+    };
+    const calls: { path: string; body: string; key: string | null; ifMatch: string | null }[] = [];
+    let etag = 5;
+    const reply = (quote: Quote) => HttpResponse.json(quote, { headers: { ETag: `"${++etag}"` } });
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/:action`, async ({ request: sent, params }) => {
+        calls.push({
+          path: new URL(sent.url).pathname,
+          body: await sent.text(),
+          key: sent.headers.get('Idempotency-Key'),
+          ifMatch: sent.headers.get('If-Match'),
+        });
+        switch (params.action) {
+          case 'transfer':
+            return reply({ ...accepted, status: 'TRANSFERRED', transfer });
+          case 'complement-request':
+            return reply({
+              ...accepted,
+              status: 'TRANSFERRED',
+              transfer: { ...transfer, exchanges: [request], complementRequested: true },
+            });
+          case 'complement':
+            return reply({ ...accepted, status: 'TRANSFERRED', transfer });
+          case 'transfer-claim':
+            return reply({ ...accepted, status: 'READY_TO_BIND', transfer: { ...transfer, claimedBy: 'agent' } });
+          default:
+            return reply({ ...accepted, status: 'DECLINED', transfer: { ...transfer, reason: 'Hors délégation.' } });
+        }
+      }),
+    );
+
+    const sent = await client().transferQuote(accepted.id, '"5"', 'Client pressé.');
+    const asked = await client().requestQuoteComplement(accepted.id, sent.etag, 'Carte grise ?');
+    const answered = await client().sendQuoteComplement(accepted.id, asked.etag, 'Envoyée.');
+    const claimed = await client().claimQuoteTransfer(accepted.id, answered.etag);
+    const rejected = await client().rejectQuoteTransfer(accepted.id, '"9"', 'Hors délégation.');
+    const silent = await client().transferQuote(accepted.id, '"10"');
+
+    expect(sent.quote.status).toBe('TRANSFERRED');
+    expect(sent.etag).toBe('"6"');
+    expect(asked.quote.transfer?.exchanges).toEqual([request]);
+    expect(claimed.quote.status).toBe('READY_TO_BIND');
+    expect(rejected.quote.transfer?.reason).toBe('Hors délégation.');
+    expect(silent.quote.status).toBe('TRANSFERRED');
+    const base = `/api/v1/quotes/${accepted.id}`;
+    expect(calls.map(({ path, body, ifMatch }) => ({ path, body, ifMatch }))).toEqual([
+      { path: `${base}/transfer`, body: '{"comment":"Client pressé."}', ifMatch: '"5"' },
+      { path: `${base}/complement-request`, body: '{"message":"Carte grise ?"}', ifMatch: '"6"' },
+      { path: `${base}/complement`, body: '{"message":"Envoyée."}', ifMatch: '"7"' },
+      { path: `${base}/transfer-claim`, body: '', ifMatch: '"8"' },
+      { path: `${base}/transfer-rejection`, body: '{"reason":"Hors délégation."}', ifMatch: '"9"' },
+      { path: `${base}/transfer`, body: '{}', ifMatch: '"10"' },
+    ]);
+    expect(calls.every((call) => (call.key ?? '').length > 0)).toBe(true);
+  });
+
+  it('fait_le_controle_final', async () => {
+    const accepted = quoteFixture({ status: 'ACCEPTED' });
+    const calls: { path: string; ifMatch: string | null; key: string | null }[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/final-check`, ({ request }) => {
+        calls.push({
+          path: new URL(request.url).pathname,
+          ifMatch: request.headers.get('If-Match'),
+          key: request.headers.get('Idempotency-Key'),
+        });
+        return HttpResponse.json({ ...accepted, status: 'READY_TO_BIND' }, { headers: { ETag: '"8"' } });
+      }),
+    );
+
+    const ready = await client().completeQuoteFinalCheck(accepted.id, '"7"');
+
+    expect(ready.quote.status).toBe('READY_TO_BIND');
+    expect(ready.etag).toBe('"8"');
+    expect(calls).toEqual([
+      { path: `/api/v1/quotes/${accepted.id}/final-check`, ifMatch: '"7"', key: expect.any(String) },
+    ]);
+  });
+
+  it('demande_suit_et_annule_un_paiement', async () => {
+    const quoteId = '0194b2c3-0000-7000-8000-0000000000d1';
+    const id = '0194c3d4-0000-7000-8000-0000000000e1';
+    const pending: PaymentRequest = {
+      id,
+      reference: 'PAI-7K2M9QX4TB',
+      quote: { id: quoteId, reference: 'DEV-2027-000001 R1' },
+      method: 'ORANGE_MONEY',
+      provider: 'simulator',
+      amount: 437500,
+      currency: 'GNF',
+      instalment: 1,
+      instalments: 4,
+      payerPhone: '+224622123456',
+      merchant: { holderKind: 'DISTRIBUTOR', holderName: 'SkyRocket Insurance', accountCode: 'OM-1' },
+      status: 'PENDING',
+      createdAt: '2027-01-10T09:30:00Z',
+      createdBy: 'agent',
+      expiresAt: '2027-01-10T09:45:00Z',
+      version: 1,
+      _links: {
+        self: { href: `/api/v1/payment-requests/${id}` },
+        quote: { href: `/api/v1/quotes/${quoteId}` },
+        cancel: { href: `/api/v1/payment-requests/${id}/cancellation` },
+        check: { href: `/api/v1/payment-requests/${id}/status-check` },
+      },
+    };
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; key: string | null; body: unknown }[] =
+      [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key'),
+        body: request.method === 'POST' && request.headers.get('Content-Type') ? await request.json() : undefined,
+      });
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/payment-requests`, async ({ request }) => {
+        await record(request);
+        const list: PaymentRequestList = {
+          items: [],
+          proposal: {
+            amount: 437500,
+            currency: 'GNF',
+            instalment: 1,
+            instalments: 4,
+            payerPhone: '+224622123456',
+            methods: [{ method: 'ORANGE_MONEY', merchant: pending.merchant }],
+          },
+          _links: { self: { href: `/api/v1/payment-requests?quoteId=${quoteId}` }, request: { href: '/api/v1/payment-requests' } },
+        };
+        return HttpResponse.json(list);
+      }),
+      http.post(`${BASE}/api/v1/payment-requests`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(pending, { status: 201, headers: { ETag: '"1"' } });
+      }),
+      http.get(`${BASE}/api/v1/payment-requests/:id`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(pending, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests/:id/status-check`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...pending, lastCheckedAt: '2027-01-10T09:31:00Z' }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests/:id/cancellation`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...pending, status: 'CANCELLED', version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const list = await client().getQuotePaymentRequests(quoteId);
+    const created = await client().requestPayment({ quoteId, method: 'ORANGE_MONEY', payerPhone: '+224622123456' });
+    const read = await client().getPaymentRequest(id);
+    const checked = await client().checkPaymentRequest(id);
+    const cancelled = await client().cancelPaymentRequest(id, read.etag);
+
+    expect(list.proposal?.amount).toBe(437500);
+    expect(created.payment.reference).toBe('PAI-7K2M9QX4TB');
+    expect(created.etag).toBe('"1"');
+    expect(read.payment.status).toBe('PENDING');
+    expect(checked.payment.lastCheckedAt).toBe('2027-01-10T09:31:00Z');
+    expect(cancelled.payment.status).toBe('CANCELLED');
+    expect(cancelled.etag).toBe('"2"');
+    expect(calls).toEqual([
+      { method: 'GET', path: '/api/v1/payment-requests', search: `?quoteId=${quoteId}`, ifMatch: null, key: null, body: undefined },
+      {
+        method: 'POST',
+        path: '/api/v1/payment-requests',
+        search: '',
+        ifMatch: null,
+        key: expect.any(String),
+        body: { quoteId, method: 'ORANGE_MONEY', payerPhone: '+224622123456' },
+      },
+      { method: 'GET', path: `/api/v1/payment-requests/${id}`, search: '', ifMatch: null, key: null, body: undefined },
+      {
+        method: 'POST',
+        path: `/api/v1/payment-requests/${id}/status-check`,
+        search: '',
+        ifMatch: null,
+        key: expect.any(String),
+        body: undefined,
+      },
+      {
+        method: 'POST',
+        path: `/api/v1/payment-requests/${id}/cancellation`,
+        search: '',
+        ifMatch: '"1"',
+        key: expect.any(String),
+        body: undefined,
+      },
+    ]);
+  });
+
+  it('encaisse_en_especes_et_cloture_la_caisse', async () => {
+    const id = '0194d4e5-0000-7000-8000-0000000000f1';
+    const open: CashSession = {
+      id,
+      cashier: 'agent',
+      status: 'OPEN',
+      currency: 'GNF',
+      openingFloat: 50000,
+      openedAt: '2027-01-10T08:00:00Z',
+      cashTotal: 0,
+      receiptCount: 0,
+      expectedAmount: 50000,
+      version: 0,
+      _links: { self: { href: `/api/v1/cash-sessions/${id}` }, close: { href: `/api/v1/cash-sessions/${id}/closure` } },
+    };
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        body: request.method === 'POST' ? await request.json() : undefined,
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/cash-sessions`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(open, { status: 201, headers: { ETag: '"0"' } });
+      }),
+      http.get(`${BASE}/api/v1/cash-sessions`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ items: [open], nextCursor: null, _links: { self: { href: '/api/v1/cash-sessions' } } });
+      }),
+      http.get(`${BASE}/api/v1/cash-sessions/:id`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...open, receipts: [] }, { headers: { ETag: '"0"' } });
+      }),
+      http.post(`${BASE}/api/v1/cash-sessions/:id/closure`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...open, status: 'CLOSED', discrepancy: -1000, version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/cash-sessions/:id/approval`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...open, status: 'APPROVED', approvedBy: 'adm', version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const created = await client().createCashSession(50000);
+    const page = await client().listCashSessions({ status: 'OPEN', mine: true }, { limit: 10 });
+    const read = await client().getCashSession(id);
+    const closed = await client().closeCashSession(id, read.etag, {
+      countedAmount: 49000,
+      justification: 'Billet rendu en trop.',
+      depositReference: 'BRD-1',
+    });
+    const approved = await client().approveCashSession(id, closed.etag, 'Conforme.');
+
+    expect(created.etag).toBe('"0"');
+    expect(created.session.status).toBe('OPEN');
+    expect(page.items[0]?.id).toBe(id);
+    expect(read.session.receipts).toEqual([]);
+    expect(closed.session.discrepancy).toBe(-1000);
+    expect(approved.session.approvedBy).toBe('adm');
+    expect(calls).toEqual([
+      { method: 'POST', path: '/api/v1/cash-sessions', search: '', ifMatch: null, body: { openingFloat: 50000 } },
+      { method: 'GET', path: '/api/v1/cash-sessions', search: '?status=OPEN&mine=true&limit=10', ifMatch: null, body: undefined },
+      { method: 'GET', path: `/api/v1/cash-sessions/${id}`, search: '', ifMatch: null, body: undefined },
+      {
+        method: 'POST',
+        path: `/api/v1/cash-sessions/${id}/closure`,
+        search: '',
+        ifMatch: '"0"',
+        body: { countedAmount: 49000, justification: 'Billet rendu en trop.', depositReference: 'BRD-1' },
+      },
+      { method: 'POST', path: `/api/v1/cash-sessions/${id}/approval`, search: '', ifMatch: '"1"', body: { comment: 'Conforme.' } },
+    ]);
+  });
+
+  it('confirme_et_rejette_un_paiement_hors_ligne', async () => {
+    const id = '0194c3d4-0000-7000-8000-0000000000e2';
+    const cheque: PaymentRequest = {
+      id,
+      reference: 'PAI-9H3N2RW5VC',
+      quote: { id: '0194b2c3-0000-7000-8000-0000000000d1', reference: 'DEV-2027-000001 R1' },
+      method: 'CHEQUE',
+      provider: 'bank',
+      amount: 437500,
+      currency: 'GNF',
+      instalment: 1,
+      instalments: 4,
+      merchant: { holderKind: 'DISTRIBUTOR', holderName: 'SkyRocket Insurance', accountCode: 'GN-ECOBANK-0001' },
+      externalReference: '0012345',
+      bankName: 'Ecobank Guinée',
+      status: 'PENDING',
+      createdAt: '2027-01-10T09:30:00Z',
+      createdBy: 'agent',
+      version: 0,
+      _links: { self: { href: `/api/v1/payment-requests/${id}` }, quote: { href: '/api/v1/quotes/q' } },
+    };
+    const bodies: { path: string; ifMatch: string | null; body: unknown }[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/payment-requests/:id/confirmation`, async ({ request }) => {
+        bodies.push({ path: new URL(request.url).pathname, ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        return HttpResponse.json({ ...cheque, status: 'CONFIRMED', confirmedBy: 'adm', version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests/:id/rejection`, async ({ request }) => {
+        bodies.push({ path: new URL(request.url).pathname, ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        return HttpResponse.json({ ...cheque, status: 'FAILED', failureReason: 'Chèque sans provision', version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+    );
+
+    const confirmed = await client().confirmPaymentRequest(id, '"0"', 'REL-1');
+    const rejected = await client().rejectPaymentRequest(id, '"0"', 'Chèque sans provision');
+    const bare = await client().confirmPaymentRequest(id, '"0"');
+
+    expect(confirmed.payment.confirmedBy).toBe('adm');
+    expect(rejected.payment.failureReason).toBe('Chèque sans provision');
+    expect(bare.etag).toBe('"1"');
+    expect(bodies).toEqual([
+      { path: `/api/v1/payment-requests/${id}/confirmation`, ifMatch: '"0"', body: { statementReference: 'REL-1' } },
+      { path: `/api/v1/payment-requests/${id}/rejection`, ifMatch: '"0"', body: { reason: 'Chèque sans provision' } },
+      { path: `/api/v1/payment-requests/${id}/confirmation`, ifMatch: '"0"', body: {} },
+    ]);
+  });
+
+  it('lit_le_dossier_de_preuve', async () => {
+    const id = quoteFixture().id;
+    const file: EvidenceFile = {
+      subjectType: 'QUOTE',
+      subjectId: id,
+      steps: [
+        {
+          sequence: 1,
+          occurredAt: '2027-01-11T09:00:00Z',
+          step: 'DOCUMENTS_PRESENTED',
+          actorName: 'agent',
+          ip: '203.0.113.7',
+          documents: [{ kind: 'QUOTE', title: 'Devis DEV-2027-000001 R1', sha256: 'a'.repeat(64) }],
+          details: { partyName: 'Mamadou DIALLO' },
+          hash: 'b'.repeat(64),
+          seal: 'c2lnbmF0dXJl',
+        },
+      ],
+      integrity: { verified: true },
+      seal: { algorithm: 'Ed25519', keyId: '4f1c2a9b8e7d6c5b', publicKey: 'MCowBQYDK2VwAyEA' },
+    };
+    server.use(http.get(`${BASE}/api/v1/quotes/:id/evidence`, () => HttpResponse.json(file)));
+
+    const read = await client().getQuoteEvidence(id);
+
+    expect(read).toEqual(file);
+    const step: EvidenceStep | undefined = read.steps[0];
+    const document: EvidenceDocument | undefined = step?.documents[0];
+    const integrity: EvidenceIntegrity = read.integrity;
+    const channel: AcceptanceChannel = 'WHATSAPP';
+    expect([document?.kind, integrity.verified, channel]).toEqual(['QUOTE', true, 'WHATSAPP']);
+  });
+
+  it('emet_un_contrat_et_telecharge_ses_documents', async () => {
+    const quoteId = '0194b2c3-0000-7000-8000-0000000000d1';
+    const id = '0194e5f6-0000-7000-8000-0000000000a1';
+    const documentId = '0194e5f6-0000-7000-8000-0000000000b1';
+    const amount = { amount: '162000', currency: 'GNF' };
+    const invoice: PolicyInvoice = {
+      id: '0194e5f6-0000-7000-8000-0000000000c1',
+      number: 'QUI-2027-000001',
+      instalment: 1,
+      instalments: 1,
+      dueDate: '2027-01-15',
+      status: 'PAID',
+      netPremium: { amount: '135000', currency: 'GNF' },
+      policyFee: { amount: '2000', currency: 'GNF' },
+      taxes: { amount: '24660', currency: 'GNF' },
+      rounding: { amount: '340', currency: 'GNF' },
+      total: amount,
+      paymentReference: 'PAI-7K2M9QX4TB',
+      paymentMethod: 'CASH',
+      issuedAt: '2027-01-11T10:00:00Z',
+    };
+    const document: PolicyDocument = {
+      id: documentId,
+      kind: 'POLICY_SCHEDULE',
+      fileName: 'POL-2027-000001-conditions-particulieres.pdf',
+      mediaType: 'application/pdf',
+      size: 4,
+      sha256: '0'.repeat(64),
+      createdAt: '2027-01-11T10:00:00Z',
+      _links: { download: { href: `/api/v1/policies/${id}/documents/${documentId}` } },
+    };
+    const status: PolicyStatus = 'IN_FORCE';
+    const policy: Policy = {
+      id,
+      number: 'POL-2027-000001',
+      status,
+      quote: { id: quoteId, reference: 'DEV-2027-000001 R1' },
+      party: { id: '0194a1b2-0000-7000-8000-0000000000c1', displayName: 'Mamadou DIALLO' },
+      product: { code: 'AUTO-PART-GN', name: 'Auto Particulier Guinée', version: '0.1' },
+      plan: 'TIERS',
+      options: [],
+      inputs: {},
+      startsAt: '2027-01-15T00:00:00Z',
+      endsOn: '2028-01-14',
+      termMonths: 12,
+      total: amount,
+      premium: { netPremium: invoice.netPremium, policyFee: invoice.policyFee, taxes: invoice.taxes, rounding: invoice.rounding, total: amount },
+      issuedAt: '2027-01-11T10:00:00Z',
+      issuedBy: 'agent',
+      invoices: [invoice],
+      documents: [document],
+      version: 0,
+      _links: {
+        self: { href: `/api/v1/policies/${id}` },
+        quote: { href: `/api/v1/quotes/${quoteId}` },
+        party: { href: '/api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1' },
+      },
+    };
+    const summary: PolicySummary = {
+      id,
+      number: policy.number,
+      status,
+      quote: policy.quote,
+      party: policy.party,
+      product: policy.product,
+      plan: 'TIERS',
+      startsAt: policy.startsAt,
+      endsOn: policy.endsOn,
+      total: amount,
+      issuedAt: policy.issuedAt,
+      issuedBy: 'agent',
+      _links: { self: { href: `/api/v1/policies/${id}` } },
+    };
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; key: string | null; accept: string | null }[] =
+      [];
+    const record = (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key'),
+        accept: request.headers.get('Accept'),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/bind`, ({ request }) => {
+        record(request);
+        return HttpResponse.json(policy, { status: 201, headers: { ETag: '"0"', Location: `/api/v1/policies/${id}` } });
+      }),
+      http.get(`${BASE}/api/v1/policies`, ({ request }) => {
+        record(request);
+        return HttpResponse.json({ items: [summary], nextCursor: null, _links: { self: { href: '/api/v1/policies' } } });
+      }),
+      http.get(`${BASE}/api/v1/policies/:id`, ({ request }) => {
+        record(request);
+        return HttpResponse.json(policy, { headers: { ETag: '"0"' } });
+      }),
+      http.get(`${BASE}/api/v1/policies/:id/documents/:documentId`, ({ request }) => {
+        record(request);
+        return new HttpResponse(new Uint8Array([37, 80, 68, 70]), {
+          headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${document.fileName}"` },
+        });
+      }),
+    );
+
+    const bound = await client().bindQuote(quoteId, '"6"');
+    const page = await client().listPolicies({ partyId: policy.party.id }, { limit: 20 });
+    const read = await client().getPolicy(id);
+    const pdf = await client().policyDocument(id, documentId);
+
+    expect(bound.etag).toBe('"0"');
+    expect(bound.policy.number).toBe('POL-2027-000001');
+    expect(bound.policy.invoices[0]?.status).toBe('PAID');
+    expect(page.items[0]?.number).toBe('POL-2027-000001');
+    expect(read.policy.documents[0]?.kind).toBe('POLICY_SCHEDULE');
+    expect(Array.from(new Uint8Array(await pdf.arrayBuffer()))).toEqual([37, 80, 68, 70]);
+    expect(calls.map(({ key, ...call }) => ({ ...call, key: key === null ? null : 'set' }))).toEqual([
+      { method: 'POST', path: `/api/v1/quotes/${quoteId}/bind`, search: '', ifMatch: '"6"', key: 'set', accept: 'application/json' },
+      { method: 'GET', path: '/api/v1/policies', search: `?partyId=${policy.party.id}&limit=20`, ifMatch: null, key: null, accept: 'application/json' },
+      { method: 'GET', path: `/api/v1/policies/${id}`, search: '', ifMatch: null, key: null, accept: 'application/json' },
+      { method: 'GET', path: `/api/v1/policies/${id}/documents/${documentId}`, search: '', ifMatch: null, key: null, accept: 'application/pdf' },
+    ]);
+  });
+  it('lit_et_revoque_l_attestation', async () => {
+    const policyId = '0194e5f6-0000-7000-8000-0000000000a1';
+    const id = '0194f7a8-0000-7000-8000-0000000000a1';
+    const url = `http://localhost:8080/verify/attestations/${id}?s=q3J9cT0pXnV2a1R4eWlQZw`;
+    const status: AttestationStatus = 'VALID';
+    const attestation: Attestation = {
+      id,
+      number: 'ATT-2027-000001',
+      status,
+      policy: { id: policyId, number: 'POL-2027-000001' },
+      holder: 'Mamadou DIALLO',
+      plate: 'RC-4521-AB',
+      product: 'Auto Particulier Guinée',
+      startsAt: '2027-01-15T00:00:00Z',
+      endsOn: '2028-01-14',
+      insurer: 'SkyRocket Guinée',
+      issuedAt: '2027-01-11T10:00:00Z',
+      issuedBy: 'agent',
+      verificationUrl: url,
+      version: 0,
+      _links: {
+        self: { href: `/api/v1/attestations/${id}` },
+        policy: { href: `/api/v1/policies/${policyId}` },
+        verification: { href: url },
+        revoke: { href: `/api/v1/attestations/${id}/revocation` },
+      },
+    };
+    const revoked: Attestation = {
+      ...attestation,
+      status: 'REVOKED',
+      revokedAt: '2027-01-12T08:30:00Z',
+      revokedBy: 'adm',
+      revocationReason: 'Émise sur le mauvais véhicule',
+      version: 1,
+      _links: { self: attestation._links.self, policy: attestation._links.policy, verification: attestation._links.verification },
+    };
+    const calls: { method: string; path: string; ifMatch: string | null; key: string | null; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key') === null ? null : 'set',
+        body: request.method === 'POST' ? await request.json() : null,
+      });
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/policies/:id/attestation`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(attestation, { headers: { ETag: '"0"' } });
+      }),
+      http.get(`${BASE}/api/v1/attestations/:id`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(attestation, { headers: { ETag: '"0"' } });
+      }),
+      http.post(`${BASE}/api/v1/attestations/:id/revocation`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(revoked, { headers: { ETag: '"1"' } });
+      }),
+    );
+
+    const ofPolicy = await client().getPolicyAttestation(policyId);
+    const read = await client().getAttestation(id);
+    const done = await client().revokeAttestation(id, '"0"', 'Émise sur le mauvais véhicule');
+
+    expect(ofPolicy).toEqual({ attestation, etag: '"0"' });
+    expect(read.attestation.verificationUrl).toBe(url);
+    expect(done.etag).toBe('"1"');
+    expect(done.attestation.status).toBe('REVOKED');
+    expect(calls).toEqual([
+      { method: 'GET', path: `/api/v1/policies/${policyId}/attestation`, ifMatch: null, key: null, body: null },
+      { method: 'GET', path: `/api/v1/attestations/${id}`, ifMatch: null, key: null, body: null },
+      {
+        method: 'POST',
+        path: `/api/v1/attestations/${id}/revocation`,
+        ifMatch: '"0"',
+        key: 'set',
+        body: { reason: 'Émise sur le mauvais véhicule' },
+      },
+    ]);
+  });
+});
+
+describe('pièces du dossier', () => {
+  it('depose_lit_et_decide_une_piece', async () => {
+    const client = createApiClient({ baseUrl: BASE, getAccessToken: async () => 't', locale: 'fr' });
+    const quoteId = '0194e1c2-0000-7000-8000-0000000000a1';
+    const pieceId = '0194e9d1-0000-7000-8000-0000000000b1';
+    const self = `/api/v1/quotes/${quoteId}/documents/${pieceId}`;
+    const piece: DocumentPiece = {
+      id: pieceId,
+      type: 'IDENTITY',
+      label: "Pièce d'identité",
+      status: 'TO_REVIEW',
+      fileName: 'cni.jpg',
+      mediaType: 'image/jpeg',
+      size: 4,
+      uploadedAt: '2026-12-25T09:12:04Z',
+      uploadedBy: 'agent',
+      checks: [{ code: 'CONSENT', outcome: 'FAILED', message: 'Sans consentement' }],
+      fields: [],
+      version: 1,
+      _links: { self: { href: self }, decide: { href: `${self}/decision` } },
+    };
+    const documents: QuoteDocuments = {
+      policy: { code: 'AUTO-PART-GN', version: '2026.1' },
+      complete: false,
+      requirements: [{ type: 'IDENTITY', label: "Pièce d'identité", required: true, piece }],
+    };
+    const seen: { method: string; path: string; ifMatch: string | null; key: string | null; type: string | null; file: string | null; body: unknown }[] = [];
+    server.use(
+      http.get(`${BASE}/api/v1/quotes/:id/documents`, ({ request }) => {
+        seen.push({ method: 'GET', path: new URL(request.url).pathname, ifMatch: null, key: null, type: null, file: null, body: null });
+        return HttpResponse.json(documents);
+      }),
+      http.post(`${BASE}/api/v1/quotes/:id/documents`, async ({ request }) => {
+        const form = await request.formData();
+        const file = form.get('file') as File;
+        seen.push({
+          method: 'POST',
+          path: new URL(request.url).pathname,
+          ifMatch: request.headers.get('If-Match'),
+          key: request.headers.get('Idempotency-Key') === null ? null : 'set',
+          type: form.get('type') as string,
+          file: `${file.name} ${file.type} ${file.size}`,
+          body: null,
+        });
+        return HttpResponse.json({ ...piece, status: 'PENDING', version: 0 }, { status: 202, headers: { ETag: '"0"', Location: self } });
+      }),
+      http.get(`${BASE}/api/v1/quotes/:id/documents/:pieceId`, () => HttpResponse.json(piece, { headers: { ETag: '"1"' } })),
+      http.post(`${BASE}/api/v1/quotes/:id/documents/:pieceId/decision`, async ({ request }) => {
+        seen.push({
+          method: 'POST',
+          path: new URL(request.url).pathname,
+          ifMatch: request.headers.get('If-Match'),
+          key: request.headers.get('Idempotency-Key') === null ? null : 'set',
+          type: null,
+          file: null,
+          body: await request.json(),
+        });
+        return HttpResponse.json({ ...piece, status: 'VALIDATED', version: 2, _links: { self: { href: self } } }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const listed = await client.getQuoteDocuments(quoteId);
+    const uploaded = await client.uploadQuoteDocument(quoteId, 'IDENTITY', new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' }), 'cni.jpg');
+    const read = await client.getQuoteDocument(quoteId, pieceId);
+    const decided = await client.decideQuoteDocument(quoteId, pieceId, read.etag, 'VALIDATED', 'Vérifiée sur original');
+
+    expect(listed.requirements[0]?.piece?.status).toBe('TO_REVIEW');
+    expect(uploaded).toEqual({ piece: { ...piece, status: 'PENDING', version: 0 }, etag: '"0"' });
+    expect(read.etag).toBe('"1"');
+    expect(decided.piece.status).toBe('VALIDATED');
+    expect(decided.etag).toBe('"2"');
+    expect(seen).toEqual([
+      { method: 'GET', path: `/api/v1/quotes/${quoteId}/documents`, ifMatch: null, key: null, type: null, file: null, body: null },
+      { method: 'POST', path: `/api/v1/quotes/${quoteId}/documents`, ifMatch: null, key: 'set', type: 'IDENTITY', file: 'cni.jpg image/jpeg 4', body: null },
+      {
+        method: 'POST',
+        path: `${self}/decision`,
+        ifMatch: '"1"',
+        key: 'set',
+        type: null,
+        file: null,
+        body: { decision: 'VALIDATED', reason: 'Vérifiée sur original' },
+      },
+    ]);
+  });
+});
+
+describe('console de revue des pièces', () => {
+  const quoteId = '0194e1c2-0000-7000-8000-0000000000a1';
+  const pieceId = '0194e9d1-0000-7000-8000-0000000000b1';
+  const self = `/api/v1/quotes/${quoteId}/documents/${pieceId}`;
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 't', locale: 'fr' });
+  const review: DocumentReview = {
+    pieceId,
+    quoteId,
+    quoteReference: 'DEV-2026-000001-1',
+    partyName: 'DIALLO Mamadou',
+    type: 'VEHICLE_REGISTRATION',
+    label: 'Carte grise',
+    status: 'TO_REVIEW',
+    instruction: 'Le VIN lu ne correspond pas au devis.',
+    uploadedAt: '2026-12-26T09:00:00Z',
+    queuedAt: '2026-12-26T09:00:05Z',
+    dueAt: '2026-12-29T09:00:05Z',
+    overdue: false,
+    _links: {
+      self: { href: self },
+      image: { href: `${self}/image` },
+      review: { href: `/revue-pieces/devis/${quoteId}/pieces/${pieceId}` },
+    },
+  };
+
+  it('lit_l_historique_des_messages_d_un_client_et_envoie_le_canal_prefere', async () => {
+    const party: Party = partyFixture();
+    const queries: string[] = [];
+    let sent: unknown;
+    const message: PartyMessage = {
+      id: '0194f0a1-0000-7000-8000-0000000000d2',
+      channel: 'WHATSAPP',
+      template: 'QUOTE_ISSUED',
+      purpose: 'CLIENT_NOTIFICATION',
+      status: 'DELIVERED',
+      recipient: '•••••••••3456',
+      text: 'SkyRocket : votre devis est prêt.',
+      createdAt: '2026-12-26T09:00:00Z',
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/parties/:id/messages`, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.json({ items: [message], nextCursor: null, _links: { self: { href: '/' } } });
+      }),
+      http.put(`${BASE}/api/v1/parties/:id`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ ...party, preferredChannel: 'SMS' }, { headers: { ETag: '"1"' } });
+      }),
+    );
+
+    const page = await client().listPartyMessages(party.id, { limit: 10, cursor: 'abc' });
+    await client().listPartyMessages(party.id);
+    const updated = await client().updateParty(
+      party.id,
+      { kind: 'PERSON', contacts: [{ kind: 'PHONE', value: '622 12 34 56' }], preferredChannel: 'SMS' },
+      '"0"',
+    );
+
+    expect(page.items[0]?.recipient).toBe('•••••••••3456');
+    expect(queries).toEqual(['?cursor=abc&limit=10', '']);
+    expect(sent).toMatchObject({ preferredChannel: 'SMS' });
+    expect(updated.party.preferredChannel).toBe('SMS');
+  });
+
+  it('lit_la_file_de_revue', async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${BASE}/api/v1/document-reviews`, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.json({ items: [review], nextCursor: null });
+      }),
+    );
+
+    const page = await client().listDocumentReviews('AUDIT', { limit: 20 });
+    await client().listDocumentReviews();
+
+    expect(page.items[0]?.partyName).toBe('DIALLO Mamadou');
+    expect(queries).toEqual(['?kind=AUDIT&limit=20', '']);
+  });
+
+  it('lit_l_image_en_blob', async () => {
+    let accept: string | null = null;
+    server.use(
+      http.get(`${BASE}${self}/image`, ({ request }) => {
+        accept = request.headers.get('Accept');
+        return new HttpResponse(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { 'Content-Type': 'image/jpeg' } });
+      }),
+    );
+
+    const image = await client().getQuoteDocumentImage(quoteId, pieceId);
+
+    expect(accept).toBe('image/jpeg');
+    expect(image.size).toBe(3);
+  });
+
+  it('verifie_une_correction', async () => {
+    const bodies: unknown[] = [];
+    const keys: (string | null)[] = [];
+    const preview: CheckPreview = { status: 'VALIDATED', checks: [{ code: 'VIN', outcome: 'PASSED' }] };
+    server.use(
+      http.post(`${BASE}${self}/checks`, async ({ request }) => {
+        bodies.push(await request.json());
+        keys.push(request.headers.get('Idempotency-Key') === null ? null : 'set');
+        return HttpResponse.json(preview);
+      }),
+      http.post(`${BASE}${self}/decision`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ id: pieceId, version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const checked = await client().checkQuoteDocument(quoteId, pieceId, { vin: 'VF1RFB00X56789012' });
+    await client().decideQuoteDocument(quoteId, pieceId, '"1"', 'VALIDATED', 'VIN relu', { vin: 'VF1RFB00X56789012' });
+
+    expect(checked).toEqual(preview);
+    expect(keys).toEqual(['set']);
+    expect(bodies).toEqual([
+      { corrections: { vin: 'VF1RFB00X56789012' } },
+      { decision: 'VALIDATED', reason: 'VIN relu', corrections: { vin: 'VF1RFB00X56789012' } },
+    ]);
+  });
+
+  it('audite_une_piece', async () => {
+    const seen: { ifMatch: string | null; body: unknown }[] = [];
+    const audit: PieceAudit = { status: 'OVERTURNED', reason: 'Photo d’une autre personne', auditedBy: 'agent', afterIssue: false };
+    server.use(
+      http.post(`${BASE}${self}/audit`, async ({ request }) => {
+        seen.push({ ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        return HttpResponse.json({ id: pieceId, status: 'REJECTED', audit, version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const audited = await client().auditQuoteDocument(quoteId, pieceId, '"1"', 'OVERTURNED', 'Photo d’une autre personne');
+
+    expect(audited.piece.audit).toEqual(audit);
+    expect(audited.etag).toBe('"2"');
+    expect(seen).toEqual([{ ifMatch: '"1"', body: { outcome: 'OVERTURNED', reason: 'Photo d’une autre personne' } }]);
   });
 });

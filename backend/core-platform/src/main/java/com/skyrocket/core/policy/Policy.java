@@ -1,0 +1,56 @@
+package com.skyrocket.core.policy;
+
+import com.skyrocket.core.product.SalePrice;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * Contrat émis (§5.6) : numéro {@code POL-<année>-<n>}, devis d'origine, client (nom à l'émission), produit, formule,
+ * options, saisie du risque et prix figés du devis, période de garantie (début au plus tôt au paiement confirmé, dernier
+ * jour couvert inclus), émission et paiement qui l'a permise.
+ */
+public record Policy(
+        UUID id,
+        String number,
+        UUID quoteId,
+        String quoteReference,
+        UUID partyId,
+        String partyName,
+        String productCode,
+        String versionNumber,
+        String plan,
+        List<String> options,
+        Map<String, JsonNode> inputs,
+        SalePrice price,
+        Instant startsAt,
+        LocalDate endsOn,
+        PolicyStatus status,
+        Instant issuedAt,
+        String issuedBy,
+        UUID paymentRequestId,
+        long version) {
+
+    public Policy {
+        options = List.copyOf(options);
+        inputs = Map.copyOf(inputs);
+    }
+
+    /** Prime TTC du prix figé. */
+    public BigDecimal total() {
+        return price.invoice().total();
+    }
+
+    public String currency() {
+        return price.currency();
+    }
+
+    /** État lu à la date donnée : un contrat en vigueur dont le dernier jour couvert est passé est {@code EXPIRED}. */
+    public PolicyStatus effectiveStatus(LocalDate today) {
+        return status == PolicyStatus.IN_FORCE && endsOn.isBefore(today) ? PolicyStatus.EXPIRED : status;
+    }
+}

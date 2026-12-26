@@ -196,6 +196,186 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quotes/{id}/acceptance-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Envoyer au client le code d'acceptation d'un devis
+         * @description Envoie au client d'un devis émis et valable, sous If-Match, un code à 6 chiffres qui vaut acceptation du devis : par SMS au téléphone principal ou par WhatsApp au premier téléphone WhatsApp (canaux joignables dans acceptanceChannels). Le message rappelle la référence et la prime TTC. Le code en attente est remplacé ; il vaut 10 minutes. Le devis prend une nouvelle version (pendingAcceptance la décrit) et son dossier de preuve reçoit les documents présentés (première demande) et l'envoi du code. Un code par minute et trois par heure au plus (429 TOO_MANY_REQUESTS avec Retry-After) ; client sans téléphone pour ce canal : 409 CONTACT_CHANNEL_UNAVAILABLE ; hors devis émis valable : 409 INVALID_STATE_TRANSITION ; envoi ou clé des codes indisponible : 503. Journalisé (quote.acceptance_requested).
+         */
+        post: operations["requestQuoteAcceptance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accepter un devis avec le code du client
+         * @description Accepte le devis émis, sous If-Match, avec le code que le client a reçu et dicte à l'intermédiaire. Un code faux compte un essai (400 VALIDATION_FAILED sous /code, INVALID_CODE, avec les essais restants) ; le cinquième essai faux verrouille le code. Sans code valable (aucun, expiré, verrouillé ou déjà utilisé) : 409 ACCEPTANCE_CODE_EXPIRED, demander un nouveau code. Le bon code est consommé : le devis passe ACCEPTED (même validité), son acceptation est tracée (canal, numéro, envoi, saisie, auteur) et le consentement entre au dossier de preuve. Journalisé (quote.acceptance_failed, quote.accepted) ; le code n'est jamais journalisé.
+         */
+        post: operations["acceptQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transmettre un devis accepté à l'agent
+         * @description Transmet un devis ACCEPTED et valable, sous If-Match, à la corbeille des agents souscripteurs du locataire (rôle BROKER ou TENANT_ADMIN, 403 sinon), avec un mot facultatif (1000 caractères au plus, 400 sous /comment). Le devis passe TRANSFERRED et n'expire plus ; une tâche QUOTE_TRANSFER s'ouvre dans la file UNDERWRITER, sans l'auteur. Hors devis accepté valable : 409 INVALID_STATE_TRANSITION. Journalisé (quote.transferred).
+         */
+        post: operations["transferQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/complement-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Demander un complément au courtier
+         * @description Demande au courtier un complément sur un devis TRANSFERRED, sous If-Match, avec un message obligatoire (400 sous /message ; 1000 caractères au plus). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Une seule demande à la fois : 409 si un complément est déjà attendu. Une tâche QUOTE_COMPLEMENT est confiée au courtier qui a transmis ; tant qu'il n'a pas répondu, le dossier ne se prend pas en charge. Journalisé (quote.complement_requested).
+         */
+        post: operations["requestQuoteComplement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/complement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Répondre à la demande de complément de l'agent
+         * @description Répond, sous If-Match, à la demande de complément d'un devis TRANSFERRED, avec un message obligatoire (400 sous /message ; 1000 caractères au plus). Rôle BROKER ou TENANT_ADMIN. Sans complément attendu : 409. La tâche QUOTE_COMPLEMENT se ferme (PROVIDED) ; le dossier peut de nouveau être pris en charge. Journalisé (quote.complement_provided).
+         */
+        post: operations["sendQuoteComplement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/transfer-claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prendre en charge un dossier transmis
+         * @description Prend en charge, sous If-Match, le dossier d'un devis TRANSFERRED sans complément attendu (409 sinon). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis passe READY_TO_BIND, prêt à émettre, et la tâche QUOTE_TRANSFER se ferme (CLAIMED). Deux prises en charge simultanées : une seule réussit, l'autre reçoit 412 ou 409. Journalisé (quote.transfer_claimed).
+         */
+        post: operations["claimQuoteTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/final-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Faire le contrôle final d'un devis accepté
+         * @description Fait, sous If-Match, le contrôle final d'un devis ACCEPTED et valable, quand l'agent travaille seul (sans transmission) : le devis passe READY_TO_BIND, prêt à émettre, et n'expire plus. Rôles UNDERWRITER ou TENANT_ADMIN (403 pour le courtier, qui transmet). Hors devis accepté valable : 409 INVALID_STATE_TRANSITION. Journalisé (quote.final_checked).
+         */
+        post: operations["completeQuoteFinalCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/transfer-rejection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuser un dossier transmis
+         * @description Refuse, sous If-Match, le dossier d'un devis TRANSFERRED avec un motif obligatoire (400 sous /reason ; 1000 caractères au plus). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis est refusé (DECLINED) définitivement ; la tâche QUOTE_TRANSFER se ferme (REJECTED), celle d'un complément attendu aussi (WITHDRAWN). Journalisé (quote.transfer_rejected).
+         */
+        post: operations["rejectQuoteTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/quotes/{id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire le dossier de preuve d'un devis
+         * @description Dossier de preuve de l'acceptation du devis (§5.5) : étapes dans l'ordre (DOCUMENTS_PRESENTED avec l'empreinte SHA-256 du devis, de la déclaration et des conditions de la version ; CODE_SENT ; CONSENT_GIVEN), chacune avec son auteur, l'adresse IP et l'appareil, son empreinte chaînée à la précédente et son cachet Ed25519. L'intégrité est recalculée à chaque lecture (première étape altérée et raison) ; la clé publique du cachet permet une vérification indépendante. Vide tant qu'aucun code n'a été demandé.
+         */
+        get: operations["getQuoteEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quotes/{id}/history": {
         parameters: {
             query?: never;
@@ -225,11 +405,20 @@ export interface components {
             /** @description Cible du lien, relative à la racine de l'API ou absolue. */
             href: string;
         };
+        /** @description Contrat émis depuis le devis (BOUND) : identifiant, numéro, émission et auteur. */
+        QuotePolicyRef: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: date-time */
+            boundAt: string;
+            boundBy: string;
+        };
         /**
-         * @description État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par l'arbitre, définitivement), ISSUED (émis, valable), EXPIRED (émis, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné).
+         * @description État du jour : DRAFT (brouillon), PRICED (tarifé), REFERRED (renvoyé : attend l'arbitrage d'un souscripteur habilité au niveau demandé), DECLINED (refusé par une règle d'exclusion, la saisie se corrige, ou par l'arbitre, définitivement), ISSUED (émis, valable), ACCEPTED (accepté par le client par code à usage unique, valable), TRANSFERRED (transmis par le courtier à la corbeille des agents, n'expire pas), READY_TO_BIND (pris en charge par un agent ou contrôle final fait, prêt à émettre, n'expire pas), BOUND (converti en contrat, définitivement), EXPIRED (émis ou accepté, validité passée), SUPERSEDED (remplacé par une révision), CANCELLED (abandonné). DECLINED couvre aussi un dossier transmis refusé par l'agent, définitivement.
          * @enum {string}
          */
-        QuoteStatus: "DRAFT" | "PRICED" | "REFERRED" | "DECLINED" | "ISSUED" | "EXPIRED" | "SUPERSEDED" | "CANCELLED";
+        QuoteStatus: "DRAFT" | "PRICED" | "REFERRED" | "DECLINED" | "ISSUED" | "ACCEPTED" | "TRANSFERRED" | "READY_TO_BIND" | "BOUND" | "EXPIRED" | "SUPERSEDED" | "CANCELLED";
         /** @description Montant en chaîne décimale et sa devise ISO 4217. */
         QuoteAmount: {
             amount: string;
@@ -353,7 +542,13 @@ export interface components {
             rules: components["schemas"]["QuoteRule"][];
             referral?: components["schemas"]["QuoteReferral"];
             declaration?: components["schemas"]["QuoteDeclaration"];
-            /** @description self, party, history, revisions, supersededBy (révision qui le remplace) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi). */
+            acceptance?: components["schemas"]["QuoteAcceptance"];
+            pendingAcceptance?: components["schemas"]["QuotePendingAcceptance"];
+            /** @description Canaux par lesquels le client d'un devis émis peut recevoir un code (vide s'il n'a pas de téléphone). */
+            acceptanceChannels?: components["schemas"]["AcceptanceChannel"][];
+            transfer?: components["schemas"]["QuoteTransfer"];
+            policy?: components["schemas"]["QuotePolicyRef"];
+            /** @description self, party, history, revisions, supersededBy (révision qui le remplace), evidence (dès qu'un dossier de preuve existe), policy (contrat émis) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi), requestAcceptance (devis émis dont le client est joignable), accept (un code attend sa saisie), transfer (devis accepté, courtier), requestComplement, claimTransfer et rejectTransfer (devis transmis, agent qui n'en est pas l'auteur ; ni demande ni prise en charge pendant un complément attendu), sendComplement (complément attendu, courtier), finalCheck (devis accepté, agent seul) et bind (devis prêt à émettre, agent ou administrateur ; l'émission exige en plus la première échéance payée). */
             _links: {
                 self: components["schemas"]["Link"];
                 party: components["schemas"]["Link"];
@@ -368,7 +563,139 @@ export interface components {
                 cancel?: components["schemas"]["Link"];
                 approveReferral?: components["schemas"]["Link"];
                 rejectReferral?: components["schemas"]["Link"];
+                requestAcceptance?: components["schemas"]["Link"];
+                accept?: components["schemas"]["Link"];
+                transfer?: components["schemas"]["Link"];
+                requestComplement?: components["schemas"]["Link"];
+                sendComplement?: components["schemas"]["Link"];
+                claimTransfer?: components["schemas"]["Link"];
+                rejectTransfer?: components["schemas"]["Link"];
+                bind?: components["schemas"]["Link"];
+                policy?: components["schemas"]["Link"];
+                finalCheck?: components["schemas"]["Link"];
+                evidence?: components["schemas"]["Link"];
             };
+        };
+        /** @description Transmission du devis accepté à l'agent : auteur, date et mot du courtier, échanges de compléments dans l'ordre, complément attendu (dernier échange : une demande), prise en charge ou refus motivé. */
+        QuoteTransfer: {
+            /** Format: date-time */
+            transferredAt: string;
+            transferredBy: string;
+            /** @description Mot du courtier à la transmission. */
+            comment?: string;
+            exchanges: components["schemas"]["QuoteTransferExchange"][];
+            /** @description Vrai tant qu'un complément demandé par l'agent attend la réponse du courtier. */
+            complementRequested: boolean;
+            /** Format: date-time */
+            claimedAt?: string;
+            claimedBy?: string;
+            /** Format: date-time */
+            rejectedAt?: string;
+            rejectedBy?: string;
+            /** @description Motif du refus de l'agent. */
+            reason?: string;
+        };
+        /** @description Échange sur un dossier transmis, demande de l'agent (REQUEST) ou réponse du courtier (RESPONSE). */
+        QuoteTransferExchange: {
+            /** @enum {string} */
+            kind: "REQUEST" | "RESPONSE";
+            /** Format: date-time */
+            at: string;
+            by: string;
+            message: string;
+        };
+        /** @description Mot facultatif du courtier pour l'agent qui reprendra le dossier. */
+        QuoteTransferRequest: {
+            comment?: string;
+        };
+        /** @description Message d'une demande de complément (agent) ou de sa réponse (courtier). */
+        QuoteComplementMessage: {
+            message: string;
+        };
+        /** @description Motif du refus du dossier transmis. */
+        QuoteTransferRejection: {
+            reason: string;
+        };
+        /**
+         * @description Canal du code d'acceptation : SMS (téléphone principal) ou WHATSAPP (premier téléphone WhatsApp).
+         * @enum {string}
+         */
+        AcceptanceChannel: "SMS" | "WHATSAPP";
+        /** @description Canal par lequel envoyer le code d'acceptation. */
+        QuoteAcceptanceRequest: {
+            channel: components["schemas"]["AcceptanceChannel"];
+        };
+        /** @description Code à 6 chiffres reçu par le client. */
+        QuoteAcceptanceCode: {
+            code: string;
+        };
+        /** @description Acceptation du client : canal et numéro du code, envoi du code, saisie du bon code et auteur de la saisie (l'intermédiaire qui a recueilli le code dicté par le client). */
+        QuoteAcceptance: {
+            channel: components["schemas"]["AcceptanceChannel"];
+            /** @description Numéro E.164 qui a reçu le code. */
+            recipient: string;
+            /** Format: date-time */
+            codeSentAt: string;
+            /** Format: date-time */
+            acceptedAt: string;
+            acceptedBy: string;
+        };
+        /** @description Code d'acceptation en attente de saisie : canal, numéro, envoi, expiration, instant à partir duquel un nouveau code peut être demandé, essais restants avant verrouillage. */
+        QuotePendingAcceptance: {
+            channel: components["schemas"]["AcceptanceChannel"];
+            recipient: string;
+            /** Format: date-time */
+            sentAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            resendAfter: string;
+            attemptsLeft: number;
+        };
+        /** @description Dossier de preuve d'un objet : étapes chaînées (chaque empreinte couvre la précédente) et cachetées, intégrité recalculée à la lecture, clé publique du cachet pour une vérification indépendante. */
+        EvidenceFile: {
+            subjectType: string;
+            /** Format: uuid */
+            subjectId: string;
+            steps: components["schemas"]["EvidenceStep"][];
+            integrity: components["schemas"]["EvidenceIntegrity"];
+            seal: {
+                /** @description Algorithme du cachet (Ed25519). */
+                algorithm: string;
+                keyId: string;
+                /** @description Clé publique X.509 (SubjectPublicKeyInfo) en base64. */
+                publicKey: string;
+            };
+        };
+        /** @description Étape du dossier : DOCUMENTS_PRESENTED, CODE_SENT ou CONSENT_GIVEN pour un devis, avec son auteur, l'adresse IP et l'appareil de la requête, les documents présentés et leur empreinte, ses détails, son empreinte chaînée et son cachet. */
+        EvidenceStep: {
+            sequence: number;
+            /** Format: date-time */
+            occurredAt: string;
+            step: string;
+            actorName: string;
+            ip?: string;
+            userAgent?: string;
+            documents: components["schemas"]["EvidenceDocument"][];
+            details: {
+                [key: string]: unknown;
+            };
+            /** @description SHA-256 hexadécimal de l'étape et de l'empreinte de la précédente. */
+            hash: string;
+            /** @description Signature Ed25519 de l'empreinte, en base64. */
+            seal: string;
+        };
+        /** @description Document présenté : nature (QUOTE, DECLARATION, PRODUCT_TERMS), titre et empreinte SHA-256. */
+        EvidenceDocument: {
+            kind: string;
+            title: string;
+            sha256: string;
+        };
+        /** @description Intégrité recalculée : vérifiée, ou première étape altérée et raison (SEQUENCE_GAP, HASH_MISMATCH, UNKNOWN_KEY, SEAL_INVALID). */
+        EvidenceIntegrity: {
+            verified: boolean;
+            brokenAt?: number;
+            reason?: string;
         };
         /** @description Règle de souscription déclenchée : EXCLUSION (le devis est refusé), REFERRAL (il attend un arbitrage au niveau « level »), WARNING (information, sans blocage). */
         QuoteRule: {
@@ -435,6 +762,8 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             createdBy: string;
+            /** @description Présent et vrai quand un devis transmis attend le complément demandé au courtier. */
+            complementRequested?: boolean;
             _links: {
                 self: components["schemas"]["Link"];
             };
@@ -510,6 +839,8 @@ export interface components {
                 href?: string;
             }[];
             traceId?: string;
+            /** @description Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête Retry-After). */
+            retryAfterSeconds?: number;
         };
     };
     responses: {
@@ -643,7 +974,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Conflit : action impossible dans l'état du devis (INVALID_STATE_TRANSITION), prix modifié depuis la tarification (QUOTE_PRICE_CHANGED), version de produit non commercialisée (PRODUCT_NOT_SELLABLE), ou même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter). */
+        /** @description Conflit : action impossible dans l'état du devis (INVALID_STATE_TRANSITION), prix modifié depuis la tarification (QUOTE_PRICE_CHANGED), version de produit non commercialisée (PRODUCT_NOT_SELLABLE), aucun code d'acceptation valable (ACCEPTANCE_CODE_EXPIRED), client sans téléphone pour le canal demandé (CONTACT_CHANNEL_UNAVAILABLE), ou même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter). */
         QuoteConflict: {
             headers: {
                 [name: string]: unknown;
@@ -704,6 +1035,55 @@ export interface components {
                  *       "instance": "/api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/pricing",
                  *       "code": "PRECONDITION_REQUIRED",
                  *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Trop de demandes (TOO_MANY_REQUESTS) : un code par minute et trois par heure au plus pour un devis ; Retry-After et retryAfterSeconds donnent le délai d'attente en secondes. */
+        QuoteTooManyRequests: {
+            headers: {
+                /** @description Délai en secondes avant de pouvoir refaire la demande. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/too-many-requests",
+                 *       "title": "Trop de demandes",
+                 *       "status": 429,
+                 *       "detail": "Un code vient d'être envoyé pour le devis DEV-2027-000001 R1 : attendez 42 s avant d'en demander un autre.",
+                 *       "instance": "/api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/acceptance-request",
+                 *       "code": "TOO_MANY_REQUESTS",
+                 *       "retryable": true,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+                 *       "retryAfterSeconds": 42
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Service indisponible, à retenter : envoi des messages (MESSAGING_UNAVAILABLE), clé des codes d'acceptation (ACCEPTANCE_UNAVAILABLE) ou cachet du dossier de preuve (EVIDENCE_SEAL_UNAVAILABLE) non configurés. */
+        QuoteUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/messaging-unavailable",
+                 *       "title": "Envoi des messages indisponible",
+                 *       "status": 503,
+                 *       "detail": "L'envoi des SMS et messages WhatsApp n'est pas configuré.",
+                 *       "instance": "/api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/acceptance-request",
+                 *       "code": "MESSAGING_UNAVAILABLE",
+                 *       "retryable": true,
                  *       "errors": [],
                  *       "remediation": [],
                  *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -1490,6 +1870,578 @@ export interface operations {
             409: components["responses"]["QuoteConflict"];
             412: components["responses"]["QuotePreconditionFailed"];
             428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    requestQuoteAcceptance: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "channel": "SMS"
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuoteAcceptanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Code envoyé ; le devis attend sa saisie. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+            429: components["responses"]["QuoteTooManyRequests"];
+            503: components["responses"]["QuoteUnavailable"];
+        };
+    };
+    acceptQuote: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "code": "482915"
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuoteAcceptanceCode"];
+            };
+        };
+        responses: {
+            /** @description Devis accepté. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+            503: components["responses"]["QuoteUnavailable"];
+        };
+    };
+    transferQuote: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "comment": "Client pressé, carte grise à jour."
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuoteTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description Devis transmis à la corbeille des agents. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    requestQuoteComplement: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "message": "Merci de joindre la photo de la carte grise."
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuoteComplementMessage"];
+            };
+        };
+        responses: {
+            /** @description Complément demandé au courtier. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    sendQuoteComplement: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "message": "Carte grise envoyée par courriel ce matin."
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuoteComplementMessage"];
+            };
+        };
+        responses: {
+            /** @description Complément fourni. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    claimQuoteTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dossier pris en charge, devis prêt à émettre. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    completeQuoteFinalCheck: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contrôle final fait, devis prêt à émettre. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    rejectQuoteTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du devis ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["QuoteIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "Risque hors de ma délégation ; à orienter vers le siège."
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuoteTransferRejection"];
+            };
+        };
+        responses: {
+            /** @description Dossier refusé, devis refusé. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Quote"];
+                };
+            };
+            400: components["responses"]["QuoteBadRequest"];
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            409: components["responses"]["QuoteConflict"];
+            412: components["responses"]["QuotePreconditionFailed"];
+            428: components["responses"]["QuotePreconditionRequired"];
+        };
+    };
+    getQuoteEvidence: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (d'une révision).
+                 * @example 0194b2c3-0000-7000-8000-0000000000d1
+                 */
+                id: components["parameters"]["QuoteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dossier de preuve du devis. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "subjectType": "QUOTE",
+                     *       "subjectId": "0194b2c3-0000-7000-8000-0000000000d1",
+                     *       "steps": [
+                     *         {
+                     *           "sequence": 1,
+                     *           "occurredAt": "2027-01-11T09:00:00.000000Z",
+                     *           "step": "DOCUMENTS_PRESENTED",
+                     *           "actorName": "agent",
+                     *           "ip": "203.0.113.7",
+                     *           "userAgent": "Mozilla/5.0 (Linux; Android 14)",
+                     *           "documents": [
+                     *             {
+                     *               "kind": "QUOTE",
+                     *               "title": "Devis DEV-2027-000001 R1",
+                     *               "sha256": "5f2b8c0e9d4a7b1c3e6f8a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f2a4b6c8d"
+                     *             },
+                     *             {
+                     *               "kind": "DECLARATION",
+                     *               "title": "Déclaration du risque",
+                     *               "sha256": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
+                     *             },
+                     *             {
+                     *               "kind": "PRODUCT_TERMS",
+                     *               "title": "Conditions générales AUTO-PART-GN 0.1",
+                     *               "sha256": "0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"
+                     *             }
+                     *           ],
+                     *           "details": {
+                     *             "partyName": "Mamadou DIALLO"
+                     *           },
+                     *           "hash": "3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d",
+                     *           "seal": "MEUCIQDrandombase64signatureexampleAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+                     *         },
+                     *         {
+                     *           "sequence": 2,
+                     *           "occurredAt": "2027-01-11T09:00:00.120000Z",
+                     *           "step": "CODE_SENT",
+                     *           "actorName": "agent",
+                     *           "ip": "203.0.113.7",
+                     *           "userAgent": "Mozilla/5.0 (Linux; Android 14)",
+                     *           "documents": [],
+                     *           "details": {
+                     *             "channel": "SMS",
+                     *             "recipient": "+224621000012",
+                     *             "expiresAt": "2027-01-11T09:10:00Z"
+                     *           },
+                     *           "hash": "7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f",
+                     *           "seal": "MEUCIQCanotherbase64signatureexampleBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=="
+                     *         },
+                     *         {
+                     *           "sequence": 3,
+                     *           "occurredAt": "2027-01-11T09:03:00Z",
+                     *           "step": "CONSENT_GIVEN",
+                     *           "actorName": "agent",
+                     *           "ip": "203.0.113.7",
+                     *           "userAgent": "Mozilla/5.0 (Linux; Android 14)",
+                     *           "documents": [],
+                     *           "details": {
+                     *             "channel": "SMS",
+                     *             "recipient": "+224621000012",
+                     *             "partyName": "Mamadou DIALLO",
+                     *             "codeSentAt": "2027-01-11T09:00:00.120Z"
+                     *           },
+                     *           "hash": "b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2",
+                     *           "seal": "MEUCIQDathirdbase64signatureexampleCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=="
+                     *         }
+                     *       ],
+                     *       "integrity": {
+                     *         "verified": true
+                     *       },
+                     *       "seal": {
+                     *         "algorithm": "Ed25519",
+                     *         "keyId": "4f1c2a9b8e7d6c5b",
+                     *         "publicKey": "MCowBQYDK2VwAyEAexamplepublickeybase64AAAAAAAAAAAAAAAAAAAAAA="
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EvidenceFile"];
+                };
+            };
+            401: components["responses"]["QuoteUnauthorized"];
+            403: components["responses"]["QuoteForbidden"];
+            404: components["responses"]["QuoteNotFound"];
+            503: components["responses"]["QuoteUnavailable"];
         };
     };
     getQuoteHistory: {

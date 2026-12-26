@@ -38,6 +38,7 @@ describe('état du formulaire client', () => {
       identifiers: [],
       contacts: [{ kind: 'PHONE', value: '+224 622123456', primary: true, whatsapp: false }],
       preferredLanguage: 'fr',
+      preferredChannel: 'WHATSAPP',
     });
   });
 

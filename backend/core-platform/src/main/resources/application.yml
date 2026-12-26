@@ -4,6 +4,12 @@ spring:
   threads:
     virtual:
       enabled: true
+  # Pièces du dossier (multipart) : au-delà de skyrocket.docai.max-file-size (10 Mo), le service répond 400 TOO_LARGE ;
+  # au-delà de ces plafonds, le conteneur refuse l'envoi (même réponse, par le filtre d'idempotence).
+  servlet:
+    multipart:
+      max-file-size: 12MB
+      max-request-size: 13MB
   datasource:
     # Rôle applicatif : ne possède aucune table, soumis à l'isolation des locataires (RLS).
     url: jdbc:postgresql://localhost:${POSTGRES_HOST_PORT:5432}/skyrocket
@@ -27,6 +33,13 @@ spring:
       - classpath:db/migration/party
       - classpath:db/migration/quote
       - classpath:db/migration/audit
+      - classpath:db/migration/evidence
+      - classpath:db/migration/billing
+      - classpath:db/migration/document
+      - classpath:db/migration/policy
+      - classpath:db/migration/attestation
+      - classpath:db/migration/docai
+      - classpath:db/migration/messaging
     default-schema: flyway
     schemas: flyway
     placeholders:
@@ -61,6 +74,89 @@ skyrocket:
   quotes:
     # Validité d'un devis émis, en jours calendaires (§5.2).
     validity-days: 30
+  # Dossier de preuve (§5.5, R4) : clé privée Ed25519 (PKCS#8, base64) du cachet de chaque étape. Vide : rien ne
+  # se cachette (503 EVIDENCE_SEAL_UNAVAILABLE).
+  evidence:
+    seal-key: ${SKYROCKET_EVIDENCE_SEAL_KEY:}
+  # Attestations d'assurance (§5.9, ADR-0039) : clé HMAC de la signature des adresses de vérification portées par
+  # le QR code (base64, 32 octets au moins). Vide : aucune attestation ne se délivre, donc aucun contrat ne s'émet
+  # (503 ATTESTATION_UNAVAILABLE), et toute vérification répond 404.
+  attestation:
+    verification-key: ${SKYROCKET_ATTESTATION_VERIFICATION_KEY:}
+  # Envoi des SMS et messages WhatsApp : un fournisseur par canal (sms.provider : orange ou memory ; whatsapp.provider :
+  # cloud ou memory ; none ou absent : canal indisponible). provider: memory vaut pour les deux canaux (boîte de
+  # développement, lisible sur GET /dev/messages ; jamais en production). File d'envoi reprise toutes les
+  # dispatch-interval.
+  messaging:
+    provider: none
+    dispatcher:
+      enabled: true
+      interval: PT5S
+    # API SMS d'Orange (sms.provider: orange) : identifiants OAuth 2, numéro d'expéditeur (chiffres, indicatif
+    # compris), jeton secret de l'adresse des accusés POST /webhooks/messaging/orange-sms/{jeton}.
+    orange:
+      base-url: https://api.orange.com
+      client-id: ${SKYROCKET_ORANGE_CLIENT_ID:}
+      client-secret: ${SKYROCKET_ORANGE_CLIENT_SECRET:}
+      sender: ${SKYROCKET_ORANGE_SENDER:}
+      sender-name: SkyRocket
+      webhook-token: ${SKYROCKET_ORANGE_WEBHOOK_TOKEN:}
+    # API WhatsApp Business Cloud (whatsapp.provider: cloud) : numéro d'envoi, jeton d'accès, secret d'application
+    # (signature des accusés POST /webhooks/messaging/whatsapp) et jeton de vérification de cette adresse.
+    whatsapp:
+      base-url: https://graph.facebook.com
+      api-version: v23.0
+      phone-number-id: ${SKYROCKET_WHATSAPP_PHONE_NUMBER_ID:}
+      access-token: ${SKYROCKET_WHATSAPP_ACCESS_TOKEN:}
+      app-secret: ${SKYROCKET_WHATSAPP_APP_SECRET:}
+      verify-token: ${SKYROCKET_WHATSAPP_VERIFY_TOKEN:}
+  # Acceptation d'un devis par code à usage unique (§5.1 étape 8) : clé HMAC des condensats de code (base64, 32 octets
+  # au moins ; vide : 503 ACCEPTANCE_UNAVAILABLE), validité d'un code, essais avant verrouillage, délai avant un
+  # nouveau code et codes par heure et par devis.
+  acceptance:
+    code-key: ${SKYROCKET_ACCEPTANCE_CODE_KEY:}
+    code-validity: 10m
+    max-attempts: 5
+    resend-after: 60s
+    max-codes-per-hour: 3
+  # Paiements mobile money (§5.4) : fournisseur none (refus 503 en attendant le contrat marchand Orange Money) ou
+  # simulator (développement et tests : simulateur signé, routes /dev/payments) ; validité d'une demande, écart toléré
+  # sur l'horodatage des notifications, interrogation de statut en secours des demandes en attente.
+  payments:
+    provider: none
+    expiry: 15m
+    notification-tolerance: 5m
+    poller:
+      enabled: false
+      interval: 1m
+      after: 2m
+    simulator:
+      webhook-secret: ${SKYROCKET_PAYMENTS_SIMULATOR_SECRET:}
+      callback-url: http://localhost:8080/webhooks/payments/simulator
+  # IA documentaire (§7, ADR-0012, ADR-0013) : politiques de décision par produit (fichiers JSON versionnés), lecteur
+  # des pièces (none : lecture indisponible, pièces mises à vérifier ; specimen : spécimens de développement, jamais en
+  # production ; claude : modèles Claude), taille maximale d'un fichier, worker de lecture et de décision.
+  docai:
+    policies:
+      locations:
+        - classpath*:docai-policies/*.json
+    provider: none
+    max-file-size: 10MB
+    worker:
+      enabled: false
+      interval: 2s
+      max-attempts: 5
+      retry-base: 30s
+    # Lecture par Claude (provider: claude, ADR-0013). Clé dans l'environnement uniquement. Claude Opus 5.6 exige une
+    # rétention des données de 30 jours : sous rétention nulle (ZDR), SKYROCKET_DOCAI_MODEL=claude-opus-5-5.
+    claude:
+      api-key: ${ANTHROPIC_API_KEY:}
+      base-url:
+      model: ${SKYROCKET_DOCAI_MODEL:claude-opus-5-6}
+      effort: medium
+      max-tokens: 16000
+      timeout: 60s
+      max-retries: 2
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120
@@ -68,6 +164,10 @@ skyrocket:
       PRODUCT_PUBLICATION: 48
       PRODUCT_REWORK: 120
       DELEGATION_APPROVAL: 48
+      PAYMENT_ANOMALY: 72
+      PAYMENT_VALIDATION: 72
+      CASH_CLOSING: 24
+      DOCUMENT_REVIEW: 72
       MANUAL: 72
 
 management:

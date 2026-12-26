@@ -7,7 +7,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * Offre de vente d'une version publiée : formules dans l'ordre de la définition, garanties incluses ou
  * optionnelles, variables tarifaires à saisir, variables de durée et de fractionnement s'il y en a, et questionnaire
- * (null sans questionnaire : la vente demande alors chaque variable).
+ * (null sans questionnaire : la vente demande alors chaque variable). L'empreinte de la version (SHA-256 de sa définition
+ * canonique) identifie les conditions vendues dans le dossier de preuve.
  */
 public record Offer(
         String productCode,
@@ -19,14 +20,15 @@ public record Offer(
         List<OfferVariable> variables,
         String termVariable,
         String instalmentVariable,
-        OfferQuestionnaire questionnaire) {
+        OfferQuestionnaire questionnaire,
+        String fingerprint) {
 
     public Offer {
         plans = List.copyOf(plans);
         variables = List.copyOf(variables);
     }
 
-    /** Offre sans questionnaire. */
+    /** Offre sans questionnaire ni empreinte. */
     public Offer(
             String productCode,
             LocalizedText productName,
@@ -38,7 +40,7 @@ public record Offer(
             String termVariable,
             String instalmentVariable) {
         this(productCode, productName, versionNumber, jurisdiction, currency, plans, variables, termVariable,
-                instalmentVariable, null);
+                instalmentVariable, null, null);
     }
 
     /** Questionnaire de l'offre : étapes, et questions dans l'ordre d'affichage (étape par étape). */

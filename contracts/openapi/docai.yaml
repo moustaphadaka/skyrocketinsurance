@@ -1,0 +1,1191 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Pièces du dossier
+  version: 1.0.0
+  summary: >-
+    Pièces justificatives du dossier de souscription : exigences du produit, dépôt, lecture par l'IA documentaire et
+    décision d'un agent habilité.
+  description: >-
+    IA documentaire v1 (§7 du plan directeur, ADR-0012 et ADR-0013). La politique de décision du produit (fichier
+    versionné) liste les pièces exigées : pièce d'identité, permis de conduire, carte grise, photo du véhicule. Une
+    pièce déposée (photo JPEG ou PNG, ou PDF, 10 Mo au plus) est rangée en attente (PENDING) et mise en file ; elle
+    remplace la pièce précédente du même type (SUPERSEDED). Le worker contrôle la qualité de l'image, lit la pièce
+    (modèle Claude par le SDK officiel, sortie structurée ; jamais sans le consentement du client au traitement
+    automatisé) puis applique des contrôles déterministes : type, champs obligatoires, confiance, expiration, majorité,
+    MRZ, nom rapproché du souscripteur (variantes ouest-africaines), catégorie du permis, plaque, VIN, puissance
+    fiscale. La décision est VALIDATED, REJECTED avec une consigne au client, ou TO_REVIEW avec une tâche
+    DOCUMENT_REVIEW. Un agent (UNDERWRITER ou TENANT_ADMIN) décide d'une pièce à vérifier ou force une pièce refusée,
+    avec un motif. L'émission du contrat attend toutes les pièces obligatoires validées (409 DOCUMENTS_INCOMPLETE,
+    contrat policy.yaml). Journalisé (document.uploaded, document.validated, document.rejected,
+    document.review_required, document.decided).
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security:
+  - bearerAuth: []
+tags:
+  - name: documents
+    description: Pièces justificatives du dossier de souscription et IA documentaire (§7, ADR-0012, ADR-0013).
+  - name: document-reviews
+    description: Console de revue des pièces par exception (§7.7) et audit par échantillonnage (§7.8).
+paths:
+  /api/v1/document-reviews:
+    get:
+      operationId: listDocumentReviews
+      summary: Lister la file de revue des pièces
+      description: >-
+        File de la console de revue (§7.7), les échéances les plus proches d'abord. Genre REVIEW (défaut) : pièces
+        à vérifier, échéance à la décision de l'IA plus le délai de revue de la politique du produit (72 heures par
+        défaut, décision n°20). Genre AUDIT : validations automatiques tirées pour l'audit par échantillonnage (§7.8),
+        échéance à sept jours. overdue signale une échéance dépassée. Rôles UNDERWRITER ou TENANT_ADMIN ; seules les
+        pièces du locataire sont listées.
+      tags: [document-reviews]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DocaiReviewKind'
+        - $ref: '#/components/parameters/DocaiCursor'
+        - $ref: '#/components/parameters/DocaiLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de la file.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiReviewPage'
+              example:
+                items:
+                  - pieceId: 0194e9d1-0000-7000-8000-0000000000b1
+                    quoteId: 0194e1c2-0000-7000-8000-0000000000a1
+                    quoteReference: DEV-2026-000042-R1
+                    partyName: Mamadou Diallo
+                    type: VEHICLE_REGISTRATION
+                    label: Carte grise
+                    status: TO_REVIEW
+                    instruction: Votre carte grise est en cours de vérification par un agent.
+                    uploadedAt: '2026-12-26T09:14:00Z'
+                    queuedAt: '2026-12-26T09:14:08Z'
+                    dueAt: '2026-12-29T09:14:08Z'
+                    overdue: false
+                    _links:
+                      self:
+                        href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+                      image:
+                        href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1/image
+                      review:
+                        href: /revue-pieces/devis/0194e1c2-0000-7000-8000-0000000000a1/pieces/0194e9d1-0000-7000-8000-0000000000b1
+                nextCursor: null
+                _links:
+                  self:
+                    href: /api/v1/document-reviews
+        '400':
+          $ref: '#/components/responses/DocaiBadRequest'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+  /api/v1/quotes/{id}/documents:
+    get:
+      operationId: getQuoteDocuments
+      summary: Lire les pièces du dossier d'un devis
+      description: >-
+        Pièces exigées par la politique de décision du produit du devis, avec la pièce courante de chaque type (la
+        plus récente, quelle que soit la révision du devis) et l'indicateur complete (toutes les pièces obligatoires
+        validées). Sans politique pour le produit, aucune exigence et complete vrai. Mêmes droits que la lecture du
+        devis ; 404 pour un devis inconnu ou d'un autre locataire.
+      tags: [documents]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Exigences et pièces du dossier.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiQuoteDocuments'
+              examples:
+                toReview:
+                  $ref: '#/components/examples/DocaiQuoteDocuments'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+    post:
+      operationId: uploadQuoteDocument
+      summary: Déposer une pièce du dossier
+      description: >-
+        Dépose une pièce (type prévu par la politique du produit ; photo JPEG ou PNG, ou PDF, non vide, 10 Mo au plus)
+        tant que le devis est ouvert (de DRAFT à READY_TO_BIND). La pièce est rangée en attente de lecture (PENDING),
+        mise en file pour le worker et remplace la pièce précédente du même type. 202 : la décision arrive quelques
+        secondes plus tard, à relire sur Location. Le nom du fichier stocké ne contient aucune donnée personnelle.
+        Journalisé (document.uploaded, sans nom de fichier ni contenu).
+      tags: [documents]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DocaiDocumentUpload'
+            encoding:
+              file:
+                contentType: image/jpeg, image/png, application/pdf
+      responses:
+        '202':
+          description: Pièce déposée, en attente de lecture.
+          headers:
+            Location:
+              description: Adresse de la pièce, à relire pour suivre sa décision.
+              schema:
+                type: string
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiDocumentPiece'
+              examples:
+                pending:
+                  $ref: '#/components/examples/DocaiPiecePending'
+        '400':
+          $ref: '#/components/responses/DocaiBadRequest'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+        '409':
+          $ref: '#/components/responses/DocaiConflict'
+  /api/v1/quotes/{id}/documents/{pieceId}:
+    get:
+      operationId: getQuoteDocument
+      summary: Lire une pièce du dossier
+      description: >-
+        Pièce du dossier avec sa décision : contrôles (code, résultat PASSED, FAILED ou UNCERTAIN, message), champs
+        lus et leur confiance, consigne au client si elle est refusée ou à vérifier, auteur de la décision (docai ou
+        l'agent) et motif d'un agent. Lien decide pour un agent habilité tant que la pièce est à vérifier ou refusée.
+        404 pour une pièce hors du dossier du devis.
+      tags: [documents]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/DocaiPieceId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Pièce du dossier.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiDocumentPiece'
+              examples:
+                toReview:
+                  $ref: '#/components/examples/DocaiPieceToReview'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+  /api/v1/quotes/{id}/documents/{pieceId}/image:
+    get:
+      operationId: getQuoteDocumentImage
+      summary: Lire l'image de revue d'une pièce
+      description: >-
+        Image de revue de la pièce (§7.7) : le JPEG normalisé (côté long d'au plus 2 500 pixels, première page pour un
+        PDF) recalculé depuis le fichier déposé, celui qu'a lu le modèle ; les zones des champs lus sont en pixels de
+        cette image. Le fichier du client n'est jamais renvoyé. Rôles UNDERWRITER ou TENANT_ADMIN ; chaque lecture est
+        journalisée (document.viewed). 404 pour une pièce hors du dossier du devis ou dont l'image ne se décode pas.
+      tags: [documents]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/DocaiPieceId'
+      responses:
+        '200':
+          description: Image JPEG de revue, à afficher sans la mettre en cache.
+          headers:
+            Content-Disposition:
+              description: Affichage dans la page et nom proposé.
+              schema:
+                type: string
+              example: inline; filename="piece-identity.jpg"
+            Cache-Control:
+              description: Jamais en cache (pièce justificative).
+              schema:
+                type: string
+              example: no-store
+            X-Content-Type-Options:
+              description: Type imposé au navigateur.
+              schema:
+                type: string
+              example: nosniff
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+              example: (image JPEG de la pièce d'identité)
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+  /api/v1/quotes/{id}/documents/{pieceId}/audit:
+    post:
+      operationId: auditQuoteDocument
+      summary: Confirmer ou infirmer une validation automatique tirée pour l'audit
+      description: >-
+        Audit par échantillonnage (§7.8), sous If-Match de la pièce : CONFIRMED garde la pièce validée ; OVERTURNED
+        la refuse tant que le contrat n'est pas émis (le dossier redevient incomplet) et, après l'émission, laisse
+        la pièce et le contrat tels quels en traçant l'infirmation (afterIssue). Motif obligatoire (1 à 500
+        caractères). La tâche DOCUMENT_AUDIT se ferme. Rôles UNDERWRITER ou TENANT_ADMIN (403 sinon) ; 409 pour une
+        pièce non tirée ou déjà auditée. Journalisé (document.audited).
+      tags: [document-reviews]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/DocaiPieceId'
+        - $ref: '#/components/parameters/DocaiIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocaiAuditRequest'
+            example:
+              outcome: CONFIRMED
+              reason: Photo, nom et date de naissance conformes.
+      responses:
+        '200':
+          description: Pièce auditée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiDocumentPiece'
+              examples:
+                audited:
+                  $ref: '#/components/examples/DocaiPieceAudited'
+        '400':
+          $ref: '#/components/responses/DocaiBadRequest'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+        '409':
+          $ref: '#/components/responses/DocaiConflict'
+        '412':
+          $ref: '#/components/responses/DocaiPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/DocaiPreconditionRequired'
+  /api/v1/quotes/{id}/documents/{pieceId}/checks:
+    post:
+      operationId: checkQuoteDocument
+      summary: Vérifier une correction sans rien décider
+      description: >-
+        Rejoue les contrôles de contenu de la pièce sur les champs lus remplacés par les corrections d'un agent
+        (confiance 1,0, zone gardée), avec les contrôles de qualité déjà faits, et rend la décision qu'ils donneraient
+        (§7.7). Rien n'est enregistré. Mêmes conditions que la décision : rôles UNDERWRITER ou TENANT_ADMIN, pièce à
+        vérifier ou refusée (409 sinon), champs du type et valeurs de 200 caractères au plus (400 sur
+        /corrections/{champ}).
+      tags: [document-reviews]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/DocaiPieceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocaiCheckRequest'
+            example:
+              corrections:
+                vin: VF1RFB00X56789012
+      responses:
+        '200':
+          description: Contrôles rejoués et décision qu'ils donneraient.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiCheckPreview'
+              example:
+                status: TO_REVIEW
+                instruction: >-
+                  La carte grise est au nom de BAH Aïssatou et non du client : un agent vérifiera le lien avec le
+                  véhicule.
+                checks:
+                  - code: VIN
+                    outcome: PASSED
+                  - code: OWNER
+                    outcome: FAILED
+                    message: La carte grise est au nom de BAH Aïssatou et non du client.
+        '400':
+          $ref: '#/components/responses/DocaiBadRequest'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+        '409':
+          $ref: '#/components/responses/DocaiConflict'
+  /api/v1/quotes/{id}/documents/{pieceId}/decision:
+    post:
+      operationId: decideQuoteDocument
+      summary: Décider d'une pièce à la place de l'IA
+      description: >-
+        Valide ou refuse, sous If-Match de la pièce, une pièce à vérifier (TO_REVIEW) ou refusée par l'IA (forçage) :
+        motif obligatoire (1 à 500 caractères). Le contrôle HUMAN s'ajoute aux contrôles de l'IA, la tâche
+        DOCUMENT_REVIEW de la pièce se ferme. Avec des corrections (champs du type, 200 caractères au plus), les
+        contrôles se rejouent sur les champs corrigés avant HUMAN et chaque champ changé est gardé pour le jeu
+        d'évaluation (§7.8). Rôles UNDERWRITER ou TENANT_ADMIN (403 sinon) ; 409 pour une pièce validée, en attente
+        ou remplacée. Journalisé (document.decided).
+      tags: [documents]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/DocaiPieceId'
+        - $ref: '#/components/parameters/DocaiIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocaiDecision'
+            example:
+              decision: VALIDATED
+              reason: Pièce vérifiée sur l'original présenté en agence
+      responses:
+        '200':
+          description: Pièce décidée par l'agent.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiDocumentPiece'
+              examples:
+                decided:
+                  $ref: '#/components/examples/DocaiPieceDecided'
+        '400':
+          $ref: '#/components/responses/DocaiBadRequest'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+        '409':
+          $ref: '#/components/responses/DocaiConflict'
+        '412':
+          $ref: '#/components/responses/DocaiPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/DocaiPreconditionRequired'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    DocaiQuoteId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du devis (n'importe quelle révision du dossier).
+      schema:
+        type: string
+        format: uuid
+      example: 0194e1c2-0000-7000-8000-0000000000a1
+    DocaiPieceId:
+      name: pieceId
+      in: path
+      required: true
+      description: Identifiant de la pièce.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e9d1-0000-7000-8000-0000000000b1
+    DocaiReviewKind:
+      name: kind
+      in: query
+      description: Genre de file, REVIEW (pièces à vérifier, défaut) ou AUDIT (validations à auditer).
+      schema:
+        type: string
+        enum: [REVIEW, AUDIT]
+        default: REVIEW
+    DocaiCursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: NTA
+    DocaiLimit:
+      name: limit
+      in: query
+      description: Nombre maximal de pièces renvoyées (1 à 100, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    DocaiIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la pièce lue (sa version) ; 428 sans l'en-tête, 412 si elle a changé.
+      schema:
+        type: string
+      example: '"1"'
+  headers:
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+    ContentLanguage:
+      description: Langue des libellés renvoyés (fr ou en).
+      schema:
+        type: string
+        enum: [fr, en]
+  examples:
+    DocaiPieceToReview:
+      summary: Pièce à vérifier par un agent
+      value:
+        id: 0194e9d1-0000-7000-8000-0000000000b1
+        type: IDENTITY
+        label: Pièce d'identité
+        status: TO_REVIEW
+        fileName: cni-diallo.jpg
+        mediaType: image/jpeg
+        size: 482133
+        uploadedAt: '2026-12-25T09:12:04Z'
+        uploadedBy: agent.conakry
+        decidedAt: '2026-12-25T09:12:09Z'
+        decidedBy: docai
+        instruction: 'Le nom lu (BAH Aïssatou) ne correspond pas au souscripteur : un agent vérifiera la pièce.'
+        checks:
+          - code: IMAGE_SIZE
+            outcome: PASSED
+          - code: SHARPNESS
+            outcome: PASSED
+          - code: NAME
+            outcome: UNCERTAIN
+            message: 'Le nom lu (BAH Aïssatou) ne correspond pas au souscripteur : un agent vérifiera la pièce.'
+        fields:
+          - name: surname
+            value: BAH
+            confidence: 0.96
+          - name: givenNames
+            value: Aïssatou
+            confidence: 0.94
+        version: 1
+        _links:
+          self:
+            href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+          decide:
+            href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1/decision
+    DocaiPiecePending:
+      summary: Pièce déposée, en attente de lecture
+      value:
+        id: 0194e9d1-0000-7000-8000-0000000000b1
+        type: IDENTITY
+        label: Pièce d'identité
+        status: PENDING
+        fileName: cni-diallo.jpg
+        mediaType: image/jpeg
+        size: 482133
+        uploadedAt: '2026-12-25T09:12:04Z'
+        uploadedBy: agent.conakry
+        checks: []
+        fields: []
+        version: 0
+        _links:
+          self:
+            href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+    DocaiPieceDecided:
+      summary: Pièce validée par un agent
+      value:
+        id: 0194e9d1-0000-7000-8000-0000000000b1
+        type: IDENTITY
+        label: Pièce d'identité
+        status: VALIDATED
+        fileName: cni-diallo.jpg
+        mediaType: image/jpeg
+        size: 482133
+        uploadedAt: '2026-12-25T09:12:04Z'
+        uploadedBy: agent.conakry
+        decidedAt: '2026-12-25T09:20:41Z'
+        decidedBy: agent.conakry
+        reason: Pièce vérifiée sur l'original présenté en agence
+        checks:
+          - code: NAME
+            outcome: UNCERTAIN
+            message: 'Le nom lu (BAH Aïssatou) ne correspond pas au souscripteur : un agent vérifiera la pièce.'
+          - code: HUMAN
+            outcome: PASSED
+            message: "Validée par agent.conakry : Pièce vérifiée sur l'original présenté en agence"
+        fields:
+          - name: surname
+            value: BAH
+            confidence: 0.96
+        version: 2
+        _links:
+          self:
+            href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+    DocaiPieceAudited:
+      summary: Validation automatique confirmée à l'audit
+      value:
+        id: 0194e9d1-0000-7000-8000-0000000000b1
+        type: IDENTITY
+        label: Pièce d'identité
+        status: VALIDATED
+        fileName: cni-diallo.jpg
+        mediaType: image/jpeg
+        size: 482133
+        uploadedAt: '2026-12-25T09:12:04Z'
+        uploadedBy: agent.conakry
+        decidedAt: '2026-12-25T09:12:09Z'
+        decidedBy: docai
+        checks:
+          - code: NAME
+            outcome: PASSED
+        fields:
+          - name: surname
+            value: DIALLO
+            confidence: 0.98
+        corrections: []
+        audit:
+          status: CONFIRMED
+          reason: Photo, nom et date de naissance conformes.
+          auditedBy: agent.conakry
+          auditedAt: '2026-12-26T10:02:00Z'
+          afterIssue: false
+        version: 2
+        _links:
+          self:
+            href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+    DocaiQuoteDocuments:
+      summary: Dossier dont la pièce d'identité reste à vérifier
+      value:
+        policy:
+          code: AUTO-PART-GN
+          version: '2026.1'
+        complete: false
+        requirements:
+          - type: IDENTITY
+            label: Pièce d'identité
+            required: true
+            piece:
+              id: 0194e9d1-0000-7000-8000-0000000000b1
+              type: IDENTITY
+              label: Pièce d'identité
+              status: PENDING
+              fileName: cni-diallo.jpg
+              mediaType: image/jpeg
+              size: 482133
+              uploadedAt: '2026-12-25T09:12:04Z'
+              uploadedBy: agent.conakry
+              checks: []
+              fields: []
+              version: 0
+              _links:
+                self:
+                  href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+          - type: DRIVING_LICENCE
+            label: Permis de conduire
+            required: true
+          - type: VEHICLE_REGISTRATION
+            label: Carte grise
+            required: true
+  responses:
+    DocaiBadRequest:
+      description: >-
+        Requête invalide : type de pièce inconnu ou non demandé (/type), fichier absent, vide, trop volumineux (10 Mo) ou de format non pris en charge (/file) ; décision autre que VALIDATED ou REJECTED (/decision), motif absent ou trop long (/reason).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'Format non pris en charge : envoyez une photo JPEG ou PNG, ou un PDF.'
+            instance: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents
+            code: VALIDATION_FAILED
+            retryable: false
+            errors: 
+              - pointer: /file
+                code: UNSUPPORTED_FORMAT
+                message: 'Format non pris en charge : envoyez une photo JPEG ou PNG, ou un PDF.'
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    DocaiUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: Authentification requise
+            status: 401
+            detail: Un jeton d'accès valide est requis.
+            instance: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation:
+              - action: obtainToken
+                description: Obtenir un jeton auprès du serveur d'autorisation indiqué par la ressource.
+                method: GET
+                href: /.well-known/oauth-protected-resource
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    DocaiForbidden:
+      description: >-
+        Rôle insuffisant : lecture et dépôt UNDERWRITER, BROKER ou TENANT_ADMIN selon l'accès au devis ; décision UNDERWRITER ou TENANT_ADMIN. Ou locataire absent du jeton.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: 'Vos droits ne permettent pas cette action (rôle requis : UNDERWRITER ou TENANT_ADMIN).'
+            instance: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1/decision
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    DocaiNotFound:
+      description: >-
+        Devis inconnu ou d'un autre locataire, pièce absente du dossier du devis.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Pièce introuvable dans le dossier DEV-2026-000123.
+            instance: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    DocaiConflict:
+      description: >-
+        Conflit : devis qui n'accepte plus de pièces (INVALID_STATE_TRANSITION), pièce qui n'est ni à vérifier ni refusée ; même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/invalid-state-transition
+            title: Action impossible dans l'état actuel
+            status: 409
+            detail: 'La pièce « Pièce d''identité » est VALIDATED : seule une pièce à vérifier ou refusée se décide.'
+            instance: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1/decision
+            code: INVALID_STATE_TRANSITION
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    DocaiPreconditionFailed:
+      description: >-
+        La pièce a changé depuis la lecture (If-Match périmé) ; la relire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: La ressource a changé depuis votre lecture (version actuelle 2).
+            instance: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1/decision
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation: 
+              - action: reload
+                description: Relire la ressource pour obtenir sa version actuelle.
+                method: GET
+                href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    DocaiPreconditionRequired:
+      description: >-
+        En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est requis : renvoyez l'ETag de la version que vous modifiez."
+            instance: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1/decision
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors: 
+              - pointer: /headers/If-Match
+                code: REQUIRED
+                message: En-tête obligatoire.
+            remediation: 
+              - action: reload
+                description: Relire la ressource pour obtenir sa version actuelle.
+                method: GET
+                href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    DocaiDocumentType:
+      type: string
+      description: >-
+        Type de pièce : IDENTITY (pièce d'identité), DRIVING_LICENCE (permis de conduire), VEHICLE_REGISTRATION (carte
+        grise), VEHICLE_PHOTO (photo du véhicule).
+      enum: [IDENTITY, DRIVING_LICENCE, VEHICLE_REGISTRATION, VEHICLE_PHOTO]
+    DocaiPieceStatus:
+      type: string
+      description: >-
+        État de la pièce : PENDING (en attente de lecture), VALIDATED, REJECTED (consigne au client), TO_REVIEW (à
+        vérifier par un agent), SUPERSEDED (remplacée par une pièce plus récente du même type).
+      enum: [PENDING, VALIDATED, REJECTED, TO_REVIEW, SUPERSEDED]
+    DocaiDocumentUpload:
+      type: object
+      required: [type, file]
+      properties:
+        type:
+          $ref: '#/components/schemas/DocaiDocumentType'
+        file:
+          type: string
+          format: binary
+          description: Photo JPEG ou PNG, ou PDF (première page lue), 10 Mo au plus.
+    DocaiDecision:
+      type: object
+      required: [decision, reason]
+      properties:
+        decision:
+          type: string
+          enum: [VALIDATED, REJECTED]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        corrections:
+          $ref: '#/components/schemas/DocaiCorrections'
+    DocaiAuditRequest:
+      type: object
+      required: [outcome, reason]
+      properties:
+        outcome:
+          type: string
+          enum: [CONFIRMED, OVERTURNED]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    DocaiAudit:
+      type: object
+      description: >-
+        Audit d'une validation automatique : SAMPLED (tirée, à auditer), CONFIRMED ou OVERTURNED avec motif, auteur
+        et date ; afterIssue vrai si l'infirmation est venue après l'émission du contrat (la pièce reste validée).
+      required: [status, afterIssue]
+      properties:
+        status:
+          type: string
+          enum: [SAMPLED, CONFIRMED, OVERTURNED]
+        reason:
+          type: string
+        auditedBy:
+          type: string
+        auditedAt:
+          type: string
+          format: date-time
+        afterIssue:
+          type: boolean
+    DocaiCorrections:
+      type: object
+      description: >-
+        Valeurs corrigées par l'agent, par nom de champ du type de pièce ; null (ou vide) pour un champ absent de la
+        pièce.
+      additionalProperties:
+        type: [string, 'null']
+        maxLength: 200
+    DocaiCheckRequest:
+      type: object
+      required: [corrections]
+      properties:
+        corrections:
+          $ref: '#/components/schemas/DocaiCorrections'
+    DocaiCheckPreview:
+      type: object
+      description: Décision que donneraient les contrôles rejoués, consigne au client et contrôles.
+      required: [status, checks]
+      properties:
+        status:
+          $ref: '#/components/schemas/DocaiPieceStatus'
+        instruction:
+          type: string
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocaiCheck'
+    DocaiCorrection:
+      type: object
+      description: Champ corrigé par un agent, valeur lue par le modèle et valeur retenue.
+      required: [field]
+      properties:
+        field:
+          type: string
+        before:
+          type: [string, 'null']
+        after:
+          type: [string, 'null']
+    DocaiCheck:
+      type: object
+      required: [code, outcome]
+      properties:
+        code:
+          type: string
+          description: >-
+            Contrôle : IMAGE_SIZE, SHARPNESS, READABLE, DOCUMENT_TYPE, REQUIRED_FIELDS, CONFIDENCE, NOT_EXPIRED, ADULT,
+            MRZ, NAME, LICENCE_CATEGORY, PLATE, VIN, FISCAL_POWER, OWNER, CONSENT, AUTOMATION, HUMAN.
+        outcome:
+          type: string
+          enum: [PASSED, FAILED, UNCERTAIN]
+        message:
+          type: string
+    DocaiField:
+      type: object
+      required: [name, confidence]
+      properties:
+        name:
+          type: string
+        value:
+          type: [string, 'null']
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        box:
+          $ref: '#/components/schemas/DocaiFieldBox'
+    DocaiFieldBox:
+      type: object
+      description: Zone où le champ est imprimé, en pixels de l'image de revue (coin supérieur gauche, largeur, hauteur).
+      required: [x, y, width, height]
+      properties:
+        x:
+          type: integer
+          minimum: 0
+        y:
+          type: integer
+          minimum: 0
+        width:
+          type: integer
+          minimum: 1
+        height:
+          type: integer
+          minimum: 1
+    DocaiDocumentPiece:
+      type: object
+      required: [id, type, label, status, fileName, mediaType, size, uploadedAt, uploadedBy, checks, fields, version,
+                 _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/DocaiDocumentType'
+        label:
+          type: string
+        status:
+          $ref: '#/components/schemas/DocaiPieceStatus'
+        fileName:
+          type: string
+        mediaType:
+          type: string
+          enum: [image/jpeg, image/png, application/pdf]
+        size:
+          type: integer
+          format: int64
+        uploadedAt:
+          type: string
+          format: date-time
+        uploadedBy:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: string
+          description: docai pour une décision automatique, sinon l'utilisateur.
+        instruction:
+          type: string
+          description: Consigne au client (pièce refusée ou à vérifier).
+        reason:
+          type: string
+          description: Motif de la décision d'un agent.
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocaiCheck'
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocaiField'
+        corrections:
+          type: array
+          description: Champs corrigés par l'agent qui a décidé (vide sans correction).
+          items:
+            $ref: '#/components/schemas/DocaiCorrection'
+        audit:
+          $ref: '#/components/schemas/DocaiAudit'
+        version:
+          type: integer
+          format: int64
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            decide:
+              $ref: '#/components/schemas/Link'
+            audit:
+              $ref: '#/components/schemas/Link'
+    DocaiRequirement:
+      type: object
+      required: [type, label, required]
+      properties:
+        type:
+          $ref: '#/components/schemas/DocaiDocumentType'
+        label:
+          type: string
+        required:
+          type: boolean
+        piece:
+          $ref: '#/components/schemas/DocaiDocumentPiece'
+    DocaiReview:
+      type: object
+      description: Pièce de la file de revue, avec son dossier, son client et son échéance.
+      required: [pieceId, quoteId, quoteReference, partyName, type, label, status, uploadedAt, queuedAt, dueAt,
+                 overdue, _links]
+      properties:
+        pieceId:
+          type: string
+          format: uuid
+        quoteId:
+          type: string
+          format: uuid
+        quoteReference:
+          type: string
+        partyName:
+          type: string
+        type:
+          $ref: '#/components/schemas/DocaiDocumentType'
+        label:
+          type: string
+        status:
+          $ref: '#/components/schemas/DocaiPieceStatus'
+        instruction:
+          type: string
+          description: Consigne au client, quand la pièce en porte une.
+        uploadedAt:
+          type: string
+          format: date-time
+        queuedAt:
+          type: string
+          format: date-time
+          description: Entrée dans la file (décision de l'IA).
+        dueAt:
+          type: string
+          format: date-time
+        overdue:
+          type: boolean
+        _links:
+          type: object
+          description: Pièce (self), image de revue (image) et écran de la console (review).
+          required: [self, image, review]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            image:
+              $ref: '#/components/schemas/Link'
+            review:
+              $ref: '#/components/schemas/Link'
+    DocaiReviewPage:
+      type: object
+      description: Page de la file de revue.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocaiReview'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    DocaiQuoteDocuments:
+      type: object
+      required: [complete, requirements]
+      properties:
+        policy:
+          type: object
+          required: [code, version]
+          description: Politique de décision du produit ; absente si le produit n'exige aucune pièce.
+          properties:
+            code:
+              type: string
+            version:
+              type: string
+        complete:
+          type: boolean
+        requirements:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocaiRequirement'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête
+            Retry-After).

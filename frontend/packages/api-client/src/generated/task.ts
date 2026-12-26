@@ -119,7 +119,7 @@ export interface paths {
         put?: never;
         /**
          * Terminer une tâche libre
-         * @description Termine une tâche libre (MANUAL), avec un commentaire facultatif (2000 caractères au plus) ; l'issue est DONE. Une tâche du circuit de visas ou des délégations ne se termine pas ainsi : elle se ferme quand l'action attendue est faite (409, le message nomme l'action). Ouvert à la personne qui a la tâche, aux membres de sa file si elle est libre, et à l'administrateur. Journalisé (task.completed).
+         * @description Termine une tâche libre (MANUAL) ou une anomalie de paiement régularisée (PAYMENT_ANOMALY), avec un commentaire facultatif (2000 caractères au plus) ; l'issue est DONE. Une tâche du circuit de visas, des délégations ou des devis ne se termine pas ainsi : elle se ferme quand l'action attendue est faite (409, le message nomme l'action). Ouvert à la personne qui a la tâche, aux membres de sa file si elle est libre, et à l'administrateur. Journalisé (task.completed).
          */
         post: operations["completeTask"];
         delete?: never;
@@ -150,10 +150,10 @@ export interface components {
             next?: components["schemas"]["Link"];
         };
         /**
-         * @description Type de tâche : PRODUCT_LEGAL_REVIEW (revue juridique), PRODUCT_CARRIER_REVIEW (visa du porteur), PRODUCT_PUBLICATION (publication), PRODUCT_REWORK (corrections demandées), DELEGATION_APPROVAL (délégation à approuver), QUOTE_REFERRAL (renvoi de devis à arbitrer), MANUAL (tâche libre).
+         * @description Type de tâche : PRODUCT_LEGAL_REVIEW (revue juridique), PRODUCT_CARRIER_REVIEW (visa du porteur), PRODUCT_PUBLICATION (publication), PRODUCT_REWORK (corrections demandées), DELEGATION_APPROVAL (délégation à approuver), QUOTE_REFERRAL (renvoi de devis à arbitrer), QUOTE_TRANSFER (dossier transmis par un courtier, à prendre en charge ou refuser), QUOTE_COMPLEMENT (complément demandé au courtier), PAYMENT_ANOMALY (double paiement, confirmation tardive ou montant différent, à régulariser puis terminer à la main), PAYMENT_VALIDATION (virement ou chèque déclaré, à confirmer à réception ou rejeter par un second valideur), CASH_CLOSING (clôture de caisse à approuver par un administrateur qui n'est pas le caissier), DOCUMENT_REVIEW (pièce du dossier à vérifier par un agent : lien douteux, lecture incertaine ou indisponible, client sans consentement au traitement automatisé), DOCUMENT_AUDIT (validation automatique d'une pièce tirée pour l'audit, à confirmer ou infirmer), MANUAL (tâche libre).
          * @enum {string}
          */
-        TaskKind: "PRODUCT_LEGAL_REVIEW" | "PRODUCT_CARRIER_REVIEW" | "PRODUCT_PUBLICATION" | "PRODUCT_REWORK" | "DELEGATION_APPROVAL" | "QUOTE_REFERRAL" | "MANUAL";
+        TaskKind: "PRODUCT_LEGAL_REVIEW" | "PRODUCT_CARRIER_REVIEW" | "PRODUCT_PUBLICATION" | "PRODUCT_REWORK" | "DELEGATION_APPROVAL" | "QUOTE_REFERRAL" | "QUOTE_TRANSFER" | "QUOTE_COMPLEMENT" | "PAYMENT_ANOMALY" | "PAYMENT_VALIDATION" | "CASH_CLOSING" | "DOCUMENT_REVIEW" | "DOCUMENT_AUDIT" | "MANUAL";
         /** @description Tâche de la corbeille. Une tâche du circuit porte l'objet concerné (subject) et l'écran où faire l'action (link) ; elle se ferme quand l'action est faite, avec son issue (outcome : APPROVED, CHANGES_REQUESTED, REJECTED, PUBLISHED, SUBMITTED ; WITHDRAWN ou CANCELLED quand l'objet a été modifié ou abandonné avant l'action) ; une tâche libre se termine avec l'issue DONE. */
         Task: {
             /** Format: uuid */
@@ -262,6 +262,8 @@ export interface components {
                 href?: string;
             }[];
             traceId?: string;
+            /** @description Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête Retry-After). */
+            retryAfterSeconds?: number;
         };
     };
     responses: {

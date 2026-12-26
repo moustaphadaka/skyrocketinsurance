@@ -7,7 +7,7 @@ const shellResources = {
       modulesNav: 'Modules',
       switchLanguage: 'English',
       switchLanguageLang: 'en',
-      modules: { tasks: 'Tâches', tasksCount: 'Tâches ({{count}})', subscription: 'Souscription', productStudio: 'Usine à produits', admin: 'Administration' },
+      modules: { tasks: 'Tâches', tasksCount: 'Tâches ({{count}})', subscription: 'Souscription', docaiReview: 'Revue des pièces', productStudio: 'Usine à produits', admin: 'Administration' },
       home: {
         title: 'Bienvenue sur SkyRocket',
         signedIn: 'Choisissez un module dans la navigation.',
@@ -29,7 +29,7 @@ const shellResources = {
       modulesNav: 'Modules',
       switchLanguage: 'Français',
       switchLanguageLang: 'fr',
-      modules: { tasks: 'Tasks', tasksCount: 'Tasks ({{count}})', subscription: 'Underwriting', productStudio: 'Product studio', admin: 'Administration' },
+      modules: { tasks: 'Tasks', tasksCount: 'Tasks ({{count}})', subscription: 'Underwriting', docaiReview: 'Document review', productStudio: 'Product studio', admin: 'Administration' },
       home: {
         title: 'Welcome to SkyRocket',
         signedIn: 'Choose a module in the navigation.',

@@ -88,6 +88,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/parties/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister les messages envoyés à un client
+         * @description SMS et WhatsApp envoyés au client (§8.7), du plus récent au plus ancien : modèle, objet (devis ou contrat), canal, statut de livraison (QUEUED, SENT, DELIVERED, READ, FAILED, FALLBACK quand un WhatsApp a basculé en SMS) et horodatages. Le numéro est masqué sauf ses quatre derniers chiffres ; le texte d'un message sensible (code d'acceptation) est expurgé après l'envoi et n'est pas rendu. Mêmes droits que la lecture de la fiche ; un client inconnu ou d'un autre locataire rend 404.
+         */
+        get: operations["listPartyMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/parties/{id}/consents": {
         parameters: {
             query?: never;
@@ -116,6 +136,63 @@ export interface components {
         Link: {
             /** @description Cible du lien, relative à la racine de l'API ou absolue. */
             href: string;
+        };
+        /**
+         * @description Canal des messages de l'assureur au client.
+         * @enum {string}
+         */
+        MessageChannel: "WHATSAPP" | "SMS";
+        /**
+         * @description QUEUED en file, SENT remis au fournisseur, DELIVERED livré, READ lu (WhatsApp), FAILED en échec définitif, FALLBACK WhatsApp abandonné au profit d'un SMS (le SMS porte fallbackOf).
+         * @enum {string}
+         */
+        MessageStatus: "QUEUED" | "SENT" | "DELIVERED" | "READ" | "FAILED" | "FALLBACK";
+        /** @description Message envoyé au client. */
+        PartyMessage: {
+            /** Format: uuid */
+            id: string;
+            channel: components["schemas"]["MessageChannel"];
+            /** @description Modèle du message (QUOTE_ACCEPTANCE_CODE, QUOTE_ISSUED, DOCUMENT_REJECTED, PAYMENT_CONFIRMED, POLICY_ISSUED). */
+            template?: string;
+            /** @description Raison de l'envoi (QUOTE_ACCEPTANCE, CLIENT_NOTIFICATION). */
+            purpose: string;
+            /**
+             * Format: uuid
+             * @description Devis ou contrat concerné.
+             */
+            subjectId?: string;
+            status: components["schemas"]["MessageStatus"];
+            /** @description Numéro masqué sauf ses quatre derniers chiffres. */
+            recipient: string;
+            /** @description Texte envoyé ; absent pour un message sensible, expurgé après l'envoi. */
+            text?: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            sentAt?: string;
+            /** Format: date-time */
+            deliveredAt?: string;
+            /** Format: date-time */
+            readAt?: string;
+            /** Format: date-time */
+            failedAt?: string;
+            /** @description Dernière erreur du fournisseur. */
+            error?: string;
+            /**
+             * Format: uuid
+             * @description WhatsApp dont ce SMS a pris le relais.
+             */
+            fallbackOf?: string;
+        };
+        /** @description Page de l'historique des messages d'un client. */
+        PartyMessagePage: {
+            items: components["schemas"]["PartyMessage"][];
+            nextCursor?: string | null;
+            /** @description Lien self ; next quand une page suit. */
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
+            };
         };
         /**
          * @description Nature du client — PERSON (personne physique) ou ORGANIZATION (personne morale).
@@ -218,7 +295,7 @@ export interface components {
             granted: boolean;
             channel: components["schemas"]["ConsentChannel"];
         };
-        /** @description Fiche d'un client, telle qu'on la vérifie, la crée ou la remplace : person pour une personne physique, organization pour une personne morale ; un téléphone au moins ; langue fr par défaut. */
+        /** @description Fiche d'un client, telle qu'on la vérifie, la crée ou la remplace : person pour une personne physique, organization pour une personne morale ; un téléphone au moins ; langue fr et canal WHATSAPP par défaut. */
         PartyInput: {
             kind: components["schemas"]["PartyKind"];
             person?: components["schemas"]["PartyPerson"];
@@ -228,6 +305,7 @@ export interface components {
             contacts: components["schemas"]["PartyContactInput"][];
             /** @enum {string} */
             preferredLanguage?: "fr" | "en";
+            preferredChannel?: components["schemas"]["MessageChannel"];
         };
         /** @description Création : la fiche, les consentements recueillis (DATA_PROCESSING obligatoire) et les clients qui ressemblent que l'intermédiaire a examinés et reconnus comme distincts. */
         CreatePartyRequest: components["schemas"]["PartyInput"] & {
@@ -284,16 +362,18 @@ export interface components {
             kycLevel: components["schemas"]["KycLevel"];
             /** @enum {string} */
             preferredLanguage: "fr" | "en";
+            preferredChannel: components["schemas"]["MessageChannel"];
             /** Format: date-time */
             createdAt: string;
             createdBy: string;
             /** Format: date-time */
             updatedAt?: string;
             updatedBy?: string;
-            /** @description Liens de la fiche (self, consents). */
+            /** @description Liens de la fiche (self, consents, messages). */
             _links: {
                 self: components["schemas"]["Link"];
                 consents: components["schemas"]["Link"];
+                messages: components["schemas"]["Link"];
             };
         };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
@@ -324,6 +404,8 @@ export interface components {
                 href?: string;
             }[];
             traceId?: string;
+            /** @description Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête Retry-After). */
+            retryAfterSeconds?: number;
         };
     };
     responses: {
@@ -558,6 +640,13 @@ export interface components {
          * @example 0194a1b2-0000-7000-8000-0000000000c1
          */
         PartyId: string;
+        /**
+         * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+         * @example MDE5NGYwYTEtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGQy
+         */
+        PartyCursor: string;
+        /** @description Nombre maximal de messages renvoyés (1 à 100, 20 par défaut). */
+        PartyLimit: number;
     };
     requestBodies: never;
     headers: {
@@ -899,7 +988,8 @@ export interface operations {
                  *           "whatsapp": true
                  *         }
                  *       ],
-                 *       "preferredLanguage": "fr"
+                 *       "preferredLanguage": "fr",
+                 *       "preferredChannel": "SMS"
                  *     }
                  */
                 "application/json": components["schemas"]["PartyInput"];
@@ -923,6 +1013,86 @@ export interface operations {
             409: components["responses"]["PartyConflict"];
             412: components["responses"]["PartyPreconditionFailed"];
             428: components["responses"]["PartyPreconditionRequired"];
+        };
+    };
+    listPartyMessages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example MDE5NGYwYTEtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGQy
+                 */
+                cursor?: components["parameters"]["PartyCursor"];
+                /** @description Nombre maximal de messages renvoyés (1 à 100, 20 par défaut). */
+                limit?: components["parameters"]["PartyLimit"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du client.
+                 * @example 0194a1b2-0000-7000-8000-0000000000c1
+                 */
+                id: components["parameters"]["PartyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page de l'historique des messages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0194f0a1-0000-7000-8000-0000000000d2",
+                     *           "channel": "WHATSAPP",
+                     *           "template": "QUOTE_ISSUED",
+                     *           "purpose": "CLIENT_NOTIFICATION",
+                     *           "subjectId": "0194e1c2-0000-7000-8000-0000000000a1",
+                     *           "status": "DELIVERED",
+                     *           "recipient": "•••••••••3456",
+                     *           "text": "SkyRocket : votre devis DEV-2026-000042 R1 est prêt : prime TTC 1 250 000 GNF, valable jusqu'au 25/01/2027. Votre conseiller vous accompagne pour la suite.",
+                     *           "createdAt": "2026-12-26T09:00:00Z",
+                     *           "sentAt": "2026-12-26T09:00:01Z",
+                     *           "deliveredAt": "2026-12-26T09:00:04Z"
+                     *         },
+                     *         {
+                     *           "id": "0194f0a1-0000-7000-8000-0000000000d1",
+                     *           "channel": "SMS",
+                     *           "template": "QUOTE_ACCEPTANCE_CODE",
+                     *           "purpose": "QUOTE_ACCEPTANCE",
+                     *           "subjectId": "0194e1c2-0000-7000-8000-0000000000a1",
+                     *           "status": "SENT",
+                     *           "recipient": "•••••••••3456",
+                     *           "createdAt": "2026-12-26T08:55:00Z",
+                     *           "sentAt": "2026-12-26T08:55:01Z"
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/parties/0194a1b2-0000-7000-8000-0000000000c1/messages"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PartyMessagePage"];
+                };
+            };
+            400: components["responses"]["PartyBadRequest"];
+            401: components["responses"]["PartyUnauthorized"];
+            403: components["responses"]["PartyForbidden"];
+            404: components["responses"]["PartyNotFound"];
         };
     };
     addPartyConsent: {

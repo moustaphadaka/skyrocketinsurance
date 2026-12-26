@@ -143,6 +143,60 @@ describe('corbeille', () => {
     expect(body).toEqual({ comment: 'Conforme.' });
   });
 
+  it('une_anomalie_de_paiement_renvoie_au_devis_et_se_termine_a_la_main', async () => {
+    const id = '0194a1b2-0000-7000-8000-0000000000a3';
+    const anomaly = task(id, {
+      kind: 'PAYMENT_ANOMALY',
+      title: 'Paiement PAI-7K2M9QX4TB : confirmation tardive',
+      queue: 'TENANT_ADMIN',
+      subject: { type: 'PAYMENT_REQUEST', id: '0194c3d4-0000-7000-8000-0000000000e1', label: 'PAI-7K2M9QX4TB' },
+      link: '/souscription/devis/0194b2c3-0000-7000-8000-0000000000d1',
+      _links: { self: { href: SELF(id) }, claim: { href: `${SELF(id)}/claim` } },
+    });
+    server.use(http.get(`${API}/api/v1/tasks`, () => HttpResponse.json(page([anomaly]))));
+
+    renderInbox('/taches', ['TENANT_ADMIN']);
+    const [row] = await rows();
+
+    expect(row).toHaveTextContent('Anomalie de paiement');
+    expect(within(row!).getByRole('link', { name: 'Paiement PAI-7K2M9QX4TB : confirmation tardive' })).toHaveAttribute(
+      'href',
+      '/souscription/devis/0194b2c3-0000-7000-8000-0000000000d1',
+    );
+    expect(row).not.toHaveTextContent('Se traite depuis l’objet');
+    expect(within(row!).getByRole('button', { name: 'Prendre' })).toBeInTheDocument();
+  });
+
+  it('les_taches_d_encaissement_ont_leur_libelle', async () => {
+    const validation = task('0194a1b2-0000-7000-8000-0000000000a4', {
+      kind: 'PAYMENT_VALIDATION',
+      title: 'Chèque PAI-9H3N2RW5VC à confirmer',
+      queue: 'TENANT_ADMIN',
+      link: '/souscription/devis/0194b2c3-0000-7000-8000-0000000000d1',
+      _links: { self: { href: SELF('0194a1b2-0000-7000-8000-0000000000a4') } },
+    });
+    const closing = task('0194a1b2-0000-7000-8000-0000000000a5', {
+      kind: 'CASH_CLOSING',
+      title: 'Clôture de la caisse de agent du 10/01/2027',
+      queue: 'TENANT_ADMIN',
+      link: '/souscription/caisse/0194d4e5-0000-7000-8000-0000000000f1',
+      _links: { self: { href: SELF('0194a1b2-0000-7000-8000-0000000000a5') } },
+    });
+    server.use(http.get(`${API}/api/v1/tasks`, () => HttpResponse.json(page([validation, closing]))));
+
+    renderInbox('/taches', ['TENANT_ADMIN']);
+    const [first, second] = await rows();
+
+    expect(first).toHaveTextContent('Paiement à valider');
+    expect(second).toHaveTextContent('Clôture de caisse');
+    expect(within(second!).getByRole('link', { name: 'Clôture de la caisse de agent du 10/01/2027' })).toHaveAttribute(
+      'href',
+      '/souscription/caisse/0194d4e5-0000-7000-8000-0000000000f1',
+    );
+    expect(within(first!).queryByRole('button', { name: 'Terminer' })).not.toBeInTheDocument();
+    expect(second).toHaveTextContent('Se traite depuis l’objet');
+  });
+
   it('une_tache_du_circuit_renvoie_vers_l_atelier_sans_bouton_terminer', async () => {
     server.use(http.get(`${API}/api/v1/tasks`, () => HttpResponse.json(page([REVIEW]))));
 

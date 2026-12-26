@@ -68,7 +68,8 @@ class TaskService implements Tasks {
     @Transactional
     public UUID open(OpenTask task, Actor actor) {
         Task created = repository.insert(new TaskRepository.NewTask(
-                task, null, null, actor.username(), properties.dueHours(task.kind()), null));
+                task, null, task.assignee(), actor.username(), properties.dueHours(task.kind()),
+                task.due() == null ? null : clock.instant().plus(task.due())));
         record("task.created", created, actor, created(created));
         return created.id();
     }
@@ -219,7 +220,8 @@ class TaskService implements Tasks {
         Instant dueAt = dueAt(violations, request.dueDate());
         throwIfAny(violations);
         OpenTask task = new OpenTask(
-                TaskKind.MANUAL, LocalizedMessage.same(title), null, null, null, null, queue, Set.of(), Set.of());
+                TaskKind.MANUAL, LocalizedMessage.same(title), null, null, null, null, queue, assignee, Set.of(),
+                Set.of());
         Task created = repository.insert(new TaskRepository.NewTask(
                 task, description, assignee, actor.username(), properties.dueHours(TaskKind.MANUAL), dueAt));
         record("task.created", created, actor, created(created));

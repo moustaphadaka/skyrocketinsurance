@@ -29,7 +29,7 @@ class QuoteRepository {
     private static final String COLUMNS = "id, number, revision, party_id, product_code, version_number, plan, options,"
             + " inputs, effective_date, status, price, valid_until, issued_at, issued_by, superseded_by, created_at,"
             + " created_by, updated_at, updated_by, version, referral_level, decided_by, decided_at, decision_comment,"
-            + " answers, declaration";
+            + " answers, declaration, acceptance, transfer, binding";
     private static final TypeReference<Map<String, JsonNode>> INPUTS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -100,7 +100,9 @@ class QuoteRepository {
                         + " currency = :currency, valid_until = :validUntil, issued_at = :issuedAt, issued_by = :issuedBy,"
                         + " superseded_by = :supersededBy, referral_level = :referralLevel, decided_by = :decidedBy,"
                         + " decided_at = :decidedAt, decision_comment = :decisionComment, answers = cast(:answers as jsonb),"
-                        + " declaration = cast(:declaration as jsonb), updated_at = now(),"
+                        + " declaration = cast(:declaration as jsonb), acceptance = cast(:acceptance as jsonb),"
+                        + " transfer = cast(:transfer as jsonb), binding = cast(:binding as jsonb),"
+                        + " updated_at = now(),"
                         + " updated_by = :updatedBy, version = version + 1 where id = :id and version = :version")
                 .param("plan", quote.plan())
                 .param("options", quote.options().toArray(String[]::new))
@@ -120,6 +122,9 @@ class QuoteRepository {
                 .param("decisionComment", quote.referral() == null ? null : quote.referral().comment())
                 .param("answers", json.writeValueAsString(quote.answers()))
                 .param("declaration", declaration(quote))
+                .param("acceptance", quote.acceptance() == null ? null : json.writeValueAsString(quote.acceptance()))
+                .param("transfer", quote.transfer() == null ? null : json.writeValueAsString(quote.transfer()))
+                .param("binding", quote.binding() == null ? null : json.writeValueAsString(quote.binding()))
                 .param("updatedBy", quote.updatedBy())
                 .param("id", quote.id())
                 .param("version", expectedVersion)
@@ -128,6 +133,14 @@ class QuoteRepository {
             throw new OptimisticLockingFailureException("Devis " + quote.reference() + " modifié entre-temps");
         }
         return find(quote.id()).orElseThrow();
+    }
+
+    /** Devis verrouillé jusqu'à la fin de la transaction ({@code for update}) : une seule émission à la fois. */
+    Optional<Quote> lock(UUID id) {
+        return jdbc.sql("select " + COLUMNS + " from quote.quote where id = :id for update")
+                .param("id", id)
+                .query(this::quote)
+                .optional();
     }
 
     Optional<Quote> find(UUID id) {
@@ -147,12 +160,13 @@ class QuoteRepository {
 
     /**
      * Devis du filtre, les plus récents d'abord ; {@code after} est l'identifiant du dernier devis de la page
-     * précédente. Un état {@code EXPIRED} ou {@code ISSUED} du filtre se lit à la date {@code today}.
+     * précédente. Un état {@code EXPIRED}, {@code ISSUED} ou {@code ACCEPTED} du filtre se lit à la date {@code today}.
      */
     List<Quote> list(QuoteFilter filter, LocalDate today, int limit, String after) {
         Set<QuoteStatus> statuses = filter.statuses();
         String[] stored = statuses.stream()
-                .filter(status -> status != QuoteStatus.ISSUED && status != QuoteStatus.EXPIRED)
+                .filter(status -> status != QuoteStatus.ISSUED && status != QuoteStatus.ACCEPTED
+                        && status != QuoteStatus.EXPIRED)
                 .map(QuoteStatus::name)
                 .toArray(String[]::new);
         return jdbc.sql("select " + COLUMNS + " from quote.quote"
@@ -161,7 +175,8 @@ class QuoteRepository {
                         + "   and (cast(:after as uuid) is null or id < cast(:after as uuid))"
                         + "   and (:all or status = any(:stored)"
                         + "     or (:issued and status = 'ISSUED' and valid_until >= :today)"
-                        + "     or (:expired and status = 'ISSUED' and valid_until < :today))"
+                        + "     or (:accepted and status = 'ACCEPTED' and valid_until >= :today)"
+                        + "     or (:expired and status in ('ISSUED', 'ACCEPTED') and valid_until < :today))"
                         + " order by id desc limit :limit")
                 .param("party", filter.partyId())
                 .param("author", filter.createdBy())
@@ -169,6 +184,7 @@ class QuoteRepository {
                 .param("all", statuses.isEmpty())
                 .param("stored", stored)
                 .param("issued", statuses.contains(QuoteStatus.ISSUED))
+                .param("accepted", statuses.contains(QuoteStatus.ACCEPTED))
                 .param("expired", statuses.contains(QuoteStatus.EXPIRED))
                 .param("today", today)
                 .param("limit", limit)
@@ -179,6 +195,9 @@ class QuoteRepository {
     private Quote quote(ResultSet rs, int row) throws SQLException {
         String price = rs.getString("price");
         String declaration = rs.getString("declaration");
+        String acceptance = rs.getString("acceptance");
+        String transfer = rs.getString("transfer");
+        String binding = rs.getString("binding");
         return new Quote(
                 rs.getObject("id", UUID.class),
                 rs.getString("number"),
@@ -203,7 +222,10 @@ class QuoteRepository {
                 rs.getString("updated_by"),
                 rs.getLong("version"),
                 referral(rs),
-                declaration == null ? null : json.readValue(declaration, Quote.Declaration.class));
+                declaration == null ? null : json.readValue(declaration, Quote.Declaration.class),
+                acceptance == null ? null : json.readValue(acceptance, Quote.Acceptance.class),
+                transfer == null ? null : json.readValue(transfer, Quote.Transfer.class),
+                binding == null ? null : json.readValue(binding, Quote.Binding.class));
     }
 
     private String declaration(Quote quote) {

@@ -1,8 +1,9 @@
 # État d'avancement de l'implémentation
 
-- **Date** : 24 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.17, feuille de route du §15.2
-- **Dernier incrément** : 2D (questionnaire dynamique), sur la branche `claude/suite-plan-directeur`,
+- **Date** : 26 décembre 2026
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.25, feuille de route du §15.2
+- **Dernier incrément** : 2L (console de revue des pièces et audit par échantillonnage), sur la branche
+  `claude/suite-plan-directeur`,
   empilée sur 1D (pull request pas encore ouverte)
 
 ## En bref
@@ -27,7 +28,7 @@
     classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
   - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
     référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
-- **Phase 2, souscription** : commencée, environ 29 %.
+- **Phase 2, souscription** : commencée, environ 55 %.
   - « Clients et KYC » est livré (2A) : recherche tolérante aux fautes et à la phonétique, alerte de doublon
     avant création, consentements tracés, niveau de KYC calculé, dans un nouveau microfrontend de souscription.
   - « Devis et révisions » est livré (2B) : devis établi depuis la fiche du client sur un produit publié,
@@ -39,11 +40,42 @@
   - « Questionnaire dynamique » est livré (2D) : le produit décrit ses questions par étape (besoin, risque,
     conditions de vente), certaines posées selon une réponse précédente ; le devis se déclare par ces réponses,
     et l'émission archive la déclaration avec le libellé exact de chaque question et sa portée contractuelle.
+  - « Acceptation par code et dossier de preuve » est livré (2E) : le client reçoit un code à usage unique par
+    SMS ou WhatsApp et le dicte à l'agent ; le devis passe « Accepté ». Un dossier de preuve chaîné et cacheté
+    garde les documents présentés (empreintes), l'envoi du code et le consentement, avec l'heure, le poste et
+    l'adresse IP ; toute retouche se voit à la lecture.
+  - « Transmission courtier → agent » est livré (2F) : le courtier transmet le devis accepté à la corbeille des
+    agents souscripteurs avec un message ; l'agent demande des compléments, prend le dossier en charge (« Prêt à
+    émettre ») ou le refuse avec un motif ; chaque échange est tracé et le courtier suit son dossier.
+  - « Paiements » est livré (2G, 2H) : sur le devis prêt à émettre, l'agent demande le paiement Orange Money au
+    téléphone du client, vers le compte marchand du locataire ; les notifications signées de l'opérateur et une
+    interrogation de secours confirment le paiement une seule fois ; une confirmation tardive, en double ou d'un
+    autre montant ouvre une tâche de régularisation. L'agent seul passe le devis accepté au « prêt à émettre »
+    par un contrôle final. Le simulateur tient lieu d'Orange Money jusqu'au contrat marchand. En agence, l'agent
+    encaisse aussi des espèces dans sa caisse (reçu immédiat, plafond par session), clôture avec un écart
+    justifié qu'un autre administrateur approuve ; un virement ou un chèque se déclare et n'est acquis qu'une fois
+    confirmé (ou rejeté avec un motif) par un administrateur qui ne l'a pas déclaré.
+  - « Émission » est livrée (2I, 2J) : sur le devis prêt à émettre et payé, l'agent émet le contrat après
+    confirmation ; le contrat `POL-…` prend effet au plus tôt à la confirmation du paiement, la quittance payée
+    `QUI-…` reprend la première échéance, et les conditions particulières, la quittance et l'attestation
+    d'assurance sont rendues en PDF dans la langue du client, stockées avec leur empreinte et versées au dossier de
+    preuve. Le courtier lit le contrat et télécharge ses documents. L'attestation `ATT-…` porte la plaque déclarée
+    et un QR code signé : sa page de vérification s'ouvre sans compte et ne montre que l'état, la plaque, la période
+    et l'assureur ; l'administrateur l'annule avec un motif, et la page affiche aussitôt « annulée ».
+  - « Pièces du dossier » est livrée en première version (2K) : l'agent dépose la pièce d'identité, le permis et la
+    carte grise exigés par la politique du produit ; un modèle multimodal lit chaque pièce (Claude par le SDK
+    officiel, ou des spécimens en développement) et des règles versionnées décident : « Validée », « Refusée » avec
+    une consigne claire, ou « À vérifier » par un agent, qui décide avec un motif. L'émission attend que toutes les
+    pièces obligatoires soient validées. La console de revue (2L) donne au souscripteur la file des pièces à
+    vérifier, triée par échéance avec les retards signalés ; il voit l'image avec les zones des valeurs lues,
+    corrige une lecture fautive et vérifie les contrôles rejoués avant de décider avec un motif. Une part des
+    validations automatiques, fixée par la politique, est tirée pour un audit motivé, et chaque correction est
+    gardée pour le futur jeu d'évaluation.
 - **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **33 % du lot 1** du P0 ;
-  - environ **25 % du P0 complet** (lots 1 et 2) ;
-  - environ **15 %** du programme jusqu'à la phase 6.
+  - environ **43 % du lot 1** du P0 ;
+  - environ **33 % du P0 complet** (lots 1 et 2) ;
+  - environ **20 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -69,15 +101,35 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2B — devis et révisions | branche `claude/suite-plan-directeur` | Port de vente `ProductOffers` (offre d'une version publiée, prix avec le pack en vigueur à la date d'effet) ; module `quote` (schéma `quote`) : numéro `DEV-<année>-<n>` par locataire et par année, une ligne par révision, instantané du prix figé, re-tarification à l'émission (409 `QUOTE_PRICE_CHANGED`), validité configurable et expiration calculée à la lecture ; contrat `quote` ; éditeur de devis, comparaison des formules, panneau du prix et de l'échéancier, liste et historique dans `mfe-subscription` ; ADR-0031 | Poussée, à fusionner |
 | 2C — règles de souscription, renvois et remise bornée | branche `claude/suite-plan-directeur` | Règles du modèle tarifaire (exclusion, renvoi de niveau 1 à 3, avertissement ; condition CEL) compilées et évaluées à chaque tarification ; devis renvoyé ou refusé ; tâche de renvoi et arbitrage selon « puis-je ? » (403 `DELEGATION_EXCEEDED`) ; remise bornée par la délégation (400 `DISCOUNT_ABOVE_DELEGATION`) ; règles dans l'atelier (lecture, éditeur, simulateur) et dans la souscription (état du renvoi, arbitrage) ; ADR-0032 | Poussée, à fusionner |
 | 2D — questionnaire dynamique | branche `claude/suite-plan-directeur` | Questionnaire dans la définition (étapes, questions typées, conditions structurées, liaison aux variables) et contrôle n°8 ; questionnaire dans l'offre ; devis déclaré par ses réponses (contrôle, réponses obligatoires avant la tarification) ; déclaration archivée à l'émission ; paquet `@skyrocket/questionnaire` ; atelier : onglet, aperçu mobile, éditeur ; souscription : saisie par questionnaire et déclaration ; ADR-0033 | Poussée, à fusionner |
+| 2E — acceptation par code et dossier de preuve | branche `claude/suite-plan-directeur` | Code à usage unique par SMS ou WhatsApp (empreinte HMAC, 10 minutes, 5 essais, débit limité avec 429 et `Retry-After`) ; état `ACCEPTED` du devis ; module `evidence` : étapes chaînées par empreinte SHA-256 et cachetées Ed25519, intégrité recalculée à la lecture ; module `messaging` : port d'envoi et boîte de développement ; API et client front ; souscription : panneaux d'acceptation et de dossier de preuve ; ADR-0034 | Poussée, à fusionner |
+| 2F — transmission du courtier vers l'agent | branche `claude/suite-plan-directeur` | États `TRANSFERRED` et `READY_TO_BIND` du devis ; trace de la transmission (mot du courtier, échanges de compléments, prise en charge ou refus motivé) ; tâches `QUOTE_TRANSFER` (corbeille des agents, 72 h) et `QUOTE_COMPLEMENT` (confiée au courtier) ; l'auteur ne traite pas son dossier ; API et client front ; souscription : panneau « Transmission », filtres et signal « Complément demandé » ; ADR-0035 | Poussée, à fusionner |
+| 2G — paiement Orange Money | branche `claude/suite-plan-directeur` | Contrôle final du devis accepté (`READY_TO_BIND`) ; module `billing` (schéma `billing`) : demandes de paiement à référence `PAI-…`, montant tiré du devis figé, compte marchand par locataire, une demande active par devis ; port `MobileMoneyGateway` et simulateur ; notifications signées HMAC (horodatage, rejeu sans effet, locataire retrouvé par la référence), interrogation de secours et expiration ; verrou de ligne ; anomalies `PAYMENT_ANOMALY` (tardive, en double, montant différent) ; contrat `billing` et client front ; souscription : panneau « Paiement » ; ADR-0036 | Poussée, à fusionner |
+| 2H — caisse agence, virement et chèque | branche `claude/suite-plan-directeur` | Moyens `CASH`, `BANK_TRANSFER` et `CHEQUE` dans les demandes de paiement ; compte bancaire du locataire et proposition par moyen ; sessions de caisse (fonds, une ouverte par caissier, plafond, reçus `REC-…`, clôture avec écart calculé et justifié, bordereau) ; tâches `CASH_CLOSING` et `PAYMENT_VALIDATION` ; approbation, confirmation et rejet par un administrateur qui n'est pas l'auteur ; verrou par devis ; contrat `billing` étendu et client front ; souscription : choix du moyen, reçu, validation, page « Caisse » ; ADR-0037 | Poussée, à fusionner |
+| 2I — émission du contrat, conditions particulières et quittance | branche `claude/suite-plan-directeur` | État `BOUND` du devis et émission sous `If-Match` (paiement confirmé exigé, 409 `PAYMENT_REQUIRED`) ; module `policy` (schéma `policy`) : contrat `POL-…`, période de garantie, état du jour ; quittance payée `QUI-…` dans `billing` ; module `document` : PDF PDFBox stockés en base avec empreinte ; conditions particulières et quittance bilingues, à la marque du distributeur, empreintes au dossier de preuve ; contrat `policy.yaml` et client front ; souscription : panneau « Émission », page et liste des contrats, section de la fiche client ; ADR-0038 | Poussée, à fusionner |
+| 2J — attestation à QR code et vérification publique | branche `claude/suite-plan-directeur` | Bloc QR code dans les PDF (ZXing, vectoriel) ; module `attestation` (schéma `attestation`) : attestation `ATT-…` délivrée à l'émission, plaque tirée de la réponse `immatriculation`, PDF bilingue au dossier de preuve ; adresse de vérification signée HMAC-SHA256 (404 sans la bonne signature) ; vérification publique sans jeton, JSON minimal ou page HTML autonome (no-store, noindex, CSP stricte), jamais le nom de l'assuré ; annulation par l'administrateur sous `If-Match` avec motif ; contrat `attestation.yaml` et client front ; souscription : section « Attestation d'assurance » de la page du contrat ; ADR-0039 | Poussée, à fusionner |
+| 2K — pièces du dossier et IA documentaire v1 | branche `claude/suite-plan-directeur` | Module `docai` (schéma `docai`, RLS) : pièces rattachées au dossier du devis, dépôt multipart (JPEG, PNG, PDF, 10 Mo) sous verrou du dossier, remplacement par type ; file en base et worker planifié (bail, `SKIP LOCKED`, reprises exponentielles, revue après 5 échecs) ; qualité d'image, consentement au traitement automatisé, lecture par le port `DocumentUnderstandingPort` (adaptateur Claude par le SDK Java officiel, sortie contrainte par JSON Schema, repli serveur ; adaptateur de spécimens en dev) ; contrôles déterministes (validité, majorité, MRZ, rapprochement des noms avec dictionnaire de variantes, catégorie de permis, plaque, puissance, VIN, titulaire) et politique JSON versionnée (`BLOCKING`/`REVIEW`) ; consignes bilingues fixes ; tâche `DOCUMENT_REVIEW` et décision motivée d'un agent sous `If-Match` ; émission refusée sans les pièces (409 `DOCUMENTS_INCOMPLETE`) ; empreinte d'idempotence des envois multipart ; contrat `docai.yaml` et client front ; souscription : section « Pièces du dossier » ; ADR-0012 et ADR-0013 | Poussée, à fusionner |
+| 2L — console de revue des pièces et audit par échantillonnage | branche `claude/suite-plan-directeur` | Zones des champs lus en pixels de l'image normalisée (schéma d'extraction 2026.2) ; image de revue servie en JPEG normalisé (`no-store`, `nosniff`, lecture journalisée) ; file `listDocumentReviews` (à vérifier, audit) triée par échéance, délai de revue par produit (`reviewDelay`, 72 h par défaut) ; corrections vérifiées sans effet (`checkQuoteDocument`) puis portées par la décision motivée, contrôles rejoués et table `docai.correction` ; audit par échantillonnage déterministe (`auditRate`), tâche `DOCUMENT_AUDIT` et `auditQuoteDocument` (infirmation avant émission = refus, après émission = tracée) ; microfrontend `mfe-docai-review` (`/revue-pieces`) : file à deux onglets, image et calque des zones, champs corrigeables, contrôles rejoués, décision et audit motivés, 412 signalé ; ADR-0040 | Poussée, à fusionner |
 
 Chaque incrément est vérifié par :
 
 - les tests du backend (Testcontainers sur PostgreSQL 18) ;
 - les tests du frontend et les budgets de taille ;
-- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2D, le parcours du produit compte
+- des parcours de bout en bout dans Chromium sur la pile locale réelle. Au 2L, le parcours du produit compte
   23 étapes, de la création du produit à la comparaison de sa version suivante, questionnaire et corbeilles de
-  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 17 (clients,
-  devis déclaré par questionnaire, puis remise bornée et renvoi arbitré depuis la corbeille du souscripteur).
+  `dt`, `dj` et `adm` comprises ; celui de l'organisation en compte 10 et celui de la souscription 55 (clients,
+  devis déclaré par questionnaire, acceptation par code lu dans la boîte de développement et dossier de preuve,
+  remise bornée et renvoi arbitré depuis la corbeille du souscripteur, puis devis du courtier accepté, transmis
+  à la corbeille de l'agent, complément demandé et fourni d'une corbeille à l'autre, prise en charge, contrôle
+  final, paiement refusé puis confirmé par le simulateur d'Orange Money et suivi par le courtier, chèque déclaré
+  puis rejeté par un second valideur, caisse ouverte, encaissement en espèces avec reçu, clôture avec écart
+  justifié approuvée depuis la corbeille de `adm`, pièces du dossier (identité expirée refusée, pièces valides
+  validées, carte grise au nom de l'épouse au VIN mal lu ouverte depuis la corbeille dans la console de revue,
+  VIN corrigé, contrôles rejoués et validation motivée, puis audit confirmé de la pièce d'identité validée
+  automatiquement), émission du contrat du devis payé
+  en espèces, téléchargement
+  de ses conditions particulières en PDF, attestation à la plaque déclarée, vérification publique sans connexion,
+  signature modifiée refusée, annulation par `adm` aussitôt visible sur la page publique, devis converti renvoyant
+  au contrat, lecture du contrat par le courtier).
 
 ## Phase par phase (§15.2)
 
@@ -133,7 +185,7 @@ Critères de sortie de la phase 1 :
 
 ### Phase 2 — Souscription de bout en bout
 
-🟡 Commencée (2A, 2B, 2C, 2D). Elle réutilise directement :
+🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J, 2K, 2L). Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
@@ -143,24 +195,24 @@ Critères de sortie de la phase 1 :
 | Livrable | État | Ce qui reste |
 |---|---|---|
 | Clients et KYC | ✅ Livré (2A) | Fusion de fiches ; périmètre par organisation (un courtier ne voit que ses clients) ; plusieurs adresses ; liste des divisions administratives dans le formulaire ; phonétique adaptée aux langues de la région ; niveau « Vérifié » (avec l'IA documentaire) ; droits des personnes et rétention |
-| Devis et révisions | ✅ Livré (2B) | Document PDF, lien de consultation, QR code et envoi au client (documents et notifications) ; acceptation par code à usage unique ; date de début de commercialisation imposée à la date d'effet ; périmètre par organisation dans la liste ; filtre sur plusieurs états |
+| Devis et révisions | ✅ Livré (2B) | Document PDF, lien de consultation, QR code et envoi au client (documents et notifications) ; date de début de commercialisation imposée à la date d'effet ; périmètre par organisation dans la liste ; filtre sur plusieurs états |
 | Règles de souscription, renvois et remise bornée | ✅ Livré (2C) | Accord avec ajustements imposés (surprime, franchise) ; pièces exigées par une règle ; cotation manuelle ; files de renvoi par niveau ou par organisation ; double regard sur un renvoi |
+| Acceptation par code à usage unique et dossier de preuve | ✅ Livré (2E) | Documents PDF/A et cachet X.509 PAdES ; stockage à verrouillage d'objets (Alfresco) ; envoi réel par SMS et WhatsApp ; géolocalisation consentie ; acceptation depuis l'espace client ou par lien ; refus explicite du client ; signature qualifiée (P1) |
+| Transmission courtier → agent | ✅ Livré (2F) | Choix d'un agent nommé et routage automatique (convention de distribution) ; transmission d'un agent à un confrère ; relance à mi-délai et escalade au superviseur ; périmètre par organisation ; pièces et mandat dans le dossier ; rémunération |
 | Questionnaire dynamique | ✅ Livré (2D) | Types photo, géolocalisation et signature ; préremplissage depuis le client ou un devis précédent ; glisser-déposer dans l'éditeur ; questionnaire exigé pour publier ; bibliothèque de questionnaires ; recommandation de produit à l'étape « besoin » ; questionnaires des deux autres produits de démonstration |
+| Paiements : Orange Money, caisse agence, virement et chèque | ✅ Livré (2G, 2H) | Adaptateur Orange Money réel (contrat marchand) ; import des relevés bancaires et rapprochement automatique ; annulation de reçu et remboursements ; impression du reçu (avec l'émission) ; dépôt bancaire rapproché ; plafond par agent ou agence ; rapprochement quotidien et traitement des orphelines ; reversements à l'assureur et bordereaux ; mandat d'encaissement du courtier ; rôles Finance et superviseur ; écran des comptes ; carte, prélèvement et autres portefeuilles |
+| Émission : contrat, conditions particulières, quittance, attestation à QR code | ✅ Livré (2I, 2J) | Attestations papier numérotées et cartes brunes CEDEAO, plateforme nationale (phase 3) ; duplicata et annulation à la résiliation (phase 3) ; limitation de débit de la vérification publique et rotation de sa clé ; quittancement des échéances suivantes ; envoi des documents au client par SMS, WhatsApp ou courriel ; PDF/A, police embarquée et cachet ; stockage objet (Alfresco) ; règle de prise d'effet guinéenne confirmée par le pack ; impression du reçu de caisse |
+| Pièces, IA documentaire v1 et console de revue | ✅ Livré (2K, 2L) | Processus `docai-worker` séparé ; photos du véhicule ; classification par un modèle distinct ; authenticité et fraude (empreinte perceptuelle, réutilisation, retouches) ; antivirus, HEIC et PDF multipages ; stockage objet ; jeu d'évaluation `docai-evals` (≥ 60 % de décisions automatiques, < 1 % de faux acceptés), mesures en intégration continue et recalibration des seuils ; export des corrections pour l'annotation ; cellule centrale de revue inter-agences ; suite donnée à une infirmation d'audit après l'émission (phase 3) ; arrêt d'urgence par type de pièce ; politique de production validée par la souscription ; pièces dans l'espace client |
 
 Livrables suivants :
 
-- transmission courtier → agent ;
-- pièces et IA documentaire v1, avec la console de revue ;
-- paiements : Orange Money, caisse agence, virement et chèque ;
-- émission : contrat, conditions particulières, quittance, attestation à QR code ;
-- acceptation par code à usage unique et dossier de preuve ;
 - SMS et WhatsApp ;
 - espace client ;
 - parcours mobile hors-ligne ;
 - serveur MCP (outils `read` et `low`) ;
 - workflows Arazzo.
 
-Ordre de grandeur : 8 à 11 incréments restants.
+Ordre de grandeur : 2 à 4 incréments restants.
 
 ### Phase 3 — Gestion des contrats et sinistres
 
@@ -202,15 +254,15 @@ Elle se termine par la **mise en production du lot 1**.
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
-| 2 — Souscription | 14 semaines | ≈ 29 % | 4,0 semaines |
+| 2 — Souscription | 14 semaines | ≈ 64 % | 9,0 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 33 %** | **16,4 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 43 %** | **21,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 25 %** | **16,4 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 33 %** | **21,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 15 %** | **16,4 semaines** |
+| **Programme** | **109 semaines** | **≈ 20 %** | **21,4 semaines** |
 
 **Méthode et limites**
 
@@ -220,7 +272,7 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 22 à 27 pour les phases 2 et 3.
+  produits réels attend l'actuariat. Il en reste 17 à 22 pour les phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
 

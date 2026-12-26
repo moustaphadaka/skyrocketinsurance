@@ -1,0 +1,48 @@
+{
+  "code": "AUTO-GN",
+  "version": "2026.2",
+  "products": ["AUTO-PART-GN"],
+  "plateQuestion": "immatriculation",
+  "fiscalPowerVariable": "puissanceFiscale",
+  "reviewDelay": "PT72H",
+  "auditRate": 1,
+  "documents": [
+    {
+      "type": "IDENTITY",
+      "required": true,
+      "minConfidence": 0.8,
+      "minLongSide": 800,
+      "minSharpness": 30,
+      "checks": {
+        "IMAGE_SIZE": "BLOCKING", "SHARPNESS": "BLOCKING", "READABLE": "BLOCKING", "DOCUMENT_TYPE": "BLOCKING",
+        "REQUIRED_FIELDS": "BLOCKING", "CONFIDENCE": "REVIEW", "NOT_EXPIRED": "BLOCKING", "ADULT": "BLOCKING",
+        "MRZ": "BLOCKING", "NAME": "BLOCKING"
+      }
+    },
+    {
+      "type": "DRIVING_LICENCE",
+      "required": true,
+      "minConfidence": 0.8,
+      "minLongSide": 800,
+      "minSharpness": 30,
+      "licenceCategory": "B",
+      "checks": {
+        "IMAGE_SIZE": "BLOCKING", "SHARPNESS": "BLOCKING", "READABLE": "BLOCKING", "DOCUMENT_TYPE": "BLOCKING",
+        "REQUIRED_FIELDS": "BLOCKING", "CONFIDENCE": "REVIEW", "NOT_EXPIRED": "BLOCKING",
+        "LICENCE_CATEGORY": "BLOCKING", "NAME": "BLOCKING"
+      }
+    },
+    {
+      "type": "VEHICLE_REGISTRATION",
+      "required": true,
+      "minConfidence": 0.8,
+      "minLongSide": 800,
+      "minSharpness": 30,
+      "checks": {
+        "IMAGE_SIZE": "BLOCKING", "SHARPNESS": "BLOCKING", "READABLE": "BLOCKING", "DOCUMENT_TYPE": "BLOCKING",
+        "REQUIRED_FIELDS": "BLOCKING", "CONFIDENCE": "REVIEW", "PLATE": "BLOCKING", "VIN": "REVIEW",
+        "FISCAL_POWER": "REVIEW", "OWNER": "REVIEW"
+      }
+    }
+  ]
+}

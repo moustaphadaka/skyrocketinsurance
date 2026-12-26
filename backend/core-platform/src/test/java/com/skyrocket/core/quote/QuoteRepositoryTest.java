@@ -218,6 +218,60 @@ class QuoteRepositoryTest extends IntegrationTest {
     }
 
     @Test
+    void l_acceptation_se_relit() {
+        Quote priced = update(insertDraft(diallo, "agent").priced(QuoteFixtures.price(), "agent"), 0);
+        Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.parse("2027-01-10T10:00:00Z"), "agent",
+                null), 1);
+        Quote.Acceptance acceptance = new Quote.Acceptance("SMS", "+224621000012",
+                Instant.parse("2027-01-11T09:00:00Z"), Instant.parse("2027-01-11T09:03:00Z"), "agent");
+
+        Quote accepted = update(issued.accepted(acceptance, "agent"), issued.version());
+
+        assertThat(accepted.status()).isEqualTo(QuoteStatus.ACCEPTED);
+        assertThat(accepted.acceptance()).isEqualTo(acceptance);
+        assertThat(accepted.effectiveStatus(LocalDate.of(2027, 2, 14))).isEqualTo(QuoteStatus.ACCEPTED);
+        assertThat(accepted.effectiveStatus(LocalDate.of(2027, 2, 15))).isEqualTo(QuoteStatus.EXPIRED);
+        QuoteFilter stillAccepted = new QuoteFilter(null, Set.of(QuoteStatus.ACCEPTED), null);
+        QuoteFilter expired = new QuoteFilter(null, Set.of(QuoteStatus.EXPIRED), null);
+        assertThat(callAs(tenant, () -> quotes.list(stillAccepted, LocalDate.of(2027, 2, 14), 20, null)))
+                .extracting(Quote::id).containsExactly(accepted.id());
+        assertThat(callAs(tenant, () -> quotes.list(stillAccepted, LocalDate.of(2027, 2, 15), 20, null))).isEmpty();
+        assertThat(callAs(tenant, () -> quotes.list(expired, LocalDate.of(2027, 2, 15), 20, null)))
+                .extracting(Quote::id).containsExactly(accepted.id());
+    }
+
+    @Test
+    void la_transmission_se_relit() {
+        Quote priced = update(insertDraft(diallo, "courtier").priced(QuoteFixtures.price(), "courtier"), 0);
+        Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.parse("2027-01-10T10:00:00Z"),
+                "courtier", null), 1);
+        Quote accepted = update(issued.accepted(new Quote.Acceptance("SMS", "+224621000012",
+                Instant.parse("2027-01-11T09:00:00Z"), Instant.parse("2027-01-11T09:03:00Z"), "courtier"), "courtier"),
+                issued.version());
+        Quote.Transfer transfer = Quote.Transfer.start(Instant.parse("2027-01-11T09:05:00Z"), "courtier", "Client pressé.")
+                .with(new Quote.Transfer.Exchange("REQUEST", Instant.parse("2027-01-11T10:00:00Z"), "agent", "Carte grise ?"));
+
+        Quote transferred = update(accepted.transferred(transfer, "courtier"), accepted.version());
+
+        assertThat(transferred.status()).isEqualTo(QuoteStatus.TRANSFERRED);
+        assertThat(transferred.transfer()).isEqualTo(transfer);
+        assertThat(transferred.transfer().complementRequested()).isTrue();
+        assertThat(transferred.effectiveStatus(LocalDate.of(2027, 3, 1))).isEqualTo(QuoteStatus.TRANSFERRED);
+        QuoteFilter filter = new QuoteFilter(null, Set.of(QuoteStatus.TRANSFERRED), null);
+        assertThat(callAs(tenant, () -> quotes.list(filter, LocalDate.of(2027, 3, 1), 20, null)))
+                .extracting(Quote::id).containsExactly(transferred.id());
+
+        Quote.Transfer claimed = transfer.with(new Quote.Transfer.Exchange("RESPONSE",
+                Instant.parse("2027-01-11T11:00:00Z"), "courtier", "Envoyée.")).claimed(
+                Instant.parse("2027-01-11T12:00:00Z"), "agent");
+        Quote ready = update(transferred.transferClaimed(claimed, "agent"), transferred.version());
+        assertThat(ready.status()).isEqualTo(QuoteStatus.READY_TO_BIND);
+        assertThat(ready.transfer().claimedBy()).isEqualTo("agent");
+        assertThat(ready.transfer().exchanges()).hasSize(2);
+        assertThat(ready.effectiveStatus(LocalDate.of(2027, 3, 1))).isEqualTo(QuoteStatus.READY_TO_BIND);
+    }
+
+    @Test
     void une_revision_garde_le_numero_et_remplace_la_precedente() {
         Quote priced = update(insertDraft(diallo, "agent").priced(QuoteFixtures.price(), "agent"), 0);
         Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.now(), "agent", null), 1);

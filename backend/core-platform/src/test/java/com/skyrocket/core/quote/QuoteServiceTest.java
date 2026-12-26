@@ -305,6 +305,25 @@ class QuoteServiceTest extends IntegrationTest {
     }
 
     @Test
+    void un_devis_accepte_expire_a_sa_date_de_validite() {
+        Quote issued = issued();
+        OwnerDatabase.execute("update quote.quote set status = 'ACCEPTED', acceptance = '{\"channel\": \"SMS\","
+                + " \"recipient\": \"+224621000012\", \"codeSentAt\": \"2027-01-11T09:00:00Z\","
+                + " \"acceptedAt\": \"2027-01-11T09:03:00Z\", \"acceptedBy\": \"agent\"}' where id = '"
+                + issued.id() + "'");
+        Quote accepted = as(() -> service.find(AGENT, issued.id()));
+        assertThat(accepted.effectiveStatus(LocalDate.now(ZoneOffset.UTC))).isEqualTo(QuoteStatus.ACCEPTED);
+        assertThat(as(() -> service.allowedActions(AGENT, accepted))).containsExactly("finalCheck");
+        assertThat(refusal(() -> service.cancel(AGENT, issued.id(), ANY)).detail().in("fr")).contains("accepté");
+
+        OwnerDatabase.execute("update quote.quote set valid_until = current_date - 1 where id = '" + issued.id() + "'");
+
+        Quote expired = as(() -> service.find(AGENT, issued.id()));
+        assertThat(expired.effectiveStatus(LocalDate.now(ZoneOffset.UTC))).isEqualTo(QuoteStatus.EXPIRED);
+        assertThat(as(() -> service.allowedActions(AGENT, expired))).containsExactly("revise");
+    }
+
+    @Test
     void une_version_retiree_ne_se_tarifie_ni_ne_s_emet() {
         Quote priced = priced();
         Quote draft = as(() -> service.create(AGENT, tiers()));

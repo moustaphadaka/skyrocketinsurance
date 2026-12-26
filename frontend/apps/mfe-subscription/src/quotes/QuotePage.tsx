@@ -7,9 +7,14 @@ import type { TFunction } from 'i18next';
 import { useId, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useApi } from '../api';
+import { AcceptancePanel, showsAcceptance } from './AcceptancePanel';
 import { dateTime, day, messageOf, problemOf } from '../format';
 import { Facts, Section } from '../sections';
 import { DeclarationPanel } from './DeclarationPanel';
+import { BindPanel } from './BindPanel';
+import { DocumentsPanel } from './DocumentsPanel';
+import { EvidencePanel } from './EvidencePanel';
+import { PaymentPanel } from './PaymentPanel';
 import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
 import { PlanComparison } from './PlanComparison';
 import { PricePanel } from './PricePanel';
@@ -17,6 +22,7 @@ import { QuoteHistory, QuoteRevisions } from './QuoteHistory';
 import { QuoteForm, useFieldErrors } from './QuoteForm';
 import { ReferralDecision, ReferralNotice } from './ReferralDecision';
 import { RulesPanel } from './RulesPanel';
+import { showsTransfer, TransferPanel } from './TransferPanel';
 import {
   draftForOffer,
   draftFromQuote,
@@ -292,7 +298,16 @@ function QuoteFacts({ quote, offer }: { quote: Quote; offer: ProductOffer | unde
   );
 }
 
-type Action = 'save' | 'price' | 'compare' | 'issue' | 'revise' | 'cancel' | 'approveReferral' | 'rejectReferral';
+type Action =
+  | 'save'
+  | 'price'
+  | 'compare'
+  | 'issue'
+  | 'revise'
+  | 'cancel'
+  | 'approveReferral'
+  | 'rejectReferral'
+  | 'finalCheck';
 
 /** Action demandée ; le commentaire de l'arbitre accompagne un accord ou un refus de renvoi. */
 interface ActionRequest {
@@ -301,7 +316,7 @@ interface ActionRequest {
 }
 
 /** Actions qui portent sur le devis tel qu'il est enregistré : la saisie modifiée n'est pas enregistrée avant. */
-const AS_STORED: ReadonlySet<Action> = new Set(['cancel', 'approveReferral', 'rejectReferral']);
+const AS_STORED: ReadonlySet<Action> = new Set(['cancel', 'approveReferral', 'rejectReferral', 'finalCheck']);
 
 interface Outcome {
   saved: QuoteWithEtag;
@@ -368,6 +383,8 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
           return { saved: await api.approveQuoteReferral(quote.id, current.etag, comment) };
         case 'rejectReferral':
           return { saved: await api.rejectQuoteReferral(quote.id, current.etag, comment ?? '') };
+        case 'finalCheck':
+          return { saved: await api.completeQuoteFinalCheck(quote.id, current.etag) };
       }
     },
     onMutate: () => {
@@ -452,6 +469,11 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
           {t('subscription.quote.actions.issue')}
         </Button>
       ) : null}
+      {links.finalCheck ? (
+        <Button disabled={pending} onClick={() => run('finalCheck')}>
+          {t('subscription.quote.actions.finalCheck')}
+        </Button>
+      ) : null}
       {links.revise ? (
         <Button disabled={pending} onClick={() => run('revise')}>
           {t('subscription.quote.actions.revise')}
@@ -497,6 +519,18 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
         <span className="subscription-hint">{audit}</span>
       </p>
       <ReferralNotice quote={quote} />
+      {quote.policy ? (
+        <p className="subscription-accepted">
+          {t('subscription.quote.bound', {
+            number: quote.policy.number,
+            date: dateTime(quote.policy.boundAt, locale),
+            user: quote.policy.boundBy,
+          })}{' '}
+          <Link to={`/contrats/${quote.policy.id}`}>
+            {t('subscription.quote.openPolicy', { number: quote.policy.number })}
+          </Link>
+        </p>
+      ) : null}
       {links.supersededBy ? (
         <p>
           {t('subscription.quote.superseded')}{' '}
@@ -545,6 +579,11 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
           onReload={() => void reload()}
         />
       ) : null}
+      {showsAcceptance(quote) ? <AcceptancePanel quote={quote} etag={etag} /> : null}
+      {showsTransfer(quote) ? <TransferPanel quote={quote} etag={etag} /> : null}
+      <DocumentsPanel quote={quote} />
+      {quote.status === 'READY_TO_BIND' ? <BindPanel quote={quote} etag={etag} /> : null}
+      {quote.status === 'READY_TO_BIND' ? <PaymentPanel quoteId={quote.id} /> : null}
 
       {comparison && comparison.etag === etag ? (
         <PlanComparison
@@ -556,6 +595,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       <RulesPanel rules={quote.rules} />
       {quote.price ? <PricePanel price={quote.price} offer={offer.data} /> : null}
       {quote.declaration ? <DeclarationPanel declaration={quote.declaration} /> : null}
+      {links.evidence ? <EvidencePanel quoteId={quote.id} /> : null}
       <div className="subscription-grid">
         <QuoteHistory quoteId={quote.id} />
         <QuoteRevisions quoteId={quote.id} />

@@ -12,18 +12,46 @@
 // de sa délégation (10 %) — refus sous la question — puis 10 % ; une valeur vénale de 200 000 000 renvoie le devis
 // au niveau 2, que l'agent (niveau 1) ne peut pas arbitrer ; le souscripteur du siège trouve la tâche dans sa
 // corbeille, ouvre le devis et accorde le renvoi ; l'agent émet le devis.
+// L'acceptation du client (§5.1, ADR-0034) : sur R2 émise, l'agent envoie le code par SMS, le lit dans la boîte de
+// développement du backend (GET /dev/messages), saisit d'abord un code faux — refusé sous le champ, un essai
+// compté — puis le bon : le devis passe « Accepté » et son dossier de preuve compte trois étapes, intégrité vérifiée.
+// La transmission du courtier vers l'agent (§5.1 étape 9, ADR-0035) : le courtier établit son propre devis pour le
+// client, le fait accepter par code et le transmet avec un message ; l'agent trouve « Dossier transmis » dans sa
+// corbeille et demande un complément ; le courtier trouve « Complément demandé » dans la sienne et le fournit ;
+// l'agent prend le dossier en charge et le courtier voit le devis « Prêt à émettre ».
+// Le paiement Orange Money (§5.4, ADR-0036), par le simulateur du profil dev : l'agent fait le contrôle final de
+// R2 ; sur le devis du courtier, il demande le paiement au téléphone du client ; le client refuse (échec simulé par
+// POST /dev/payments/{référence}/failure) et le motif s'affiche sans recharger ; une nouvelle demande est confirmée
+// par le simulateur : « Paiement confirmé » avec la transaction ; le courtier voit le paiement confirmé.
+// Hors ligne (ADR-0037) : sur R2, l'agent déclare un chèque ; adm trouve « Paiement à valider » dans sa corbeille et
+// le rejette (« Chèque sans provision ») ; l'agent ouvre sa caisse avec un fonds, encaisse R2 en espèces (reçu
+// REC-…) et clôture avec un écart justifié ; adm trouve « Clôture de caisse » et l'approuve.
+// Pièces du dossier (ADR-0012, spécimens de frontend/scripts/fixtures/specimens lus par l'adaptateur du profil dev) :
+// les trois pièces d'Auto Particulier sont « À fournir » et l'émission est désactivée ; une pièce d'identité expirée
+// est « Refusée » avec sa date ; la valide et le permis B sont « Validée » ; la carte grise au nom de l'épouse, dont le
+// VIN est mal lu (un O pour un 0), est « À vérifier ». Console de revue (ADR-0040) : l'agent trouve « Pièce à vérifier »
+// dans sa corbeille, ouvre la pièce dans la console (image et zones des champs), corrige le VIN, vérifie les contrôles
+// rejoués et valide avec un motif ; la souscription montre la carte grise « Validée » avec le VIN corrigé et
+// l'émission s'active ; dans la file d'audit (politique de dev : 100 %), il confirme la validation automatique de la
+// pièce d'identité avec un motif.
+// Émission (ADR-0038) : l'agent émet le contrat de R2 payé, télécharge ses conditions particulières ; le courtier lit
+// le contrat sans pouvoir émettre. Attestation (ADR-0039) : la plaque RC-4521-AB saisie au questionnaire figure sur
+// l'attestation du contrat ; sa page de vérification s'ouvre sans connexion (état, plaque, assureur, jamais le nom du
+// client), une signature modifiée donne « Attestation introuvable » ; adm annule l'attestation avec un motif et la page
+// publique affiche aussitôt « Attestation annulée ».
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
-// (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000) et la souscription (port 3004),
-// sauf si E2E_SHELL_URL désigne un shell déjà servi.
+// (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000), la souscription (port 3004), la
+// corbeille (port 3003) et la console de revue (port 3005), sauf si E2E_SHELL_URL désigne un shell déjà servi.
 //
 //   pnpm e2e:subscription
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:subscription
 //
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { dists, openInbox, requireBuilds, serve, stop, subscriptionOrigin, tasksOrigin } from './browser-support.mjs';
+import { dists, docaiReviewOrigin, openInbox, requireBuilds, serve, stop, subscriptionOrigin, tasksOrigin } from './browser-support.mjs';
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
 const TIMEOUT = Number(process.env.E2E_TIMEOUT ?? 20000);
@@ -32,6 +60,17 @@ const MARKETING = 'Communications commerciales';
 const PRODUCT = 'Auto Particulier Guinée (0.1)';
 const DISCOUNT = 'Remise commerciale (%)';
 const LOCK_BRAND = 'Marque et modèle de l’antivol';
+const PLATE_LABEL = 'Immatriculation (facultatif)';
+const PLATE = 'RC-4521-AB';
+const API_URL = process.env.E2E_API_URL ?? 'http://localhost:8080';
+const CLIENT_PHONE = '+224622123456';
+const DOCUMENTS = 'Pièces du dossier';
+const IDENTITY = "Pièce d'identité";
+const LICENCE = 'Permis de conduire';
+const REGISTRATION = 'Carte grise';
+const MISREAD_VIN = 'VF1RFBOOX56123456';
+const VIN = 'VF1RFB00X56123456';
+const SPECIMENS = new URL('./fixtures/specimens/', import.meta.url).pathname;
 
 const servers = [];
 let shellUrl = process.env.E2E_SHELL_URL;
@@ -40,6 +79,7 @@ if (!shellUrl) {
   servers.push(await serve(dists.shell, 3000));
   servers.push(await serve(dists.subscription, Number(new URL(subscriptionOrigin()).port)));
   servers.push(await serve(dists.tasks, Number(new URL(tasksOrigin()).port)));
+  servers.push(await serve(dists.docaiReview, Number(new URL(docaiReviewOrigin()).port)));
   shellUrl = 'http://localhost:3000';
 }
 
@@ -88,13 +128,33 @@ async function expectText(locator, expected, what) {
   }
 }
 
-/** Saisit l'identité et le téléphone principal de Mamadou Diallo, avec le consentement au traitement des données. */
+/**
+ * Saisit l'identité et le téléphone principal de Mamadou Diallo, avec le consentement au traitement des données et
+ * au traitement automatisé des pièces.
+ */
 async function fillDiallo(page) {
   await page.getByRole('heading', { level: 1, name: 'Nouveau client' }).waitFor();
   await page.getByLabel('Prénom', { exact: true }).fill('Mamadou');
   await page.getByLabel('Nom', { exact: true }).fill('Diallo');
   await page.getByLabel('Téléphone 1', { exact: true }).fill('622 12 34 56');
   await page.getByLabel('Traitement des données personnelles (obligatoire)').check();
+  await page.getByLabel('Traitement automatisé des pièces').check();
+}
+
+/** Ligne de la pièce `label` dans la section « Pièces du dossier » du devis affiché. */
+function pieceRow(page, label) {
+  return page
+    .getByRole('region', { name: DOCUMENTS })
+    .getByRole('listitem')
+    .filter({ has: page.locator('strong', { hasText: label }) });
+}
+
+/** Envoie le spécimen `file` comme pièce `label`, attend son état `status` et vérifie les textes `expected`. */
+async function sendPiece(page, label, file, status, expected) {
+  const row = pieceRow(page, label);
+  await row.getByLabel(`Envoyer la pièce : ${label}`).setInputFiles(`${SPECIMENS}${file}`);
+  await row.getByText(status, { exact: true }).waitFor();
+  await expectText(row, expected, `pièce ${label}`);
 }
 
 /** Cherche un texte depuis la recherche des clients et rend la ligne du client attendu. */
@@ -119,12 +179,16 @@ async function yesNo(page, question, value) {
 }
 
 /**
- * Répond au questionnaire d'Auto Particulier : usage privé, sans souhait de couverture vol ; 7 CV, essence,
- * 5 000 000 GNF, antivol selon `antivol` ; Conakry, sans transport rémunéré ; remise `discount`.
+ * Répond au questionnaire d'Auto Particulier : usage privé, sans souhait de couverture vol ; plaque `plate` si
+ * donnée ; 7 CV, essence, 5 000 000 GNF, antivol selon `antivol` ; Conakry, sans transport rémunéré ; remise
+ * `discount`.
  */
-async function answerQuestionnaire(page, { antivol = false, discount = '0' } = {}) {
+async function answerQuestionnaire(page, { antivol = false, discount = '0', plate } = {}) {
   await page.getByLabel('Usage du véhicule').selectOption('PRIVE');
   await yesNo(page, 'Souhaitez-vous être couvert contre le vol ?', false);
+  if (plate) {
+    await page.getByLabel(PLATE_LABEL).fill(plate);
+  }
   await page.getByLabel('Puissance fiscale').fill('7');
   await page.getByLabel('Énergie').selectOption('ESSENCE');
   await page.getByLabel('Valeur vénale').fill('5 000 000');
@@ -142,6 +206,38 @@ async function describedText(page, field) {
     texts.push((await page.locator(`[id="${id}"]`).textContent()) ?? '');
   }
   return texts.join(' ');
+}
+
+/** Dernier code d'acceptation envoyé à `recipient`, lu dans la boîte de développement du backend. */
+async function lastCode(recipient) {
+  const response = await fetch(`${API_URL}/dev/messages?recipient=${encodeURIComponent(recipient)}`);
+  if (!response.ok) {
+    throw new Error(`boîte de développement : HTTP ${response.status}`);
+  }
+  const [latest] = await response.json();
+  const code = /code (\d{6})/.exec(latest?.text ?? '')?.[1];
+  if (!code) {
+    throw new Error(`aucun code dans le dernier message : « ${latest?.text ?? '(aucun)'} »`);
+  }
+  return code;
+}
+
+/** Référence PAI-… de la demande de paiement la plus récente, lue dans le panneau. */
+async function paymentReference(panel) {
+  const sent = (await panel.getByText(/^Demande PAI-/).first().textContent()) ?? '';
+  const reference = /^Demande (PAI-[0-9A-Z]{10}) /.exec(sent)?.[1];
+  if (!reference) {
+    throw new Error(`référence de paiement illisible : « ${sent} »`);
+  }
+  return reference;
+}
+
+/** Joue le client sur le simulateur d'Orange Money : `action` est « confirmation » ou « failure?reason=… ». */
+async function simulate(reference, action) {
+  const response = await fetch(`${API_URL}/dev/payments/${reference}/${action}`, { method: 'POST' });
+  if (!response.ok) {
+    throw new Error(`simulateur : HTTP ${response.status} pour ${reference}`);
+  }
 }
 
 /** État affiché sous l'en-tête du devis. */
@@ -239,7 +335,7 @@ try {
     if ((await agent.getByLabel(LOCK_BRAND).count()) !== 0) {
       throw new Error(`« ${LOCK_BRAND} » posée avant la réponse à l’antivol`);
     }
-    await answerQuestionnaire(agent, { antivol: true });
+    await answerQuestionnaire(agent, { antivol: true, plate: PLATE });
     await agent.getByLabel(LOCK_BRAND).waitFor();
     await agent.getByRole('button', { name: 'Enregistrer' }).click();
     r1 = await quoteHeading(agent, 1);
@@ -303,6 +399,52 @@ try {
     const r2 = r1.replace(/R1$/, 'R2');
     await table.getByRole('row').filter({ hasText: r2 }).getByText('Émis').waitFor();
     await expectText(table.getByRole('row').filter({ hasText: r1 }), ['Remplacé', CLIENT], 'liste, R1');
+  });
+
+  let code;
+  await step('agent demande l’acceptation de R2 par SMS : le code part au +224 622 12 34 56', async () => {
+    const r2 = r1.replace(/R1$/, 'R2');
+    await agent.getByRole('table', { name: 'Devis' }).getByRole('link', { name: r2 }).click();
+    await agent.getByRole('heading', { level: 1, name: `Devis ${r2}` }).waitFor();
+    const panel = agent.getByRole('region', { name: 'Acceptation du client' });
+    await panel.getByRole('radio', { name: 'SMS' }).check();
+    await panel.getByRole('button', { name: 'Envoyer le code' }).click();
+    await panel.getByText(/^Code envoyé par SMS au \+224 622 12 34 56 à /).waitFor();
+    code = await lastCode(CLIENT_PHONE);
+  });
+
+  await step('un code faux est refusé sous le champ ; un essai est compté', async () => {
+    const panel = agent.getByRole('region', { name: 'Acceptation du client' });
+    const wrong = String((Number(code) + 1) % 1000000).padStart(6, '0');
+    await panel.getByLabel('Code reçu par le client').fill(wrong);
+    await panel.getByRole('button', { name: 'Valider l’acceptation' }).click();
+    await panel.getByText('Code incorrect : encore 4 essais.').waitFor();
+    await expectStatus(agent, 'Émis');
+  });
+
+  await step('le bon code accepte le devis ; le dossier de preuve compte trois étapes, intégrité vérifiée', async () => {
+    const panel = agent.getByRole('region', { name: 'Acceptation du client' });
+    await panel.getByLabel('Code reçu par le client').fill(code);
+    await panel.getByRole('button', { name: 'Valider l’acceptation' }).click();
+    await expectStatus(agent, 'Accepté');
+    await panel.getByText(/par code envoyé par SMS au \+224 622 12 34 56, saisi par agent\.$/).waitFor();
+    const file = agent.getByRole('region', { name: 'Dossier de preuve' });
+    await file.getByText('Intégrité vérifiée').waitFor();
+    const steps = file.getByRole('listitem', { name: /^Étape/ });
+    const names = await steps.getByRole('heading').allTextContents();
+    if (names.join(' / ') !== 'Documents présentés / Code envoyé / Consentement donné') {
+      throw new Error(`étapes du dossier : ${names.join(' / ')}`);
+    }
+    await agent.getByRole('region', { name: 'Historique' }).getByText('Acceptation du client').waitFor();
+  });
+
+  let r2Path;
+  await step('agent fait le contrôle final de R2 : le devis est « Prêt à émettre » ; le paiement se propose', async () => {
+    r2Path = new URL(agent.url()).pathname;
+    await agent.getByRole('button', { name: 'Contrôle final' }).click();
+    await expectStatus(agent, 'Prêt à émettre');
+    await agent.getByRole('region', { name: 'Historique' }).getByText('Contrôle final').waitFor();
+    await agent.getByRole('region', { name: 'Paiement' }).getByRole('button', { name: 'Demander le paiement' }).waitFor();
   });
 
   let referred;
@@ -379,6 +521,488 @@ try {
       ['Renvoi pour arbitrage', 'Renvoi accordé', 'souscripteur', 'Émission'],
       'historique',
     );
+  });
+
+  let broker;
+  let brokered;
+  await step('courtier établit son devis pour le client, le tarife, l’émet et le fait accepter par code', async () => {
+    broker = sessions[1].page;
+    await broker.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Clients' }).click();
+    await broker.getByRole('heading', { level: 1, name: 'Clients' }).waitFor();
+    const row = await search(broker, '622 12 34 56');
+    await row.getByRole('link', { name: CLIENT }).click();
+    await broker.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    await broker.getByRole('link', { name: 'Nouveau devis' }).click();
+    await broker.getByRole('heading', { level: 1, name: 'Nouveau devis' }).waitFor();
+    await broker.getByLabel('Produit').selectOption({ label: PRODUCT });
+    await broker.getByLabel('Formule').selectOption({ label: 'Tiers' });
+    await answerQuestionnaire(broker);
+    await broker.getByRole('button', { name: 'Enregistrer' }).click();
+    brokered = await quoteHeading(broker, 1);
+    await broker.getByRole('button', { name: 'Tarifer' }).click();
+    await expectStatus(broker, 'Tarifé');
+    await broker.getByRole('button', { name: 'Émettre le devis' }).click();
+    await expectStatus(broker, 'Émis');
+    const acceptance = broker.getByRole('region', { name: 'Acceptation du client' });
+    await acceptance.getByRole('radio', { name: 'SMS' }).check();
+    await acceptance.getByRole('button', { name: 'Envoyer le code' }).click();
+    await acceptance.getByText(/^Code envoyé par SMS au \+224 622 12 34 56 à /).waitFor();
+    await acceptance.getByLabel('Code reçu par le client').fill(await lastCode(CLIENT_PHONE));
+    await acceptance.getByRole('button', { name: 'Valider l’acceptation' }).click();
+    await expectStatus(broker, 'Accepté');
+  });
+
+  await step('courtier transmet le devis accepté à un agent avec un message : le devis est « Transmis »', async () => {
+    const panel = broker.getByRole('region', { name: 'Transmission' });
+    await panel.getByLabel('Message pour l’agent').fill('Client pressé : départ jeudi.');
+    await panel.getByRole('button', { name: 'Transmettre à un agent' }).click();
+    await expectStatus(broker, 'Transmis');
+    await panel.getByText(/^Transmis le .+ par courtier\.$/).waitFor();
+    await panel.getByText('Message du courtier : Client pressé : départ jeudi.').waitFor();
+  });
+
+  await step('agent trouve « Dossier transmis » dans sa corbeille, ouvre le devis et demande un complément', async () => {
+    const title = `Dossier transmis : devis ${brokered} par courtier`;
+    const row = (await openInbox(agent)).getByRole('row').filter({ hasText: title });
+    await row.waitFor();
+    await expectText(row, ['Dossier transmis'], 'tâche de transmission');
+    await row.getByRole('link', { name: title }).click();
+    await quoteHeading(agent, 1);
+    await expectStatus(agent, 'Transmis');
+    const panel = agent.getByRole('region', { name: 'Transmission' });
+    await panel.getByText('Message du courtier : Client pressé : départ jeudi.').waitFor();
+    await panel.getByRole('button', { name: 'Demander un complément' }).click();
+    await panel.getByLabel('Complément attendu').fill('Photo de la carte grise ?');
+    await panel.getByRole('button', { name: 'Envoyer la demande' }).click();
+    await panel.getByText(/^Complément demandé par agent le .+ : Photo de la carte grise \?$/).waitFor();
+    if ((await panel.getByRole('button', { name: 'Prendre en charge' }).count()) !== 0) {
+      throw new Error('« Prendre en charge » offert pendant un complément attendu');
+    }
+  });
+
+  await step('courtier trouve « Complément demandé » dans sa corbeille et fournit le complément', async () => {
+    const title = `Complément demandé : devis ${brokered}`;
+    const row = (await openInbox(broker)).getByRole('row').filter({ hasText: title });
+    await row.waitFor();
+    await row.getByRole('link', { name: title }).click();
+    await quoteHeading(broker, 1);
+    const panel = broker.getByRole('region', { name: 'Transmission' });
+    await panel.getByText(/^Complément demandé par agent le .+ : Photo de la carte grise \?$/).waitFor();
+    await panel.getByLabel('Complément', { exact: true }).fill('Carte grise envoyée par courriel.');
+    await panel.getByRole('button', { name: 'Envoyer le complément' }).click();
+    await panel.getByText(/^Complément fourni par courtier le .+ : Carte grise envoyée par courriel\.$/).waitFor();
+  });
+
+  await step('agent prend le dossier en charge : le devis est « Prêt à émettre »', async () => {
+    await agent.reload();
+    await quoteHeading(agent, 1);
+    const panel = agent.getByRole('region', { name: 'Transmission' });
+    await panel.getByText(/^Complément fourni par courtier le /).waitFor();
+    await panel.getByRole('button', { name: 'Prendre en charge' }).click();
+    await expectStatus(agent, 'Prêt à émettre');
+    await panel.getByText(/^Pris en charge le .+ par agent : le devis est prêt à émettre\.$/).waitFor();
+  });
+
+  await step('courtier voit son devis « Prêt à émettre » ; l’historique trace chaque échange', async () => {
+    await broker.reload();
+    await quoteHeading(broker, 1);
+    await expectStatus(broker, 'Prêt à émettre');
+    await expectText(
+      broker.getByRole('region', { name: 'Historique' }),
+      ['Acceptation du client', 'Transmission à un agent', 'Complément demandé', 'Complément fourni', 'Prise en charge'],
+      'historique',
+    );
+  });
+
+  let firstPayment;
+  await step('agent demande le paiement du devis du courtier au +224 622 12 34 56 : la demande attend le client', async () => {
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    const phone = panel.getByLabel('Téléphone Orange Money du payeur');
+    await phone.waitFor();
+    await expectText(
+      panel,
+      ['Montant à payer : ', 'Échéance 1 sur ', 'Compte marchand du distributeur : SkyRocket Guinée (OM-GN-DEV-0001)'],
+      'proposition de paiement',
+    );
+    if ((await phone.inputValue()) !== CLIENT_PHONE) {
+      throw new Error(`téléphone proposé : « ${await phone.inputValue()} »`);
+    }
+    await panel.getByRole('button', { name: 'Demander le paiement' }).click();
+    await panel.getByText(/^En attente de la validation du client sur son téléphone/).waitFor();
+    firstPayment = await paymentReference(panel);
+    const received = await (await fetch(`${API_URL}/dev/payments?phone=${encodeURIComponent(CLIENT_PHONE)}`)).json();
+    if (!received.some((item) => item.reference === firstPayment && item.state === 'PENDING')) {
+      throw new Error(`demande ${firstPayment} absente du simulateur`);
+    }
+  });
+
+  await step('le client refuse sur son téléphone (échec simulé) : le motif s’affiche sans recharger la page', async () => {
+    await simulate(firstPayment, 'failure?reason=Solde%20insuffisant');
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    await panel.getByText(/^Paiement refusé le .+ : Solde insuffisant$/).waitFor();
+    await panel.getByRole('button', { name: 'Envoyer une nouvelle demande' }).waitFor();
+  });
+
+  await step('nouvelle demande, confirmée par le simulateur : « Paiement confirmé » avec la transaction', async () => {
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    await panel.getByRole('button', { name: 'Envoyer une nouvelle demande' }).click();
+    await panel.getByText(/^En attente de la validation du client sur son téléphone/).waitFor();
+    const second = await paymentReference(panel);
+    if (second === firstPayment) {
+      throw new Error('la nouvelle demande reprend la référence de la première');
+    }
+    await simulate(second, 'confirmation');
+    await panel.getByText(/^Paiement confirmé le .+, transaction .+, encaissé sur le compte SkyRocket Guinée/).waitFor();
+    await expectText(panel.getByRole('list', { name: 'Demandes précédentes' }), [firstPayment, 'Refusée'], 'demandes précédentes');
+  });
+
+  await step('courtier voit le paiement confirmé, sans rien à demander', async () => {
+    await broker.reload();
+    await quoteHeading(broker, 1);
+    const panel = broker.getByRole('region', { name: 'Paiement' });
+    await panel.getByText(/^Paiement confirmé le /).waitFor();
+    if ((await panel.getByRole('button').count()) !== 0) {
+      throw new Error('le courtier a des actions de paiement');
+    }
+  });
+
+  await step('agent déclare un chèque sur R2 : la demande attend un administrateur autre que lui', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    await panel.getByRole('radio', { name: 'Chèque' }).check();
+    await expectText(panel, ['Compte bancaire du distributeur : SkyRocket Guinée (GN-BANK-DEV-0001)'], 'compte du chèque');
+    await panel.getByLabel('Numéro du chèque').fill('0012345');
+    await panel.getByLabel('Banque émettrice').fill('Ecobank Guinée');
+    await panel.getByRole('button', { name: 'Déclarer le chèque' }).click();
+    await panel.getByText(/^Chèque n° 0012345 \(Ecobank Guinée\) déclaré le .+ par agent/).waitFor();
+    await panel.getByText('En attente de la confirmation de réception par un administrateur autre que le déclarant.').waitFor();
+    if ((await panel.getByRole('button', { name: 'Confirmer la réception' }).count()) !== 0) {
+      throw new Error('le déclarant peut confirmer son propre chèque');
+    }
+  });
+
+  let admin;
+  await step('adm trouve « Paiement à valider » dans sa corbeille, ouvre R2 et rejette le chèque sans provision', async () => {
+    const session = await signIn('adm', '/taches');
+    sessions.push(session);
+    admin = session.page;
+    const r2 = r1.replace(/R1$/, 'R2');
+    const row = (await openInbox(admin, 'Toutes')).getByRole('row').filter({ hasText: `devis ${r2}` }).filter({ hasText: 'Paiement à valider' });
+    await row.first().waitFor();
+    await row.first().getByRole('link').click();
+    await quoteHeading(admin, 2);
+    const panel = admin.getByRole('region', { name: 'Paiement' });
+    await panel.getByRole('button', { name: 'Rejeter' }).click();
+    await panel.getByLabel('Motif du rejet').fill('Chèque sans provision');
+    await panel.getByRole('button', { name: 'Confirmer le rejet' }).click();
+    await panel.getByText(/^Paiement rejeté le .+ : Chèque sans provision$/).waitFor();
+  });
+
+  await step('agent ouvre sa caisse avec 50 000 FG de fonds', async () => {
+    await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Caisse' }).click();
+    const mine = agent.getByRole('region', { name: 'Ma caisse' });
+    await mine.getByLabel('Fonds de caisse').fill('50 000');
+    await mine.getByRole('button', { name: 'Ouvrir la caisse' }).click();
+    await mine.getByText('Aucun encaissement dans cette caisse.').waitFor();
+    await mine.getByText(/^Caisse ouverte depuis le /).waitFor();
+  });
+
+  let receipt;
+  await step('agent encaisse R2 en espèces : reçu REC-… ; la caisse liste le reçu', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    const panel = agent.getByRole('region', { name: 'Paiement' });
+    await panel.getByText(/^Paiement rejeté le .+ : Chèque sans provision$/).waitFor();
+    await panel.getByRole('radio', { name: 'Espèces' }).check();
+    await panel.getByLabel('Nom du payeur (facultatif)').fill('Aïssatou Bah');
+    await panel.getByRole('button', { name: 'Encaisser les espèces' }).click();
+    const line = panel.getByText(/^Reçu REC-\d{4}-\d{6} : .+ encaissés en espèces le .+ par agent, payés par Aïssatou Bah\.$/);
+    await line.waitFor();
+    receipt = /REC-\d{4}-\d{6}/.exec((await line.textContent()) ?? '')?.[0];
+    await agent.getByRole('navigation', { name: 'Souscription' }).getByRole('link', { name: 'Caisse' }).click();
+    const receipts = agent.getByRole('region', { name: 'Ma caisse' }).getByRole('table', { name: 'Reçus' });
+    await expectText(receipts, [receipt, 'Aïssatou Bah', r1.replace(/R1$/, 'R2')], 'reçus de la caisse');
+  });
+
+  await step('agent clôture sa caisse avec 1 000 FG de moins, écart justifié : la caisse attend l’approbation', async () => {
+    const mine = agent.getByRole('region', { name: 'Ma caisse' });
+    const expected = mine.locator('dt', { hasText: 'Attendu en caisse' }).locator('xpath=following-sibling::dd');
+    const amount = Number(((await expected.textContent()) ?? '').replace(/\D/g, ''));
+    await mine.getByLabel('Montant compté').fill(String(amount - 1000));
+    await expectText(mine, ['Écart avec le montant attendu : -1 000 FG'], 'écart affiché');
+    await mine.getByLabel('Justification de l’écart').fill('Billet de 1 000 rendu en trop.');
+    await mine.getByLabel('Bordereau de dépôt (facultatif)').fill('BRD-DEV-0001');
+    await mine.getByRole('button', { name: 'Clôturer la caisse' }).click();
+    await mine.getByText(/^Caisse close le .+ : en attente d’approbation par un administrateur\.$/).waitFor();
+    await expectText(agent.getByRole('table', { name: 'Mes caisses précédentes' }), ['Close, à approuver', '-1 000 FG'], 'caisses précédentes');
+  });
+
+  await step('adm trouve « Clôture de caisse » dans sa corbeille et approuve la clôture', async () => {
+    const row = (await openInbox(admin, 'Toutes')).getByRole('row').filter({ hasText: 'Clôture de caisse : agent' });
+    await row.first().waitFor();
+    await row.first().getByRole('link').click();
+    const region = admin.getByRole('region', { name: /^Caisse de agent du / });
+    await expectText(region, ['Billet de 1 000 rendu en trop.', 'BRD-DEV-0001', receipt], 'caisse à approuver');
+    await region.getByLabel('Commentaire (facultatif)').fill('Conforme au bordereau.');
+    await region.getByRole('button', { name: 'Approuver la clôture' }).click();
+    await region.getByText(/^Approuvée le .+ par adm\.$/).waitFor();
+  });
+
+  await step('R2 attend ses pièces : trois pièces « À fournir » et l’émission désactivée', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    for (const label of [IDENTITY, LICENCE, REGISTRATION]) {
+      await pieceRow(agent, label).getByText('À fournir', { exact: true }).waitFor();
+    }
+    const panel = agent.getByRole('region', { name: 'Émission' });
+    await panel.getByText(`Pièces à valider avant l’émission : ${IDENTITY}, ${LICENCE}, ${REGISTRATION}.`).waitFor();
+    if (!(await panel.getByRole('button', { name: 'Émettre le contrat' }).isDisabled())) {
+      throw new Error('l’émission est possible sans les pièces');
+    }
+  });
+
+  await step('agent envoie une pièce d’identité expirée : « Refusée », avec la date d’expiration', async () => {
+    await sendPiece(agent, IDENTITY, 'identite-expiree.png', 'Refusée', ['a expiré le 31/05/2024']);
+  });
+
+  await step('agent envoie la pièce d’identité valide, puis le permis B : les deux sont « Validée »', async () => {
+    await sendPiece(agent, IDENTITY, 'identite-valide.png', 'Validée', ['DIALLO', 'GN1234567']);
+    await sendPiece(agent, LICENCE, 'permis-b.png', 'Validée', ['GN-PC-2009-118']);
+  });
+
+  await step('la carte grise au nom de l’épouse, VIN mal lu, est « À vérifier » : lecture incertaine', async () => {
+    await sendPiece(agent, REGISTRATION, 'carte-grise-conjoint.png', 'À vérifier', ['Lecture incertaine (numéro de châssis)']);
+  });
+
+  await step('agent trouve « Pièce à vérifier » dans sa corbeille et ouvre la carte grise dans la console de revue', async () => {
+    const panel = await openInbox(agent);
+    await panel.getByRole('link', { name: /^Pièce à vérifier : Carte grise du devis / }).click();
+    await agent.waitForURL((url) => /^\/revue-pieces\/devis\/[^/]+\/pieces\/[^/]+$/.test(url.pathname));
+    await agent.getByRole('heading', { level: 1, name: REGISTRATION }).waitFor();
+  });
+
+  await step('la console montre l’image et la zone de chaque champ ; le VIN corrigé passe aux contrôles rejoués', async () => {
+    await agent.getByRole('img', { name: REGISTRATION }).waitFor();
+    const zones = agent.locator('svg.review-zones rect');
+    await zones.first().waitFor({ state: 'attached' });
+    if ((await zones.count()) !== 8) {
+      throw new Error(`${await zones.count()} zones au lieu de 8`);
+    }
+    const vin = agent.getByLabel('VIN', { exact: true });
+    if ((await vin.inputValue()) !== MISREAD_VIN) {
+      throw new Error(`VIN lu : ${await vin.inputValue()}`);
+    }
+    await vin.hover();
+    await agent.locator('svg.review-zones rect[data-field="vin"][data-active="true"]').waitFor({ state: 'attached' });
+    await vin.fill(VIN);
+    await agent.getByRole('button', { name: 'Vérifier les corrections' }).click();
+    const preview = agent.getByRole('region', { name: 'Contrôles rejoués' });
+    await preview.waitFor();
+    await expectText(preview, ['Avec ces corrections, la pièce serait : À vérifier', 'AISSATOU BAH', 'un agent vérifiera le lien'], 'contrôles rejoués');
+    await preview
+      .getByRole('listitem')
+      .filter({ has: agent.getByText('VIN', { exact: true }) })
+      .getByText('Conforme', { exact: true })
+      .waitFor();
+  });
+
+  await step('agent valide la carte grise depuis la console, motif obligatoire : la correction est retenue', async () => {
+    await agent.getByRole('radio', { name: 'Valider la pièce' }).check();
+    await agent.getByRole('button', { name: 'Enregistrer la décision' }).click();
+    await agent.getByText('Le motif est obligatoire.').waitFor();
+    await agent.getByLabel('Motif de la décision').fill('VIN relu sur la carte ; véhicule au nom de l’épouse du client.');
+    await agent.getByRole('button', { name: 'Enregistrer la décision' }).click();
+    await agent.getByText('Décision enregistrée.').waitFor();
+    await agent.getByText(`VIN : ${MISREAD_VIN} → ${VIN}`).waitFor();
+  });
+
+  await step('la souscription montre la carte grise « Validée » avec le VIN corrigé et l’émission s’active', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    const row = pieceRow(agent, REGISTRATION);
+    await row.getByText('Validée', { exact: true }).waitFor();
+    await expectText(row, [VIN, 'Motif : VIN relu sur la carte', 'par agent'], 'carte grise validée');
+    const button = agent.getByRole('region', { name: 'Émission' }).getByRole('button', { name: 'Émettre le contrat' });
+    for (let i = 0; i < 20 && (await button.isDisabled()); i += 1) {
+      await agent.waitForTimeout(250);
+    }
+    if (await button.isDisabled()) {
+      throw new Error('l’émission reste désactivée avec les pièces validées');
+    }
+  });
+
+  await step('la file d’audit de la console liste la pièce d’identité et le permis validés automatiquement', async () => {
+    await agent.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Revue des pièces' }).click();
+    await agent.getByRole('heading', { level: 1, name: 'Revue des pièces' }).waitFor();
+    await agent.getByRole('tab', { name: 'Audit' }).click();
+    const table = agent.getByRole('table', { name: 'Validations à auditer' });
+    await table.waitFor();
+    await expectText(table, [IDENTITY, LICENCE], 'file d’audit');
+  });
+
+  await step('agent confirme à l’audit la validation de la pièce d’identité ; elle quitte la file', async () => {
+    await agent.getByRole('table', { name: 'Validations à auditer' }).getByRole('link', { name: IDENTITY }).click();
+    await agent.getByRole('heading', { level: 2, name: 'Audit de la validation' }).waitFor();
+    await agent.getByRole('radio', { name: 'Confirmer la validation' }).check();
+    await agent.getByLabel('Motif de l’audit').fill('Photo, nom et date de naissance conformes.');
+    await agent.getByRole('button', { name: 'Enregistrer l’audit' }).click();
+    await agent.getByText('Audit enregistré.').waitFor();
+    await agent.getByText('Validation confirmée par agent : Photo, nom et date de naissance conformes.').waitFor();
+    await agent.getByRole('link', { name: /Retour à la file/ }).click();
+    const table = agent.getByRole('table', { name: 'Validations à auditer' });
+    await table.getByRole('link', { name: LICENCE }).waitFor();
+    // La file affichée peut venir du cache le temps de son rechargement : on laisse 5 s à la pièce auditée pour partir.
+    try {
+      await table.getByRole('link', { name: IDENTITY }).waitFor({ state: 'detached', timeout: 5_000 });
+    } catch {
+      throw new Error('la pièce d’identité auditée est encore dans la file');
+    }
+  });
+
+  let policyNumber;
+  let policyPath;
+  await step('agent émet le contrat de R2 payé en espèces : il arrive sur le contrat en vigueur, quittance payée', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    const panel = agent.getByRole('region', { name: 'Émission' });
+    await panel.getByText(/^Prime réglée : paiement PAI-\S+ de .+ confirmé le /).waitFor();
+    await panel.getByRole('button', { name: 'Émettre le contrat' }).click();
+    await panel.getByText(/^L’émission est définitive/).waitFor();
+    await panel.getByRole('button', { name: 'Confirmer l’émission' }).click();
+    const heading = agent.getByRole('heading', { level: 1, name: /^Contrat POL-\d{4}-\d{6}$/ });
+    await heading.waitFor();
+    policyNumber = ((await heading.textContent()) ?? '').trim().replace(/^Contrat /, '');
+    await expectText(agent.locator('.subscription-policy-status'), ['En vigueur', 'par agent'], 'état du contrat');
+    await expectText(agent.getByRole('region', { name: 'Période' }), ['12 mois'], 'période du contrat');
+    const invoices = agent.getByRole('table', { name: 'Quittances' });
+    await expectText(invoices, ['Payée', 'Espèces', '1 sur 1'], 'quittances');
+    if (!/QUI-\d{4}-\d{6}/.test((await invoices.textContent()) ?? '')) {
+      throw new Error('la quittance n’a pas de numéro QUI-…');
+    }
+    await expectText(
+      agent.getByRole('region', { name: 'Documents' }),
+      ['Conditions particulières', 'Quittance de prime', 'Attestation d’assurance', `${policyNumber}-conditions-particulieres.pdf`],
+      'documents du contrat',
+    );
+    policyPath = new URL(agent.url()).pathname;
+  });
+
+  let verificationUrl;
+  let attestationNumber;
+  await step('la page du contrat montre l’attestation d’assurance avec la plaque et son lien de vérification', async () => {
+    const panel = agent.getByRole('region', { name: 'Attestation d’assurance' });
+    await panel.getByText(/^ATT-\d{4}-\d{6}$/).waitFor();
+    attestationNumber = ((await panel.getByText(/^ATT-\d{4}-\d{6}$/).textContent()) ?? '').trim();
+    await expectText(panel, [PLATE, 'par agent', 'inclus'], 'attestation du contrat');
+    const status = ((await panel.locator('.subscription-attestation-status').textContent()) ?? '').trim();
+    if (!/^(Valide|Pas encore en vigueur)/.test(status)) {
+      throw new Error(`état de l’attestation « ${status} »`);
+    }
+    if ((await panel.getByRole('button', { name: 'Annuler l’attestation' }).count()) !== 0) {
+      throw new Error('l’agent peut annuler l’attestation');
+    }
+    const link = panel.getByRole('link', { name: /^Vérifier en ligne/ });
+    verificationUrl = (await link.getAttribute('href')) ?? '';
+    if (!verificationUrl.startsWith(`${API_URL}/verify/attestations/`) || !/\?s=[\w-]{22}$/.test(verificationUrl)) {
+      throw new Error(`adresse de vérification « ${verificationUrl} »`);
+    }
+  });
+
+  let publicPage;
+  await step('la vérification s’ouvre sans connexion : état, plaque et assureur, sans le nom du client', async () => {
+    const context = await browser.newContext({ locale: 'fr-FR' });
+    context.setDefaultTimeout(TIMEOUT);
+    publicPage = await context.newPage();
+    sessions.push({ context, page: publicPage });
+    publicPage.on('pageerror', (error) => errors.push(`public : ${error.message}`));
+    const response = await publicPage.goto(verificationUrl);
+    if (response?.status() !== 200 || !(response.headers()['cache-control'] ?? '').includes('no-store')) {
+      throw new Error(`réponse ${response?.status()} (Cache-Control « ${response?.headers()['cache-control']} »)`);
+    }
+    await publicPage.getByRole('heading', { level: 1, name: /^Attestation (valide|pas encore en vigueur)$/ }).waitFor();
+    const body = (await publicPage.locator('body').textContent()) ?? '';
+    for (const fragment of [attestationNumber, PLATE, 'Période de garantie', 'Assureur']) {
+      if (!body.includes(fragment)) {
+        throw new Error(`« ${fragment} » absent de la page publique`);
+      }
+    }
+    for (const secret of ['DIALLO', policyNumber]) {
+      if (body.includes(secret)) {
+        throw new Error(`la page publique montre « ${secret} »`);
+      }
+    }
+  });
+
+  await step('une signature modifiée d’un caractère donne « Attestation introuvable » (404)', async () => {
+    const tampered = verificationUrl.slice(0, -1) + (verificationUrl.endsWith('A') ? 'B' : 'A');
+    const response = await publicPage.goto(tampered);
+    if (response?.status() !== 404) {
+      throw new Error(`réponse ${response?.status()}`);
+    }
+    await publicPage.getByRole('heading', { level: 1, name: 'Attestation introuvable' }).waitFor();
+  });
+
+  await step('adm annule l’attestation avec un motif ; la vérification publique affiche aussitôt « Attestation annulée »', async () => {
+    await admin.goto(`${shellUrl}${policyPath}`);
+    const panel = admin.getByRole('region', { name: 'Attestation d’assurance' });
+    await panel.getByRole('button', { name: 'Annuler l’attestation' }).click();
+    await panel.getByText(/^L’annulation est définitive/).waitFor();
+    await panel.getByLabel('Motif de l’annulation').fill('Émise sur le mauvais véhicule');
+    await panel.getByRole('button', { name: 'Confirmer l’annulation' }).click();
+    await panel.locator('.subscription-attestation-status').getByText('Annulée', { exact: true }).waitFor();
+    await expectText(panel, ['Émise sur le mauvais véhicule', 'par adm'], 'attestation annulée');
+    await publicPage.goto(verificationUrl);
+    await publicPage.getByRole('heading', { level: 1, name: 'Attestation annulée' }).waitFor();
+    const body = (await publicPage.locator('body').textContent()) ?? '';
+    if (!body.includes('Annulée le') || body.includes('mauvais véhicule')) {
+      throw new Error('la page publique annulée ne montre pas la date ou montre le motif');
+    }
+  });
+
+  await step('agent télécharge les conditions particulières : un PDF au nom du contrat', async () => {
+    const documents = agent.getByRole('region', { name: 'Documents' });
+    const [download] = await Promise.all([
+      agent.waitForEvent('download'),
+      documents.getByRole('button', { name: 'Télécharger Conditions particulières' }).click(),
+    ]);
+    const name = download.suggestedFilename();
+    if (name !== `${policyNumber}-conditions-particulieres.pdf`) {
+      throw new Error(`fichier téléchargé « ${name} »`);
+    }
+    const pdf = await readFile(await download.path());
+    if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-' || pdf.length < 1000) {
+      throw new Error(`le fichier téléchargé n’est pas un PDF (${pdf.length} octets)`);
+    }
+  });
+
+  await step('R2 est « Converti en contrat », sans panneau de paiement, et renvoie à son contrat', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
+    await agent.getByText(new RegExp(`^Converti en contrat ${policyNumber} le .+ par agent\\.`)).waitFor();
+    if ((await agent.getByRole('region', { name: 'Paiement' }).count()) !== 0) {
+      throw new Error('le devis converti propose encore le paiement');
+    }
+    await agent.getByRole('link', { name: `Ouvrir le contrat ${policyNumber}` }).click();
+    await agent.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
+  });
+
+  await step('courtier ne peut pas émettre son devis payé ; il lit le contrat depuis la fiche du client', async () => {
+    await broker.reload();
+    await quoteHeading(broker, 1);
+    await broker.getByRole('region', { name: 'Paiement' }).getByText(/^Paiement confirmé le /).waitFor();
+    if ((await broker.getByRole('region', { name: 'Émission' }).count()) !== 0) {
+      throw new Error('le courtier peut émettre un contrat');
+    }
+    await broker.getByRole('link', { name: 'Retour à la fiche du client' }).click();
+    const policies = broker.getByRole('region', { name: 'Contrats' });
+    await policies.getByRole('link', { name: policyNumber }).click();
+    await broker.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
+    const documents = broker.getByRole('region', { name: 'Documents' });
+    if ((await documents.getByRole('button', { name: /^Télécharger / }).count()) !== 3) {
+      throw new Error('le courtier ne voit pas les trois documents du contrat');
+    }
+    await broker.getByRole('region', { name: 'Attestation d’assurance' }).getByText('Annulée', { exact: true }).waitFor();
   });
 } finally {
   for (const session of sessions) {

@@ -1,5 +1,6 @@
 package com.skyrocket.core.party;
 
+import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.party.Party.Address;
 import com.skyrocket.core.party.Party.Organization;
 import com.skyrocket.core.party.Party.Person;
@@ -55,7 +56,8 @@ public final class PartyRequests {
             AddressInput address,
             List<IdentifierInput> identifiers,
             List<ContactInput> contacts,
-            String preferredLanguage) {}
+            String preferredLanguage,
+            String preferredChannel) {}
 
     /** Création : la fiche, les consentements recueillis et les doublons possibles reconnus par l'intermédiaire. */
     public record CreatePartyRequest(
@@ -66,16 +68,19 @@ public final class PartyRequests {
             List<IdentifierInput> identifiers,
             List<ContactInput> contacts,
             String preferredLanguage,
+            String preferredChannel,
             List<ConsentInput> consents,
             List<UUID> acknowledgedDuplicates) {
 
         public static CreatePartyRequest of(PartyInput party, List<ConsentInput> consents, List<UUID> acknowledged) {
             return new CreatePartyRequest(party.kind(), party.person(), party.organization(), party.address(),
-                    party.identifiers(), party.contacts(), party.preferredLanguage(), consents, acknowledged);
+                    party.identifiers(), party.contacts(), party.preferredLanguage(), party.preferredChannel(), consents,
+                    acknowledged);
         }
 
         public PartyInput party() {
-            return new PartyInput(kind, person, organization, address, identifiers, contacts, preferredLanguage);
+            return new PartyInput(kind, person, organization, address, identifiers, contacts, preferredLanguage,
+                    preferredChannel);
         }
     }
 
@@ -108,11 +113,13 @@ public final class PartyRequests {
             violations.add("/preferredLanguage", "UNKNOWN_VALUE", "Langue inconnue : " + language + " (attendu : fr, en).",
                     "Unknown language: " + language + " (expected: fr, en).");
         }
+        MessageChannel channel = input.preferredChannel() == null ? MessageChannel.WHATSAPP
+                : violations.oneOf("/preferredChannel", input.preferredChannel(), MessageChannel.class);
         if (kind == null) {
             return null;
         }
-        return new Party(null, kind, person, organization, address, identifiers, contacts, List.of(), language, null,
-                null, null, null, 0);
+        return new Party(null, kind, person, organization, address, identifiers, contacts, List.of(), language, channel,
+                null, null, null, null, 0);
     }
 
     /** Consentement validé ; {@code prefix} est le pointeur de l'élément ({@code /consents/0} ou vide). */

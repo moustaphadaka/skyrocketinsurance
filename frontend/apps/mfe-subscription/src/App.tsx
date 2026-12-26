@@ -7,20 +7,27 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router';
 import '@skyrocket/questionnaire/questionnaire.css';
 import './subscription.css';
 import { ApiContext } from './api';
+import { CASHIER_ROLES, CashPage, CashSessionPage } from './cash/CashPage';
 import { CreatePartyPage, EditPartyPage } from './clients/PartyForm';
 import { PartyPage } from './clients/PartyPage';
 import { SearchPage } from './clients/SearchPage';
+import { PolicyListPage } from './policies/PolicyListPage';
+import { PolicyPage } from './policies/PolicyPage';
 import { QuoteListPage } from './quotes/QuoteListPage';
 import { NewQuotePage, QuotePage } from './quotes/QuotePage';
 import { createSubscriptionI18n } from './i18n';
 
-/** Navigation interne de la souscription : clients, devis. */
-function Navigation() {
+/** Navigation interne de la souscription : clients, devis, contrats et, pour qui encaisse, caisse. */
+function Navigation({ roles }: { roles: readonly string[] }) {
   const { t } = useTranslation();
   return (
     <nav className="subscription-nav" aria-label={t('subscription.nav.label')}>
       <NavLink to="/clients">{t('subscription.nav.clients')}</NavLink>
       <NavLink to="/devis">{t('subscription.nav.quotes')}</NavLink>
+      <NavLink to="/contrats">{t('subscription.nav.policies')}</NavLink>
+      {roles.some((role) => CASHIER_ROLES.includes(role)) ? (
+        <NavLink to="/caisse">{t('subscription.nav.cash')}</NavLink>
+      ) : null}
     </nav>
   );
 }
@@ -38,10 +45,12 @@ function shouldRetry(failureCount: number, error: Error): boolean {
 
 /**
  * Souscription (§5.1), exposée au shell sous « ./App » : recherche, fiche et création des clients, avec leur
- * niveau de KYC et leurs consentements ; devis (saisie, tarification, comparaison, émission, révisions). Elle possède son routeur, limité au chemin de montage choisi par le
+ * niveau de KYC et leurs consentements ; devis (saisie, tarification, comparaison, paiement, révisions) ; émission et
+ * contrats (conditions particulières, quittances) ; caisse agence.
+ * Elle possède son routeur, limité au chemin de montage choisi par le
  * shell (basePath).
  */
-export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, basePath }: MicrofrontendProps) {
+export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, basePath, roles = [] }: MicrofrontendProps) {
   const [queryClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: shouldRetry, staleTime: 15_000 } } }),
   );
@@ -56,7 +65,7 @@ export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, ba
       <I18nProvider i18n={i18n}>
         <ApiContext value={api}>
           <BrowserRouter basename={basePath}>
-            <Navigation />
+            <Navigation roles={roles} />
             <Routes>
               <Route index element={<Navigate to="/clients" replace />} />
               <Route path="clients" element={<SearchPage />} />
@@ -66,6 +75,10 @@ export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, ba
               <Route path="devis" element={<QuoteListPage />} />
               <Route path="devis/nouveau" element={<NewQuotePage />} />
               <Route path="devis/:id" element={<QuotePage />} />
+              <Route path="contrats" element={<PolicyListPage />} />
+              <Route path="contrats/:id" element={<PolicyPage />} />
+              <Route path="caisse" element={<CashPage roles={roles} />} />
+              <Route path="caisse/:id" element={<CashSessionPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>

@@ -1,6 +1,7 @@
 import type {
   ConsentPurpose,
   IdentifierType,
+  MessageChannel,
   Party,
   PartyAddress,
   PartyConsentInput,
@@ -45,6 +46,7 @@ export interface PartyDraft {
   longitude: string;
   plusCode: string;
   language: 'fr' | 'en';
+  channel: MessageChannel;
 }
 
 export type ConsentChoices = Record<ConsentPurpose, boolean>;
@@ -78,6 +80,7 @@ export function emptyDraft(): PartyDraft {
     longitude: '',
     plusCode: '',
     language: 'fr',
+    channel: 'WHATSAPP',
   };
 }
 
@@ -119,6 +122,7 @@ export function draftFromParty(party: Party): PartyDraft {
     longitude: party.address?.longitude === undefined ? '' : String(party.address.longitude),
     plusCode: party.address?.plusCode ?? '',
     language: party.preferredLanguage,
+    channel: party.preferredChannel,
   };
 }
 
@@ -182,6 +186,7 @@ export function partyInput(draft: PartyDraft): PartyInput {
     identifiers,
     contacts,
     preferredLanguage: draft.language,
+    preferredChannel: draft.channel,
     ...(place ? { address: place } : {}),
   };
   if (draft.kind === 'PERSON') {

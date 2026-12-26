@@ -9,6 +9,9 @@ import { messageOf } from './format';
 
 type Action = { kind: 'claim' } | { kind: 'release' } | { kind: 'complete'; comment: string };
 
+/** Tâches qui se terminent dans la corbeille, après traitement, et non depuis l'objet qu'elles concernent. */
+const MANUAL_KINDS: ReadonlySet<Task['kind']> = new Set(['MANUAL', 'PAYMENT_ANOMALY']);
+
 /**
  * Actions permises sur une tâche, d'après ses liens : prendre, rendre, terminer (tâche libre, avec un
  * commentaire facultatif). Une tâche du circuit se termine depuis son objet. Après chaque action, la
@@ -59,7 +62,7 @@ export function TaskActions({ task }: { task: Task }) {
           {t('tasks.actions.complete')}
         </Button>
       ) : null}
-      {task.status === 'OPEN' && task.kind !== 'MANUAL' ? <p className="tasks-hint">{t('tasks.viaSubject')}</p> : null}
+      {task.status === 'OPEN' && !MANUAL_KINDS.has(task.kind) ? <p className="tasks-hint">{t('tasks.viaSubject')}</p> : null}
       {completing ? (
         <form
           className="tasks-complete"

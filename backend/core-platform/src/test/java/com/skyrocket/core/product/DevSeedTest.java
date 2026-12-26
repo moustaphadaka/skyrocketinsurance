@@ -102,14 +102,28 @@ class DevSeedTest {
                         .value(contains("BESOIN", "VEHICULE", "CIRCULATION", "CONDITIONS")))
                 .andExpect(jsonPath("$.questionnaire.steps[*].purpose").value(contains("NEED", "RISK", "RISK", "SALE")))
                 .andExpect(jsonPath("$.questionnaire.questions[*].code").value(contains(
-                        "usage", "protectionVol", "puissanceFiscale", "energie", "valeurVenale", "antivol",
+                        "usage", "protectionVol", "immatriculation", "puissanceFiscale", "energie", "valeurVenale", "antivol",
                         "antivolMarque", "zone", "transportRemunere", "remise")))
-                .andExpect(jsonPath("$.questionnaire.questions[4].type").value("AMOUNT"))
-                .andExpect(jsonPath("$.questionnaire.questions[6].label").value("Marque et modèle de l’antivol"))
-                .andExpect(jsonPath("$.questionnaire.questions[6].showIf[0].question").value("antivol"))
-                .andExpect(jsonPath("$.questionnaire.questions[6].showIf[0].values[0]").value(true))
-                .andExpect(jsonPath("$.questionnaire.questions[8].contractual").value(true))
-                .andExpect(jsonPath("$.questionnaire.questions[9].contractual").value(false));
+                .andExpect(jsonPath("$.questionnaire.questions[5].type").value("AMOUNT"))
+                .andExpect(jsonPath("$.questionnaire.questions[7].label").value("Marque et modèle de l’antivol"))
+                .andExpect(jsonPath("$.questionnaire.questions[7].showIf[0].question").value("antivol"))
+                .andExpect(jsonPath("$.questionnaire.questions[7].showIf[0].values[0]").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[9].contractual").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[10].contractual").value(false));
+    }
+
+    @Test
+    void le_profil_dev_amorce_le_compte_marchand_et_le_compte_bancaire_du_distributeur() throws Exception {
+        try (Connection owner = connectDev();
+                ResultSet merchant = owner.createStatement().executeQuery(
+                        "select method || ':' || holder_kind || ':' || account_code from billing.merchant_account"
+                                + " where tenant_id = '" + DEV_TENANT + "' order by method")) {
+            assertThat(merchant.next()).isTrue();
+            assertThat(merchant.getString(1)).isEqualTo("BANK:DISTRIBUTOR:GN-BANK-DEV-0001");
+            assertThat(merchant.next()).isTrue();
+            assertThat(merchant.getString(1)).isEqualTo("ORANGE_MONEY:DISTRIBUTOR:OM-GN-DEV-0001");
+            assertThat(merchant.next()).isFalse();
+        }
     }
 
     @Test

@@ -13,6 +13,7 @@ export const dists = {
   admin: join(root, 'apps/mfe-admin/dist'),
   tasks: join(root, 'apps/mfe-tasks/dist'),
   subscription: join(root, 'apps/mfe-subscription/dist'),
+  docaiReview: join(root, 'apps/mfe-docai-review/dist'),
 };
 
 /** Arrête le script si un build manque. */
@@ -54,6 +55,11 @@ export function tasksOrigin() {
 /** Origine du distant mfe_subscription (souscription). */
 export function subscriptionOrigin() {
   return remoteOrigin('mfe_subscription');
+}
+
+/** Origine du distant mfe_docai_review (console de revue des pièces). */
+export function docaiReviewOrigin() {
+  return remoteOrigin('mfe_docai_review');
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };

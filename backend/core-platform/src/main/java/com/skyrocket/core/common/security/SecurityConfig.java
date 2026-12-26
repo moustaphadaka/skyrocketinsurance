@@ -29,7 +29,25 @@ public class SecurityConfig {
 
     private static final String[] PUBLIC_GET = {
         "/.well-known/**", "/llms.txt", "/openapi/**", "/api/v1/glossary", "/api/v1/jurisdiction-packs/*", "/api/v1/referentials", "/api/v1/referentials/**",
-        "/actuator/health/**", "/error"
+        "/actuator/health/**", "/error",
+        // Boîte des messages de développement : la route n'existe qu'avec skyrocket.messaging.provider=memory.
+        "/dev/messages",
+        // Téléphone du payeur simulé : la route n'existe qu'avec skyrocket.payments.provider=simulator.
+        "/dev/payments",
+        // Vérification publique des attestations (QR code) : protégée par la signature de l'adresse, pas par un jeton.
+        "/verify/attestations/*",
+        // Vérification de l'adresse des accusés WhatsApp par Meta : protégée par le jeton de vérification.
+        "/webhooks/messaging/whatsapp"
+    };
+
+    private static final String[] PUBLIC_POST = {
+        // Notifications de l'opérateur de paiement : authentifiées par leur signature, pas par un jeton.
+        "/webhooks/payments/*",
+        // Accusés de réception des SMS et WhatsApp : signés (WhatsApp) ou à adresse secrète (Orange).
+        "/webhooks/messaging/whatsapp",
+        "/webhooks/messaging/orange-sms/*",
+        // Réponse du payeur simulé : la route n'existe qu'avec skyrocket.payments.provider=simulator.
+        "/dev/payments/**"
     };
 
     @Bean
@@ -46,6 +64,8 @@ public class SecurityConfig {
                 .cors(withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(requests -> requests.requestMatchers(HttpMethod.GET, PUBLIC_GET)
+                        .permitAll()
+                        .requestMatchers(HttpMethod.POST, PUBLIC_POST)
                         .permitAll()
                         .anyRequest()
                         .authenticated())

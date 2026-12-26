@@ -57,9 +57,14 @@ export function party(overrides: Partial<Party> = {}): Party {
     },
     kycLevel: 'IDENTIFIED',
     preferredLanguage: 'fr',
+    preferredChannel: 'WHATSAPP',
     createdAt: '2026-12-24T09:00:00Z',
     createdBy: 'agent',
-    _links: { self: { href: `/api/v1/parties/${id}` }, consents: { href: `/api/v1/parties/${id}/consents` } },
+    _links: {
+      self: { href: `/api/v1/parties/${id}` },
+      consents: { href: `/api/v1/parties/${id}/consents` },
+      messages: { href: `/api/v1/parties/${id}/messages` },
+    },
     ...overrides,
   };
 }
