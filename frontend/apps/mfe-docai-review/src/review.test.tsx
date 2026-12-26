@@ -1,7 +1,7 @@
-import type { DocumentPiece } from '@skyrocket/api-client';
+import type { DocumentPiece, DocumentReview } from '@skyrocket/api-client';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -229,5 +229,73 @@ describe('page de revue', () => {
     expect(await screen.findByText('Audit enregistré.')).toBeInTheDocument();
     expect(seen).toEqual([{ ifMatch: '"1"', body: { outcome: 'CONFIRMED', reason: 'Conforme' } }]);
     expect(await screen.findByText(/Validation confirmée par agent/)).toBeInTheDocument();
+  });
+
+  it('le_retour_a_la_file_ne_montre_plus_la_piece_auditee', async () => {
+    const LICENCE = '0194e9d1-0000-7000-8000-0000000000b2';
+    const queued = (pieceId: string, label: string): DocumentReview => ({
+      pieceId,
+      quoteId: QUOTE,
+      quoteReference: 'DEV-2026-000001-1',
+      partyName: 'DIALLO Mamadou',
+      type: 'IDENTITY',
+      label,
+      status: 'VALIDATED',
+      uploadedAt: '2026-12-26T09:00:00Z',
+      queuedAt: '2026-12-26T09:00:05Z',
+      dueAt: '2026-12-29T09:00:05Z',
+      overdue: false,
+      _links: {
+        self: { href: `/api/v1/quotes/${QUOTE}/documents/${pieceId}` },
+        image: { href: `/api/v1/quotes/${QUOTE}/documents/${pieceId}/image` },
+        review: { href: `/revue-pieces/devis/${QUOTE}/pieces/${pieceId}` },
+      },
+    });
+    const sampled = piece({
+      type: 'IDENTITY',
+      label: 'Pièce d’identité',
+      status: 'VALIDATED',
+      checks: [],
+      audit: { status: 'SAMPLED', afterIssue: false },
+      _links: { self: { href: SELF }, audit: { href: `${SELF}/audit` } },
+    });
+    delete sampled.instruction;
+    serve(sampled);
+    let lists = 0;
+    server.use(
+      // La file rechargée après l'audit arrive tard : l'écran ne doit pas montrer entre-temps la pièce auditée.
+      http.get(`${API}/api/v1/document-reviews`, async () => {
+        lists += 1;
+        if (lists > 1) {
+          await delay(2_000);
+          return HttpResponse.json({ items: [queued(LICENCE, 'Permis de conduire')], nextCursor: null });
+        }
+        return HttpResponse.json({ items: [queued(PIECE, 'Pièce d’identité'), queued(LICENCE, 'Permis de conduire')], nextCursor: null });
+      }),
+      http.post(`${API}${SELF}/audit`, () => {
+        const audited = {
+          ...sampled,
+          version: 2,
+          audit: { status: 'CONFIRMED' as const, reason: 'Conforme', auditedBy: 'agent', auditedAt: '2026-12-26T10:00:00Z', afterIssue: false },
+          _links: { self: { href: SELF } },
+        };
+        serve(audited);
+        return HttpResponse.json(audited, { headers: { ETag: '"2"' } });
+      }),
+    );
+    window.history.replaceState(null, '', '/revue-pieces?file=audit');
+    render(<App apiBaseUrl={API} locale="fr" getAccessToken={async () => 'jeton'} basePath="/revue-pieces" roles={['UNDERWRITER']} />);
+
+    const queue = await screen.findByRole('table', { name: 'Validations à auditer' });
+    await userEvent.click(within(queue).getByRole('link', { name: 'Pièce d’identité' }));
+    await userEvent.click(await screen.findByRole('radio', { name: 'Confirmer la validation' }));
+    await userEvent.type(screen.getByLabelText('Motif de l’audit'), 'Conforme');
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer l’audit' }));
+    expect(await screen.findByText('Audit enregistré.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: /Retour à la file/ }));
+
+    const back = await screen.findByRole('table', { name: 'Validations à auditer' });
+    expect(within(back).getByRole('link', { name: 'Permis de conduire' })).toBeInTheDocument();
+    expect(within(back).queryByRole('link', { name: 'Pièce d’identité' })).not.toBeInTheDocument();
   });
 });

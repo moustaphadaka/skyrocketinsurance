@@ -852,7 +852,10 @@ try {
     await agent.getByRole('link', { name: /Retour à la file/ }).click();
     const table = agent.getByRole('table', { name: 'Validations à auditer' });
     await table.getByRole('link', { name: LICENCE }).waitFor();
-    if ((await table.getByRole('link', { name: IDENTITY }).count()) !== 0) {
+    // La file affichée peut venir du cache le temps de son rechargement : on laisse 5 s à la pièce auditée pour partir.
+    try {
+      await table.getByRole('link', { name: IDENTITY }).waitFor({ state: 'detached', timeout: 5_000 });
+    } catch {
       throw new Error('la pièce d’identité auditée est encore dans la file');
     }
   });

@@ -5,12 +5,13 @@ import {
   type DocumentPiece,
   type DocumentPieceDecision,
   type DocumentPieceWithEtag,
+  type DocumentReviewPage,
   type PieceAuditOutcome,
 } from '@skyrocket/api-client';
 import { Button, PageHeader, StatusBadge, type StatusTone } from '@skyrocket/design-system';
 import type { Locale } from '@skyrocket/i18n';
 import { useTranslation } from '@skyrocket/i18n/react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { useApi } from './api';
@@ -179,7 +180,14 @@ export function ReviewPage({ locale }: { locale: Locale }) {
 
   const saved = (result: DocumentPieceWithEtag, message: string) => {
     queryClient.setQueryData(key, result);
-    void queryClient.invalidateQueries({ queryKey: ['document-reviews'] });
+    // La pièce traitée quitte les files tout de suite (le retour à la file ne la montre pas le temps du rechargement),
+    // puis les files se rechargent.
+    queryClient.setQueriesData<InfiniteData<DocumentReviewPage>>({ queryKey: ['document-reviews'] }, (data) =>
+      data
+        ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.filter((item) => item.pieceId !== pieceId) })) }
+        : data,
+    );
+    void queryClient.invalidateQueries({ queryKey: ['document-reviews'], refetchType: 'all' });
     setNotice(message);
   };
   const preview = useMutation({
