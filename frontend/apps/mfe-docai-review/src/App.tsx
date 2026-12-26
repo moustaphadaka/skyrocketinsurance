@@ -8,6 +8,7 @@ import './docai-review.css';
 import { ApiContext } from './api';
 import { createReviewI18n } from './i18n';
 import { QueuePage } from './QueuePage';
+import { ReviewPage } from './ReviewPage';
 
 function NotFound() {
   const { t } = useTranslation();
@@ -42,6 +43,7 @@ export default function DocaiReviewApp({ apiBaseUrl, locale, getAccessToken, bas
           <BrowserRouter basename={basePath}>
             <Routes>
               <Route index element={<QueuePage locale={locale} />} />
+              <Route path="devis/:quoteId/pieces/:pieceId" element={<ReviewPage locale={locale} />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
