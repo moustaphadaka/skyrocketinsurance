@@ -215,6 +215,19 @@ class PieceProcessor {
                 return;
             }
             Quote quote = prepared.quote();
+            boolean sampled = decision.status() == PieceStatus.VALIDATED && prepared.policy() != null
+                    && AuditSampler.sampled(piece.id(), prepared.policy().auditRate());
+            if (sampled) {
+                repository.markSampled(piece.id());
+                tasks.open(new OpenTask(TaskKind.DOCUMENT_AUDIT,
+                        LocalizedMessage.of(
+                                "Validation à auditer : " + piece.type().label().fr() + " du devis " + quote.reference(),
+                                "Validation to audit: " + piece.type().label().en() + " of quote " + quote.reference()),
+                        DocumentPieces.PIECE_SUBJECT, piece.id(),
+                        quote.reference() + " · " + piece.type().label().fr(), DocumentReviews.link(quote.id(),
+                                piece.id()),
+                        REVIEW_QUEUE, Set.of(), Set.of()), ACTOR);
+            }
             if (decision.status() == PieceStatus.TO_REVIEW) {
                 tasks.open(new OpenTask(TaskKind.DOCUMENT_REVIEW,
                         LocalizedMessage.of(
@@ -230,6 +243,9 @@ class PieceProcessor {
             details.put("type", piece.type().name());
             details.put("pieceId", piece.id().toString());
             details.put("policy", policyCode + " " + policyVersion);
+            if (sampled) {
+                details.put("auditSampled", true);
+            }
             if (extraction != null) {
                 details.put("model", extraction.model());
             }

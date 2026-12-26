@@ -86,6 +86,16 @@ class DocaiController {
                 .body(image.jpeg());
     }
 
+    @PostMapping(path = "/api/v1/quotes/{id}/documents/{pieceId}/audit",
+            consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<DocaiViews.PieceView> auditQuoteDocument(@PathVariable UUID id, @PathVariable UUID pieceId,
+            @RequestBody JsonNode body, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Piece audited = pieces.audit(actor, id, pieceId, text(body, "outcome"), text(body, "reason"),
+                current -> EntityTags.requireMatch(request, current, DocaiViews.piece(id, pieceId)));
+        return ok(id, audited, actor, request);
+    }
+
     @PostMapping(path = "/api/v1/quotes/{id}/documents/{pieceId}/checks",
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<DocaiViews.CheckPreviewView> checkQuoteDocument(@PathVariable UUID id, @PathVariable UUID pieceId,

@@ -48,6 +48,7 @@ const tasksResources = {
         PAYMENT_VALIDATION: 'Paiement à valider',
         CASH_CLOSING: 'Clôture de caisse',
         DOCUMENT_REVIEW: 'Pièce à vérifier',
+        DOCUMENT_AUDIT: 'Validation à auditer',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -138,6 +139,7 @@ const tasksResources = {
         PAYMENT_VALIDATION: 'Payment to validate',
         CASH_CLOSING: 'Cash desk closing',
         DOCUMENT_REVIEW: 'Document to check',
+        DOCUMENT_AUDIT: 'Validation to audit',
         MANUAL: 'Free task',
       },
       outcomes: {

@@ -252,6 +252,62 @@ paths:
           $ref: '#/components/responses/DocaiForbidden'
         '404':
           $ref: '#/components/responses/DocaiNotFound'
+  /api/v1/quotes/{id}/documents/{pieceId}/audit:
+    post:
+      operationId: auditQuoteDocument
+      summary: Confirmer ou infirmer une validation automatique tirée pour l'audit
+      description: >-
+        Audit par échantillonnage (§7.8), sous If-Match de la pièce : CONFIRMED garde la pièce validée ; OVERTURNED
+        la refuse tant que le contrat n'est pas émis (le dossier redevient incomplet) et, après l'émission, laisse
+        la pièce et le contrat tels quels en traçant l'infirmation (afterIssue). Motif obligatoire (1 à 500
+        caractères). La tâche DOCUMENT_AUDIT se ferme. Rôles UNDERWRITER ou TENANT_ADMIN (403 sinon) ; 409 pour une
+        pièce non tirée ou déjà auditée. Journalisé (document.audited).
+      tags: [document-reviews]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/DocaiPieceId'
+        - $ref: '#/components/parameters/DocaiIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocaiAuditRequest'
+            example:
+              outcome: CONFIRMED
+              reason: Photo, nom et date de naissance conformes.
+      responses:
+        '200':
+          description: Pièce auditée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiDocumentPiece'
+              examples:
+                audited:
+                  $ref: '#/components/examples/DocaiPieceAudited'
+        '400':
+          $ref: '#/components/responses/DocaiBadRequest'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+        '409':
+          $ref: '#/components/responses/DocaiConflict'
+        '412':
+          $ref: '#/components/responses/DocaiPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/DocaiPreconditionRequired'
   /api/v1/quotes/{id}/documents/{pieceId}/checks:
     post:
       operationId: checkQuoteDocument
@@ -539,6 +595,38 @@ components:
         _links:
           self:
             href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+    DocaiPieceAudited:
+      summary: Validation automatique confirmée à l'audit
+      value:
+        id: 0194e9d1-0000-7000-8000-0000000000b1
+        type: IDENTITY
+        label: Pièce d'identité
+        status: VALIDATED
+        fileName: cni-diallo.jpg
+        mediaType: image/jpeg
+        size: 482133
+        uploadedAt: '2026-12-25T09:12:04Z'
+        uploadedBy: agent.conakry
+        decidedAt: '2026-12-25T09:12:09Z'
+        decidedBy: docai
+        checks:
+          - code: NAME
+            outcome: PASSED
+        fields:
+          - name: surname
+            value: DIALLO
+            confidence: 0.98
+        corrections: []
+        audit:
+          status: CONFIRMED
+          reason: Photo, nom et date de naissance conformes.
+          auditedBy: agent.conakry
+          auditedAt: '2026-12-26T10:02:00Z'
+          afterIssue: false
+        version: 2
+        _links:
+          self:
+            href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
     DocaiQuoteDocuments:
       summary: Dossier dont la pièce d'identité reste à vérifier
       value:
@@ -760,6 +848,36 @@ components:
           maxLength: 500
         corrections:
           $ref: '#/components/schemas/DocaiCorrections'
+    DocaiAuditRequest:
+      type: object
+      required: [outcome, reason]
+      properties:
+        outcome:
+          type: string
+          enum: [CONFIRMED, OVERTURNED]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    DocaiAudit:
+      type: object
+      description: >-
+        Audit d'une validation automatique : SAMPLED (tirée, à auditer), CONFIRMED ou OVERTURNED avec motif, auteur
+        et date ; afterIssue vrai si l'infirmation est venue après l'émission du contrat (la pièce reste validée).
+      required: [status, afterIssue]
+      properties:
+        status:
+          type: string
+          enum: [SAMPLED, CONFIRMED, OVERTURNED]
+        reason:
+          type: string
+        auditedBy:
+          type: string
+        auditedAt:
+          type: string
+          format: date-time
+        afterIssue:
+          type: boolean
     DocaiCorrections:
       type: object
       description: >-
@@ -895,6 +1013,8 @@ components:
           description: Champs corrigés par l'agent qui a décidé (vide sans correction).
           items:
             $ref: '#/components/schemas/DocaiCorrection'
+        audit:
+          $ref: '#/components/schemas/DocaiAudit'
         version:
           type: integer
           format: int64
@@ -905,6 +1025,8 @@ components:
             self:
               $ref: '#/components/schemas/Link'
             decide:
+              $ref: '#/components/schemas/Link'
+            audit:
               $ref: '#/components/schemas/Link'
     DocaiRequirement:
       type: object

@@ -51,6 +51,9 @@ public class DocumentReviews {
         this.parties = parties;
     }
 
+    /** Délai d'un audit, celui de la tâche DOCUMENT_AUDIT (une semaine). */
+    static final Duration AUDIT_DELAY = Duration.ofDays(7);
+
     /** Écran de revue d'une pièce dans la console. */
     public static String link(UUID quoteId, UUID pieceId) {
         return "/revue-pieces/devis/" + quoteId + "/pieces/" + pieceId;
@@ -60,19 +63,19 @@ public class DocumentReviews {
     @Transactional(readOnly = true)
     public List<Review> list(Actor actor, Kind kind) {
         actor.requireAnyRole(DocumentPieces.DECIDERS);
-        if (kind == Kind.AUDIT) {
-            return List.of();
-        }
         Instant now = clock.instant();
         Map<UUID, Quote> quotesById = new HashMap<>();
         Map<UUID, String> names = new HashMap<>();
         List<Review> reviews = new ArrayList<>();
-        for (Piece piece : repository.inStatus(PieceStatus.TO_REVIEW, SCAN_LIMIT)) {
+        List<Piece> pieces = kind == Kind.AUDIT ? repository.sampled(SCAN_LIMIT)
+                : repository.inStatus(PieceStatus.TO_REVIEW, SCAN_LIMIT);
+        for (Piece piece : pieces) {
             Quote quote = quotesById.computeIfAbsent(piece.quoteId(),
                     id -> quotes.revisions(actor, id).getFirst());
             String name = names.computeIfAbsent(quote.partyId(), id -> parties.find(actor, id).displayName());
-            Duration delay = policies.byCode(piece.policyCode(), piece.policyVersion())
-                    .map(DecisionPolicy::reviewDelay).orElse(DecisionPolicy.DEFAULT_REVIEW_DELAY);
+            Duration delay = kind == Kind.AUDIT ? AUDIT_DELAY
+                    : policies.byCode(piece.policyCode(), piece.policyVersion())
+                            .map(DecisionPolicy::reviewDelay).orElse(DecisionPolicy.DEFAULT_REVIEW_DELAY);
             Instant dueAt = piece.decidedAt().plus(delay);
             reviews.add(new Review(piece, quote, name,
                     piece.decision() == null ? null : piece.decision().instruction(), piece.decidedAt(), dueAt,

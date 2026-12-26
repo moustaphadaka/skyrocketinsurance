@@ -23,7 +23,7 @@ class PieceRepository {
 
     private static final String COLUMNS = "id, quote_number, quote_id, document_type, document_id, file_name,"
             + " media_type, size_bytes, sha256, status, policy_code, policy_version, uploaded_at, uploaded_by,"
-            + " decided_at, decided_by, decision, version";
+            + " decided_at, decided_by, decision, version, audit_status, audit";
 
     private final JdbcClient jdbc;
 
@@ -110,6 +110,45 @@ class PieceRepository {
                     .param("at", Timestamp.from(at))
                     .update();
         }
+    }
+
+    /** Validation automatique tirée pour l'audit (§7.8), dans la transaction de la décision. */
+    void markSampled(UUID id) {
+        jdbc.sql("update docai.piece set audit_status = 'SAMPLED', audit = cast(:audit as jsonb) where id = :id")
+                .param("audit", JSON.writeValueAsString(PieceAudit.sampled()))
+                .param("id", id)
+                .update();
+    }
+
+    /**
+     * Audit d'un agent : état de l'audit, état et décision de la pièce (inchangés pour une confirmation), sous la
+     * version attendue. Faux si la pièce a changé entre-temps.
+     */
+    boolean recordAudit(Piece piece, PieceAudit audit, PieceStatus status, PieceDecision decision, Instant decidedAt,
+            String decidedBy) {
+        return jdbc.sql("""
+                        update docai.piece set audit_status = :auditStatus, audit = cast(:audit as jsonb),
+                            status = :status, decision = cast(:decision as jsonb), decided_at = :decidedAt,
+                            decided_by = :decidedBy, version = version + 1
+                        where id = :id and version = :version""")
+                .param("auditStatus", audit.status().name())
+                .param("audit", JSON.writeValueAsString(audit))
+                .param("status", status.name())
+                .param("decision", JSON.writeValueAsString(decision))
+                .param("decidedAt", Timestamp.from(decidedAt))
+                .param("decidedBy", decidedBy)
+                .param("id", piece.id())
+                .param("version", piece.version())
+                .update() == 1;
+    }
+
+    /** Validations tirées pour l'audit et pas encore auditées, les plus anciennes d'abord ({@code max} au plus). */
+    List<Piece> sampled(int max) {
+        return jdbc.sql("select " + COLUMNS + " from docai.piece where audit_status = 'SAMPLED'"
+                        + " order by decided_at, id limit :max")
+                .param("max", max)
+                .query(PieceRepository::piece)
+                .list();
     }
 
     Optional<Piece> find(UUID id) {
@@ -212,6 +251,15 @@ class PieceRepository {
                 rs.getString("policy_code"), rs.getString("policy_version"), rs.getTimestamp("uploaded_at").toInstant(),
                 rs.getString("uploaded_by"), decidedAt == null ? null : decidedAt.toInstant(),
                 rs.getString("decided_by"), decision == null ? null : JSON.readValue(decision, PieceDecision.class),
-                rs.getLong("version"));
+                rs.getLong("version"), audit(rs.getString("audit_status"), rs.getString("audit")));
+    }
+
+    private static PieceAudit audit(String status, String json) {
+        if (status == null) {
+            return null;
+        }
+        PieceAudit read = json == null ? PieceAudit.sampled() : JSON.readValue(json, PieceAudit.class);
+        return new PieceAudit(PieceAudit.Status.valueOf(status), read.reason(), read.auditedBy(), read.auditedAt(),
+                read.afterIssue());
     }
 }

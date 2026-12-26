@@ -41,8 +41,11 @@ public enum TaskKind {
             "vérifier la clôture de caisse et l'approuver dans la souscription",
             "check the cash desk closing and approve it in subscription")),
     DOCUMENT_REVIEW(72, LocalizedMessage.of(
-            "valider ou refuser la pièce du dossier dans la souscription",
-            "validate or reject the dossier document in subscription")),
+            "valider ou refuser la pièce du dossier dans la console de revue des pièces",
+            "validate or reject the dossier document in the document review console")),
+    DOCUMENT_AUDIT(168, LocalizedMessage.of(
+            "confirmer ou infirmer la validation automatique de la pièce dans la console de revue des pièces",
+            "confirm or overturn the automatic validation of the document in the document review console")),
     MANUAL(72, null);
 
     private final int defaultDueHours;

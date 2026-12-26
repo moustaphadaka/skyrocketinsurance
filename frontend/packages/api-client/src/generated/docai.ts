@@ -88,6 +88,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quotes/{id}/documents/{pieceId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirmer ou infirmer une validation automatique tirée pour l'audit
+         * @description Audit par échantillonnage (§7.8), sous If-Match de la pièce : CONFIRMED garde la pièce validée ; OVERTURNED la refuse tant que le contrat n'est pas émis (le dossier redevient incomplet) et, après l'émission, laisse la pièce et le contrat tels quels en traçant l'infirmation (afterIssue). Motif obligatoire (1 à 500 caractères). La tâche DOCUMENT_AUDIT se ferme. Rôles UNDERWRITER ou TENANT_ADMIN (403 sinon) ; 409 pour une pièce non tirée ou déjà auditée. Journalisé (document.audited).
+         */
+        post: operations["auditQuoteDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quotes/{id}/documents/{pieceId}/checks": {
         parameters: {
             query?: never;
@@ -161,6 +181,21 @@ export interface components {
             reason: string;
             corrections?: components["schemas"]["DocaiCorrections"];
         };
+        DocaiAuditRequest: {
+            /** @enum {string} */
+            outcome: "CONFIRMED" | "OVERTURNED";
+            reason: string;
+        };
+        /** @description Audit d'une validation automatique : SAMPLED (tirée, à auditer), CONFIRMED ou OVERTURNED avec motif, auteur et date ; afterIssue vrai si l'infirmation est venue après l'émission du contrat (la pièce reste validée). */
+        DocaiAudit: {
+            /** @enum {string} */
+            status: "SAMPLED" | "CONFIRMED" | "OVERTURNED";
+            reason?: string;
+            auditedBy?: string;
+            /** Format: date-time */
+            auditedAt?: string;
+            afterIssue: boolean;
+        };
         /** @description Valeurs corrigées par l'agent, par nom de champ du type de pièce ; null (ou vide) pour un champ absent de la pièce. */
         DocaiCorrections: {
             [key: string]: string | null;
@@ -226,11 +261,13 @@ export interface components {
             fields: components["schemas"]["DocaiField"][];
             /** @description Champs corrigés par l'agent qui a décidé (vide sans correction). */
             corrections?: components["schemas"]["DocaiCorrection"][];
+            audit?: components["schemas"]["DocaiAudit"];
             /** Format: int64 */
             version: number;
             _links: {
                 self: components["schemas"]["Link"];
                 decide?: components["schemas"]["Link"];
+                audit?: components["schemas"]["Link"];
             };
         };
         DocaiRequirement: {
@@ -816,6 +853,72 @@ export interface operations {
             401: components["responses"]["DocaiUnauthorized"];
             403: components["responses"]["DocaiForbidden"];
             404: components["responses"]["DocaiNotFound"];
+        };
+    };
+    auditQuoteDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la pièce lue (sa version) ; 428 sans l'en-tête, 412 si elle a changé.
+                 * @example "1"
+                 */
+                "If-Match": components["parameters"]["DocaiIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (n'importe quelle révision du dossier).
+                 * @example 0194e1c2-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["DocaiQuoteId"];
+                /**
+                 * @description Identifiant de la pièce.
+                 * @example 0194e9d1-0000-7000-8000-0000000000b1
+                 */
+                pieceId: components["parameters"]["DocaiPieceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "outcome": "CONFIRMED",
+                 *       "reason": "Photo, nom et date de naissance conformes."
+                 *     }
+                 */
+                "application/json": components["schemas"]["DocaiAuditRequest"];
+            };
+        };
+        responses: {
+            /** @description Pièce auditée. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocaiDocumentPiece"];
+                };
+            };
+            400: components["responses"]["DocaiBadRequest"];
+            401: components["responses"]["DocaiUnauthorized"];
+            403: components["responses"]["DocaiForbidden"];
+            404: components["responses"]["DocaiNotFound"];
+            409: components["responses"]["DocaiConflict"];
+            412: components["responses"]["DocaiPreconditionFailed"];
+            428: components["responses"]["DocaiPreconditionRequired"];
         };
     };
     checkQuoteDocument: {

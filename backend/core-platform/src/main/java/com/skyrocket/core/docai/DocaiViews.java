@@ -50,6 +50,10 @@ final class DocaiViews {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record CheckView(String code, String outcome, String message) {}
 
+    /** Audit d'une validation automatique : tirée, confirmée ou infirmée (avec motif, auteur et date). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record AuditView(String status, String reason, String auditedBy, Instant auditedAt, boolean afterIssue) {}
+
     /** Champ corrigé par un agent : valeur lue et valeur retenue (nulles si absentes). */
     record CorrectionView(String field, String before, String after) {}
 
@@ -87,6 +91,7 @@ final class DocaiViews {
             List<CheckView> checks,
             List<FieldView> fields,
             List<CorrectionView> corrections,
+            AuditView audit,
             long version,
             @JsonProperty("_links") Map<String, Link> links) {
 
@@ -106,6 +111,9 @@ final class DocaiViews {
             if (DocumentPieces.canDecide(actor, piece)) {
                 links.put("decide", new Link(self + "/decision"));
             }
+            if (DocumentPieces.canAudit(actor, piece)) {
+                links.put("audit", new Link(self + "/audit"));
+            }
             return new PieceView(piece.id(), piece.type().name(), piece.type().label().in(language),
                     piece.status().name(), piece.fileName(), piece.mediaType(), piece.size(), piece.uploadedAt(),
                     piece.uploadedBy(), piece.decidedAt(), piece.decidedBy(),
@@ -115,6 +123,9 @@ final class DocaiViews {
                             .map(correction -> new CorrectionView(correction.field(), correction.before(),
                                     correction.after()))
                             .toList(),
+                    piece.audit() == null ? null : new AuditView(piece.audit().status().name(),
+                            piece.audit().reason(), piece.audit().auditedBy(), piece.audit().auditedAt(),
+                            piece.audit().afterIssue()),
                     piece.version(), links);
         }
     }

@@ -136,7 +136,8 @@ public class DocumentPieces {
         Instant now = clock.instant();
         repository.lockDossier(quote.number());
         for (UUID replaced : repository.supersede(quote.number(), type)) {
-            tasks.closeFor(PIECE_SUBJECT, replaced, Set.of(TaskKind.DOCUMENT_REVIEW), PieceStatus.SUPERSEDED.name(),
+            tasks.closeFor(PIECE_SUBJECT, replaced, Set.of(TaskKind.DOCUMENT_REVIEW, TaskKind.DOCUMENT_AUDIT),
+                    PieceStatus.SUPERSEDED.name(),
                     actor);
         }
         StoredDocument stored = documents.store(SUBJECT, quote.id(), "PIECE_" + type.name(), storedName(type, media),
@@ -372,7 +373,87 @@ public class DocumentPieces {
         return repository.find(piece.id()).orElseThrow();
     }
 
+    /**
+     * Audit d'une validation automatique tirée (§7.8) : rôles UNDERWRITER ou TENANT_ADMIN (403), pièce du dossier
+     * (404), version attendue (428 ou 412), pièce tirée et pas encore auditée (409), issue {@code CONFIRMED} ou
+     * {@code OVERTURNED} et motif de 1 à 500 caractères (400). Une infirmation refuse la pièce tant que le contrat
+     * n'est pas émis (le dossier redevient incomplet) ; après l'émission, la pièce et le contrat restent tels quels et
+     * l'infirmation est tracée. La tâche {@code DOCUMENT_AUDIT} se ferme ; journal {@code document.audited}.
+     */
+    @Transactional
+    public Piece audit(Actor actor, UUID quoteId, UUID pieceId, String outcome, String reason,
+            LongConsumer precondition) {
+        actor.requireAnyRole(DECIDERS);
+        Quote quote = quotes.find(actor, quoteId);
+        repository.lockDossier(quote.number());
+        Piece piece = repository.findForUpdate(pieceId)
+                .filter(candidate -> candidate.quoteNumber().equals(quote.number()))
+                .orElseThrow(() -> notFound(quote));
+        precondition.accept(piece.version());
+        if (!canAudit(piece)) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "La pièce « " + piece.type().label().fr() + " » n'est pas une validation tirée pour l'audit.",
+                    "The document \"" + piece.type().label().en() + "\" is not a validation sampled for audit."));
+        }
+        List<FieldViolation> violations = new ArrayList<>();
+        PieceAudit.Status status = "CONFIRMED".equals(outcome) ? PieceAudit.Status.CONFIRMED
+                : "OVERTURNED".equals(outcome) ? PieceAudit.Status.OVERTURNED : null;
+        if (status == null) {
+            violations.add(new FieldViolation("/outcome", "INVALID_VALUE", LocalizedMessage.of(
+                    "Issue CONFIRMED ou OVERTURNED.", "Outcome CONFIRMED or OVERTURNED.")));
+        }
+        String motive = reason == null ? "" : reason.strip();
+        if (motive.isEmpty() || motive.length() > REASON_MAX) {
+            violations.add(new FieldViolation("/reason", motive.isEmpty() ? "REQUIRED" : "TOO_LONG",
+                    LocalizedMessage.of("Motif de 1 à " + REASON_MAX + " caractères.",
+                            "Reason of 1 to " + REASON_MAX + " characters.")));
+        }
+        if (!violations.isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
+                    "L'audit doit être CONFIRMED ou OVERTURNED, avec un motif de 1 à " + REASON_MAX + " caractères.",
+                    "The audit must be CONFIRMED or OVERTURNED, with a reason of 1 to " + REASON_MAX
+                            + " characters."), violations, List.of());
+        }
+        Instant now = clock.instant();
+        boolean issued = quotes.revisions(actor, quote.id()).stream()
+                .anyMatch(revision -> revision.status() == QuoteStatus.BOUND);
+        PieceAudit audited = new PieceAudit(status, motive, actor.username(), now,
+                status == PieceAudit.Status.OVERTURNED && issued);
+        PieceDecision previous = piece.decision();
+        if (status == PieceAudit.Status.OVERTURNED && !issued) {
+            LocalizedMessage refused = LocalizedMessage.of("Refusée à l'audit par " + actor.username() + " : " + motive,
+                    "Rejected at audit by " + actor.username() + ": " + motive);
+            List<CheckResult> results = new ArrayList<>(previous == null ? List.of() : previous.checks());
+            results.add(new CheckResult(CheckCode.HUMAN, CheckResult.Outcome.FAILED, refused));
+            PieceDecision recorded = previous == null
+                    ? new PieceDecision(results, refused, Map.of(), null, null, null, 0, 0, 0, motive)
+                    : new PieceDecision(results, refused, previous.fields(), previous.model(),
+                            previous.promptVersion(), previous.schemaVersion(), previous.latencyMs(),
+                            previous.inputTokens(), previous.outputTokens(), motive, previous.detectedType(),
+                            previous.mrz(), previous.corrections());
+            repository.recordAudit(piece, audited, PieceStatus.REJECTED, recorded, now, actor.username());
+        } else {
+            repository.recordAudit(piece, audited, piece.status(), previous, piece.decidedAt(), piece.decidedBy());
+        }
+        tasks.closeFor(PIECE_SUBJECT, piece.id(), Set.of(TaskKind.DOCUMENT_AUDIT), status.name(), actor);
+        audit.record(new AuditRecord("document.audited", SUBJECT, quote.id(), quote.reference(), actor, Map.of(
+                "type", piece.type().name(), "pieceId", piece.id().toString(), "outcome", status.name(),
+                "afterIssue", audited.afterIssue())));
+        return repository.find(piece.id()).orElseThrow();
+    }
+
+    /** Vrai si la pièce est une validation tirée pour l'audit et pas encore auditée. */
+    public static boolean canAudit(Piece piece) {
+        return piece.status() == PieceStatus.VALIDATED && piece.audit() != null
+                && piece.audit().status() == PieceAudit.Status.SAMPLED;
+    }
+
     /** Vrai si l'acteur peut décider de la pièce : rôle habilité et pièce à vérifier ou refusée. */
+    /** Vrai si l'acteur peut auditer la pièce : rôle habilité et validation tirée pas encore auditée. */
+    public static boolean canAudit(Actor actor, Piece piece) {
+        return canAudit(piece) && (actor.has(DECIDERS[0]) || actor.has(DECIDERS[1]));
+    }
+
     public static boolean canDecide(Actor actor, Piece piece) {
         return decidable(piece.status()) && (actor.has(DECIDERS[0]) || actor.has(DECIDERS[1]));
     }
