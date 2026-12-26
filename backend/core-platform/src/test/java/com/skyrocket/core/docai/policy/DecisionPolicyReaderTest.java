@@ -8,6 +8,7 @@ import com.skyrocket.core.docai.checks.CheckCode;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 class DecisionPolicyReaderTest {
@@ -58,6 +59,31 @@ class DecisionPolicyReaderTest {
                 .containsEntry(CheckCode.OWNER, Severity.REVIEW).containsEntry(CheckCode.PLATE, Severity.BLOCKING);
         assertThat(policy.rule(DocumentType.IDENTITY).orElseThrow().checks())
                 .containsEntry(CheckCode.NOT_EXPIRED, Severity.BLOCKING);
+    }
+
+    @Test
+    void lit_le_delai_de_revue_et_le_taux_d_audit() {
+        DecisionPolicy explicit = read(policy("\"checks\": {}").replace("\"products\"",
+                "\"reviewDelay\": \"PT48H\", \"auditRate\": 0.05, \"products\""));
+        DecisionPolicy defaults = read(policy("\"checks\": {}"));
+
+        assertThat(explicit.reviewDelay()).isEqualTo(Duration.ofHours(48));
+        assertThat(explicit.auditRate()).isEqualTo(0.05);
+        assertThat(defaults.reviewDelay()).isEqualTo(Duration.ofHours(72));
+        assertThat(defaults.auditRate()).isZero();
+        assertThat(testPolicy().reviewDelay()).isEqualTo(Duration.ofHours(48));
+    }
+
+    @Test
+    void refuse_un_delai_hors_bornes() {
+        for (String delay : new String[] {"PT30M", "P31D", "demain"}) {
+            assertThatThrownBy(() -> read(policy("\"checks\": {}").replace("\"products\"",
+                    "\"reviewDelay\": \"" + delay + "\", \"products\"")))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("reviewDelay");
+        }
+        assertThatThrownBy(() -> read(policy("\"checks\": {}").replace("\"products\"",
+                "\"auditRate\": 1.5, \"products\"")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("auditRate");
     }
 
     @Test

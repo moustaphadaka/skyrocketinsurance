@@ -97,6 +97,16 @@ class PieceRepository {
                 .optional();
     }
 
+    /** Pièces du locataire courant dans un statut, les plus anciennement décidées d'abord ({@code max} au plus). */
+    List<Piece> inStatus(PieceStatus status, int max) {
+        return jdbc.sql("select " + COLUMNS + " from docai.piece where status = :status order by decided_at, id"
+                        + " limit :max")
+                .param("status", status.name())
+                .param("max", max)
+                .query(PieceRepository::piece)
+                .list();
+    }
+
     /** Pièces du dossier, les plus récentes d'abord. */
     List<Piece> forDossier(String quoteNumber) {
         return jdbc.sql("select " + COLUMNS + " from docai.piece where quote_number = :number order by id desc")

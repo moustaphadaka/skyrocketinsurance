@@ -31,7 +31,67 @@ security:
 tags:
   - name: documents
     description: Pièces justificatives du dossier de souscription et IA documentaire (§7, ADR-0012, ADR-0013).
+  - name: document-reviews
+    description: Console de revue des pièces par exception (§7.7) et audit par échantillonnage (§7.8).
 paths:
+  /api/v1/document-reviews:
+    get:
+      operationId: listDocumentReviews
+      summary: Lister la file de revue des pièces
+      description: >-
+        File de la console de revue (§7.7), les échéances les plus proches d'abord. Genre REVIEW (défaut) : pièces
+        à vérifier, échéance à la décision de l'IA plus le délai de revue de la politique du produit (72 heures par
+        défaut, décision n°20). Genre AUDIT : validations automatiques tirées pour l'audit par échantillonnage (§7.8),
+        échéance à sept jours. overdue signale une échéance dépassée. Rôles UNDERWRITER ou TENANT_ADMIN ; seules les
+        pièces du locataire sont listées.
+      tags: [document-reviews]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DocaiReviewKind'
+        - $ref: '#/components/parameters/DocaiCursor'
+        - $ref: '#/components/parameters/DocaiLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de la file.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiReviewPage'
+              example:
+                items:
+                  - pieceId: 0194e9d1-0000-7000-8000-0000000000b1
+                    quoteId: 0194e1c2-0000-7000-8000-0000000000a1
+                    quoteReference: DEV-2026-000042-R1
+                    partyName: Mamadou Diallo
+                    type: VEHICLE_REGISTRATION
+                    label: Carte grise
+                    status: TO_REVIEW
+                    instruction: Votre carte grise est en cours de vérification par un agent.
+                    uploadedAt: '2026-12-26T09:14:00Z'
+                    queuedAt: '2026-12-26T09:14:08Z'
+                    dueAt: '2026-12-29T09:14:08Z'
+                    overdue: false
+                    _links:
+                      self:
+                        href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1
+                      image:
+                        href: /api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1/image
+                      review:
+                        href: /revue-pieces/devis/0194e1c2-0000-7000-8000-0000000000a1/pieces/0194e9d1-0000-7000-8000-0000000000b1
+                nextCursor: null
+                _links:
+                  self:
+                    href: /api/v1/document-reviews
+        '400':
+          $ref: '#/components/responses/DocaiBadRequest'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
   /api/v1/quotes/{id}/documents:
     get:
       operationId: getQuoteDocuments
@@ -292,6 +352,30 @@ components:
         type: string
         format: uuid
       example: 0194e9d1-0000-7000-8000-0000000000b1
+    DocaiReviewKind:
+      name: kind
+      in: query
+      description: Genre de file, REVIEW (pièces à vérifier, défaut) ou AUDIT (validations à auditer).
+      schema:
+        type: string
+        enum: [REVIEW, AUDIT]
+        default: REVIEW
+    DocaiCursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: NTA
+    DocaiLimit:
+      name: limit
+      in: query
+      description: Nombre maximal de pièces renvoyées (1 à 100, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
     DocaiIfMatch:
       name: If-Match
       in: header
@@ -306,6 +390,11 @@ components:
       schema:
         type: string
       example: '"0"'
+    ContentLanguage:
+      description: Langue des libellés renvoyés (fr ou en).
+      schema:
+        type: string
+        enum: [fr, en]
   examples:
     DocaiPieceToReview:
       summary: Pièce à vérifier par un agent
@@ -725,6 +814,74 @@ components:
           type: boolean
         piece:
           $ref: '#/components/schemas/DocaiDocumentPiece'
+    DocaiReview:
+      type: object
+      description: Pièce de la file de revue, avec son dossier, son client et son échéance.
+      required: [pieceId, quoteId, quoteReference, partyName, type, label, status, uploadedAt, queuedAt, dueAt,
+                 overdue, _links]
+      properties:
+        pieceId:
+          type: string
+          format: uuid
+        quoteId:
+          type: string
+          format: uuid
+        quoteReference:
+          type: string
+        partyName:
+          type: string
+        type:
+          $ref: '#/components/schemas/DocaiDocumentType'
+        label:
+          type: string
+        status:
+          $ref: '#/components/schemas/DocaiPieceStatus'
+        instruction:
+          type: string
+          description: Consigne au client, quand la pièce en porte une.
+        uploadedAt:
+          type: string
+          format: date-time
+        queuedAt:
+          type: string
+          format: date-time
+          description: Entrée dans la file (décision de l'IA).
+        dueAt:
+          type: string
+          format: date-time
+        overdue:
+          type: boolean
+        _links:
+          type: object
+          description: Pièce (self), image de revue (image) et écran de la console (review).
+          required: [self, image, review]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            image:
+              $ref: '#/components/schemas/Link'
+            review:
+              $ref: '#/components/schemas/Link'
+    DocaiReviewPage:
+      type: object
+      description: Page de la file de revue.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocaiReview'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
     DocaiQuoteDocuments:
       type: object
       required: [complete, requirements]

@@ -1,6 +1,7 @@
 package com.skyrocket.core.task;
 
 import com.skyrocket.kernel.error.LocalizedMessage;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -20,6 +21,7 @@ import java.util.UUID;
  *     de file
  * @param excludedSubjects sujets ({@code sub}) écartés par la séparation des tâches
  * @param excludedUsernames identifiants écartés par la séparation des tâches
+ * @param due délai propre à cette tâche (délai du produit, par exemple) ; {@code null} pour le délai du type
  */
 public record OpenTask(
         TaskKind kind,
@@ -31,7 +33,8 @@ public record OpenTask(
         String queue,
         String assignee,
         Set<String> excludedSubjects,
-        Set<String> excludedUsernames) {
+        Set<String> excludedUsernames,
+        Duration due) {
 
     public OpenTask {
         Objects.requireNonNull(kind, "kind");
@@ -41,11 +44,22 @@ public record OpenTask(
         if (queue == null && assignee == null) {
             throw new IllegalArgumentException("Une tâche a une file ou une personne");
         }
+        if (due != null && (due.isNegative() || due.isZero())) {
+            throw new IllegalArgumentException("Le délai d'une tâche est positif");
+        }
+    }
+
+    /** Tâche au délai de son type. */
+    public OpenTask(TaskKind kind, LocalizedMessage title, String subjectType, UUID subjectId, String subjectLabel,
+            String link, String queue, String assignee, Set<String> excludedSubjects, Set<String> excludedUsernames) {
+        this(kind, title, subjectType, subjectId, subjectLabel, link, queue, assignee, excludedSubjects,
+                excludedUsernames, null);
     }
 
     /** Tâche de file, sans personne désignée. */
     public OpenTask(TaskKind kind, LocalizedMessage title, String subjectType, UUID subjectId, String subjectLabel,
             String link, String queue, Set<String> excludedSubjects, Set<String> excludedUsernames) {
-        this(kind, title, subjectType, subjectId, subjectLabel, link, queue, null, excludedSubjects, excludedUsernames);
+        this(kind, title, subjectType, subjectId, subjectLabel, link, queue, null, excludedSubjects, excludedUsernames,
+                null);
     }
 }

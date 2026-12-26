@@ -219,8 +219,10 @@ class PieceProcessor {
                                 "Pièce à vérifier : " + piece.type().label().fr() + " du devis " + quote.reference(),
                                 "Document to check: " + piece.type().label().en() + " of quote " + quote.reference()),
                         DocumentPieces.PIECE_SUBJECT, piece.id(),
-                        quote.reference() + " · " + piece.type().label().fr(), "/souscription/devis/" + quote.id(),
-                        REVIEW_QUEUE, null, Set.of(), Set.of()), ACTOR);
+                        quote.reference() + " · " + piece.type().label().fr(), DocumentReviews.link(quote.id(),
+                                piece.id()),
+                        REVIEW_QUEUE, null, Set.of(), Set.of(),
+                        prepared.policy() == null ? null : prepared.policy().reviewDelay()), ACTOR);
             }
             Map<String, Object> details = new LinkedHashMap<>();
             details.put("type", piece.type().name());

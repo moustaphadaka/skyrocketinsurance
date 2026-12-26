@@ -152,6 +152,19 @@ class DocaiWorkerTest extends IntegrationTest {
     }
 
     @Test
+    void la_tache_de_revue_suit_le_delai_de_la_politique_et_mene_a_la_console() {
+        Piece piece = upload(DocumentType.IDENTITY, Specimens.png(1200, 760, identity("2031-06-30")));
+
+        worker.runOnce(now());
+
+        assertThat(reviewTasks()).singleElement().asString()
+                .endsWith("/revue-pieces/devis/" + quote.id() + "/pieces/" + piece.id());
+        assertThat(OwnerDatabase.queryForInt("select round(extract(epoch from due_at - created_at) / 3600)::int"
+                + " from task.task where kind = 'DOCUMENT_REVIEW' and tenant_id = '" + fixtures.tenant + "'"))
+                .isEqualTo(48);
+    }
+
+    @Test
     void sans_consentement_la_piece_est_a_verifier_sans_appel_au_modele() {
         Piece piece = upload(DocumentType.IDENTITY, Specimens.png(1200, 760, identity("2031-06-30")));
 
@@ -163,7 +176,7 @@ class DocaiWorkerTest extends IntegrationTest {
         assertThat(decided.decision().instruction().fr()).contains("n'a pas consenti");
         verify(port, never()).read(any());
         assertThat(reviewTasks()).singleElement().satisfies(task -> assertThat(task)
-                .startsWith("DOCUMENT_REVIEW OPEN - UNDERWRITER /souscription/devis/" + quote.id()));
+                .startsWith("DOCUMENT_REVIEW OPEN - UNDERWRITER /revue-pieces/devis/"));
         assertThat(QuoteFixtures.auditActions(fixtures.tenant))
                 .contains("document.review_required:" + quote.reference());
     }

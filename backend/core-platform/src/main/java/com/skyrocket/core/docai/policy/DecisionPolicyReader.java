@@ -3,6 +3,8 @@ package com.skyrocket.core.docai.policy;
 import com.skyrocket.core.docai.DocumentType;
 import com.skyrocket.core.docai.checks.CheckCode;
 import java.io.InputStream;
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -14,7 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Lecture d'une politique de décision JSON :
- * {@code {code, version, products[], plateQuestion?, fiscalPowerVariable?, documents[{type, required, minConfidence,
+ * {@code {code, version, reviewDelay?, auditRate?, products[], plateQuestion?, fiscalPowerVariable?, documents[{type,
+ * required, minConfidence,
  * minLongSide, minSharpness, licenceCategory?, checks{CODE: BLOCKING|REVIEW}}]}}. Une politique invalide est refusée
  * ({@link IllegalArgumentException}, message en français).
  */
@@ -49,7 +52,34 @@ public final class DecisionPolicyReader {
             throw invalid(code, "aucune pièce");
         }
         return new DecisionPolicy(code, version, products, text(root, "plateQuestion", false),
-                text(root, "fiscalPowerVariable", false), documents);
+                text(root, "fiscalPowerVariable", false), documents, reviewDelay(code, root), auditRate(code, root));
+    }
+
+    /** Délai de revue ISO-8601 de 1 heure à 30 jours ; 72 heures s'il est absent. */
+    private static Duration reviewDelay(String code, JsonNode root) {
+        String text = text(root, "reviewDelay", false);
+        if (text == null) {
+            return DecisionPolicy.DEFAULT_REVIEW_DELAY;
+        }
+        Duration delay;
+        try {
+            delay = Duration.parse(text);
+        } catch (DateTimeParseException e) {
+            throw invalid(code, "reviewDelay n'est pas une durée ISO-8601 (" + text + ")");
+        }
+        if (delay.compareTo(Duration.ofHours(1)) < 0 || delay.compareTo(Duration.ofDays(30)) > 0) {
+            throw invalid(code, "reviewDelay doit être compris entre PT1H et P30D (" + text + ")");
+        }
+        return delay;
+    }
+
+    /** Part des validations automatiques auditées, de 0 à 1 ; 0 si elle est absente. */
+    private static double auditRate(String code, JsonNode root) {
+        double rate = root.path("auditRate").asDouble(0);
+        if (rate < 0 || rate > 1) {
+            throw invalid(code, "auditRate doit être compris entre 0 et 1 (" + rate + ")");
+        }
+        return rate;
     }
 
     private static DocumentRule rule(String code, JsonNode node) {

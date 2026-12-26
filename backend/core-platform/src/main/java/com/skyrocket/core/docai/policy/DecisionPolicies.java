@@ -22,6 +22,7 @@ import org.springframework.stereotype.Component;
 public class DecisionPolicies {
 
     private final Map<String, DecisionPolicy> byProduct;
+    private final List<DecisionPolicy> all;
 
     @Autowired
     public DecisionPolicies(DocaiProperties properties, ResourcePatternResolver resolver) {
@@ -40,6 +41,13 @@ public class DecisionPolicies {
             }
         }
         this.byProduct = Map.copyOf(map);
+        this.all = List.copyOf(policies);
+    }
+
+    /** Politique d'un code et d'une version, absente si elle n'est plus chargée. */
+    public Optional<DecisionPolicy> byCode(String code, String version) {
+        return all.stream().filter(policy -> policy.code().equals(code) && policy.version().equals(version))
+                .findFirst();
     }
 
     /** Politique du produit, absente si ses pièces ne sont pas exigées. */

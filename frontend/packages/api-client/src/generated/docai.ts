@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/document-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister la file de revue des pièces
+         * @description File de la console de revue (§7.7), les échéances les plus proches d'abord. Genre REVIEW (défaut) : pièces à vérifier, échéance à la décision de l'IA plus le délai de revue de la politique du produit (72 heures par défaut, décision n°20). Genre AUDIT : validations automatiques tirées pour l'audit par échantillonnage (§7.8), échéance à sept jours. overdue signale une échéance dépassée. Rôles UNDERWRITER ou TENANT_ADMIN ; seules les pièces du locataire sont listées.
+         */
+        get: operations["listDocumentReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quotes/{id}/documents": {
         parameters: {
             query?: never;
@@ -176,6 +196,46 @@ export interface components {
             label: string;
             required: boolean;
             piece?: components["schemas"]["DocaiDocumentPiece"];
+        };
+        /** @description Pièce de la file de revue, avec son dossier, son client et son échéance. */
+        DocaiReview: {
+            /** Format: uuid */
+            pieceId: string;
+            /** Format: uuid */
+            quoteId: string;
+            quoteReference: string;
+            partyName: string;
+            type: components["schemas"]["DocaiDocumentType"];
+            label: string;
+            status: components["schemas"]["DocaiPieceStatus"];
+            /** @description Consigne au client, quand la pièce en porte une. */
+            instruction?: string;
+            /** Format: date-time */
+            uploadedAt: string;
+            /**
+             * Format: date-time
+             * @description Entrée dans la file (décision de l'IA).
+             */
+            queuedAt: string;
+            /** Format: date-time */
+            dueAt: string;
+            overdue: boolean;
+            /** @description Pièce (self), image de revue (image) et écran de la console (review). */
+            _links: {
+                self: components["schemas"]["Link"];
+                image: components["schemas"]["Link"];
+                review: components["schemas"]["Link"];
+            };
+        };
+        /** @description Page de la file de revue. */
+        DocaiReviewPage: {
+            items: components["schemas"]["DocaiReview"][];
+            nextCursor?: string | null;
+            /** @description Lien self ; next quand une page suit. */
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
+            };
         };
         DocaiQuoteDocuments: {
             /** @description Politique de décision du produit ; absente si le produit n'exige aucune pièce. */
@@ -435,6 +495,15 @@ export interface components {
          * @example 0194e9d1-0000-7000-8000-0000000000b1
          */
         DocaiPieceId: string;
+        /** @description Genre de file, REVIEW (pièces à vérifier, défaut) ou AUDIT (validations à auditer). */
+        DocaiReviewKind: "REVIEW" | "AUDIT";
+        /**
+         * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+         * @example NTA
+         */
+        DocaiCursor: string;
+        /** @description Nombre maximal de pièces renvoyées (1 à 100, 50 par défaut). */
+        DocaiLimit: number;
         /**
          * @description ETag de la pièce lue (sa version) ; 428 sans l'en-tête, 412 si elle a changé.
          * @example "1"
@@ -448,11 +517,90 @@ export interface components {
          * @example "0"
          */
         ETag: string;
+        /** @description Langue des libellés renvoyés (fr ou en). */
+        ContentLanguage: "fr" | "en";
     };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listDocumentReviews: {
+        parameters: {
+            query?: {
+                /** @description Genre de file, REVIEW (pièces à vérifier, défaut) ou AUDIT (validations à auditer). */
+                kind?: components["parameters"]["DocaiReviewKind"];
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example NTA
+                 */
+                cursor?: components["parameters"]["DocaiCursor"];
+                /** @description Nombre maximal de pièces renvoyées (1 à 100, 50 par défaut). */
+                limit?: components["parameters"]["DocaiLimit"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page de la file. */
+            200: {
+                headers: {
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "pieceId": "0194e9d1-0000-7000-8000-0000000000b1",
+                     *           "quoteId": "0194e1c2-0000-7000-8000-0000000000a1",
+                     *           "quoteReference": "DEV-2026-000042-R1",
+                     *           "partyName": "Mamadou Diallo",
+                     *           "type": "VEHICLE_REGISTRATION",
+                     *           "label": "Carte grise",
+                     *           "status": "TO_REVIEW",
+                     *           "instruction": "Votre carte grise est en cours de vérification par un agent.",
+                     *           "uploadedAt": "2026-12-26T09:14:00Z",
+                     *           "queuedAt": "2026-12-26T09:14:08Z",
+                     *           "dueAt": "2026-12-29T09:14:08Z",
+                     *           "overdue": false,
+                     *           "_links": {
+                     *             "self": {
+                     *               "href": "/api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1"
+                     *             },
+                     *             "image": {
+                     *               "href": "/api/v1/quotes/0194e1c2-0000-7000-8000-0000000000a1/documents/0194e9d1-0000-7000-8000-0000000000b1/image"
+                     *             },
+                     *             "review": {
+                     *               "href": "/revue-pieces/devis/0194e1c2-0000-7000-8000-0000000000a1/pieces/0194e9d1-0000-7000-8000-0000000000b1"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/document-reviews"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DocaiReviewPage"];
+                };
+            };
+            400: components["responses"]["DocaiBadRequest"];
+            401: components["responses"]["DocaiUnauthorized"];
+            403: components["responses"]["DocaiForbidden"];
+        };
+    };
     getQuoteDocuments: {
         parameters: {
             query?: never;

@@ -68,7 +68,8 @@ class TaskService implements Tasks {
     @Transactional
     public UUID open(OpenTask task, Actor actor) {
         Task created = repository.insert(new TaskRepository.NewTask(
-                task, null, task.assignee(), actor.username(), properties.dueHours(task.kind()), null));
+                task, null, task.assignee(), actor.username(), properties.dueHours(task.kind()),
+                task.due() == null ? null : clock.instant().plus(task.due())));
         record("task.created", created, actor, created(created));
         return created.id();
     }
