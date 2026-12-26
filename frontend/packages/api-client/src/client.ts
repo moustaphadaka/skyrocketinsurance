@@ -4,6 +4,11 @@ import { ApiProblemError, problemOf } from './problem';
 import { XLSX_MEDIA_TYPE } from './types';
 import type {
   Brand,
+  CheckPreview,
+  DocumentCorrections,
+  DocumentReviewKind,
+  DocumentReviewPage,
+  PieceAuditOutcome,
   BrandRequest,
   BrandWithEtag,
   CreatedUser,
@@ -315,6 +320,27 @@ export interface ApiClient {
     pieceId: string,
     etag: string,
     decision: DocumentPieceDecision,
+    reason: string,
+    corrections?: DocumentCorrections,
+    idempotencyKey?: string,
+  ): Promise<DocumentPieceWithEtag>;
+  /** File de la console de revue : pièces à vérifier (REVIEW, défaut) ou validations à auditer (AUDIT). */
+  listDocumentReviews(kind?: DocumentReviewKind, page?: PageRequest): Promise<DocumentReviewPage>;
+  /** Image normalisée de la pièce, en JPEG, telle que l'IA l'a lue (agent habilité, lecture journalisée). */
+  getQuoteDocumentImage(quoteId: string, pieceId: string): Promise<Blob>;
+  /** Rejoue les contrôles sur les champs corrigés, sans rien enregistrer. */
+  checkQuoteDocument(
+    quoteId: string,
+    pieceId: string,
+    corrections: DocumentCorrections,
+    idempotencyKey?: string,
+  ): Promise<CheckPreview>;
+  /** Confirme ou infirme, sous If-Match et avec un motif, une validation automatique tirée pour l'audit. */
+  auditQuoteDocument(
+    quoteId: string,
+    pieceId: string,
+    etag: string,
+    outcome: PieceAuditOutcome,
     reason: string,
     idempotencyKey?: string,
   ): Promise<DocumentPieceWithEtag>;
@@ -834,11 +860,29 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       );
     },
     getQuoteDocument: async (quoteId, pieceId) => pieceOf(await send(piecePath(quoteId, pieceId), {})),
-    decideQuoteDocument: async (quoteId, pieceId, etag, decision, reason, idempotencyKey = newIdempotencyKey()) =>
+    decideQuoteDocument: async (quoteId, pieceId, etag, decision, reason, corrections, idempotencyKey = newIdempotencyKey()) =>
       pieceOf(
         await send(`${piecePath(quoteId, pieceId)}/decision`, {
           method: 'POST',
-          body: { decision, reason },
+          body: corrections === undefined ? { decision, reason } : { decision, reason, corrections },
+          headers: guarded(etag, idempotencyKey),
+        }),
+      ),
+    listDocumentReviews: (kind, page = {}) =>
+      get<DocumentReviewPage>('/api/v1/document-reviews', filled({
+        kind,
+        cursor: page.cursor,
+        limit: page.limit === undefined ? undefined : String(page.limit),
+      })),
+    getQuoteDocumentImage: async (quoteId, pieceId) =>
+      (await send(`${piecePath(quoteId, pieceId)}/image`, { accept: 'image/jpeg' })).blob(),
+    checkQuoteDocument: (quoteId, pieceId, corrections, idempotencyKey) =>
+      post<CheckPreview>(`${piecePath(quoteId, pieceId)}/checks`, { corrections }, idempotencyKey),
+    auditQuoteDocument: async (quoteId, pieceId, etag, outcome, reason, idempotencyKey = newIdempotencyKey()) =>
+      pieceOf(
+        await send(`${piecePath(quoteId, pieceId)}/audit`, {
+          method: 'POST',
+          body: { outcome, reason },
           headers: guarded(etag, idempotencyKey),
         }),
       ),

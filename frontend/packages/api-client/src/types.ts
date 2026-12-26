@@ -290,6 +290,15 @@ export type PieceStatus = docai['schemas']['DocaiPieceStatus'];
 export type DocumentPiece = docai['schemas']['DocaiDocumentPiece'];
 export type QuoteDocuments = docai['schemas']['DocaiQuoteDocuments'];
 export type DocumentPieceDecision = docai['schemas']['DocaiDecision']['decision'];
+export type DocumentReview = docai['schemas']['DocaiReview'];
+export type DocumentReviewPage = docai['schemas']['DocaiReviewPage'];
+export type DocumentReviewKind = 'REVIEW' | 'AUDIT';
+export type FieldBox = docai['schemas']['DocaiFieldBox'];
+export type DocumentCorrections = docai['schemas']['DocaiCorrections'];
+export type DocumentCorrection = docai['schemas']['DocaiCorrection'];
+export type CheckPreview = docai['schemas']['DocaiCheckPreview'];
+export type PieceAudit = docai['schemas']['DocaiAudit'];
+export type PieceAuditOutcome = docai['schemas']['DocaiAuditRequest']['outcome'];
 
 /** Pièce du dossier et son ETag, à renvoyer dans If-Match pour la décider. */
 export interface DocumentPieceWithEtag {

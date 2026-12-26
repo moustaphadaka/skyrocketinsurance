@@ -6,7 +6,10 @@ import {
   createApiClient,
   type AcceptanceChannel,
   type Attestation,
+  type CheckPreview,
   type DocumentPiece,
+  type DocumentReview,
+  type PieceAudit,
   type QuoteDocuments,
   type AttestationStatus,
   type EvidenceDocument,
@@ -1846,5 +1849,106 @@ describe('pièces du dossier', () => {
         body: { decision: 'VALIDATED', reason: 'Vérifiée sur original' },
       },
     ]);
+  });
+});
+
+describe('console de revue des pièces', () => {
+  const quoteId = '0194e1c2-0000-7000-8000-0000000000a1';
+  const pieceId = '0194e9d1-0000-7000-8000-0000000000b1';
+  const self = `/api/v1/quotes/${quoteId}/documents/${pieceId}`;
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 't', locale: 'fr' });
+  const review: DocumentReview = {
+    pieceId,
+    quoteId,
+    quoteReference: 'DEV-2026-000001-1',
+    partyName: 'DIALLO Mamadou',
+    type: 'VEHICLE_REGISTRATION',
+    label: 'Carte grise',
+    status: 'TO_REVIEW',
+    instruction: 'Le VIN lu ne correspond pas au devis.',
+    uploadedAt: '2026-12-26T09:00:00Z',
+    queuedAt: '2026-12-26T09:00:05Z',
+    dueAt: '2026-12-29T09:00:05Z',
+    overdue: false,
+    _links: {
+      self: { href: self },
+      image: { href: `${self}/image` },
+      review: { href: `/revue-pieces/devis/${quoteId}/pieces/${pieceId}` },
+    },
+  };
+
+  it('lit_la_file_de_revue', async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${BASE}/api/v1/document-reviews`, ({ request }) => {
+        queries.push(new URL(request.url).search);
+        return HttpResponse.json({ items: [review], nextCursor: null });
+      }),
+    );
+
+    const page = await client().listDocumentReviews('AUDIT', { limit: 20 });
+    await client().listDocumentReviews();
+
+    expect(page.items[0]?.partyName).toBe('DIALLO Mamadou');
+    expect(queries).toEqual(['?kind=AUDIT&limit=20', '']);
+  });
+
+  it('lit_l_image_en_blob', async () => {
+    let accept: string | null = null;
+    server.use(
+      http.get(`${BASE}${self}/image`, ({ request }) => {
+        accept = request.headers.get('Accept');
+        return new HttpResponse(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { 'Content-Type': 'image/jpeg' } });
+      }),
+    );
+
+    const image = await client().getQuoteDocumentImage(quoteId, pieceId);
+
+    expect(accept).toBe('image/jpeg');
+    expect(image.size).toBe(3);
+  });
+
+  it('verifie_une_correction', async () => {
+    const bodies: unknown[] = [];
+    const keys: (string | null)[] = [];
+    const preview: CheckPreview = { status: 'VALIDATED', checks: [{ code: 'VIN', outcome: 'PASSED' }] };
+    server.use(
+      http.post(`${BASE}${self}/checks`, async ({ request }) => {
+        bodies.push(await request.json());
+        keys.push(request.headers.get('Idempotency-Key') === null ? null : 'set');
+        return HttpResponse.json(preview);
+      }),
+      http.post(`${BASE}${self}/decision`, async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ id: pieceId, version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const checked = await client().checkQuoteDocument(quoteId, pieceId, { vin: 'VF1RFB00X56789012' });
+    await client().decideQuoteDocument(quoteId, pieceId, '"1"', 'VALIDATED', 'VIN relu', { vin: 'VF1RFB00X56789012' });
+
+    expect(checked).toEqual(preview);
+    expect(keys).toEqual(['set']);
+    expect(bodies).toEqual([
+      { corrections: { vin: 'VF1RFB00X56789012' } },
+      { decision: 'VALIDATED', reason: 'VIN relu', corrections: { vin: 'VF1RFB00X56789012' } },
+    ]);
+  });
+
+  it('audite_une_piece', async () => {
+    const seen: { ifMatch: string | null; body: unknown }[] = [];
+    const audit: PieceAudit = { status: 'OVERTURNED', reason: 'Photo d’une autre personne', auditedBy: 'agent', afterIssue: false };
+    server.use(
+      http.post(`${BASE}${self}/audit`, async ({ request }) => {
+        seen.push({ ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        return HttpResponse.json({ id: pieceId, status: 'REJECTED', audit, version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    const audited = await client().auditQuoteDocument(quoteId, pieceId, '"1"', 'OVERTURNED', 'Photo d’une autre personne');
+
+    expect(audited.piece.audit).toEqual(audit);
+    expect(audited.etag).toBe('"2"');
+    expect(seen).toEqual([{ ifMatch: '"1"', body: { outcome: 'OVERTURNED', reason: 'Photo d’une autre personne' } }]);
   });
 });
