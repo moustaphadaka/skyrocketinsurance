@@ -6,6 +6,7 @@ import com.skyrocket.core.evidence.EvidenceDocument;
 import com.skyrocket.core.evidence.EvidenceFiles;
 import com.skyrocket.core.evidence.EvidenceRecord;
 import com.skyrocket.core.messaging.MessageChannel;
+import com.skyrocket.core.messaging.MessageFormats;
 import com.skyrocket.core.messaging.OutboundMessages;
 import com.skyrocket.core.messaging.TemplatedMessage;
 import com.skyrocket.core.party.ContactKind;
@@ -247,24 +248,7 @@ class QuoteAcceptance {
 
     /** « 165 000 » en français, « 165,000 » en anglais ; espaces simples, lisibles par tout téléphone. */
     static String amount(BigDecimal value, String language) {
-        String plain = value.stripTrailingZeros().toPlainString();
-        boolean negative = plain.startsWith("-");
-        String digits = negative ? plain.substring(1) : plain;
-        int dot = digits.indexOf('.');
-        String whole = dot < 0 ? digits : digits.substring(0, dot);
-        String fraction = dot < 0 ? "" : digits.substring(dot + 1);
-        String separator = "en".equals(language) ? "," : " ";
-        StringBuilder grouped = new StringBuilder();
-        for (int i = 0; i < whole.length(); i++) {
-            if (i > 0 && (whole.length() - i) % 3 == 0) {
-                grouped.append(separator);
-            }
-            grouped.append(whole.charAt(i));
-        }
-        if (!fraction.isEmpty()) {
-            grouped.append("en".equals(language) ? "." : ",").append(fraction);
-        }
-        return (negative ? "-" : "") + grouped;
+        return MessageFormats.amount(value, language);
     }
 
     /** Issue d'une saisie : le code en attente, les essais restants, et si c'était le bon code. */

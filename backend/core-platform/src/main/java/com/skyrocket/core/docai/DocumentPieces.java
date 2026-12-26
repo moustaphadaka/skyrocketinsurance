@@ -42,6 +42,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
 import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,11 +75,19 @@ public class DocumentPieces {
     private final Tasks tasks;
     private final DossierContexts contexts;
     private final PieceChecks checks = new PieceChecks(new NameMatcher(NameVariants.defaults()));
+    private final ApplicationEventPublisher events;
     private final Clock clock = Clock.systemUTC();
 
+    /** Consigne au client quand un agent refuse la pièce : son motif reste interne. */
+    static final LocalizedMessage REVIEWED_INSTRUCTION = LocalizedMessage.of(
+            "Après vérification, elle ne peut pas être retenue ; votre conseiller vous indiquera quoi fournir.",
+            "After review, it cannot be accepted; your adviser will tell you what to provide.");
+
     DocumentPieces(QuoteService quotes, DecisionPolicies policies, PieceRepository repository, Documents documents,
-            AuditTrail audit, DocaiProperties properties, Tasks tasks, DossierContexts contexts) {
+            AuditTrail audit, DocaiProperties properties, Tasks tasks, DossierContexts contexts,
+            ApplicationEventPublisher events) {
         this.contexts = contexts;
+        this.events = events;
         this.tasks = tasks;
         this.quotes = quotes;
         this.policies = policies;
@@ -86,6 +95,12 @@ public class DocumentPieces {
         this.documents = documents;
         this.audit = audit;
         this.properties = properties;
+    }
+
+    /** Événement du refus d'une pièce, avec la consigne destinée au client. */
+    static DocumentRejected rejected(Quote quote, Piece piece, LocalizedMessage instruction) {
+        return new DocumentRejected(quote.id(), quote.reference(), piece.id(), quote.partyId(), piece.type(),
+                piece.type().label(), instruction);
     }
 
     /** Pièces exigées pour le dossier du devis et leur état. */
@@ -367,6 +382,9 @@ public class DocumentPieces {
                 piece.policyCode(), piece.policyVersion());
         repository.recordCorrections(piece, previous, changed, actor.username(), now);
         tasks.closeFor(PIECE_SUBJECT, piece.id(), Set.of(TaskKind.DOCUMENT_REVIEW), decision.name(), actor);
+        if (decision == PieceStatus.REJECTED) {
+            events.publishEvent(rejected(quote, piece, REVIEWED_INSTRUCTION));
+        }
         audit.record(new AuditRecord("document.decided", SUBJECT, quote.id(), quote.reference(), actor, Map.of(
                 "type", piece.type().name(), "pieceId", piece.id().toString(), "from", piece.status().name(),
                 "decision", decision.name(), "corrections", changed.size())));
@@ -432,6 +450,7 @@ public class DocumentPieces {
                             previous.inputTokens(), previous.outputTokens(), motive, previous.detectedType(),
                             previous.mrz(), previous.corrections());
             repository.recordAudit(piece, audited, PieceStatus.REJECTED, recorded, now, actor.username());
+            events.publishEvent(rejected(quote, piece, REVIEWED_INSTRUCTION));
         } else {
             repository.recordAudit(piece, audited, piece.status(), previous, piece.decidedAt(), piece.decidedBy());
         }

@@ -1,6 +1,7 @@
 package com.skyrocket.core.party;
 
 import com.skyrocket.core.common.tenancy.TenantContext;
+import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.party.Party.Address;
 import com.skyrocket.core.party.Party.Organization;
 import com.skyrocket.core.party.Party.Person;
@@ -30,7 +31,7 @@ class PartyRepository {
     private static final Pattern PHONE_LIKE = Pattern.compile("^[+0-9][0-9 ().\\-/]{6,}$");
 
     private static final String COLUMNS = "id, kind, first_name, last_name, birth_date, gender, legal_name, legal_form,"
-            + " division_code, address_line, latitude, longitude, plus_code, preferred_language, created_at, created_by,"
+            + " division_code, address_line, latitude, longitude, plus_code, preferred_language, preferred_channel, created_at, created_by,"
             + " updated_at, updated_by, version";
 
     /** Résumé d'un client trouvé : nom, téléphone principal et niveau de KYC du jour. */
@@ -55,9 +56,10 @@ class PartyRepository {
     Party insert(Party party) {
         UUID id = bind(jdbc.sql("insert into party.party (tenant_id, kind, first_name, last_name, birth_date, gender,"
                         + " legal_name, legal_form, division_code, address_line, latitude, longitude, plus_code,"
-                        + " preferred_language, search_name, phonetic, created_by) values (:tenant, :kind, :firstName,"
-                        + " :lastName, :birthDate, :gender, :legalName, :legalForm, :division, :line, :latitude, :longitude,"
-                        + " :plusCode, :language, party.fold(:name), party.phonetic_keys(:name), :createdBy) returning id"),
+                        + " preferred_language, preferred_channel, search_name, phonetic, created_by) values (:tenant,"
+                        + " :kind, :firstName, :lastName, :birthDate, :gender, :legalName, :legalForm, :division, :line,"
+                        + " :latitude, :longitude, :plusCode, :language, :channel, party.fold(:name),"
+                        + " party.phonetic_keys(:name), :createdBy) returning id"),
                         party)
                 .param("tenant", TenantContext.require())
                 .param("createdBy", party.createdBy())
@@ -76,7 +78,8 @@ class PartyRepository {
         int updated = bind(jdbc.sql("update party.party set kind = :kind, first_name = :firstName, last_name = :lastName,"
                         + " birth_date = :birthDate, gender = :gender, legal_name = :legalName, legal_form = :legalForm,"
                         + " division_code = :division, address_line = :line, latitude = :latitude, longitude = :longitude,"
-                        + " plus_code = :plusCode, preferred_language = :language, search_name = party.fold(:name),"
+                        + " plus_code = :plusCode, preferred_language = :language, preferred_channel = :channel,"
+                        + " search_name = party.fold(:name),"
                         + " phonetic = party.phonetic_keys(:name), updated_at = now(), updated_by = :updatedBy,"
                         + " version = version + 1 where id = :id and version = :version"), party)
                 .param("updatedBy", party.updatedBy())
@@ -264,6 +267,7 @@ class PartyRepository {
                 .param("longitude", address == null ? null : address.longitude())
                 .param("plusCode", address == null ? null : address.plusCode())
                 .param("language", party.preferredLanguage())
+                .param("channel", party.preferredChannel().name())
                 .param("name", party.displayName());
     }
 
@@ -329,7 +333,7 @@ class PartyRepository {
                         rs.getString("channel"), instant(rs, "recorded_at"), rs.getString("recorded_by")))
                 .list();
         return new Party(party.id(), party.kind(), party.person(), party.organization(), party.address(), identifiers,
-                contacts, consents, party.preferredLanguage(), party.createdAt(), party.createdBy(), party.updatedAt(),
+                contacts, consents, party.preferredLanguage(), party.preferredChannel(), party.createdAt(), party.createdBy(), party.updatedAt(),
                 party.updatedBy(), party.version());
     }
 
@@ -348,7 +352,8 @@ class PartyRepository {
                 : new Address(rs.getString("division_code"), rs.getString("address_line"), rs.getBigDecimal("latitude"),
                         rs.getBigDecimal("longitude"), rs.getString("plus_code"));
         return new Party(rs.getObject("id", UUID.class), kind, person, organization, address, List.of(), List.of(),
-                List.of(), rs.getString("preferred_language"), instant(rs, "created_at"), rs.getString("created_by"),
+                List.of(), rs.getString("preferred_language"),
+                MessageChannel.valueOf(rs.getString("preferred_channel")), instant(rs, "created_at"), rs.getString("created_by"),
                 instant(rs, "updated_at"), rs.getString("updated_by"), rs.getLong("version"));
     }
 

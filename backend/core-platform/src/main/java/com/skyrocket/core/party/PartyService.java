@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -87,7 +88,7 @@ public class PartyService {
         }
         Party created = parties.insert(new Party(null, candidate.kind(), candidate.person(), candidate.organization(),
                 candidate.address(), candidate.identifiers(), candidate.contacts(), consents,
-                candidate.preferredLanguage(), null, actor.username(), null, null, 0));
+                candidate.preferredLanguage(), candidate.preferredChannel(), null, actor.username(), null, null, 0));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("kind", created.kind().name());
         details.put("kycLevel", created.kycLevel(LocalDate.now()).name());
@@ -97,6 +98,16 @@ public class PartyService {
         }
         audit.record(new AuditRecord("party.created", "PARTY", created.id(), created.displayName(), actor, details));
         return created;
+    }
+
+    /**
+     * Fiche du client à qui écrire, lue pour une notification de l'assureur, sans acteur ni contrôle de rôle (usage
+     * interne : jamais exposé par l'API) ; vide si le client n'existe pas dans le locataire courant.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Party> recipient(UUID id) {
+        TenantContext.require();
+        return parties.find(id);
     }
 
     @Transactional(readOnly = true)
@@ -133,7 +144,8 @@ public class PartyService {
         try {
             updated = parties.update(new Party(id, candidate.kind(), candidate.person(), candidate.organization(),
                     candidate.address(), candidate.identifiers(), candidate.contacts(), List.of(),
-                    candidate.preferredLanguage(), current.createdAt(), current.createdBy(), null, actor.username(),
+                    candidate.preferredLanguage(), candidate.preferredChannel(), current.createdAt(),
+                    current.createdBy(), null, actor.username(),
                     current.version()), current.version());
         } catch (OptimisticLockingFailureException concurrent) {
             throw changedMeanwhile(current);
@@ -246,6 +258,9 @@ public class PartyService {
         }
         if (!before.preferredLanguage().equals(after.preferredLanguage())) {
             changed.add("preferredLanguage");
+        }
+        if (before.preferredChannel() != after.preferredChannel()) {
+            changed.add("preferredChannel");
         }
         return changed;
     }

@@ -32,18 +32,19 @@ final class PartyFixtures {
                 new Address("GN-C-KAL", "Quartier Almamya", new BigDecimal("9.509167"), new BigDecimal("-13.712222"), null),
                 List.of(),
                 List.of(new PartyContact(ContactKind.PHONE, phone, true, true)),
-                List.of(), "fr", null, "agent", null, null, 0);
+                List.of(), "fr", null, null, "agent", null, null, 0);
     }
 
     static Party organization(String legalName, String phone) {
         return new Party(null, PartyKind.ORGANIZATION, null, new Organization(legalName, "SARL"), null, List.of(),
-                List.of(new PartyContact(ContactKind.PHONE, phone, true, false)), List.of(), "fr", null, "agent",
+                List.of(new PartyContact(ContactKind.PHONE, phone, true, false)), List.of(), "fr", null, null, "agent",
                 null, null, 0);
     }
 
     static Party withIdentifiers(Party party, PartyIdentifier... identifiers) {
         return new Party(party.id(), party.kind(), party.person(), party.organization(), party.address(),
-                List.of(identifiers), party.contacts(), party.consents(), party.preferredLanguage(), party.createdAt(),
+                List.of(identifiers), party.contacts(), party.consents(), party.preferredLanguage(), party.preferredChannel(),
+                party.createdAt(),
                 party.createdBy(), party.updatedAt(), party.updatedBy(), party.version());
     }
 

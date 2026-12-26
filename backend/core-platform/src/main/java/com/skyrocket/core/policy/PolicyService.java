@@ -40,6 +40,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongConsumer;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -72,11 +73,12 @@ public class PolicyService {
     private final ProductOffers offers;
     private final Attestations attestations;
     private final DocumentPieces pieces;
+    private final ApplicationEventPublisher events;
     private final Clock clock = Clock.systemUTC();
 
     PolicyService(PolicyRepository policies, QuoteService quotes, PaymentService payments, Invoices invoices,
             PartyService parties, AuditTrail audit, Documents documents, EvidenceFiles evidence, Branding branding,
-            ProductOffers offers, Attestations attestations, DocumentPieces pieces) {
+            ProductOffers offers, Attestations attestations, DocumentPieces pieces, ApplicationEventPublisher events) {
         this.policies = policies;
         this.quotes = quotes;
         this.payments = payments;
@@ -89,6 +91,7 @@ public class PolicyService {
         this.offers = offers;
         this.attestations = attestations;
         this.pieces = pieces;
+        this.events = events;
     }
 
     /**
@@ -158,6 +161,8 @@ public class PolicyService {
         details.put("total", policy.total().toPlainString());
         details.put("currency", policy.currency());
         audit.record(new AuditRecord("policy.issued", OBJECT_TYPE, policy.id(), policy.number(), actor, details));
+        events.publishEvent(new PolicyIssued(policy.id(), policy.partyId(), policy.number(), start, endsOn,
+                attestations.verificationUrl(attestation.attestation())));
         return policy;
     }
 

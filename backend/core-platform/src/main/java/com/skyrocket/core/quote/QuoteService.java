@@ -41,6 +41,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.LongConsumer;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -76,6 +77,7 @@ public class QuoteService {
     private final Tasks tasks;
     private final QuoteAcceptance acceptance;
     private final EvidenceFiles evidence;
+    private final ApplicationEventPublisher events;
     private final Clock clock = Clock.systemUTC();
 
     QuoteService(
@@ -87,7 +89,8 @@ public class QuoteService {
             PermissionService permissions,
             Tasks tasks,
             QuoteAcceptance acceptance,
-            EvidenceFiles evidence) {
+            EvidenceFiles evidence,
+            ApplicationEventPublisher events) {
         this.quotes = quotes;
         this.offers = offers;
         this.parties = parties;
@@ -97,6 +100,7 @@ public class QuoteService {
         this.tasks = tasks;
         this.acceptance = acceptance;
         this.evidence = evidence;
+        this.events = events;
     }
 
     /** Code d'acceptation en attente : canal, numéro, envoi, expiration, nouveau code possible, essais restants. */
@@ -509,6 +513,8 @@ public class QuoteService {
         Map<String, Object> details = priceDetails(issued.price());
         details.put("validUntil", until.toString());
         record("quote.issued", issued, actor, details);
+        events.publishEvent(new QuoteIssued(issued.id(), issued.partyId(), issued.reference(), issued.total(),
+                issued.price().currency(), until, actor.username()));
         return issued;
     }
 
@@ -845,6 +851,13 @@ public class QuoteService {
                         + " : il ne peut plus " + verb.in("fr") + ".",
                 "Quote " + quote.reference() + " was declined by arbitrator " + quote.referral().decidedBy()
                         + ": it can no longer " + verb.in("en") + "."));
+    }
+
+    /** Client du devis, lu sans acteur pour une notification (usage interne, jamais exposé par l'API). */
+    @Transactional(readOnly = true)
+    public Optional<UUID> partyOf(UUID quoteId) {
+        TenantContext.require();
+        return quotes.find(quoteId).map(Quote::partyId);
     }
 
     private Quote existing(UUID id) {

@@ -33,6 +33,7 @@ import java.util.UUID;
 import java.util.function.LongConsumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -87,12 +88,13 @@ public class PaymentService {
     private final PaymentProperties properties;
     private final CashDesk cashDesk;
     private final Tasks tasks;
+    private final ApplicationEventPublisher events;
     private final SecureRandom random = new SecureRandom();
     private final Clock clock = Clock.systemUTC();
 
     PaymentService(PaymentRequestRepository requests, PaymentNotifications notifications, QuoteService quotes,
             PartyService parties, MobileMoneyGateway gateway, AuditTrail audit, PaymentProperties properties,
-            CashDesk cashDesk, Tasks tasks) {
+            CashDesk cashDesk, Tasks tasks, ApplicationEventPublisher events) {
         this.requests = requests;
         this.notifications = notifications;
         this.quotes = quotes;
@@ -102,6 +104,7 @@ public class PaymentService {
         this.properties = properties;
         this.cashDesk = cashDesk;
         this.tasks = tasks;
+        this.events = events;
     }
 
     /** Compte crédité par un moyen : le compte marchand Orange Money, ou le compte bancaire pour les autres. */
@@ -244,6 +247,7 @@ public class PaymentService {
         record("payment.requested", created, actor, requestDetails(created));
         record("payment.confirmed", created, actor, Map.of("transactionId", receipt, "receiptNumber", receipt,
                 "cashSession", session.id().toString(), "confirmedBy", actor.username()));
+        events.publishEvent(PaymentConfirmed.of(created));
         return created;
     }
 
@@ -368,6 +372,7 @@ public class PaymentService {
         tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), "CONFIRMED", actor);
         record("payment.confirmed", confirmed, actor,
                 Map.of("transactionId", transaction, "confirmedBy", actor.username()));
+        events.publishEvent(PaymentConfirmed.of(confirmed));
         return confirmed;
     }
 

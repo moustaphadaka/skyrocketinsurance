@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -51,14 +52,16 @@ public class PaymentNotifications {
     private final AuditTrail audit;
     private final Tasks tasks;
     private final TransactionTemplate transactions;
+    private final ApplicationEventPublisher events;
 
     PaymentNotifications(PaymentRequestRepository requests, MobileMoneyGateway gateway, AuditTrail audit, Tasks tasks,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager, ApplicationEventPublisher events) {
         this.requests = requests;
         this.gateway = gateway;
         this.audit = audit;
         this.tasks = tasks;
         this.transactions = new TransactionTemplate(transactionManager);
+        this.events = events;
     }
 
     /** Notification reçue sur {@code /webhooks/payments/{provider}} : signature vérifiée par la passerelle. */
@@ -135,6 +138,7 @@ public class PaymentNotifications {
         details.put("currency", saved.currency());
         details.put("source", notification.source());
         record("payment.confirmed", saved, system, details);
+        events.publishEvent(PaymentConfirmed.of(saved));
         if (kind != null) {
             anomaly(saved, kind, Map.of("previousStatus", request.status().name(), "transactionId",
                     String.valueOf(notification.transactionId())), system);

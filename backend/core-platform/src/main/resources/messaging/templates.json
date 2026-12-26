@@ -15,19 +15,19 @@
     "code": "QUOTE_ISSUED",
     "version": 1,
     "sensitive": false,
-    "fr": "SkyRocket : votre devis {{reference}} ({{product}}) est prêt : prime TTC {{total}} {{currency}}. Votre conseiller vous accompagne pour la suite.",
-    "en": "SkyRocket: your quote {{reference}} ({{product}}) is ready: total premium {{total}} {{currency}}. Your adviser will guide you through the next steps.",
+    "fr": "SkyRocket : votre devis {{reference}} est prêt : prime TTC {{total}} {{currency}}, valable jusqu'au {{validUntil}}. Votre conseiller vous accompagne pour la suite.",
+    "en": "SkyRocket: your quote {{reference}} is ready: total premium {{total}} {{currency}}, valid until {{validUntil}}. Your adviser will guide you through the next steps.",
     "whatsapp": {
       "name": "quote_issued",
-      "parameters": ["reference", "product", "total", "currency"]
+      "parameters": ["reference", "total", "currency", "validUntil"]
     }
   },
   {
     "code": "DOCUMENT_REJECTED",
     "version": 1,
     "sensitive": false,
-    "fr": "SkyRocket : la pièce « {{document}} » du devis {{reference}} n'a pas pu être acceptée : {{reason}}. Merci d'en remettre une nouvelle à votre conseiller.",
-    "en": "SkyRocket: the document \"{{document}}\" for quote {{reference}} could not be accepted: {{reason}}. Please give a new one to your adviser.",
+    "fr": "SkyRocket : la pièce « {{document}} » du devis {{reference}} n'a pas pu être acceptée. {{reason}} Merci d'en remettre une nouvelle à votre conseiller.",
+    "en": "SkyRocket: the document \"{{document}}\" for quote {{reference}} could not be accepted. {{reason}} Please give a new one to your adviser.",
     "whatsapp": {
       "name": "document_rejected",
       "parameters": ["document", "reference", "reason"]
@@ -48,11 +48,11 @@
     "code": "POLICY_ISSUED",
     "version": 1,
     "sensitive": false,
-    "fr": "SkyRocket : votre contrat {{policy}} est émis. Vous êtes couvert du {{start}} au {{end}}. Gardez votre attestation à bord du véhicule.",
-    "en": "SkyRocket: your policy {{policy}} has been issued. You are covered from {{start}} to {{end}}. Keep your certificate in the vehicle.",
+    "fr": "SkyRocket : votre contrat {{policy}} est émis. Vous êtes couvert du {{start}} au {{end}}. Gardez votre attestation à bord du véhicule ; elle se vérifie sur {{verification}}",
+    "en": "SkyRocket: your policy {{policy}} has been issued. You are covered from {{start}} to {{end}}. Keep your certificate in the vehicle; it can be checked at {{verification}}",
     "whatsapp": {
       "name": "policy_issued",
-      "parameters": ["policy", "start", "end"]
+      "parameters": ["policy", "start", "end", "verification"]
     }
   }
 ]

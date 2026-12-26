@@ -1,5 +1,6 @@
 package com.skyrocket.core.party;
 
+import com.skyrocket.core.messaging.MessageChannel;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -12,7 +13,8 @@ import java.util.UUID;
 
 /**
  * Client : personne physique ({@code person}) ou morale ({@code organization}), une adresse au plus, ses
- * identifiants, ses contacts et l'historique de ses consentements, du plus ancien au plus récent.
+ * identifiants, ses contacts et l'historique de ses consentements, du plus ancien au plus récent ; sa langue et son
+ * canal préférés pour les messages de l'assureur (WhatsApp à défaut).
  */
 public record Party(
         UUID id,
@@ -24,6 +26,7 @@ public record Party(
         List<PartyContact> contacts,
         List<Consent> consents,
         String preferredLanguage,
+        MessageChannel preferredChannel,
         Instant createdAt,
         String createdBy,
         Instant updatedAt,
@@ -34,6 +37,7 @@ public record Party(
         identifiers = List.copyOf(identifiers);
         contacts = List.copyOf(contacts);
         consents = List.copyOf(consents);
+        preferredChannel = preferredChannel == null ? MessageChannel.WHATSAPP : preferredChannel;
     }
 
     /** Personne physique. {@code gender} vaut {@code F}, {@code M} ou {@code null}. */

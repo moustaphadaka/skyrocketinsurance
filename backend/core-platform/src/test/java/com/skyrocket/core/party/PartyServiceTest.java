@@ -1,5 +1,6 @@
 package com.skyrocket.core.party;
 
+import com.skyrocket.core.messaging.MessageChannel;
 import static com.skyrocket.core.common.tenancy.TenantContext.callAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -48,7 +49,7 @@ class PartyServiceTest extends IntegrationTest {
 
     private static PartyInput diallo(String phone, IdentifierInput... identifiers) {
         return new PartyInput("PERSON", new PersonInput("Mamadou", "Diallo", BORN, "M"), null, null,
-                List.of(identifiers), List.of(new ContactInput("PHONE", phone, true, true)), null);
+                List.of(identifiers), List.of(new ContactInput("PHONE", phone, true, true)), null, null);
     }
 
     private static CreatePartyRequest create(PartyInput input, List<UUID> acknowledged, ConsentInput... consents) {
@@ -86,11 +87,12 @@ class PartyServiceTest extends IntegrationTest {
                 new PersonInput(" Aissatou ", "Barry", LocalDate.of(1990, 5, 1), "F"), null, null,
                 List.of(new IdentifierInput("NATIONAL_ID", "GN", "gn 1990-0501", LocalDate.of(2099, 1, 1))),
                 List.of(new ContactInput("PHONE", "+224 621 00 00 01", null, null),
-                        new ContactInput("EMAIL", " Aissatou.Barry@Example.org ", null, null)), "en"), List.of()));
+                        new ContactInput("EMAIL", " Aissatou.Barry@Example.org ", null, null)), "en", null), List.of()));
 
         assertThat(basic.primaryPhone()).isEqualTo("+224622123456");
         assertThat(basic.kycLevel(LocalDate.now())).isEqualTo(KycLevel.BASIC);
         assertThat(basic.preferredLanguage()).isEqualTo("fr");
+        assertThat(basic.preferredChannel()).isEqualTo(MessageChannel.WHATSAPP);
         assertThat(basic.createdBy()).isEqualTo("agent");
         assertThat(basic.currentConsents().get(ConsentPurpose.DATA_PROCESSING).granted()).isTrue();
         assertThat(identified.person().firstName()).isEqualTo("Aissatou");
@@ -108,7 +110,7 @@ class PartyServiceTest extends IntegrationTest {
     void un_doublon_non_reconnu_rend_409_sans_rien_creer() {
         create(AGENT, create(diallo("+224622123456"), List.of()));
         PartyInput other = new PartyInput("PERSON", new PersonInput("Ibrahima", "Sow", null, null), null, null,
-                List.of(), List.of(new ContactInput("PHONE", "622123456", true, false)), null);
+                List.of(), List.of(new ContactInput("PHONE", "622123456", true, false)), null, null);
 
         BusinessException refused = refusal(() -> create(BROKER, create(other, List.of())));
 
@@ -151,7 +153,7 @@ class PartyServiceTest extends IntegrationTest {
                         new IdentifierInput("PASSPORT", "GN", "r0123", null)),
                 List.of(new ContactInput("PHONE", "abc", true, false), new ContactInput("EMAIL", "x", null, null),
                         new ContactInput("PHONE", "+224622000000", true, false)),
-                "de");
+                "de", "FAX");
         CreatePartyRequest request = CreatePartyRequest.of(input, List.of(new ConsentInput("MARKETING", null, "FAX")),
                 List.of());
 
@@ -162,7 +164,7 @@ class PartyServiceTest extends IntegrationTest {
                 "/person/lastName", "/person/birthDate", "/person/gender",
                 "/identifiers/0/type", "/identifiers/0/country", "/identifiers/0/value", "/identifiers/2",
                 "/contacts/0/value", "/contacts/1/value", "/contacts/2/primary",
-                "/preferredLanguage", "/consents/0/granted", "/consents/0/channel", "/consents");
+                "/preferredLanguage", "/preferredChannel", "/consents/0/granted", "/consents/0/channel", "/consents");
     }
 
     @Test
@@ -170,7 +172,7 @@ class PartyServiceTest extends IntegrationTest {
         Party created = create(AGENT, create(diallo("+224622123456"), List.of()));
         AtomicLong checked = new AtomicLong(-1);
         PartyInput changed = new PartyInput("PERSON", new PersonInput("Mamadou", "Diallo-Barry", BORN, "M"), null,
-                null, List.of(), List.of(new ContactInput("PHONE", "+224622123456", true, true)), "fr");
+                null, List.of(), List.of(new ContactInput("PHONE", "+224622123456", true, true)), "fr", "SMS");
 
         Party updated = callAs(tenant, () -> service.update(BROKER, created.id(), changed, checked::set));
 
@@ -178,7 +180,8 @@ class PartyServiceTest extends IntegrationTest {
         assertThat(updated.version()).isEqualTo(1);
         assertThat(updated.displayName()).isEqualTo("Mamadou DIALLO-BARRY");
         assertThat(updated.updatedBy()).isEqualTo("courtier");
-        assertThat(lastAuditDetails("party.updated")).contains("person").doesNotContain("contacts");
+        assertThat(updated.preferredChannel()).isEqualTo(MessageChannel.SMS);
+        assertThat(lastAuditDetails("party.updated")).contains("person", "preferredChannel").doesNotContain("contacts");
     }
 
     @Test
@@ -186,10 +189,11 @@ class PartyServiceTest extends IntegrationTest {
         create(AGENT, create(diallo("+224622123456", new IdentifierInput("PASSPORT", "GN", "R0123456", null)),
                 List.of()));
         Party other = create(AGENT, create(new PartyInput("PERSON", new PersonInput("Ibrahima", "Sow", null, null),
-                null, null, List.of(), List.of(new ContactInput("PHONE", "+224622000099", true, false)), null), List.of()));
+                null, null, List.of(), List.of(new ContactInput("PHONE", "+224622000099", true, false)), null, null),
+                List.of()));
         PartyInput stolen = new PartyInput("PERSON", new PersonInput("Ibrahima", "Sow", null, null), null, null,
                 List.of(new IdentifierInput("PASSPORT", "GN", "R0123456", null)),
-                List.of(new ContactInput("PHONE", "+224622000099", true, false)), null);
+                List.of(new ContactInput("PHONE", "+224622000099", true, false)), null, null);
 
         BusinessException refused = refusal(() -> callAs(tenant, () -> service.update(AGENT, other.id(), stolen, v -> {})));
 

@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -67,11 +68,14 @@ class PieceProcessor {
     private final TransactionTemplate transactions;
     private final PieceChecks checks = new PieceChecks(new NameMatcher(NameVariants.defaults()));
     private final DossierContexts contexts;
+    private final ApplicationEventPublisher events;
 
     PieceProcessor(PieceRepository repository, QuoteService quotes, PartyService parties, Documents documents,
             DecisionPolicies policies, DocumentUnderstandingPort port, Tasks tasks, AuditTrail audit,
-            DocaiProperties properties, PlatformTransactionManager transactionManager, DossierContexts contexts) {
+            DocaiProperties properties, PlatformTransactionManager transactionManager, DossierContexts contexts,
+            ApplicationEventPublisher events) {
         this.contexts = contexts;
+        this.events = events;
         this.repository = repository;
         this.quotes = quotes;
         this.parties = parties;
@@ -251,6 +255,9 @@ class PieceProcessor {
             }
             audit.record(new AuditRecord(action(decision.status()), DocumentPieces.SUBJECT, quote.id(),
                     quote.reference(), ACTOR, details));
+            if (decision.status() == PieceStatus.REJECTED) {
+                events.publishEvent(DocumentPieces.rejected(quote, piece, decision.instruction()));
+            }
         });
     }
 
