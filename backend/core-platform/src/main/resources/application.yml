@@ -39,6 +39,7 @@ spring:
       - classpath:db/migration/policy
       - classpath:db/migration/attestation
       - classpath:db/migration/docai
+      - classpath:db/migration/messaging
     default-schema: flyway
     schemas: flyway
     placeholders:
@@ -82,10 +83,15 @@ skyrocket:
   # (503 ATTESTATION_UNAVAILABLE), et toute vérification répond 404.
   attestation:
     verification-key: ${SKYROCKET_ATTESTATION_VERIFICATION_KEY:}
-  # Envoi des SMS et messages WhatsApp : none (refus 503, en attendant les fournisseurs) ou memory (boîte de
-  # développement, lisible sur GET /dev/messages ; jamais en production).
+  # Envoi des SMS et messages WhatsApp : un fournisseur par canal (sms.provider : orange ou memory ; whatsapp.provider :
+  # cloud ou memory ; none ou absent : canal indisponible). provider: memory vaut pour les deux canaux (boîte de
+  # développement, lisible sur GET /dev/messages ; jamais en production). File d'envoi reprise toutes les
+  # dispatch-interval.
   messaging:
     provider: none
+    dispatcher:
+      enabled: true
+      interval: PT5S
   # Acceptation d'un devis par code à usage unique (§5.1 étape 8) : clé HMAC des condensats de code (base64, 32 octets
   # au moins ; vide : 503 ACCEPTANCE_UNAVAILABLE), validité d'un code, essais avant verrouillage, délai avant un
   # nouveau code et codes par heure et par devis.

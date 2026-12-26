@@ -1,8 +1,6 @@
 package com.skyrocket.core.messaging.internal;
 
 import com.skyrocket.core.messaging.MessageChannel;
-import com.skyrocket.core.messaging.OutboundMessage;
-import com.skyrocket.core.messaging.OutboundMessages;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -14,7 +12,7 @@ import org.slf4j.LoggerFactory;
  * Boîte de développement : garde les {@value #CAPACITY} derniers messages en mémoire, sans rien envoyer. Le texte
  * (qui peut contenir un code à usage unique) n'est jamais écrit dans les journaux.
  */
-public class MemoryMessageBox implements OutboundMessages {
+public class MemoryMessageBox {
 
     static final int CAPACITY = 200;
 
@@ -25,14 +23,13 @@ public class MemoryMessageBox implements OutboundMessages {
 
     private final Deque<StoredMessage> messages = new ArrayDeque<>();
 
-    @Override
-    public synchronized void send(OutboundMessage message) {
+    /** Garde le message remis par un fournisseur en mémoire. */
+    public synchronized void record(MessageChannel channel, String recipient, String text) {
         if (messages.size() == CAPACITY) {
             messages.removeLast();
         }
-        messages.addFirst(new StoredMessage(message.channel(), message.recipient(), message.text(), Instant.now()));
-        LOG.debug("Message {} ({}) gardé dans la boîte de développement pour {}", message.channel(),
-                message.purpose(), message.recipient());
+        messages.addFirst(new StoredMessage(channel, recipient, text, Instant.now()));
+        LOG.debug("Message {} gardé dans la boîte de développement pour {}", channel, recipient);
     }
 
     /** Messages d'un destinataire, du plus récent au plus ancien. */
