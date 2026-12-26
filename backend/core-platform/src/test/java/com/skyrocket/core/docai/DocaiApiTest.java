@@ -22,11 +22,14 @@ import com.skyrocket.core.quote.QuoteInput;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.core.support.IntegrationTest;
 import com.skyrocket.core.support.OwnerDatabase;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -221,6 +224,52 @@ class DocaiApiTest extends IntegrationTest {
         mvc.perform(get(location).with(stranger)).andExpect(status().isNotFound());
         mvc.perform(get(documents()).with(stranger)).andExpect(status().isNotFound());
         mvc.perform(get(documents() + "/" + UUID.randomUUID()).with(agent())).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void l_image_de_revue_est_le_jpeg_normalise() throws Exception {
+        String location = pieceToReview();
+
+        MvcResult image = mvc.perform(get(location + "/image").with(agent())).andReturn();
+
+        assertThat(image.getResponse().getStatus()).isEqualTo(200);
+        assertThat(image.getResponse().getContentType()).isEqualTo("image/jpeg");
+        assertThat(image.getResponse().getHeader("Cache-Control")).contains("no-store");
+        assertThat(image.getResponse().getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(image.getResponse().getHeader("Content-Disposition"))
+                .isEqualTo("inline; filename=\"piece-identity.jpg\"");
+        BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(image.getResponse().getContentAsByteArray()));
+        assertThat(decoded.getWidth()).isEqualTo(1200);
+        assertThat(decoded.getHeight()).isEqualTo(760);
+    }
+
+    @Test
+    void le_courtier_ne_voit_pas_l_image() throws Exception {
+        String location = pieceToReview();
+
+        mvc.perform(get(location + "/image").with(broker())).andExpect(status().isForbidden());
+        mvc.perform(get(location + "/image").with(user("agent", UUID.randomUUID(), "UNDERWRITER")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void une_piece_indecodable_n_a_pas_d_image() throws Exception {
+        MvcResult uploaded = upload(agent(), "IDENTITY", new byte[] {1, 2, 3, 4});
+        worker.runOnce();
+
+        mvc.perform(get(uploaded.getResponse().getHeader("Location") + "/image").with(agent()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Image de la pièce indisponible."));
+    }
+
+    @Test
+    void la_lecture_de_l_image_est_journalisee() throws Exception {
+        String location = pieceToReview();
+
+        mvc.perform(get(location + "/image").with(agent())).andExpect(status().isOk());
+
+        assertThat(OwnerDatabase.queryForInt("select count(*) from audit.entry where tenant_id = '" + fixtures.tenant
+                + "' and action = 'document.viewed' and details ->> 'type' = 'IDENTITY'")).isEqualTo(1);
     }
 
     @Test

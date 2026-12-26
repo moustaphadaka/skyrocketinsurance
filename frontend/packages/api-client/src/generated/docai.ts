@@ -48,6 +48,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quotes/{id}/documents/{pieceId}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire l'image de revue d'une pièce
+         * @description Image de revue de la pièce (§7.7) : le JPEG normalisé (côté long d'au plus 2 500 pixels, première page pour un PDF) recalculé depuis le fichier déposé, celui qu'a lu le modèle ; les zones des champs lus sont en pixels de cette image. Le fichier du client n'est jamais renvoyé. Rôles UNDERWRITER ou TENANT_ADMIN ; chaque lecture est journalisée (document.viewed). 404 pour une pièce hors du dossier du devis ou dont l'image ne se décode pas.
+         */
+        get: operations["getQuoteDocumentImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quotes/{id}/documents/{pieceId}/decision": {
         parameters: {
             query?: never;
@@ -551,6 +571,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocaiDocumentPiece"];
+                };
+            };
+            401: components["responses"]["DocaiUnauthorized"];
+            403: components["responses"]["DocaiForbidden"];
+            404: components["responses"]["DocaiNotFound"];
+        };
+    };
+    getQuoteDocumentImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifiant du devis (n'importe quelle révision du dossier).
+                 * @example 0194e1c2-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["DocaiQuoteId"];
+                /**
+                 * @description Identifiant de la pièce.
+                 * @example 0194e9d1-0000-7000-8000-0000000000b1
+                 */
+                pieceId: components["parameters"]["DocaiPieceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image JPEG de revue, à afficher sans la mettre en cache. */
+            200: {
+                headers: {
+                    /**
+                     * @description Affichage dans la page et nom proposé.
+                     * @example inline; filename="piece-identity.jpg"
+                     */
+                    "Content-Disposition"?: string;
+                    /**
+                     * @description Jamais en cache (pièce justificative).
+                     * @example no-store
+                     */
+                    "Cache-Control"?: string;
+                    /**
+                     * @description Type imposé au navigateur.
+                     * @example nosniff
+                     */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example (image JPEG de la pièce d'identité) */
+                    "image/jpeg": string;
                 };
             };
             401: components["responses"]["DocaiUnauthorized"];

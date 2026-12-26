@@ -144,6 +144,32 @@ public class DocumentPieces {
                 .orElseThrow(() -> notFound(quote));
     }
 
+    /** Image de revue d'une pièce : JPEG normalisé envoyé au modèle, dans le repère de ses zones. */
+    public record ReviewImage(DocumentType type, byte[] jpeg) {}
+
+    /**
+     * Image de revue (§7.7) : le JPEG normalisé recalculé depuis l'original, jamais le fichier déposé. Rôles
+     * UNDERWRITER ou TENANT_ADMIN (403), pièce du dossier (404), image décodable (404 sinon) ; journal
+     * {@code document.viewed}.
+     */
+    @Transactional
+    public ReviewImage reviewImage(Actor actor, UUID quoteId, UUID pieceId) {
+        actor.requireAnyRole(DECIDERS);
+        Quote quote = quotes.find(actor, quoteId);
+        Piece piece = repository.find(pieceId)
+                .filter(candidate -> candidate.quoteNumber().equals(quote.number()))
+                .orElseThrow(() -> notFound(quote));
+        QualityReport report = ImageQuality.assess(documents.content(piece.documentId()).orElse(new byte[0]),
+                piece.mediaType());
+        if (!report.decodable() || report.normalizedJpeg() == null) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, LocalizedMessage.of(
+                    "Image de la pièce indisponible.", "Document image unavailable."));
+        }
+        audit.record(new AuditRecord("document.viewed", SUBJECT, quote.id(), quote.reference(), actor, Map.of(
+                "type", piece.type().name(), "pieceId", piece.id().toString())));
+        return new ReviewImage(piece.type(), report.normalizedJpeg());
+    }
+
     /**
      * Décision d'un agent sur une pièce à vérifier, ou refusée par l'IA (forçage, §7.6) : rôles UNDERWRITER ou
      * TENANT_ADMIN (403), pièce du dossier (404), version attendue ({@code precondition} : 428 ou 412), pièce

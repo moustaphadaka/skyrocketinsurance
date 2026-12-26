@@ -147,6 +147,51 @@ paths:
           $ref: '#/components/responses/DocaiForbidden'
         '404':
           $ref: '#/components/responses/DocaiNotFound'
+  /api/v1/quotes/{id}/documents/{pieceId}/image:
+    get:
+      operationId: getQuoteDocumentImage
+      summary: Lire l'image de revue d'une pièce
+      description: >-
+        Image de revue de la pièce (§7.7) : le JPEG normalisé (côté long d'au plus 2 500 pixels, première page pour un
+        PDF) recalculé depuis le fichier déposé, celui qu'a lu le modèle ; les zones des champs lus sont en pixels de
+        cette image. Le fichier du client n'est jamais renvoyé. Rôles UNDERWRITER ou TENANT_ADMIN ; chaque lecture est
+        journalisée (document.viewed). 404 pour une pièce hors du dossier du devis ou dont l'image ne se décode pas.
+      tags: [documents]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/DocaiPieceId'
+      responses:
+        '200':
+          description: Image JPEG de revue, à afficher sans la mettre en cache.
+          headers:
+            Content-Disposition:
+              description: Affichage dans la page et nom proposé.
+              schema:
+                type: string
+              example: inline; filename="piece-identity.jpg"
+            Cache-Control:
+              description: Jamais en cache (pièce justificative).
+              schema:
+                type: string
+              example: no-store
+            X-Content-Type-Options:
+              description: Type imposé au navigateur.
+              schema:
+                type: string
+              example: nosniff
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+              example: (image JPEG de la pièce d'identité)
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
   /api/v1/quotes/{id}/documents/{pieceId}/decision:
     post:
       operationId: decideQuoteDocument

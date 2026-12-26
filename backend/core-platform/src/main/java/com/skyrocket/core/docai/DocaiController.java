@@ -11,7 +11,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -66,6 +69,19 @@ class DocaiController {
             HttpServletRequest request) {
         Actor actor = Actor.current();
         return ok(id, pieces.find(actor, id, pieceId), actor, request);
+    }
+
+    @GetMapping(path = "/api/v1/quotes/{id}/documents/{pieceId}/image", produces = MediaType.IMAGE_JPEG_VALUE)
+    ResponseEntity<byte[]> getQuoteDocumentImage(@PathVariable UUID id, @PathVariable UUID pieceId) {
+        DocumentPieces.ReviewImage image = pieces.reviewImage(Actor.current(), id, pieceId);
+        return ResponseEntity.ok()
+                .contentType(MediaType.IMAGE_JPEG)
+                .cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
+                        .filename("piece-" + image.type().name().toLowerCase(Locale.ROOT).replace('_', '-') + ".jpg")
+                        .build().toString())
+                .body(image.jpeg());
     }
 
     @PostMapping(path = "/api/v1/quotes/{id}/documents/{pieceId}/decision",
