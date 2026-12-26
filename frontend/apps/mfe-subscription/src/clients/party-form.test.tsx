@@ -11,6 +11,12 @@ const server = setupServer(
   http.get(`${API}/api/v1/quotes`, () =>
     HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/api/v1/quotes' } } }),
   ),
+  http.get(`${API}/api/v1/policies`, () =>
+    HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/api/v1/policies' } } }),
+  ),
+  http.get(`${API}/api/v1/parties/:id/messages`, () =>
+    HttpResponse.json({ items: [], nextCursor: null, _links: { self: { href: '/' } } }),
+  ),
 );
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => server.resetHandlers());
@@ -80,6 +86,7 @@ describe('création de client', () => {
       identifiers: [{ type: 'NATIONAL_ID', country: 'GN', value: 'GN-1985-0312', validUntil: '2030-03-12' }],
       contacts: [{ kind: 'PHONE', value: '+224 622 12 34 56', primary: true, whatsapp: true }],
       preferredLanguage: 'fr',
+      preferredChannel: 'WHATSAPP',
     };
     expect(checked).toEqual([input]);
     expect(created).toEqual([
@@ -93,6 +100,32 @@ describe('création de client', () => {
         acknowledgedDuplicates: [],
       },
     ]);
+  });
+
+  it('le_canal_prefere_se_choisit_a_la_creation', async () => {
+    const created: { preferredChannel?: string }[] = [];
+    server.use(
+      http.post(`${API}/api/v1/parties/duplicate-checks`, () =>
+        HttpResponse.json({ items: [], _links: { self: { href: '/api/v1/parties/duplicate-checks' } } }),
+      ),
+      http.post(`${API}/api/v1/parties`, async ({ request }) => {
+        created.push((await request.json()) as { preferredChannel?: string });
+        return HttpResponse.json(DIALLO, { status: 201, headers: { ETag: '"0"', Location: `/api/v1/parties/${DIALLO.id}` } });
+      }),
+      http.get(`${API}/api/v1/parties/${DIALLO.id}`, () => HttpResponse.json(DIALLO, { headers: { ETag: '"0"' } })),
+    );
+
+    renderSubscription(NEW);
+    await screen.findByRole('heading', { level: 1, name: 'Nouveau client' });
+    await fillPerson();
+    const channel = screen.getByRole('group', { name: 'Canal préféré des messages' });
+    expect(within(channel).getByLabelText('WhatsApp')).toBeChecked();
+    await userEvent.click(within(channel).getByLabelText('SMS'));
+    await userEvent.click(screen.getByLabelText('Traitement des données personnelles (obligatoire)'));
+    await userEvent.click(screen.getByRole('button', { name: 'Créer le client' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Mamadou DIALLO' })).toBeInTheDocument();
+    expect(created[0]?.preferredChannel).toBe('SMS');
   });
 
   it('un_doublon_possible_affiche_l_alerte_puis_creer_quand_meme', async () => {

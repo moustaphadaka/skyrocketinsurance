@@ -34,7 +34,7 @@ const SHOWN = [
   /^\/email$/,
   /^\/identifiers\/\d+(\/(type|country|value|validUntil))?$/,
   /^\/address(\/(divisionCode|line|latitude|longitude|plusCode))?$/,
-  /^\/(kind|preferredLanguage|consents)$/,
+  /^\/(kind|preferredLanguage|preferredChannel|consents)$/,
 ];
 
 /** Erreurs d'un problème 400, rattachées aux champs du formulaire. */
@@ -341,6 +341,18 @@ export function PartyForm({ mode, initial, pending, errors: remote, notice, canc
           </label>
         ))}
         {field.message('/preferredLanguage')}
+      </fieldset>
+
+      <fieldset className="subscription-choices">
+        <legend>{t('subscription.form.channel')}</legend>
+        {(['WHATSAPP', 'SMS'] as const).map((channel) => (
+          <label key={channel}>
+            <input type="radio" name="channel" value={channel} checked={draft.channel === channel} onChange={() => edit({ channel })} />{' '}
+            {t(`subscription.party.channels.${channel}`)}
+          </label>
+        ))}
+        <p className="subscription-hint">{t('subscription.form.channelHint')}</p>
+        {field.message('/preferredChannel')}
       </fieldset>
 
       {mode === 'create' ? (
