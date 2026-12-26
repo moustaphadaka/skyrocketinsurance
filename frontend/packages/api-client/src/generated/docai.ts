@@ -88,6 +88,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/quotes/{id}/documents/{pieceId}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vérifier une correction sans rien décider
+         * @description Rejoue les contrôles de contenu de la pièce sur les champs lus remplacés par les corrections d'un agent (confiance 1,0, zone gardée), avec les contrôles de qualité déjà faits, et rend la décision qu'ils donneraient (§7.7). Rien n'est enregistré. Mêmes conditions que la décision : rôles UNDERWRITER ou TENANT_ADMIN, pièce à vérifier ou refusée (409 sinon), champs du type et valeurs de 200 caractères au plus (400 sur /corrections/{champ}).
+         */
+        post: operations["checkQuoteDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/quotes/{id}/documents/{pieceId}/decision": {
         parameters: {
             query?: never;
@@ -99,7 +119,7 @@ export interface paths {
         put?: never;
         /**
          * Décider d'une pièce à la place de l'IA
-         * @description Valide ou refuse, sous If-Match de la pièce, une pièce à vérifier (TO_REVIEW) ou refusée par l'IA (forçage) : motif obligatoire (1 à 500 caractères). Le contrôle HUMAN s'ajoute aux contrôles de l'IA, la tâche DOCUMENT_REVIEW de la pièce se ferme. Rôles UNDERWRITER ou TENANT_ADMIN (403 sinon) ; 409 pour une pièce validée, en attente ou remplacée. Journalisé (document.decided).
+         * @description Valide ou refuse, sous If-Match de la pièce, une pièce à vérifier (TO_REVIEW) ou refusée par l'IA (forçage) : motif obligatoire (1 à 500 caractères). Le contrôle HUMAN s'ajoute aux contrôles de l'IA, la tâche DOCUMENT_REVIEW de la pièce se ferme. Avec des corrections (champs du type, 200 caractères au plus), les contrôles se rejouent sur les champs corrigés avant HUMAN et chaque champ changé est gardé pour le jeu d'évaluation (§7.8). Rôles UNDERWRITER ou TENANT_ADMIN (403 sinon) ; 409 pour une pièce validée, en attente ou remplacée. Journalisé (document.decided).
          */
         post: operations["decideQuoteDocument"];
         delete?: never;
@@ -139,6 +159,26 @@ export interface components {
             /** @enum {string} */
             decision: "VALIDATED" | "REJECTED";
             reason: string;
+            corrections?: components["schemas"]["DocaiCorrections"];
+        };
+        /** @description Valeurs corrigées par l'agent, par nom de champ du type de pièce ; null (ou vide) pour un champ absent de la pièce. */
+        DocaiCorrections: {
+            [key: string]: string | null;
+        };
+        DocaiCheckRequest: {
+            corrections: components["schemas"]["DocaiCorrections"];
+        };
+        /** @description Décision que donneraient les contrôles rejoués, consigne au client et contrôles. */
+        DocaiCheckPreview: {
+            status: components["schemas"]["DocaiPieceStatus"];
+            instruction?: string;
+            checks: components["schemas"]["DocaiCheck"][];
+        };
+        /** @description Champ corrigé par un agent, valeur lue par le modèle et valeur retenue. */
+        DocaiCorrection: {
+            field: string;
+            before?: string | null;
+            after?: string | null;
         };
         DocaiCheck: {
             /** @description Contrôle : IMAGE_SIZE, SHARPNESS, READABLE, DOCUMENT_TYPE, REQUIRED_FIELDS, CONFIDENCE, NOT_EXPIRED, ADULT, MRZ, NAME, LICENCE_CATEGORY, PLATE, VIN, FISCAL_POWER, OWNER, CONSENT, AUTOMATION, HUMAN. */
@@ -184,6 +224,8 @@ export interface components {
             reason?: string;
             checks: components["schemas"]["DocaiCheck"][];
             fields: components["schemas"]["DocaiField"][];
+            /** @description Champs corrigés par l'agent qui a décidé (vide sans correction). */
+            corrections?: components["schemas"]["DocaiCorrection"][];
             /** Format: int64 */
             version: number;
             _links: {
@@ -774,6 +816,82 @@ export interface operations {
             401: components["responses"]["DocaiUnauthorized"];
             403: components["responses"]["DocaiForbidden"];
             404: components["responses"]["DocaiNotFound"];
+        };
+    };
+    checkQuoteDocument: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du devis (n'importe quelle révision du dossier).
+                 * @example 0194e1c2-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["DocaiQuoteId"];
+                /**
+                 * @description Identifiant de la pièce.
+                 * @example 0194e9d1-0000-7000-8000-0000000000b1
+                 */
+                pieceId: components["parameters"]["DocaiPieceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "corrections": {
+                 *         "vin": "VF1RFB00X56789012"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["DocaiCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Contrôles rejoués et décision qu'ils donneraient. */
+            200: {
+                headers: {
+                    "Content-Language": components["headers"]["ContentLanguage"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "status": "TO_REVIEW",
+                     *       "instruction": "La carte grise est au nom de BAH Aïssatou et non du client : un agent vérifiera le lien avec le véhicule.",
+                     *       "checks": [
+                     *         {
+                     *           "code": "VIN",
+                     *           "outcome": "PASSED"
+                     *         },
+                     *         {
+                     *           "code": "OWNER",
+                     *           "outcome": "FAILED",
+                     *           "message": "La carte grise est au nom de BAH Aïssatou et non du client."
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DocaiCheckPreview"];
+                };
+            };
+            400: components["responses"]["DocaiBadRequest"];
+            401: components["responses"]["DocaiUnauthorized"];
+            403: components["responses"]["DocaiForbidden"];
+            404: components["responses"]["DocaiNotFound"];
+            409: components["responses"]["DocaiConflict"];
         };
     };
     decideQuoteDocument: {

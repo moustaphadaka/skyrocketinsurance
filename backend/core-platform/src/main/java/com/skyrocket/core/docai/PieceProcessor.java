@@ -38,7 +38,6 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.databind.JsonNode;
 
 /**
  * Traitement d'une pièce en attente, dans son locataire (§7.3 à §7.6). Une transaction prépare le dossier : qualité de
@@ -67,10 +66,12 @@ class PieceProcessor {
     private final DocaiProperties properties;
     private final TransactionTemplate transactions;
     private final PieceChecks checks = new PieceChecks(new NameMatcher(NameVariants.defaults()));
+    private final DossierContexts contexts;
 
     PieceProcessor(PieceRepository repository, QuoteService quotes, PartyService parties, Documents documents,
             DecisionPolicies policies, DocumentUnderstandingPort port, Tasks tasks, AuditTrail audit,
-            DocaiProperties properties, PlatformTransactionManager transactionManager) {
+            DocaiProperties properties, PlatformTransactionManager transactionManager, DossierContexts contexts) {
+        this.contexts = contexts;
         this.repository = repository;
         this.quotes = quotes;
         this.parties = parties;
@@ -163,8 +164,7 @@ class PieceProcessor {
                     new Decision(PieceStatus.TO_REVIEW, Instructions.automation()));
         }
         Party party = parties.find(ACTOR, quote.partyId());
-        DossierContext dossier = new DossierContext(party.displayName(), quote.effectiveDate(),
-                text(quote, policy.plateQuestion()), integer(quote, policy.fiscalPowerVariable()));
+        DossierContext dossier = contexts.of(ACTOR, quote, policy);
         byte[] original = documents.content(piece.documentId()).orElse(new byte[0]);
         QualityReport report = ImageQuality.assess(original, piece.mediaType());
         if (!report.decodable()) {
@@ -205,7 +205,9 @@ class PieceProcessor {
                     extraction == null ? null : extraction.promptVersion(),
                     extraction == null ? null : extraction.schemaVersion(), latency,
                     extraction == null ? 0 : extraction.inputTokens(),
-                    extraction == null ? 0 : extraction.outputTokens(), null);
+                    extraction == null ? 0 : extraction.outputTokens(), null,
+                    extraction == null ? null : extraction.detectedType(),
+                    extraction == null ? List.of() : extraction.mrz(), List.of());
             String policyCode = prepared.policy() == null ? piece.policyCode() : prepared.policy().code();
             String policyVersion = prepared.policy() == null ? piece.policyVersion() : prepared.policy().version();
             if (!repository.decide(piece.id(), piece.version(), PieceStatus.PENDING, decision.status(), recorded, now,
@@ -242,25 +244,5 @@ class PieceProcessor {
             case REJECTED -> "document.rejected";
             default -> "document.review_required";
         };
-    }
-
-    /** Réponse (ou saisie) texte du devis ; nulle si absente ou vide. */
-    private static String text(Quote quote, String name) {
-        JsonNode node = value(quote, name);
-        return node == null || node.isNull() || node.asString().isBlank() ? null : node.asString().strip();
-    }
-
-    /** Réponse (ou saisie) entière du devis ; nulle si absente ou non numérique. */
-    private static Integer integer(Quote quote, String name) {
-        JsonNode node = value(quote, name);
-        return node != null && node.isNumber() ? node.asInt() : null;
-    }
-
-    private static JsonNode value(Quote quote, String name) {
-        if (name == null) {
-            return null;
-        }
-        JsonNode answer = quote.answers() == null ? null : quote.answers().get(name);
-        return answer != null ? answer : quote.inputs() == null ? null : quote.inputs().get(name);
     }
 }

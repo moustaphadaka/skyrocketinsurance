@@ -10,8 +10,10 @@ import com.skyrocket.kernel.error.LocalizedMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.net.URI;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -84,6 +86,17 @@ class DocaiController {
                 .body(image.jpeg());
     }
 
+    @PostMapping(path = "/api/v1/quotes/{id}/documents/{pieceId}/checks",
+            consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<DocaiViews.CheckPreviewView> checkQuoteDocument(@PathVariable UUID id, @PathVariable UUID pieceId,
+            @RequestBody JsonNode body, HttpServletRequest request) {
+        DocumentPieces.CheckPreview preview = pieces.check(Actor.current(), id, pieceId, corrections(body));
+        String language = Languages.resolve(request);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_LANGUAGE, language)
+                .body(DocaiViews.CheckPreviewView.of(preview, language));
+    }
+
     @PostMapping(path = "/api/v1/quotes/{id}/documents/{pieceId}/decision",
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<DocaiViews.PieceView> decideQuoteDocument(@PathVariable UUID id, @PathVariable UUID pieceId,
@@ -94,7 +107,7 @@ class DocaiController {
             case "REJECTED" -> PieceStatus.REJECTED;
             case null, default -> null;
         };
-        Piece decided = pieces.decide(actor, id, pieceId, decision, text(body, "reason"),
+        Piece decided = pieces.decide(actor, id, pieceId, decision, text(body, "reason"), corrections(body),
                 current -> EntityTags.requireMatch(request, current, DocaiViews.piece(id, pieceId)));
         return ok(id, decided, actor, request);
     }
@@ -106,6 +119,31 @@ class DocaiController {
                 .eTag(EntityTags.of(piece.version()))
                 .header(HttpHeaders.CONTENT_LANGUAGE, language)
                 .body(DocaiViews.PieceView.of(quoteId, piece, actor, language));
+    }
+
+    /** Corrections {@code {champ: valeur|null}} du corps ; objet vide si absentes ; 400 si elles sont mal formées. */
+    private static Map<String, String> corrections(JsonNode body) {
+        JsonNode node = body == null ? null : body.get("corrections");
+        if (node == null || node.isNull()) {
+            return Map.of();
+        }
+        LocalizedMessage message = LocalizedMessage.of(
+                "Corrections attendues sous la forme {champ: valeur texte ou null}.",
+                "Corrections expected as {field: text value or null}.");
+        if (!node.isObject()) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, message,
+                    List.of(new FieldViolation("/corrections", "INVALID_FORMAT", message)), List.of());
+        }
+        Map<String, String> corrections = new LinkedHashMap<>();
+        for (String name : node.propertyNames()) {
+            JsonNode value = node.get(name);
+            if (!value.isNull() && !value.isString()) {
+                throw new BusinessException(ErrorCode.VALIDATION_FAILED, message,
+                        List.of(new FieldViolation("/corrections/" + name, "INVALID_FORMAT", message)), List.of());
+            }
+            corrections.put(name, value.isNull() ? null : value.asString());
+        }
+        return corrections;
     }
 
     private static String text(JsonNode body, String name) {

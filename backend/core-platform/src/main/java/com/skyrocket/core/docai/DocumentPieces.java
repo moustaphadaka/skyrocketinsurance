@@ -5,8 +5,17 @@ import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.docai.checks.CheckCode;
 import com.skyrocket.core.docai.checks.CheckResult;
+import com.skyrocket.core.docai.checks.Decision;
+import com.skyrocket.core.docai.checks.DecisionEngine;
+import com.skyrocket.core.docai.checks.ExtractedField;
+import com.skyrocket.core.docai.checks.Extraction;
+import com.skyrocket.core.docai.checks.Instructions;
+import com.skyrocket.core.docai.checks.NameMatcher;
+import com.skyrocket.core.docai.checks.NameVariants;
+import com.skyrocket.core.docai.checks.PieceChecks;
 import com.skyrocket.core.docai.policy.DecisionPolicies;
 import com.skyrocket.core.docai.policy.DecisionPolicy;
+import com.skyrocket.core.docai.policy.DocumentRule;
 import com.skyrocket.core.document.Documents;
 import com.skyrocket.core.document.StoredDocument;
 import com.skyrocket.core.quote.Quote;
@@ -22,9 +31,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -60,10 +72,13 @@ public class DocumentPieces {
     private final AuditTrail audit;
     private final DocaiProperties properties;
     private final Tasks tasks;
+    private final DossierContexts contexts;
+    private final PieceChecks checks = new PieceChecks(new NameMatcher(NameVariants.defaults()));
     private final Clock clock = Clock.systemUTC();
 
     DocumentPieces(QuoteService quotes, DecisionPolicies policies, PieceRepository repository, Documents documents,
-            AuditTrail audit, DocaiProperties properties, Tasks tasks) {
+            AuditTrail audit, DocaiProperties properties, Tasks tasks, DossierContexts contexts) {
+        this.contexts = contexts;
         this.tasks = tasks;
         this.quotes = quotes;
         this.policies = policies;
@@ -170,6 +185,119 @@ public class DocumentPieces {
         return new ReviewImage(piece.type(), report.normalizedJpeg());
     }
 
+    /** Résultat de contrôles rejoués : décision qu'ils donneraient, consigne et contrôles. */
+    public record CheckPreview(PieceStatus status, LocalizedMessage instruction, List<CheckResult> checks) {}
+
+    /** Contrôles rejoués sur les champs lus remplacés par les corrections d'un agent. */
+    private record Rerun(Map<String, ExtractedField> fields, List<CheckResult> checks, Decision decision,
+            List<PieceDecision.Correction> corrections) {}
+
+    /** Longueur maximale d'une valeur corrigée. */
+    static final int CORRECTION_MAX = 200;
+
+    /** Contrôles de qualité de l'image, gardés tels quels quand les contrôles se rejouent. */
+    private static final Set<CheckCode> QUALITY = EnumSet.of(CheckCode.IMAGE_SIZE, CheckCode.SHARPNESS);
+
+    /**
+     * Vérification d'une correction (§7.7), sans effet : les contrôles de contenu se rejouent sur les champs lus
+     * remplacés par les corrections (confiance 1,0, zone gardée), avec les contrôles de qualité déjà faits. Mêmes
+     * conditions que la décision : rôles (403), pièce du dossier (404), pièce à vérifier ou refusée (409), champs du
+     * type et valeurs d'au plus 200 caractères (400).
+     */
+    @Transactional(readOnly = true)
+    public CheckPreview check(Actor actor, UUID quoteId, UUID pieceId, Map<String, String> corrections) {
+        actor.requireAnyRole(DECIDERS);
+        Quote quote = quotes.find(actor, quoteId);
+        Piece piece = repository.find(pieceId)
+                .filter(candidate -> candidate.quoteNumber().equals(quote.number()))
+                .orElseThrow(() -> notFound(quote));
+        requireDecidable(piece);
+        validateCorrections(piece.type(), corrections, new ArrayList<>(), true);
+        Rerun rerun = rerun(actor, quote, piece, corrections);
+        return new CheckPreview(rerun.decision().status(), rerun.decision().instruction(), rerun.checks());
+    }
+
+    private Rerun rerun(Actor actor, Quote quote, Piece piece, Map<String, String> corrections) {
+        PieceDecision previous = piece.decision();
+        Map<String, ExtractedField> fields = new LinkedHashMap<>(previous == null ? Map.of() : previous.fields());
+        List<PieceDecision.Correction> changed = new ArrayList<>();
+        corrections.forEach((name, value) -> {
+            String corrected = value == null || value.isBlank() ? null : value.strip();
+            ExtractedField read = fields.get(name);
+            String before = read == null ? null : read.value();
+            fields.put(name, new ExtractedField(corrected, 1.0, read == null ? null : read.box()));
+            if (!Objects.equals(before, corrected)) {
+                changed.add(new PieceDecision.Correction(name, before, corrected));
+            }
+        });
+        Quote current = quotes.revisions(actor, quote.id()).getFirst();
+        DecisionPolicy policy = policies.byCode(piece.policyCode(), piece.policyVersion())
+                .or(() -> policies.forProduct(current.productCode())).orElse(null);
+        DocumentRule rule = policy == null ? null : policy.rule(piece.type()).orElse(null);
+        if (rule == null) {
+            return new Rerun(fields, List.of(new CheckResult(CheckCode.AUTOMATION, CheckResult.Outcome.FAILED,
+                    Instructions.automation())), new Decision(PieceStatus.TO_REVIEW, Instructions.automation()),
+                    changed);
+        }
+        Extraction read = new Extraction(true,
+                previous == null || previous.detectedType() == null ? piece.type() : previous.detectedType(), fields,
+                previous == null ? List.of() : previous.mrz(), previous == null ? null : previous.model(),
+                previous == null ? null : previous.promptVersion(), previous == null ? null : previous.schemaVersion(),
+                0, 0);
+        List<CheckResult> results = new ArrayList<>();
+        if (previous != null) {
+            previous.checks().stream().filter(result -> QUALITY.contains(result.code())).forEach(results::add);
+        }
+        results.addAll(checks.run(rule, read, contexts.of(actor, current, policy)));
+        return new Rerun(fields, results, DecisionEngine.decide(rule, results), changed);
+    }
+
+    /**
+     * Corrections d'un agent : champs du type de pièce, valeurs d'au plus 200 caractères. Les violations s'ajoutent à
+     * {@code violations} ; {@code raise} lève 400 si elles ne sont pas vides.
+     */
+    private static void validateCorrections(DocumentType type, Map<String, String> corrections,
+            List<FieldViolation> violations, boolean raise) {
+        Set<String> known = new HashSet<>(type.requiredFields());
+        known.addAll(type.optionalFields());
+        corrections.forEach((name, value) -> {
+            if (!known.contains(name)) {
+                violations.add(new FieldViolation("/corrections/" + name, "UNKNOWN_FIELD", LocalizedMessage.of(
+                        "Champ inconnu pour une pièce « " + type.label().fr() + " » : " + name + ".",
+                        "Unknown field for a \"" + type.label().en() + "\" document: " + name + ".")));
+            } else if (value != null && value.strip().length() > CORRECTION_MAX) {
+                violations.add(new FieldViolation("/corrections/" + name, "TOO_LONG", LocalizedMessage.of(
+                        "Valeur corrigée d'au plus " + CORRECTION_MAX + " caractères.",
+                        "Corrected value of at most " + CORRECTION_MAX + " characters.")));
+            }
+        });
+        if (raise && !violations.isEmpty()) {
+            throw invalidCorrections(violations);
+        }
+    }
+
+    private static BusinessException invalidCorrections(List<FieldViolation> violations) {
+        return new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
+                "Corrections invalides (" + violations.size() + " erreur(s)) : voir errors.",
+                "Invalid corrections (" + violations.size() + " error(s)): see errors."), violations, List.of());
+    }
+
+    private static void requireDecidable(Piece piece) {
+        if (!decidable(piece.status())) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "La pièce « " + piece.type().label().fr() + " » est " + piece.status().name()
+                            + " : seule une pièce à vérifier ou refusée se décide.",
+                    "The document \"" + piece.type().label().en() + "\" is " + piece.status().name()
+                            + ": only a document to check or rejected can be decided."));
+        }
+    }
+
+    /** Décision sans correction des champs lus. */
+    public Piece decide(Actor actor, UUID quoteId, UUID pieceId, PieceStatus decision, String reason,
+            LongConsumer precondition) {
+        return decide(actor, quoteId, pieceId, decision, reason, Map.of(), precondition);
+    }
+
     /**
      * Décision d'un agent sur une pièce à vérifier, ou refusée par l'IA (forçage, §7.6) : rôles UNDERWRITER ou
      * TENANT_ADMIN (403), pièce du dossier (404), version attendue ({@code precondition} : 428 ou 412), pièce
@@ -179,7 +307,7 @@ public class DocumentPieces {
      */
     @Transactional
     public Piece decide(Actor actor, UUID quoteId, UUID pieceId, PieceStatus decision, String reason,
-            LongConsumer precondition) {
+            Map<String, String> corrections, LongConsumer precondition) {
         actor.requireAnyRole(DECIDERS);
         Quote quote = quotes.find(actor, quoteId);
         repository.lockDossier(quote.number());
@@ -187,13 +315,7 @@ public class DocumentPieces {
                 .filter(candidate -> candidate.quoteNumber().equals(quote.number()))
                 .orElseThrow(() -> notFound(quote));
         precondition.accept(piece.version());
-        if (!decidable(piece.status())) {
-            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
-                    "La pièce « " + piece.type().label().fr() + " » est " + piece.status().name()
-                            + " : seule une pièce à vérifier ou refusée se décide.",
-                    "The document \"" + piece.type().label().en() + "\" is " + piece.status().name()
-                            + ": only a document to check or rejected can be decided."));
-        }
+        requireDecidable(piece);
         List<FieldViolation> violations = new ArrayList<>();
         if (decision != PieceStatus.VALIDATED && decision != PieceStatus.REJECTED) {
             violations.add(new FieldViolation("/decision", "INVALID_VALUE", LocalizedMessage.of(
@@ -205,6 +327,12 @@ public class DocumentPieces {
                     LocalizedMessage.of("Motif de 1 à " + REASON_MAX + " caractères.",
                             "Reason of 1 to " + REASON_MAX + " characters.")));
         }
+        List<FieldViolation> correctionViolations = new ArrayList<>();
+        validateCorrections(piece.type(), corrections, correctionViolations, false);
+        if (!correctionViolations.isEmpty() && violations.isEmpty()) {
+            throw invalidCorrections(correctionViolations);
+        }
+        violations.addAll(correctionViolations);
         if (!violations.isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
                     "La décision doit être VALIDATED ou REJECTED, avec un motif de 1 à " + REASON_MAX + " caractères.",
@@ -218,21 +346,29 @@ public class DocumentPieces {
                 : LocalizedMessage.of("Refusée par " + actor.username() + " : " + motive,
                         "Rejected by " + actor.username() + ": " + motive);
         PieceDecision previous = piece.decision();
-        List<CheckResult> checks = new ArrayList<>(previous == null ? List.of() : previous.checks());
-        checks.add(new CheckResult(CheckCode.HUMAN,
+        Rerun rerun = corrections.isEmpty() ? null : rerun(actor, quote, piece, corrections);
+        List<CheckResult> results = new ArrayList<>(rerun != null ? rerun.checks()
+                : previous == null ? List.of() : previous.checks());
+        results.add(new CheckResult(CheckCode.HUMAN,
                 validated ? CheckResult.Outcome.PASSED : CheckResult.Outcome.FAILED, human));
+        Map<String, ExtractedField> fields = rerun != null ? rerun.fields()
+                : previous == null ? Map.of() : previous.fields();
+        List<PieceDecision.Correction> changed = rerun == null ? List.of() : rerun.corrections();
         PieceDecision recorded = previous == null
-                ? new PieceDecision(checks, validated ? null : human, Map.of(), null, null, null, 0, 0, 0, motive)
-                : new PieceDecision(checks, validated ? null : human, previous.fields(), previous.model(),
+                ? new PieceDecision(results, validated ? null : human, fields, null, null, null, 0, 0, 0, motive,
+                        null, List.of(), changed)
+                : new PieceDecision(results, validated ? null : human, fields, previous.model(),
                         previous.promptVersion(), previous.schemaVersion(), previous.latencyMs(),
-                        previous.inputTokens(), previous.outputTokens(), motive);
+                        previous.inputTokens(), previous.outputTokens(), motive, previous.detectedType(),
+                        previous.mrz(), changed);
         Instant now = clock.instant();
         repository.decide(piece.id(), piece.version(), piece.status(), decision, recorded, now, actor.username(),
                 piece.policyCode(), piece.policyVersion());
+        repository.recordCorrections(piece, previous, changed, actor.username(), now);
         tasks.closeFor(PIECE_SUBJECT, piece.id(), Set.of(TaskKind.DOCUMENT_REVIEW), decision.name(), actor);
         audit.record(new AuditRecord("document.decided", SUBJECT, quote.id(), quote.reference(), actor, Map.of(
                 "type", piece.type().name(), "pieceId", piece.id().toString(), "from", piece.status().name(),
-                "decision", decision.name())));
+                "decision", decision.name(), "corrections", changed.size())));
         return repository.find(piece.id()).orElseThrow();
     }
 

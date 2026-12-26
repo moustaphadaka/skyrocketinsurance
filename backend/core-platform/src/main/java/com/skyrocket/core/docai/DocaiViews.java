@@ -50,6 +50,22 @@ final class DocaiViews {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record CheckView(String code, String outcome, String message) {}
 
+    /** Champ corrigé par un agent : valeur lue et valeur retenue (nulles si absentes). */
+    record CorrectionView(String field, String before, String after) {}
+
+    /** Contrôles rejoués sur une correction, sans effet. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record CheckPreviewView(String status, String instruction, List<CheckView> checks) {
+
+        static CheckPreviewView of(DocumentPieces.CheckPreview preview, String language) {
+            return new CheckPreviewView(preview.status().name(),
+                    preview.instruction() == null ? null : preview.instruction().in(language),
+                    preview.checks().stream().map((CheckResult check) -> new CheckView(check.code().name(),
+                            check.outcome().name(), check.message() == null ? null : check.message().in(language)))
+                            .toList());
+        }
+    }
+
     record FieldView(String name, String value, double confidence,
             @JsonInclude(JsonInclude.Include.NON_NULL) ExtractedField.Box box) {}
 
@@ -70,6 +86,7 @@ final class DocaiViews {
             String reason,
             List<CheckView> checks,
             List<FieldView> fields,
+            List<CorrectionView> corrections,
             long version,
             @JsonProperty("_links") Map<String, Link> links) {
 
@@ -93,7 +110,12 @@ final class DocaiViews {
                     piece.status().name(), piece.fileName(), piece.mediaType(), piece.size(), piece.uploadedAt(),
                     piece.uploadedBy(), piece.decidedAt(), piece.decidedBy(),
                     decision == null || decision.instruction() == null ? null : decision.instruction().in(language),
-                    decision == null ? null : decision.reason(), checks, fields, piece.version(), links);
+                    decision == null ? null : decision.reason(), checks, fields,
+                    decision == null ? List.of() : decision.corrections().stream()
+                            .map(correction -> new CorrectionView(correction.field(), correction.before(),
+                                    correction.after()))
+                            .toList(),
+                    piece.version(), links);
         }
     }
 }

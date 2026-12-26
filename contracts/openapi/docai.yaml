@@ -252,6 +252,63 @@ paths:
           $ref: '#/components/responses/DocaiForbidden'
         '404':
           $ref: '#/components/responses/DocaiNotFound'
+  /api/v1/quotes/{id}/documents/{pieceId}/checks:
+    post:
+      operationId: checkQuoteDocument
+      summary: Vérifier une correction sans rien décider
+      description: >-
+        Rejoue les contrôles de contenu de la pièce sur les champs lus remplacés par les corrections d'un agent
+        (confiance 1,0, zone gardée), avec les contrôles de qualité déjà faits, et rend la décision qu'ils donneraient
+        (§7.7). Rien n'est enregistré. Mêmes conditions que la décision : rôles UNDERWRITER ou TENANT_ADMIN, pièce à
+        vérifier ou refusée (409 sinon), champs du type et valeurs de 200 caractères au plus (400 sur
+        /corrections/{champ}).
+      tags: [document-reviews]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/DocaiQuoteId'
+        - $ref: '#/components/parameters/DocaiPieceId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocaiCheckRequest'
+            example:
+              corrections:
+                vin: VF1RFB00X56789012
+      responses:
+        '200':
+          description: Contrôles rejoués et décision qu'ils donneraient.
+          headers:
+            Content-Language:
+              $ref: '#/components/headers/ContentLanguage'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocaiCheckPreview'
+              example:
+                status: TO_REVIEW
+                instruction: >-
+                  La carte grise est au nom de BAH Aïssatou et non du client : un agent vérifiera le lien avec le
+                  véhicule.
+                checks:
+                  - code: VIN
+                    outcome: PASSED
+                  - code: OWNER
+                    outcome: FAILED
+                    message: La carte grise est au nom de BAH Aïssatou et non du client.
+        '400':
+          $ref: '#/components/responses/DocaiBadRequest'
+        '401':
+          $ref: '#/components/responses/DocaiUnauthorized'
+        '403':
+          $ref: '#/components/responses/DocaiForbidden'
+        '404':
+          $ref: '#/components/responses/DocaiNotFound'
+        '409':
+          $ref: '#/components/responses/DocaiConflict'
   /api/v1/quotes/{id}/documents/{pieceId}/decision:
     post:
       operationId: decideQuoteDocument
@@ -259,8 +316,10 @@ paths:
       description: >-
         Valide ou refuse, sous If-Match de la pièce, une pièce à vérifier (TO_REVIEW) ou refusée par l'IA (forçage) :
         motif obligatoire (1 à 500 caractères). Le contrôle HUMAN s'ajoute aux contrôles de l'IA, la tâche
-        DOCUMENT_REVIEW de la pièce se ferme. Rôles UNDERWRITER ou TENANT_ADMIN (403 sinon) ; 409 pour une pièce
-        validée, en attente ou remplacée. Journalisé (document.decided).
+        DOCUMENT_REVIEW de la pièce se ferme. Avec des corrections (champs du type, 200 caractères au plus), les
+        contrôles se rejouent sur les champs corrigés avant HUMAN et chaque champ changé est gardé pour le jeu
+        d'évaluation (§7.8). Rôles UNDERWRITER ou TENANT_ADMIN (403 sinon) ; 409 pour une pièce validée, en attente
+        ou remplacée. Journalisé (document.decided).
       tags: [documents]
       x-agent-risk: high
       parameters:
@@ -699,6 +758,46 @@ components:
           type: string
           minLength: 1
           maxLength: 500
+        corrections:
+          $ref: '#/components/schemas/DocaiCorrections'
+    DocaiCorrections:
+      type: object
+      description: >-
+        Valeurs corrigées par l'agent, par nom de champ du type de pièce ; null (ou vide) pour un champ absent de la
+        pièce.
+      additionalProperties:
+        type: [string, 'null']
+        maxLength: 200
+    DocaiCheckRequest:
+      type: object
+      required: [corrections]
+      properties:
+        corrections:
+          $ref: '#/components/schemas/DocaiCorrections'
+    DocaiCheckPreview:
+      type: object
+      description: Décision que donneraient les contrôles rejoués, consigne au client et contrôles.
+      required: [status, checks]
+      properties:
+        status:
+          $ref: '#/components/schemas/DocaiPieceStatus'
+        instruction:
+          type: string
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocaiCheck'
+    DocaiCorrection:
+      type: object
+      description: Champ corrigé par un agent, valeur lue par le modèle et valeur retenue.
+      required: [field]
+      properties:
+        field:
+          type: string
+        before:
+          type: [string, 'null']
+        after:
+          type: [string, 'null']
     DocaiCheck:
       type: object
       required: [code, outcome]
@@ -791,6 +890,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DocaiField'
+        corrections:
+          type: array
+          description: Champs corrigés par l'agent qui a décidé (vide sans correction).
+          items:
+            $ref: '#/components/schemas/DocaiCorrection'
         version:
           type: integer
           format: int64

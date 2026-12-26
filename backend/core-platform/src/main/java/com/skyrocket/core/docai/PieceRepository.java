@@ -90,6 +90,28 @@ class PieceRepository {
                 .update();
     }
 
+    /** Corrections d'un agent, une ligne par champ changé, pour le jeu d'évaluation (§7.8). */
+    void recordCorrections(Piece piece, PieceDecision previous, List<PieceDecision.Correction> corrections,
+            String by, Instant at) {
+        for (PieceDecision.Correction correction : corrections) {
+            jdbc.sql("""
+                            insert into docai.correction (tenant_id, piece_id, document_type, field, model_value,
+                                corrected_value, model, schema_version, corrected_by, corrected_at)
+                            values (:tenant, :piece, :type, :field, :before, :after, :model, :schema, :by, :at)""")
+                    .param("tenant", TenantContext.require())
+                    .param("piece", piece.id())
+                    .param("type", piece.type().name())
+                    .param("field", correction.field())
+                    .param("before", correction.before())
+                    .param("after", correction.after())
+                    .param("model", previous == null ? null : previous.model())
+                    .param("schema", previous == null ? null : previous.schemaVersion())
+                    .param("by", by)
+                    .param("at", Timestamp.from(at))
+                    .update();
+        }
+    }
+
     Optional<Piece> find(UUID id) {
         return jdbc.sql("select " + COLUMNS + " from docai.piece where id = :id")
                 .param("id", id)
