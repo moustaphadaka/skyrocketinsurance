@@ -16,8 +16,12 @@ HERE = Path(__file__).resolve().parent
 WIDTH, HEIGHT = 1200, 760
 
 
-def field(value, confidence=0.97):
-    return {"value": value, "confidence": confidence}
+def field(value, confidence=0.97, drawn=None):
+    """Champ « lu » ; drawn : texte réellement dessiné sur la carte, quand la lecture simulée s'en écarte."""
+    entry = {"value": value, "confidence": confidence}
+    if drawn is not None:
+        entry["drawn"] = drawn
+    return entry
 
 
 SPECIMENS = {
@@ -74,7 +78,8 @@ SPECIMENS = {
             "type": "VEHICLE_REGISTRATION",
             "fields": {
                 "plate": field("RC-4521-AB"),
-                "vin": field("VF1RFB00X56123456"),
+                # Lecture fautive simulée (O lu à la place de 0) : la console de revue la fait corriger.
+                "vin": field("VF1RFBOOX56123456", 0.71, drawn="VF1RFB00X56123456"),
                 "fiscalPower": field("9"),
                 "ownerName": field("AISSATOU BAH"),
                 "make": field("RENAULT"),
@@ -107,8 +112,9 @@ def card(title, content, seed):
         label = f"{name} : "
         draw.text((380, y), label, fill=(20, 20, 20), font=small)
         x = 380 + round(draw.textlength(label, font=small))
-        draw.text((x, y), value["value"], fill=(20, 20, 20), font=small)
-        left, top, right, bottom = draw.textbbox((x, y), value["value"], font=small)
+        text = value.pop("drawn", value["value"])
+        draw.text((x, y), text, fill=(20, 20, 20), font=small)
+        left, top, right, bottom = draw.textbbox((x, y), text, font=small)
         value["box"] = [left, top, right - left, bottom - top]
         y += 52
     draw.text((60, HEIGHT - 90), "SPÉCIMEN SANS VALEUR — DONNÉES FICTIVES", fill=(160, 30, 30), font=small)

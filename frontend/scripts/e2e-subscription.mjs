@@ -28,8 +28,12 @@
 // REC-…) et clôture avec un écart justifié ; adm trouve « Clôture de caisse » et l'approuve.
 // Pièces du dossier (ADR-0012, spécimens de frontend/scripts/fixtures/specimens lus par l'adaptateur du profil dev) :
 // les trois pièces d'Auto Particulier sont « À fournir » et l'émission est désactivée ; une pièce d'identité expirée
-// est « Refusée » avec sa date ; la valide et le permis B sont « Validée » ; la carte grise au nom de l'épouse est
-// « À vérifier » et l'agent la valide avec un motif ; l'émission s'active.
+// est « Refusée » avec sa date ; la valide et le permis B sont « Validée » ; la carte grise au nom de l'épouse, dont le
+// VIN est mal lu (un O pour un 0), est « À vérifier ». Console de revue (ADR-0040) : l'agent trouve « Pièce à vérifier »
+// dans sa corbeille, ouvre la pièce dans la console (image et zones des champs), corrige le VIN, vérifie les contrôles
+// rejoués et valide avec un motif ; la souscription montre la carte grise « Validée » avec le VIN corrigé et
+// l'émission s'active ; dans la file d'audit (politique de dev : 100 %), il confirme la validation automatique de la
+// pièce d'identité avec un motif.
 // Émission (ADR-0038) : l'agent émet le contrat de R2 payé, télécharge ses conditions particulières ; le courtier lit
 // le contrat sans pouvoir émettre. Attestation (ADR-0039) : la plaque RC-4521-AB saisie au questionnaire figure sur
 // l'attestation du contrat ; sa page de vérification s'ouvre sans connexion (état, plaque, assureur, jamais le nom du
@@ -38,8 +42,8 @@
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
-// (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000) et la souscription (port 3004),
-// sauf si E2E_SHELL_URL désigne un shell déjà servi.
+// (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000), la souscription (port 3004), la
+// corbeille (port 3003) et la console de revue (port 3005), sauf si E2E_SHELL_URL désigne un shell déjà servi.
 //
 //   pnpm e2e:subscription
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:subscription
@@ -47,7 +51,7 @@
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { dists, openInbox, requireBuilds, serve, stop, subscriptionOrigin, tasksOrigin } from './browser-support.mjs';
+import { dists, docaiReviewOrigin, openInbox, requireBuilds, serve, stop, subscriptionOrigin, tasksOrigin } from './browser-support.mjs';
 
 const PASSWORD = process.env.E2E_PASSWORD ?? 'skyrocket';
 const TIMEOUT = Number(process.env.E2E_TIMEOUT ?? 20000);
@@ -64,6 +68,8 @@ const DOCUMENTS = 'Pièces du dossier';
 const IDENTITY = "Pièce d'identité";
 const LICENCE = 'Permis de conduire';
 const REGISTRATION = 'Carte grise';
+const MISREAD_VIN = 'VF1RFBOOX56123456';
+const VIN = 'VF1RFB00X56123456';
 const SPECIMENS = new URL('./fixtures/specimens/', import.meta.url).pathname;
 
 const servers = [];
@@ -73,6 +79,7 @@ if (!shellUrl) {
   servers.push(await serve(dists.shell, 3000));
   servers.push(await serve(dists.subscription, Number(new URL(subscriptionOrigin()).port)));
   servers.push(await serve(dists.tasks, Number(new URL(tasksOrigin()).port)));
+  servers.push(await serve(dists.docaiReview, Number(new URL(docaiReviewOrigin()).port)));
   shellUrl = 'http://localhost:3000';
 }
 
@@ -764,25 +771,89 @@ try {
     await sendPiece(agent, LICENCE, 'permis-b.png', 'Validée', ['GN-PC-2009-118']);
   });
 
-  await step('la carte grise au nom de l’épouse est « À vérifier » : un agent vérifiera le lien', async () => {
-    await sendPiece(agent, REGISTRATION, 'carte-grise-conjoint.png', 'À vérifier', ['AISSATOU BAH', 'un agent vérifiera le lien']);
+  await step('la carte grise au nom de l’épouse, VIN mal lu, est « À vérifier » : lecture incertaine', async () => {
+    await sendPiece(agent, REGISTRATION, 'carte-grise-conjoint.png', 'À vérifier', ['Lecture incertaine (numéro de châssis)']);
   });
 
-  await step('agent valide la carte grise avec un motif : elle est « Validée » et l’émission s’active', async () => {
+  await step('agent trouve « Pièce à vérifier » dans sa corbeille et ouvre la carte grise dans la console de revue', async () => {
+    const panel = await openInbox(agent);
+    await panel.getByRole('link', { name: /^Pièce à vérifier : Carte grise du devis / }).click();
+    await agent.waitForURL((url) => /^\/revue-pieces\/devis\/[^/]+\/pieces\/[^/]+$/.test(url.pathname));
+    await agent.getByRole('heading', { level: 1, name: REGISTRATION }).waitFor();
+  });
+
+  await step('la console montre l’image et la zone de chaque champ ; le VIN corrigé passe aux contrôles rejoués', async () => {
+    await agent.getByRole('img', { name: REGISTRATION }).waitFor();
+    const zones = agent.locator('svg.review-zones rect');
+    await zones.first().waitFor({ state: 'attached' });
+    if ((await zones.count()) !== 8) {
+      throw new Error(`${await zones.count()} zones au lieu de 8`);
+    }
+    const vin = agent.getByLabel('VIN', { exact: true });
+    if ((await vin.inputValue()) !== MISREAD_VIN) {
+      throw new Error(`VIN lu : ${await vin.inputValue()}`);
+    }
+    await vin.hover();
+    await agent.locator('svg.review-zones rect[data-field="vin"][data-active="true"]').waitFor({ state: 'attached' });
+    await vin.fill(VIN);
+    await agent.getByRole('button', { name: 'Vérifier les corrections' }).click();
+    const preview = agent.getByRole('region', { name: 'Contrôles rejoués' });
+    await preview.waitFor();
+    await expectText(preview, ['Avec ces corrections, la pièce serait : À vérifier', 'AISSATOU BAH', 'un agent vérifiera le lien'], 'contrôles rejoués');
+    await preview
+      .getByRole('listitem')
+      .filter({ has: agent.getByText('VIN', { exact: true }) })
+      .getByText('Conforme', { exact: true })
+      .waitFor();
+  });
+
+  await step('agent valide la carte grise depuis la console, motif obligatoire : la correction est retenue', async () => {
+    await agent.getByRole('radio', { name: 'Valider la pièce' }).check();
+    await agent.getByRole('button', { name: 'Enregistrer la décision' }).click();
+    await agent.getByText('Le motif est obligatoire.').waitFor();
+    await agent.getByLabel('Motif de la décision').fill('VIN relu sur la carte ; véhicule au nom de l’épouse du client.');
+    await agent.getByRole('button', { name: 'Enregistrer la décision' }).click();
+    await agent.getByText('Décision enregistrée.').waitFor();
+    await agent.getByText(`VIN : ${MISREAD_VIN} → ${VIN}`).waitFor();
+  });
+
+  await step('la souscription montre la carte grise « Validée » avec le VIN corrigé et l’émission s’active', async () => {
+    await agent.goto(`${shellUrl}${r2Path}`);
+    await quoteHeading(agent, 2);
     const row = pieceRow(agent, REGISTRATION);
-    await row.getByRole('button', { name: 'Valider la pièce' }).click();
-    await row.getByRole('button', { name: 'Confirmer' }).click();
-    await row.getByText('Indiquez le motif de la décision.').waitFor();
-    await row.getByLabel('Motif de la décision').fill('Véhicule au nom de l’épouse du client.');
-    await row.getByRole('button', { name: 'Confirmer' }).click();
     await row.getByText('Validée', { exact: true }).waitFor();
-    await expectText(row, ['Motif : Véhicule au nom de l’épouse du client.', 'par agent'], 'carte grise validée');
+    await expectText(row, [VIN, 'Motif : VIN relu sur la carte', 'par agent'], 'carte grise validée');
     const button = agent.getByRole('region', { name: 'Émission' }).getByRole('button', { name: 'Émettre le contrat' });
     for (let i = 0; i < 20 && (await button.isDisabled()); i += 1) {
       await agent.waitForTimeout(250);
     }
     if (await button.isDisabled()) {
       throw new Error('l’émission reste désactivée avec les pièces validées');
+    }
+  });
+
+  await step('la file d’audit de la console liste la pièce d’identité et le permis validés automatiquement', async () => {
+    await agent.getByRole('navigation', { name: 'Modules' }).getByRole('link', { name: 'Revue des pièces' }).click();
+    await agent.getByRole('heading', { level: 1, name: 'Revue des pièces' }).waitFor();
+    await agent.getByRole('tab', { name: 'Audit' }).click();
+    const table = agent.getByRole('table', { name: 'Validations à auditer' });
+    await table.waitFor();
+    await expectText(table, [IDENTITY, LICENCE], 'file d’audit');
+  });
+
+  await step('agent confirme à l’audit la validation de la pièce d’identité ; elle quitte la file', async () => {
+    await agent.getByRole('table', { name: 'Validations à auditer' }).getByRole('link', { name: IDENTITY }).click();
+    await agent.getByRole('heading', { level: 2, name: 'Audit de la validation' }).waitFor();
+    await agent.getByRole('radio', { name: 'Confirmer la validation' }).check();
+    await agent.getByLabel('Motif de l’audit').fill('Photo, nom et date de naissance conformes.');
+    await agent.getByRole('button', { name: 'Enregistrer l’audit' }).click();
+    await agent.getByText('Audit enregistré.').waitFor();
+    await agent.getByText('Validation confirmée par agent : Photo, nom et date de naissance conformes.').waitFor();
+    await agent.getByRole('link', { name: /Retour à la file/ }).click();
+    const table = agent.getByRole('table', { name: 'Validations à auditer' });
+    await table.getByRole('link', { name: LICENCE }).waitFor();
+    if ((await table.getByRole('link', { name: IDENTITY }).count()) !== 0) {
+      throw new Error('la pièce d’identité auditée est encore dans la file');
     }
   });
 

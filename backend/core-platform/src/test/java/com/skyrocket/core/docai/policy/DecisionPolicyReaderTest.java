@@ -49,8 +49,10 @@ class DecisionPolicyReaderTest {
         }
 
         assertThat(policy.code()).isEqualTo("AUTO-GN");
-        assertThat(policy.version()).isEqualTo("2026.1");
+        assertThat(policy.version()).isEqualTo("2026.2");
         assertThat(policy.products()).containsExactly("AUTO-PART-GN");
+        assertThat(policy.reviewDelay()).isEqualTo(java.time.Duration.ofHours(72));
+        assertThat(policy.auditRate()).isEqualTo(1.0);
         assertThat(policy.documents()).extracting(DocumentRule::type).containsExactly(DocumentType.IDENTITY,
                 DocumentType.DRIVING_LICENCE, DocumentType.VEHICLE_REGISTRATION);
         assertThat(policy.documents()).allMatch(DocumentRule::required);

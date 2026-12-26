@@ -1,9 +1,11 @@
 {
   "code": "AUTO-GN",
-  "version": "2026.1",
+  "version": "2026.2",
   "products": ["AUTO-PART-GN"],
   "plateQuestion": "immatriculation",
   "fiscalPowerVariable": "puissanceFiscale",
+  "reviewDelay": "PT72H",
+  "auditRate": 1,
   "documents": [
     {
       "type": "IDENTITY",
