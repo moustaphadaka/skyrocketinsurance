@@ -3,6 +3,7 @@ package com.skyrocket.core.messaging.internal;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.messaging.MessageProvider;
+import com.skyrocket.core.messaging.MessageProviderException;
 import com.skyrocket.core.messaging.MessageStatus;
 import com.skyrocket.core.messaging.MessageTemplates;
 import java.time.Clock;
@@ -108,10 +109,14 @@ public class MessageDispatcher {
             tx.executeWithoutResult(status ->
                     repository.sent(id, provider.name(), receipt.reference(), attempts, now, redact));
         } catch (RuntimeException failure) {
-            circuits.failure(circuit, now);
+            boolean permanent = failure instanceof MessageProviderException refused && refused.permanent();
+            if (!permanent) {
+                circuits.failure(circuit, now);
+            }
             String error = error(failure);
-            LOG.info("Envoi {} du message {} en échec (essai {}) : {}", message.channel(), id, attempts, error);
-            if (attempts < MAX_ATTEMPTS) {
+            LOG.info("Envoi {} du message {} en échec (essai {}{}) : {}", message.channel(), id, attempts,
+                    permanent ? ", définitif" : "", error);
+            if (!permanent && attempts < MAX_ATTEMPTS) {
                 Instant next = now.plus(FIRST_RETRY.multipliedBy(1L << (attempts - 1)));
                 tx.executeWithoutResult(status -> repository.retry(id, attempts, next, error));
             } else if (canFallBack(message)) {
@@ -120,6 +125,31 @@ public class MessageDispatcher {
                 tx.executeWithoutResult(status ->
                         repository.close(id, MessageStatus.FAILED, attempts, error, now, redact));
             }
+        }
+    }
+
+    /**
+     * Échec signalé par le fournisseur après l'acceptation (accusé « failed ») : un WhatsApp non sensible est
+     * remplacé par un SMS envoyé aussitôt ; sinon le message passe en échec. Sans effet si le message n'est plus
+     * « envoyé ». Appelé dans le locataire du message.
+     */
+    public void failedAfterSending(UUID id, String error, Instant at) {
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        UUID sms = tx.execute(status -> {
+            Optional<MessageRepository.Stored> found = repository.findForUpdate(id);
+            if (found.isEmpty() || found.get().status() != MessageStatus.SENT) {
+                return null;
+            }
+            MessageRepository.Stored message = found.get();
+            if (!canFallBack(message) || sensitive(message)) {
+                repository.advance(id, MessageStatus.FAILED, at, error);
+                return null;
+            }
+            repository.close(id, MessageStatus.FALLBACK, message.attempts(), error, at, false);
+            return repository.insert(message.message().on(MessageChannel.SMS), id, now);
+        });
+        if (sms != null) {
+            attempt(sms, now);
         }
     }
 

@@ -49,6 +49,9 @@ public class MessageRepository {
     /** Message dû de la file : identifiant et locataire. */
     public record Due(UUID messageId, UUID tenantId) {}
 
+    /** Message désigné par la référence d'un fournisseur : locataire et identifiant. */
+    public record Reference(UUID tenantId, UUID messageId) {}
+
     private static final String COLUMNS = "id, tenant_id, channel, recipient, text, purpose, subject_id, party_id, "
             + "template, template_version, language, params::text as params, status, attempts";
     private static final String REDACTED = "••••••";
@@ -122,6 +125,54 @@ public class MessageRepository {
                 .param("id", id)
                 .query(MessageRepository::stored)
                 .optional();
+    }
+
+    /** Le message, verrouillé jusqu'à la fin de la transaction. */
+    public Optional<Stored> findForUpdate(UUID id) {
+        return jdbc.sql("select " + COLUMNS + " from messaging.message where id = :id for update")
+                .param("id", id)
+                .query(MessageRepository::stored)
+                .optional();
+    }
+
+    /** Message de cette référence du fournisseur, tous locataires confondus (les accusés arrivent sans locataire). */
+    public Optional<Reference> reference(String provider, String reference) {
+        return jdbc.sql("""
+                        select tenant_id, message_id from messaging.provider_reference
+                        where provider = :provider and provider_ref = :reference""")
+                .param("provider", provider)
+                .param("reference", reference)
+                .query((rs, n) -> new Reference(rs.getObject("tenant_id", UUID.class), rs.getObject("message_id", UUID.class)))
+                .optional();
+    }
+
+    /**
+     * Fait avancer l'état d'un message accepté, sans jamais reculer : remis puis lu depuis envoyé, échoué depuis
+     * envoyé seulement ; rend vrai si l'état a changé.
+     */
+    public boolean advance(UUID id, MessageStatus to, Instant at, String error) {
+        String from = switch (to) {
+            case DELIVERED -> "'SENT'";
+            case READ -> "'SENT', 'DELIVERED'";
+            case FAILED -> "'SENT'";
+            default -> null;
+        };
+        if (from == null) {
+            return false;
+        }
+        return jdbc.sql("""
+                        update messaging.message set status = :to,
+                          delivered_at = case when :to in ('DELIVERED', 'READ') then coalesce(delivered_at, :at)
+                            else delivered_at end,
+                          read_at = case when :to = 'READ' then :at else read_at end,
+                          failed_at = case when :to = 'FAILED' then :at else failed_at end,
+                          last_error = case when :to = 'FAILED' then :error else last_error end
+                        where id = :id and status in (%s)""".formatted(from))
+                .param("id", id)
+                .param("to", to.name())
+                .param("at", java.sql.Timestamp.from(at))
+                .param("error", error)
+                .update() == 1;
     }
 
     /**

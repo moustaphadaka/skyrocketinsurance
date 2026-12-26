@@ -92,6 +92,24 @@ skyrocket:
     dispatcher:
       enabled: true
       interval: PT5S
+    # API SMS d'Orange (sms.provider: orange) : identifiants OAuth 2, numéro d'expéditeur (chiffres, indicatif
+    # compris), jeton secret de l'adresse des accusés POST /webhooks/messaging/orange-sms/{jeton}.
+    orange:
+      base-url: https://api.orange.com
+      client-id: ${SKYROCKET_ORANGE_CLIENT_ID:}
+      client-secret: ${SKYROCKET_ORANGE_CLIENT_SECRET:}
+      sender: ${SKYROCKET_ORANGE_SENDER:}
+      sender-name: SkyRocket
+      webhook-token: ${SKYROCKET_ORANGE_WEBHOOK_TOKEN:}
+    # API WhatsApp Business Cloud (whatsapp.provider: cloud) : numéro d'envoi, jeton d'accès, secret d'application
+    # (signature des accusés POST /webhooks/messaging/whatsapp) et jeton de vérification de cette adresse.
+    whatsapp:
+      base-url: https://graph.facebook.com
+      api-version: v23.0
+      phone-number-id: ${SKYROCKET_WHATSAPP_PHONE_NUMBER_ID:}
+      access-token: ${SKYROCKET_WHATSAPP_ACCESS_TOKEN:}
+      app-secret: ${SKYROCKET_WHATSAPP_APP_SECRET:}
+      verify-token: ${SKYROCKET_WHATSAPP_VERIFY_TOKEN:}
   # Acceptation d'un devis par code à usage unique (§5.1 étape 8) : clé HMAC des condensats de code (base64, 32 octets
   # au moins ; vide : 503 ACCEPTANCE_UNAVAILABLE), validité d'un code, essais avant verrouillage, délai avant un
   # nouveau code et codes par heure et par devis.

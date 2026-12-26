@@ -174,6 +174,28 @@ class MessageDispatcherTest extends IntegrationTest {
     }
 
     @Test
+    void un_echec_definitif_n_est_pas_repris() {
+        provider(MessageChannel.SMS).failNext(1, true);
+        sendInTransaction(message(MessageChannel.SMS), false);
+
+        assertThat(rows()).singleElement().satisfies(row -> {
+            assertThat(row.status()).isEqualTo(MessageStatus.FAILED);
+            assertThat(row.attempts()).isEqualTo(1);
+        });
+        assertThat(circuits.isOpen("memory:SMS", Instant.now())).isFalse();
+    }
+
+    @Test
+    void un_whatsapp_refuse_definitivement_bascule_aussitot_en_sms() {
+        provider(MessageChannel.WHATSAPP).failNext(1, true);
+        sendInTransaction(message(MessageChannel.WHATSAPP), false);
+
+        assertThat(rows()).extracting(Row::channel, Row::status, Row::attempts).containsExactly(
+                org.assertj.core.groups.Tuple.tuple(MessageChannel.WHATSAPP, MessageStatus.FALLBACK, 1),
+                org.assertj.core.groups.Tuple.tuple(MessageChannel.SMS, MessageStatus.SENT, 1));
+    }
+
+    @Test
     void le_disjoncteur_ouvert_bascule_sans_attendre() {
         MemoryProvider whatsapp = provider(MessageChannel.WHATSAPP);
         for (int i = 0; i < ProviderCircuits.THRESHOLD; i++) {

@@ -14,6 +14,7 @@ public class MemoryProvider implements MessageProvider {
     private final MemoryMessageBox box;
     private final MessageChannel channel;
     private final AtomicInteger failures = new AtomicInteger();
+    private volatile boolean permanent;
 
     public MemoryProvider(MemoryMessageBox box, MessageChannel channel) {
         this.box = box;
@@ -30,15 +31,22 @@ public class MemoryProvider implements MessageProvider {
         return channel;
     }
 
-    /** Les {@code count} prochains envois échouent (0 : plus de panne). */
+    /** Les {@code count} prochains envois échouent (0 : plus de panne), échec reprenable. */
     public void failNext(int count) {
+        failNext(count, false);
+    }
+
+    /** Les {@code count} prochains envois échouent, définitivement si {@code permanent} (requête refusée). */
+    public void failNext(int count, boolean permanent) {
+        this.permanent = permanent;
         failures.set(Math.max(0, count));
     }
 
     @Override
     public ProviderReceipt send(Delivery delivery) {
         if (failures.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
-            throw new MessageProviderException("Panne simulée du fournisseur " + channel + " de développement.");
+            throw new MessageProviderException("Panne simulée du fournisseur " + channel + " de développement.",
+                    permanent);
         }
         box.record(channel, delivery.recipient(), delivery.text());
         return new ProviderReceipt("memory-" + delivery.messageId());

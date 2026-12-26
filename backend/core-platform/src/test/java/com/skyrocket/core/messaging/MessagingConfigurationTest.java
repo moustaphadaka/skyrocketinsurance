@@ -54,6 +54,29 @@ class MessagingConfigurationTest {
     }
 
     @Test
+    void un_fournisseur_reel_sans_secrets_empeche_le_demarrage() {
+        runner.withPropertyValues("skyrocket.messaging.sms.provider=orange").run(context ->
+                assertThat(context).hasFailed().getFailure().rootCause()
+                        .hasMessageContaining("skyrocket.messaging.orange.client-id"));
+        runner.withPropertyValues("skyrocket.messaging.whatsapp.provider=cloud").run(context ->
+                assertThat(context).hasFailed().getFailure().rootCause()
+                        .hasMessageContaining("skyrocket.messaging.whatsapp.phone-number-id"));
+    }
+
+    @Test
+    void les_fournisseurs_reels_se_configurent_par_canal() {
+        runner.withPropertyValues("skyrocket.messaging.sms.provider=orange",
+                        "skyrocket.messaging.orange.client-id=id", "skyrocket.messaging.orange.client-secret=secret",
+                        "skyrocket.messaging.orange.sender=2240000", "skyrocket.messaging.whatsapp.provider=cloud",
+                        "skyrocket.messaging.whatsapp.phone-number-id=1234567890",
+                        "skyrocket.messaging.whatsapp.access-token=jeton")
+                .run(context -> assertThat(context.getBeansOfType(MessageProvider.class).values())
+                        .extracting(MessageProvider::name, MessageProvider::channel)
+                        .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("orange", MessageChannel.SMS),
+                                org.assertj.core.groups.Tuple.tuple("cloud", MessageChannel.WHATSAPP)));
+    }
+
+    @Test
     void un_canal_se_configure_seul() {
         runner.withPropertyValues("skyrocket.messaging.sms.provider=memory").run(context -> {
             assertThat(context.getBeansOfType(MemoryProvider.class).values())
