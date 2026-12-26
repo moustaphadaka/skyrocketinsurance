@@ -35,6 +35,13 @@ describe('remotesFrom', () => {
     expect(loadRemote).toHaveBeenCalledWith('mfe_subscription/App');
   });
 
+  it('charge la console de revue depuis son propre distant', async () => {
+    const loadRemote = vi.fn().mockResolvedValue({ default: App });
+
+    await expect(remotesFrom(loadRemote).docaiReview()).resolves.toEqual({ default: App });
+    expect(loadRemote).toHaveBeenCalledWith('mfe_docai_review/App');
+  });
+
   it('échoue quand le runtime ne rend aucun module', async () => {
     const remotes = remotesFrom(vi.fn().mockResolvedValue(null));
 

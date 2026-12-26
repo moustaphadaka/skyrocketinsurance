@@ -9,4 +9,5 @@ export interface Remotes {
   admin: () => Promise<RemoteModule>;
   tasks: () => Promise<RemoteModule>;
   subscription: () => Promise<RemoteModule>;
+  docaiReview: () => Promise<RemoteModule>;
 }

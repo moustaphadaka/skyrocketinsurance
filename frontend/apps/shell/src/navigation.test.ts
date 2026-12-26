@@ -10,7 +10,7 @@ describe('modulesFor', () => {
 
   it('ouvre aussi l’administration aux administrateurs', () => {
     expect(modulesFor(['PLATFORM_ADMIN']).map((module) => module.key)).toEqual(['tasks', 'productStudio', 'admin']);
-    expect(modulesFor(['TENANT_ADMIN']).map((module) => module.key)).toEqual(['tasks', 'subscription', 'productStudio', 'admin']);
+    expect(modulesFor(['TENANT_ADMIN']).map((module) => module.key)).toEqual(['tasks', 'subscription', 'docaiReview', 'productStudio', 'admin']);
     expect(MODULES.find((module) => module.key === 'admin')?.entryPath).toBe('/administration/referentiels');
   });
 
@@ -38,6 +38,15 @@ describe('modulesFor', () => {
     }
     expect(modulesFor(['BROKER']).map((module) => module.key)).toEqual(['tasks', 'subscription']);
     expect(MODULES.find((module) => module.key === 'subscription')?.basePath).toBe('/souscription');
+  });
+
+  it('la_revue_des_pieces_est_proposee_au_souscripteur_pas_au_courtier', () => {
+    expect(modulesFor(['UNDERWRITER']).map((module) => module.key)).toEqual(['tasks', 'subscription', 'docaiReview']);
+    expect(modulesFor(['TENANT_ADMIN']).find((module) => module.key === 'docaiReview')?.entryPath).toBe('/revue-pieces');
+    for (const role of ['BROKER', 'PRODUCT_DESIGNER', 'CLAIMS_HANDLER', 'PLATFORM_ADMIN']) {
+      expect(canOpen('docaiReview', [role])).toBe(false);
+    }
+    expect(MODULES.find((module) => module.key === 'docaiReview')?.labelKey).toBe('shell.modules.docaiReview');
   });
 
   it('ne propose rien sans rôle métier', () => {

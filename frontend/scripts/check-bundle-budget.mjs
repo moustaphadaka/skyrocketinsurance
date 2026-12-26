@@ -17,6 +17,7 @@ import {
   adminOrigin,
   dists,
   openBrowser,
+  docaiReviewOrigin,
   originOf,
   productStudioOrigin,
   requireBuilds,
@@ -27,7 +28,7 @@ import {
 } from './browser-support.mjs';
 
 const KB = 1024;
-const BUDGETS = { shell: 150 * KB, productStudio: 250 * KB, admin: 250 * KB, tasks: 250 * KB, subscription: 250 * KB };
+const BUDGETS = { shell: 150 * KB, productStudio: 250 * KB, admin: 250 * KB, tasks: 250 * KB, subscription: 250 * KB, docaiReview: 250 * KB };
 
 requireBuilds();
 const origins = {
@@ -35,6 +36,7 @@ const origins = {
   admin: adminOrigin(),
   tasks: tasksOrigin(),
   subscription: subscriptionOrigin(),
+  docaiReview: docaiReviewOrigin(),
 };
 const shellServer = await serve(dists.shell, 0);
 const shellOrigin = originOf(shellServer);
@@ -43,10 +45,11 @@ const remoteServers = [
   await serve(dists.admin, Number(new URL(origins.admin).port)),
   await serve(dists.tasks, Number(new URL(origins.tasks).port)),
   await serve(dists.subscription, Number(new URL(origins.subscription).port)),
+  await serve(dists.docaiReview, Number(new URL(origins.docaiReview).port)),
 ];
 
 const { browser, page } = await openBrowser();
-const loaded = { shell: new Map(), productStudio: new Map(), admin: new Map(), tasks: new Map(), subscription: new Map() };
+const loaded = { shell: new Map(), productStudio: new Map(), admin: new Map(), tasks: new Map(), subscription: new Map(), docaiReview: new Map() };
 let phase = 'shell';
 try {
   page.on('response', (response) => {
@@ -87,6 +90,12 @@ try {
   phase = 'subscription';
   await page.getByRole('link', { name: 'Souscription' }).click();
   await page.getByRole('heading', { name: 'Clients', level: 1 }).waitFor();
+  await page.waitForLoadState('networkidle');
+
+  // Sans API, la file de revue s'affiche avec son erreur de chargement : seul le poids du code compte ici.
+  phase = 'docaiReview';
+  await page.getByRole('link', { name: 'Revue des pièces' }).click();
+  await page.getByRole('heading', { name: 'Revue des pièces', level: 1 }).waitFor();
   await page.waitForLoadState('networkidle');
 } finally {
   await browser.close();

@@ -22,6 +22,7 @@ export function remotesFrom(load: LoadRemote): Remotes {
     admin: module('mfe_admin/App'),
     tasks: module('mfe_tasks/App'),
     subscription: module('mfe_subscription/App'),
+    docaiReview: module('mfe_docai_review/App'),
   };
 }
 

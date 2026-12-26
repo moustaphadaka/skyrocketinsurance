@@ -61,6 +61,7 @@ const workingRemotes: Remotes = {
   admin: async () => ({ default: FakeAdmin }),
   tasks: async () => ({ default: FakeTasks }),
   subscription: async () => ({ default: FakeSubscription }),
+  docaiReview: async () => ({ default: FakeSubscription }),
 };
 
 const SUMMARY = `${config.apiBaseUrl}/api/v1/tasks/summary`;
@@ -148,6 +149,7 @@ describe('microfrontends', () => {
       admin: async () => ({ default: FakeAdmin }),
       tasks: async () => ({ default: FakeTasks }),
       subscription: async () => ({ default: FakeSubscription }),
+      docaiReview: async () => ({ default: FakeSubscription }),
     };
     await renderShell({ roles: ['PRODUCT_DESIGNER'], path: '/produits/catalogue', remotes });
 
