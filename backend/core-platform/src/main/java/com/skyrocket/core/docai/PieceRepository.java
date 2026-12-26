@@ -144,7 +144,7 @@ class PieceRepository {
 
     /** Validations tirées pour l'audit et pas encore auditées, les plus anciennes d'abord ({@code max} au plus). */
     List<Piece> sampled(int max) {
-        return jdbc.sql("select " + COLUMNS + " from docai.piece where audit_status = 'SAMPLED'"
+        return jdbc.sql("select " + COLUMNS + " from docai.piece where audit_status = 'SAMPLED' and status = 'VALIDATED'"
                         + " order by decided_at, id limit :max")
                 .param("max", max)
                 .query(PieceRepository::piece)

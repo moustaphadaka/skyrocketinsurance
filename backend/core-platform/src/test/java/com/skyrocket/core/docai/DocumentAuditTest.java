@@ -141,6 +141,18 @@ class DocumentAuditTest extends IntegrationTest {
     }
 
     @Test
+    void une_piece_remplacee_quitte_la_file_d_audit() throws Exception {
+        validated();
+        auditRate(0);
+        validated();
+
+        JsonNode items = JSON.readTree(mvc.perform(get("/api/v1/document-reviews").param("kind", "AUDIT")
+                .with(agent())).andReturn().getResponse().getContentAsString()).path("items");
+        assertThat(items).isEmpty();
+        assertThat(auditTasks()).allSatisfy(task -> assertThat(task).startsWith("DOCUMENT_AUDIT COMPLETED"));
+    }
+
+    @Test
     void sans_taux_aucun_audit() throws Exception {
         auditRate(0);
 
