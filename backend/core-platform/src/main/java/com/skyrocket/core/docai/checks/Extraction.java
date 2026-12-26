@@ -9,7 +9,7 @@ import java.util.Map;
 /**
  * Lecture d'une pièce par le modèle : lisible ou non, type reconnu (nul si autre document), champs lus, bande de
  * lecture automatique (lignes brutes), versions du modèle effectivement utilisé, du prompt et du schéma, jetons
- * consommés. Le modèle lit ; il ne décide pas.
+ * consommés, et lecture refusée par le modèle (la pièce va alors à un agent). Le modèle lit ; il ne décide pas.
  */
 public record Extraction(
         boolean readable,
@@ -20,18 +20,33 @@ public record Extraction(
         String promptVersion,
         String schemaVersion,
         long inputTokens,
-        long outputTokens) {
+        long outputTokens,
+        boolean refused) {
 
     public Extraction {
         fields = fields == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(fields));
         mrz = mrz == null ? List.of() : List.copyOf(mrz);
     }
 
-    /** Pièce illisible (ou lecture refusée par le modèle). */
+    /** Lecture acceptée par le modèle. */
+    public Extraction(boolean readable, DocumentType detectedType, Map<String, ExtractedField> fields, List<String> mrz,
+            String model, String promptVersion, String schemaVersion, long inputTokens, long outputTokens) {
+        this(readable, detectedType, fields, mrz, model, promptVersion, schemaVersion, inputTokens, outputTokens,
+                false);
+    }
+
+    /** Pièce que le modèle dit illisible. */
     public static Extraction unreadable(String model, String promptVersion, String schemaVersion, long inputTokens,
             long outputTokens) {
         return new Extraction(false, null, Map.of(), List.of(), model, promptVersion, schemaVersion, inputTokens,
                 outputTokens);
+    }
+
+    /** Lecture refusée par le modèle (et par son repli) : rien n'est lu, un agent décidera. */
+    public static Extraction refused(String model, String promptVersion, String schemaVersion, long inputTokens,
+            long outputTokens) {
+        return new Extraction(false, null, Map.of(), List.of(), model, promptVersion, schemaVersion, inputTokens,
+                outputTokens, true);
     }
 
     /** Champ lu, ou champ vide de confiance nulle. */

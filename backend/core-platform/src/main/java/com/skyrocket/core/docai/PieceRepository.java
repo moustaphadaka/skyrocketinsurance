@@ -67,8 +67,8 @@ class PieceRepository {
         return find(id).orElseThrow();
     }
 
-    /** Remplace les pièces du type dans le dossier et les retire de la file ; nombre de pièces remplacées. */
-    int supersede(String quoteNumber, DocumentType type) {
+    /** Remplace les pièces du type dans le dossier et les retire de la file ; identifiants des pièces remplacées. */
+    List<UUID> supersede(String quoteNumber, DocumentType type) {
         List<UUID> superseded = jdbc.sql("update docai.piece set status = 'SUPERSEDED', version = version + 1"
                         + " where quote_number = :number and document_type = :type and status <> 'SUPERSEDED'"
                         + " returning id")
@@ -79,7 +79,7 @@ class PieceRepository {
         if (!superseded.isEmpty()) {
             jdbc.sql("delete from docai.piece_queue where piece_id in (:ids)").param("ids", superseded).update();
         }
-        return superseded.size();
+        return superseded;
     }
 
     void enqueue(UUID pieceId, Instant at) {

@@ -5,12 +5,14 @@ import static com.skyrocket.core.billing.BillingFixtures.ANY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import com.skyrocket.core.billing.BillingFixtures;
 import com.skyrocket.core.docai.checks.CheckCode;
+import com.skyrocket.core.docai.checks.Extraction;
 import com.skyrocket.core.messaging.internal.MemoryMessageBox;
 import com.skyrocket.core.product.studio.PublishedProducts;
 import com.skyrocket.core.quote.Quote;
@@ -196,6 +198,26 @@ class DocaiWorkerTest extends IntegrationTest {
     }
 
     @Test
+    void un_refus_du_modele_met_la_piece_a_verifier_et_non_refusee() {
+        consent();
+        doReturn(Extraction.refused("modele-de-repli", "prompt-1", "IDENTITY-2026.1", 1200, 3)).when(port).read(any());
+        Piece piece = upload(DocumentType.IDENTITY, Specimens.png(1200, 760, identity("2031-06-30")));
+
+        worker.runOnce(now());
+
+        Piece decided = reload(piece);
+        assertThat(decided.status()).isEqualTo(PieceStatus.TO_REVIEW);
+        assertThat(decided.decision().checks()).extracting(c -> c.code()).contains(CheckCode.AUTOMATION)
+                .doesNotContain(CheckCode.READABLE);
+        assertThat(decided.decision().instruction().fr()).isEqualTo(
+                "Lecture automatique indisponible : un agent vérifiera la pièce.");
+        assertThat(decided.decision().model()).isEqualTo("modele-de-repli");
+        assertThat(reviewTasks()).hasSize(1);
+        assertThat(QuoteFixtures.auditActions(fixtures.tenant))
+                .contains("document.review_required:" + quote.reference());
+    }
+
+    @Test
     void une_piece_remplacee_pendant_le_traitement_n_est_pas_decidee() {
         consent();
         Piece piece = upload(DocumentType.IDENTITY, Specimens.png(1200, 760, identity("2031-06-30")));
@@ -226,5 +248,21 @@ class DocaiWorkerTest extends IntegrationTest {
         assertThat(decided.status()).isEqualTo(PieceStatus.TO_REVIEW);
         assertThat(decided.decision().instruction().fr()).contains("BAH Aïssatou").contains("un agent vérifiera");
         assertThat(reviewTasks()).hasSize(1);
+    }
+
+    @Test
+    void remplacer_une_piece_a_verifier_ferme_sa_tache_de_revue() {
+        consent();
+        upload(DocumentType.VEHICLE_REGISTRATION, Specimens.png(1200, 760, Specimens.json(
+                "VEHICLE_REGISTRATION", "plate", "RC-4521-AB", "vin", "VF1RFB00X56789012", "fiscalPower", "7",
+                "ownerName", "BAH Aïssatou")));
+        worker.runOnce(now());
+        assertThat(reviewTasks()).singleElement().asString().startsWith("DOCUMENT_REVIEW OPEN");
+
+        upload(DocumentType.VEHICLE_REGISTRATION, Specimens.png(1200, 760, Specimens.json(
+                "VEHICLE_REGISTRATION", "plate", "RC-4521-AB", "vin", "VF1RFB00X56789012", "fiscalPower", "7",
+                "ownerName", "DIALLO Mamadou")));
+
+        assertThat(reviewTasks()).singleElement().asString().startsWith("DOCUMENT_REVIEW COMPLETED SUPERSEDED");
     }
 }

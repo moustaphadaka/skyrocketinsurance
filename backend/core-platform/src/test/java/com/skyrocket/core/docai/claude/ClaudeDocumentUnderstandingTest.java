@@ -142,11 +142,12 @@ class ClaudeDocumentUnderstandingTest {
     }
 
     @Test
-    void un_refus_rend_une_piece_illisible() {
+    void un_refus_rend_une_lecture_refusee() {
         response = message("refusal", "");
 
         Extraction x = adapter().read(identity());
 
+        assertThat(x.refused()).isTrue();
         assertThat(x.readable()).isFalse();
         assertThat(x.model()).isEqualTo("modele-de-repli");
         assertThat(x.inputTokens()).isEqualTo(1200);

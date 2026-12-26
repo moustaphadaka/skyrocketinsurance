@@ -23,7 +23,8 @@ dédiée, l'anti-fraude et le processus séparé viennent ensuite.
   une révision : elle survit à la révision du devis. `POST /api/v1/quotes/{id}/documents` (multipart `type`,
   `file`) accepte une photo JPEG ou PNG ou un PDF de 10 Mo au plus, non vide, tant que le devis est ouvert ; le
   fichier est rangé par le module `document` (empreinte SHA-256). Une nouvelle pièce d'un type remplace la
-  précédente (`SUPERSEDED`). Un verrou consultatif par dossier sérialise dépôts et décisions.
+  précédente (`SUPERSEDED`), dont la tâche de revue se ferme. Un verrou consultatif par dossier sérialise dépôts et
+  décisions.
 - **File en base et worker dans `core-platform`.** Le dépôt crée la pièce `PENDING` et une entrée dans
   `docai.piece_queue`. Un worker planifié (intervalle configurable, désactivé par défaut) réserve les entrées dues par
   `FOR UPDATE SKIP LOCKED` avec un bail de 5 minutes, par lots de 20, chacune dans le contexte de son locataire. Le
@@ -31,11 +32,12 @@ dédiée, l'anti-fraude et le processus séparé viennent ensuite.
   sous verrou et n'écrit que si elle n'a pas changé. Une erreur technique replanifie l'essai (30 s × 2^(n−1)) ; au-delà
   de 5 essais, la pièce passe « À vérifier ». L'extraction dans un processus `docai-worker` (§8.2) est reportée :
   la file et le port (ADR-0013) la rendent possible sans changer l'API.
-- **Étapes.** (1) Qualité de l'image : décodage (le PDF par sa première page), taille minimale du grand côté, netteté
-  (variance du laplacien sur l'image réduite à 1 000 px) ; un échec bloquant décide sans appeler le modèle.
+- **Étapes.** (1) Qualité de l'image : décodage (le PDF par sa première page), refusé sans décoder au-delà de
+  40 millions de pixels lus dans l'en-tête, taille minimale du grand côté, netteté (variance du laplacien sur l'image
+  réduite à 1 000 px) ; un échec bloquant décide sans appeler le modèle.
   (2) Consentement du client au traitement automatisé des pièces (ADR-0030) : sans lui, aucun appel au modèle, la
   pièce va à un agent. (3) Lecture par le port `DocumentUnderstandingPort` : type détecté, champs avec confiance,
-  lignes MRZ. (4) Contrôles déterministes : lisibilité, type attendu, champs obligatoires, confiance, validité à la
+  lignes MRZ ; une lecture refusée par le modèle va à un agent. (4) Contrôles déterministes : lisibilité, type attendu, champs obligatoires, confiance, validité à la
   date d'effet, majorité, MRZ (chiffres de contrôle et numéro), nom du client (§7.5 : normalisation, ordre
   indifférent, Jaro-Winkler, dictionnaire de variantes administré), catégorie de permis, plaque et puissance fiscale
   déclarées, structure du VIN, titulaire de la carte grise.

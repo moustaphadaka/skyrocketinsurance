@@ -43,7 +43,8 @@ import tools.jackson.databind.JsonNode;
 /**
  * Traitement d'une pièce en attente, dans son locataire (§7.3 à §7.6). Une transaction prépare le dossier : qualité de
  * l'image (un échec bloquant décide sans appel au modèle), consentement du client au traitement automatisé (sans lui,
- * la pièce est à vérifier sans appel au modèle). La lecture par le modèle se fait hors transaction ; une seconde
+ * la pièce est à vérifier sans appel au modèle). La lecture par le modèle se fait hors transaction (une lecture qu'il
+ * refuse met la pièce à vérifier, jamais refusée) ; une seconde
  * transaction relit la pièce verrouillée et ne décide que si elle est toujours en attente. Une pièce à vérifier ouvre
  * une tâche {@code DOCUMENT_REVIEW} ; journal {@code document.validated}, {@code document.rejected} ou
  * {@code document.review_required}.
@@ -106,6 +107,12 @@ class PieceProcessor {
         }
         long latency = (System.nanoTime() - started) / 1_000_000;
         List<CheckResult> results = new ArrayList<>(prepared.quality());
+        if (extraction.refused()) {
+            results.add(new CheckResult(CheckCode.AUTOMATION, CheckResult.Outcome.FAILED, Instructions.automation()));
+            finish(due.pieceId(), prepared, new Decision(PieceStatus.TO_REVIEW, Instructions.automation()), results,
+                    extraction, latency, now);
+            return;
+        }
         results.addAll(checks.run(prepared.rule(), extraction, prepared.dossier()));
         finish(due.pieceId(), prepared, DecisionEngine.decide(prepared.rule(), results), results, extraction, latency,
                 now);

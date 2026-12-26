@@ -77,7 +77,7 @@ public class ClaudeDocumentUnderstanding implements DocumentUnderstandingPort {
         long output = message.usage().outputTokens();
         BetaStopReason stop = message.stopReason().orElse(null);
         if (BetaStopReason.REFUSAL.equals(stop)) {
-            return Extraction.unreadable(model, ExtractionPrompt.VERSION, ExtractionSchemas.version(type), input,
+            return Extraction.refused(model, ExtractionPrompt.VERSION, ExtractionSchemas.version(type), input,
                     output);
         }
         if (!BetaStopReason.END_TURN.equals(stop)) {

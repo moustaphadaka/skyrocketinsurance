@@ -82,7 +82,8 @@ public class DocumentPieces {
     /**
      * Dépose une pièce : devis ouvert (409 {@code INVALID_STATE_TRANSITION} sinon), type prévu par la politique du
      * produit, photo JPEG ou PNG ou PDF, non vide et sous la taille maximale (400 {@code VALIDATION_FAILED} sinon).
-     * Journal {@code document.uploaded} (type et dossier ; ni nom de fichier ni contenu).
+     * La pièce courante du type est remplacée et sa tâche de revue fermée. Journal {@code document.uploaded} (type et
+     * dossier ; ni nom de fichier ni contenu).
      */
     @Transactional
     public Piece upload(Actor actor, UUID quoteId, DocumentType type, String fileName, String mediaType, byte[] bytes) {
@@ -119,7 +120,10 @@ public class DocumentPieces {
         }
         Instant now = clock.instant();
         repository.lockDossier(quote.number());
-        repository.supersede(quote.number(), type);
+        for (UUID replaced : repository.supersede(quote.number(), type)) {
+            tasks.closeFor(PIECE_SUBJECT, replaced, Set.of(TaskKind.DOCUMENT_REVIEW), PieceStatus.SUPERSEDED.name(),
+                    actor);
+        }
         StoredDocument stored = documents.store(SUBJECT, quote.id(), "PIECE_" + type.name(), storedName(type, media),
                 media, bytes, now, actor.username());
         Piece piece = repository.insert(new Piece(null, quote.number(), quote.id(), type, stored.id(),

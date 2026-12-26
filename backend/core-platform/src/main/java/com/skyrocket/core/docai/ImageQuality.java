@@ -7,26 +7,32 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Iterator;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 
 /**
  * Mesure de la qualité d'une pièce avant toute lecture (§7.3) : décodage (JPEG, PNG, ou page 1 d'un PDF rendue à
  * 200 dpi), taille, netteté (variance du laplacien des niveaux de gris, sur l'image réduite à 1 000 px de côté long) et
- * image normalisée (JPEG, côté long de 2 500 px au plus) envoyée au modèle.
+ * image normalisée (JPEG, côté long de 2 500 px au plus) envoyée au modèle. Une image (ou une page rendue) de plus de
+ * {@value #MAX_PIXELS} pixels n'est pas décodée : sa taille est lue dans l'en-tête, la pièce est indécodable.
  */
 public final class ImageQuality {
 
     static final int PDF_DPI = 200;
     static final int MAX_LONG_SIDE = 2500;
     static final int SHARPNESS_LONG_SIDE = 1000;
+    static final long MAX_PIXELS = 40_000_000L;
     private static final float JPEG_QUALITY = 0.9f;
 
     private ImageQuality() {
@@ -35,11 +41,18 @@ public final class ImageQuality {
     public static QualityReport assess(byte[] bytes, String mediaType) {
         BufferedImage image;
         try {
-            image = "application/pdf".equals(mediaType) ? firstPage(bytes) : ImageIO.read(new ByteArrayInputStream(bytes));
+            Decoded decoded = "application/pdf".equals(mediaType) ? firstPage(bytes) : picture(bytes);
+            if (decoded == null) {
+                return QualityReport.undecodable();
+            }
+            if (decoded.image() == null) {
+                return QualityReport.oversized(decoded.width(), decoded.height());
+            }
+            image = decoded.image();
         } catch (IOException | RuntimeException e) {
             return QualityReport.undecodable();
         }
-        if (image == null || image.getWidth() == 0 || image.getHeight() == 0) {
+        if (image.getWidth() == 0 || image.getHeight() == 0) {
             return QualityReport.undecodable();
         }
         BufferedImage rgb = scaled(image, MAX_LONG_SIDE);
@@ -47,12 +60,48 @@ public final class ImageQuality {
                 sharpness(scaled(image, SHARPNESS_LONG_SIDE)), jpeg(rgb));
     }
 
-    private static BufferedImage firstPage(byte[] bytes) throws IOException {
+    /** Taille lue avant décodage, et image décodée (nulle si elle dépasse {@link #MAX_PIXELS}). */
+    private record Decoded(int width, int height, BufferedImage image) {}
+
+    private static boolean oversized(long width, long height) {
+        return width * height > MAX_PIXELS;
+    }
+
+    /** JPEG ou PNG : dimensions lues dans l'en-tête, pixels décodés seulement sous le plafond. */
+    private static Decoded picture(byte[] bytes) throws IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
+            Iterator<ImageReader> readers = input == null ? null : ImageIO.getImageReaders(input);
+            if (readers == null || !readers.hasNext()) {
+                return null;
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                return new Decoded(width, height, oversized(width, height) ? null : reader.read(0));
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    /** Page 1 d'un PDF : taille de rendu calculée sur sa zone visible, page rendue seulement sous le plafond. */
+    private static Decoded firstPage(byte[] bytes) throws IOException {
         try (PDDocument document = Loader.loadPDF(bytes)) {
             if (document.getNumberOfPages() == 0) {
                 return null;
             }
-            return new PDFRenderer(document).renderImageWithDPI(0, PDF_DPI, ImageType.RGB);
+            PDRectangle box = document.getPage(0).getCropBox();
+            double scale = PDF_DPI / 72.0;
+            long width = (long) Math.ceil(box.getWidth() * scale);
+            long height = (long) Math.ceil(box.getHeight() * scale);
+            if (oversized(width, height)) {
+                return new Decoded((int) Math.min(width, Integer.MAX_VALUE), (int) Math.min(height, Integer.MAX_VALUE),
+                        null);
+            }
+            BufferedImage page = new PDFRenderer(document).renderImageWithDPI(0, PDF_DPI, ImageType.RGB);
+            return new Decoded(page.getWidth(), page.getHeight(), page);
         }
     }
 
