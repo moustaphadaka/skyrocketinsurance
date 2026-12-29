@@ -112,6 +112,35 @@ class InvoiceSettlementTest {
     }
 
     @Test
+    void l_annulation_deduit_les_ristournes_deja_accordees() {
+        List<Invoice> invoices = List.of(
+                premium(1, 1, InvoiceStatus.PAID, START, "300000", "5000", "30000", "0", "335000"),
+                ristourne(InvoiceStatus.ISSUED, "20000", "2000", "0", "22000"),
+                ristourne(InvoiceStatus.REFUNDED, "10000", "1000", "0", "11000"));
+
+        Settlement settlement = InvoiceSettlement.onAnnulment(invoices, true);
+
+        assertThat(settlement.refund().netPremium()).isEqualByComparingTo("270000");
+        assertThat(settlement.refund().policyFee()).isEqualByComparingTo("5000");
+        assertThat(settlement.refund().taxes()).isEqualByComparingTo("27000");
+        assertThat(settlement.refund().rounding()).isEqualByComparingTo("0");
+        assertThat(settlement.refund().total()).isEqualByComparingTo("302000");
+    }
+
+    @Test
+    void une_ristourne_qui_couvre_le_paye_ne_laisse_rien_a_rembourser() {
+        List<Invoice> invoices = List.of(
+                premium(1, 4, InvoiceStatus.PAID, START, "25000", "5000", "1500", "0", "31500"),
+                premium(2, 4, InvoiceStatus.ISSUED, START.plusMonths(3), "25000", "0", "1500", "0", "26500"),
+                ristourne(InvoiceStatus.ISSUED, "30000", "1800", "-300", "31500"));
+
+        Settlement settlement = InvoiceSettlement.onAnnulment(invoices, true);
+
+        assertThat(settlement.toCancel()).extracting(Invoice::instalment).containsExactly(2);
+        assertThat(settlement.refund()).isNull();
+    }
+
+    @Test
     void une_quittance_annulee_ou_payee_n_est_jamais_annulee_de_nouveau() {
         List<Invoice> invoices = List.of(
                 premium(1, 4, InvoiceStatus.PAID, START, "25000", "5000", "1500", "0", "31500"),
@@ -157,6 +186,15 @@ class InvoiceSettlementTest {
                 status, paid ? UUID.randomUUID() : null, paid ? "PAI-0000000001" : null, paid ? "CASH" : null,
                 paid ? "REC-1" : null, paid ? Instant.parse("2027-01-01T08:00:00Z") : null, null, null, null, null,
                 null, null, null, null, null, Instant.parse("2027-01-01T08:00:00Z"), "agent", 0);
+    }
+
+    /** Ristourne d'avenant, composante par composante. */
+    private static Invoice ristourne(InvoiceStatus status, String net, String taxes, String rounding, String total) {
+        return new Invoice(UUID.randomUUID(), "QUI-2027-000098", InvoiceKind.REFUND, "POLICY", POLICY,
+                "POL-2027-000001", UUID.randomUUID(), null, null, 2, START, "GNF", new BigDecimal(net), BigDecimal.ZERO,
+                new BigDecimal(taxes), List.of(), new BigDecimal(rounding), new BigDecimal(total), status, null, null,
+                null, null, null, null, null, null, RefundReason.ENDORSEMENT, null, null, null, null, null,
+                Instant.parse("2027-01-01T08:00:00Z"), "agent", 0);
     }
 
     private static Invoice refund(InvoiceStatus status, String total) {

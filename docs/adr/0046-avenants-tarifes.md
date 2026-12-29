@@ -38,7 +38,8 @@ du devis converti, figé à l'émission (ADR-0038).
   l'avenant (`endorsement` = numéro de la transaction), due à la date d'effet et payée en une fois par les moyens de
   l'ADR-0045 ; un total négatif, une quittance `REFUND` d'origine `ENDORSEMENT` (ristourne de |total|, composante par
   composante, soldée par l'administrateur comme les autres remboursements) ; un total nul, aucune quittance. Les
-  échéances déjà émises d'un contrat fractionné ne changent pas ⚠️.
+  échéances déjà émises d'un contrat fractionné ne changent pas ⚠️. Une annulation pour erreur d'émission rembourse
+  ce qui a été payé diminué des ristournes déjà accordées, pour qu'aucune ne soit remboursée deux fois.
 - **Risque courant dans l'en-tête du contrat.** Formule, garanties, réponses, variables et prix sont remplacés par
   ceux de l'avenant ; la table `policy.endorsement` garde l'avant et l'après de chaque avenant. Une résiliation
   ultérieure calcule sa ristourne sur le nouveau prix ; la prime complémentaire due avant la résiliation reste due,

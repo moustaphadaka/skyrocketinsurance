@@ -37,7 +37,8 @@ remboursement effectué.
     échéance antérieure impayée reste due (en retard). Le remboursement net vaut max(0, ristourne − prime nette des
     échéances annulées), porté en prime nette sans accessoires ni taxes ⚠️, arrondi selon le pack du prix figé ;
   - une annulation annule toutes les échéances non payées ; l'erreur d'émission rembourse, composante par
-    composante, ce qui a été payé ; la nullité ne rembourse rien ;
+    composante, ce qui a été payé, diminué des remboursements déjà accordés (ristourne d'avenant ou de résiliation,
+    ajouté avec l'[ADR-0046](0046-avenants-tarifes.md)) ; la nullité ne rembourse rien ;
   - un montant nul ne produit aucune quittance de remboursement. Les simulations de résiliation et d'annulation
     annoncent le remboursement dû (`refundDue`) et le nombre d'échéances annulées (`cancelledInvoices`).
 - **Le remboursement effectif est enregistré, pas exécuté.** La quittance `REFUND` crée une tâche pour
