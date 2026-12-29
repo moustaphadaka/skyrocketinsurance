@@ -24,10 +24,18 @@ import tools.jackson.databind.ObjectMapper;
 @Repository
 class PolicyRepository {
 
-    private static final String SUMMARY = "id, number, quote_id, quote_reference, party_id, party_name, product_code,"
-            + " version_number, plan, starts_at, ends_on, status, total, currency, issued_at, issued_by";
-    private static final String COLUMNS = SUMMARY + ", options, inputs::text as inputs, price::text as price,"
-            + " payment_request_id, version";
+    /**
+     * État du contrat au jour {@code :today}, lu dans ses versions courantes (ADR-0006) : sans version ce jour-là, expiré
+     * après le dernier jour couvert, en vigueur avant le premier (garantie à venir).
+     */
+    private static final String STATUS = "coalesce((select v.status from policy.version v where v.policy_id = p.id"
+            + "   and v.valid @> cast(:today as date) and upper_inf(v.recorded)),"
+            + " case when p.ends_on < cast(:today as date) then 'EXPIRED' else 'IN_FORCE' end) as status";
+    private static final String SUMMARY = "p.id, p.number, p.quote_id, p.quote_reference, p.party_id, p.party_name,"
+            + " p.product_code, p.version_number, p.plan, p.starts_at, p.ends_on, " + STATUS + ", p.total, p.currency,"
+            + " p.issued_at, p.issued_by";
+    private static final String COLUMNS = SUMMARY + ", p.options, p.inputs::text as inputs, p.price::text as price,"
+            + " p.payment_request_id, p.version";
     private static final TypeReference<Map<String, JsonNode>> INPUTS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -54,10 +62,10 @@ class PolicyRepository {
         UUID id = jdbc.sql("""
                         insert into policy.policy (tenant_id, number, quote_id, quote_reference, party_id, party_name,
                           product_code, version_number, plan, options, inputs, price, total, currency, starts_at,
-                          ends_on, status, issued_at, issued_by, payment_request_id)
+                          ends_on, issued_at, issued_by, payment_request_id)
                         values (:tenant, :number, :quoteId, :quoteReference, :partyId, :partyName, :productCode,
                           :versionNumber, :plan, :options, cast(:inputs as jsonb), cast(:price as jsonb), :total,
-                          :currency, :startsAt, :endsOn, :status, :issuedAt, :issuedBy, :paymentRequestId)
+                          :currency, :startsAt, :endsOn, :issuedAt, :issuedBy, :paymentRequestId)
                         returning id
                         """)
                 .param("tenant", TenantContext.require())
@@ -76,7 +84,6 @@ class PolicyRepository {
                 .param("currency", policy.currency())
                 .param("startsAt", Timestamp.from(policy.startsAt()))
                 .param("endsOn", policy.endsOn())
-                .param("status", policy.status().name())
                 .param("issuedAt", Timestamp.from(policy.issuedAt()))
                 .param("issuedBy", policy.issuedBy())
                 .param("paymentRequestId", policy.paymentRequestId())
@@ -86,8 +93,9 @@ class PolicyRepository {
     }
 
     Optional<Policy> find(UUID id) {
-        return jdbc.sql("select " + COLUMNS + " from policy.policy where id = :id")
+        return jdbc.sql("select " + COLUMNS + " from policy.policy p where p.id = :id")
                 .param("id", id)
+                .param("today", today())
                 .query(this::policy)
                 .optional();
     }
@@ -97,10 +105,11 @@ class PolicyRepository {
         if (parties.isEmpty()) {
             return List.of();
         }
-        return jdbc.sql("select " + SUMMARY + " from policy.policy where party_id in (:parties)"
-                        + "   and (cast(:after as uuid) is null or id < cast(:after as uuid))"
-                        + " order by id desc limit :limit")
+        return jdbc.sql("select " + SUMMARY + " from policy.policy p where p.party_id in (:parties)"
+                        + "   and (cast(:after as uuid) is null or p.id < cast(:after as uuid))"
+                        + " order by p.id desc limit :limit")
                 .param("parties", parties)
+                .param("today", today())
                 .param("after", after)
                 .param("limit", limit)
                 .query(PolicyRepository::summary)
@@ -109,12 +118,13 @@ class PolicyRepository {
 
     /** Contrats du filtre, les plus récents d'abord, après le contrat {@code after} (curseur). */
     List<PolicySummary> list(PolicyFilter filter, int limit, String after) {
-        return jdbc.sql("select " + SUMMARY + " from policy.policy"
-                        + " where (cast(:party as uuid) is null or party_id = :party)"
-                        + "   and (cast(:quote as uuid) is null or quote_id = :quote)"
-                        + "   and (cast(:after as uuid) is null or id < cast(:after as uuid))"
-                        + " order by id desc limit :limit")
+        return jdbc.sql("select " + SUMMARY + " from policy.policy p"
+                        + " where (cast(:party as uuid) is null or p.party_id = :party)"
+                        + "   and (cast(:quote as uuid) is null or p.quote_id = :quote)"
+                        + "   and (cast(:after as uuid) is null or p.id < cast(:after as uuid))"
+                        + " order by p.id desc limit :limit")
                 .param("party", filter.partyId())
+                .param("today", today())
                 .param("quote", filter.quoteId())
                 .param("after", after)
                 .param("limit", limit)
@@ -163,6 +173,30 @@ class PolicyRepository {
                 rs.getString("currency"),
                 instant(rs.getTimestamp("issued_at")),
                 rs.getString("issued_by"));
+    }
+
+    /** Jour courant, en UTC comme les périodes de garantie. */
+    private static LocalDate today() {
+        return LocalDate.now(java.time.ZoneOffset.UTC);
+    }
+
+    /** Terme du contrat reporté (remise en vigueur avec report) ; version incrémentée. Faux si la version a changé. */
+    boolean extendTerm(UUID id, long version, LocalDate endsOn) {
+        return jdbc.sql("update policy.policy set ends_on = :endsOn, version = version + 1, updated_at = now()"
+                        + " where id = :id and version = :version")
+                .param("endsOn", endsOn)
+                .param("id", id)
+                .param("version", version)
+                .update() == 1;
+    }
+
+    /** Version de l'en-tête incrémentée par une transaction de gestion. Faux si elle a changé entre-temps. */
+    boolean touch(UUID id, long version) {
+        return jdbc.sql("update policy.policy set version = version + 1, updated_at = now()"
+                        + " where id = :id and version = :version")
+                .param("id", id)
+                .param("version", version)
+                .update() == 1;
     }
 
     private static List<String> strings(Array array) throws SQLException {
