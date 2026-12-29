@@ -2,7 +2,8 @@ arazzo: 1.0.1
 info:
   title: Gestion d'un contrat émis
   summary: >-
-    Suspendre, remettre en vigueur, résilier ou annuler un contrat sous l'ETag du contrat lu ; délivrer un duplicata.
+    Suspendre, remettre en vigueur, résilier, annuler ou modifier par avenant un contrat sous l'ETag du contrat lu ;
+    délivrer un duplicata.
   description: >-
     Gestion du contrat émis (phase 3, ADR-0006) : chaque acte enregistre une transaction immuable, de nouvelles
     versions bi-temporelles du contrat et un avenant PDF, et annule ou délivre l'attestation à minuit UTC de la date
@@ -10,7 +11,9 @@ info:
     l'assureur (non-paiement, après sinistre, aggravation refusée, prime impayée) demandent en outre le pouvoir de
     résilier de la délégation de l'agent. L'annulation efface le contrat depuis son début (erreur d'émission avant
     la prise d'effet, prime TTC remboursée ; nullité, sans remboursement et avec le pouvoir de résiliation) ; le
-    duplicata reprend un document perdu, volé ou détérioré, sans frais ni changement de garantie. Ces workflows
+    duplicata reprend un document perdu, volé ou détérioré, sans frais ni changement de garantie ; l'avenant tarifé
+    change la formule, les garanties ou la déclaration contractuelle (prime complémentaire ou ristourne au prorata,
+    ADR-0046). Ces workflows
     reviennent à un agent ou un administrateur dans l'application, jamais à un agent IA.
   version: 1.0.0
 sourceDescriptions:
@@ -398,3 +401,107 @@ workflows:
       sequence: $steps.delivrer.outputs.sequence
       duplicateOf: $steps.delivrer.outputs.duplicateOf
       documentHref: $steps.delivrer.outputs.documentHref
+
+  - workflowId: modifierContrat
+    summary: Simuler puis enregistrer un avenant tarifé
+    description: >-
+      Simule l'avenant à la date d'effet (nouvelle formule, garanties optionnelles ou réponses contractuelles changées,
+      retarifées au barème de la version du contrat, sans remise ni accessoires) : changements, primes annuelles avant
+      et après, écart au prorata des jours restants et règles d'avertissement ; puis l'enregistre sous l'ETag du
+      contrat lu. Un écart positif émet une quittance de prime complémentaire, à payer en une fois ; un écart négatif,
+      une ristourne à rembourser. Les échéances déjà émises ne changent pas ; une nouvelle attestation n'est délivrée
+      que si l'immatriculation change. Une règle d'exclusion ou de renvoi refuse l'avenant (409 UNDERWRITING_RULE).
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [policyId, effectiveOn, reason]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        effectiveOn:
+          type: string
+          format: date
+          description: Date d'effet de l'avenant (AAAA-MM-JJ), au plus tôt celle du dernier avenant.
+        reason:
+          type: string
+          description: Motif, VEHICLE_CHANGE, RISK_CHANGE, PLAN_CHANGE ou COVERAGE_CHANGE.
+        plan:
+          type: string
+          description: Nouvelle formule ; absente, la formule ne change pas.
+        options:
+          type: array
+          items:
+            type: string
+          description: Garanties optionnelles retenues ; absentes, elles ne changent pas.
+        answers:
+          type: object
+          description: Réponses contractuelles changées, par code de question ; les autres restent.
+        note:
+          type: string
+          description: Note facultative, reprise dans l'avenant.
+    steps:
+      - stepId: simuler
+        description: Simule l'avenant sans rien enregistrer.
+        operationId: simulatePolicyEndorsement
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        requestBody:
+          contentType: application/json
+          payload:
+            effectiveOn: $inputs.effectiveOn
+            reason: $inputs.reason
+            plan: $inputs.plan
+            options: $inputs.options
+            answers: $inputs.answers
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          premiumChange: $response.body#/premiumChange/total/amount
+          currency: $response.body#/premiumChange/total/currency
+          annualPremiumAfter: $response.body#/annualPremiumAfter/amount
+          newAttestation: $response.body#/newAttestation
+      - stepId: lireContrat
+        description: Lit le contrat pour obtenir sa version courante.
+        operationId: getPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: modifier
+        description: Enregistre l'avenant sous l'ETag du contrat lu.
+        operationId: endorsePolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: If-Match
+            in: header
+            value: $steps.lireContrat.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            effectiveOn: $inputs.effectiveOn
+            reason: $inputs.reason
+            plan: $inputs.plan
+            options: $inputs.options
+            answers: $inputs.answers
+            note: $inputs.note
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          plan: $response.body#/plan
+          version: $response.body#/version
+    outputs:
+      premiumChange: $steps.simuler.outputs.premiumChange
+      currency: $steps.simuler.outputs.currency
+      annualPremiumAfter: $steps.simuler.outputs.annualPremiumAfter
+      newAttestation: $steps.simuler.outputs.newAttestation
+      plan: $steps.modifier.outputs.plan

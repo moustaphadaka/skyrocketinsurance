@@ -50,7 +50,8 @@ l'incrément suivant (2J).
 
 - Aucun contrat sans prime encaissée : la garantie ne peut pas commencer avant la confirmation du paiement.
 - Les documents remis au client sont rattachés au dossier de preuve par leur empreinte : un PDF modifié se détecte.
-- Le devis converti est figé ; toute modification du contrat passera par un avenant (phase 3).
+- Le devis converti est figé ; toute modification du contrat passe par un avenant (fait en phase 3, voir
+  [ADR-0046](0046-avenants-tarifes.md)).
 - Reportés :
   - attestation à QR code et vérification publique (2J) ;
   - quittancement des échéances suivantes (fait en phase 3, voir [ADR-0045](0045-quittancement.md)) et relances ;

@@ -21,8 +21,8 @@ rien de son histoire.
 ## Décision
 
 - **Le contrat est une suite de transactions immuables** (`policy.transaction`) : affaire nouvelle, suspension,
-  remise en vigueur, résiliation ; annulation et duplicata (3B, voir l'amendement) ; plus tard les avenants tarifés et
-  le renouvellement. Chaque
+  remise en vigueur, résiliation ; annulation et duplicata (3B), avenants tarifés (3D), voir les amendements ; plus
+  tard le renouvellement. Chaque
   transaction est numérotée par contrat et porte sa date d'effet, son instant d'enregistrement, son auteur, son motif,
   sa note, sa ristourne et le dernier jour couvert qu'elle laisse. La table est en ajout seul (droits `select, insert`).
 - **L'état du contrat vit dans des versions bi-temporelles** (`policy.version`) : un état (IN_FORCE, SUSPENDED,
@@ -90,14 +90,30 @@ IN_FORCE telle que connue avant la résiliation).
   remboursement TTC (taxes comprises) et l'absence de remboursement pour la nullité ; le signal de réouverture serait
   une règle du pack ou une instruction de la direction juridique qui en dispose autrement.
 
+## Amendement 3D — avenants tarifés (2026-12-29)
+
+- **Avenant** (transaction `ENDORSEMENT`, voir [ADR-0046](0046-avenants-tarifes.md)) : le risque du contrat change à
+  une date d'effet (formule, garanties optionnelles, réponses contractuelles), sans changer l'état de la frise ; le
+  contrat doit être `IN_FORCE` à cette date. L'en-tête du contrat porte désormais le risque courant (formule, garanties,
+  réponses, variables, prix), et `policy.endorsement` garde l'avant et l'après de chaque avenant.
+- **Ordre des dates** : aucune transaction datée (avenant, suspension, résiliation) ne prend effet avant le dernier
+  avenant (409 `INVALID_STATE_TRANSITION`) ⚠️, car le risque courant vaut à partir de cette date. Une résiliation qui
+  suit un avenant calcule sa ristourne sur le nouveau prix.
+- L'avenant est simulé (`simulatePolicyEndorsement`) puis enregistré sous `If-Match` (`endorsePolicy`) ; il produit un
+  avenant PDF, une entrée d'audit `policy.endorsed`, l'événement `PolicyEndorsed` et, si l'immatriculation change,
+  une nouvelle attestation (l'ancienne est annulée à minuit UTC de la date d'effet).
+- Vérifications : `EndorsementChangesTest`, `EndorsementPremiumTest`, `PolicyEndorsementPersistenceTest`,
+  `PolicyEndorsementTest`, `PolicyEndorsementApiTest`, les tests de l'écran Contrat, et le workflow `modifierContrat` joué par
+  `pnpm e2e:arazzo`.
+
 ## Conséquences
 
 - La question du sinistre a une réponse exacte : `getPolicyCoverage?on=<jour du sinistre>&asOf=<déclaration>`.
 - Chaque acte laisse une trace lisible (historique et avenants) et prouvable (journal d'audit chaîné, qui porte l'empreinte SHA-256 de chaque avenant).
 - Lire l'état d'un contrat coûte une sous-requête sur les versions courantes (index partiel `version_current`) ; les
   listes de contrats la paient par ligne.
-- Les avenants tarifés (3D) et les renouvellements s'ajouteront comme de nouveaux types de transaction sur la même
-  frise ; l'annulation et le duplicata (3B) l'ont fait sans changer le modèle.
+- Les renouvellements s'ajouteront comme un nouveau type de transaction sur la même frise ; l'annulation et le
+  duplicata (3B), puis l'avenant tarifé (3D), l'ont fait sans changer le modèle des versions.
 - Le dénominateur de la ristourne, la résiliation rétroactive et la procédure de non-paiement (mise en demeure,
   suspension automatique, préavis du pack) sont à valider avec la direction juridique et la finance ⚠️ ; le signal de
   réouverture serait une règle du pack qui impose un autre calcul ou une date d'effet passée.

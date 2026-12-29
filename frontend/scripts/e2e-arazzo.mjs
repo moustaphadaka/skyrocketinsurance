@@ -12,7 +12,9 @@
 // particulières est délivré. Un second contrat, qui prend effet à J+5, est annulé pour erreur d'émission : la prime
 // TTC est remboursée, l'attestation est REVOKED et la couverture VOID à sa date d'effet. Un troisième contrat, payé
 // en quatre échéances trimestrielles (ADR-0045), voit sa première payée par virement validé ; l'agent encaisse la
-// deuxième par virement, validé par un administrateur (quittance PAID et son PDF), puis le résilie dès aujourd'hui :
+// deuxième par virement, validé par un administrateur (quittance PAID et son PDF) ; il le modifie par avenant dès
+// aujourd'hui (7 → 9 CV, ADR-0046) : la prime complémentaire est émise, les échéances 3 et 4 ne changent pas, et elle
+// est encaissée par virement validé ; puis il le résilie dès aujourd'hui :
 // les échéances 3 et 4 sont annulées et une quittance de remboursement est émise au montant simulé, que
 // l'administrateur solde avec la référence de son virement. Le courtier prépare, fait
 // accepter puis transmet son devis ; l'agent le prend en charge. Enfin, un workflow rejoué sur un devis déjà accepté
@@ -188,7 +190,13 @@ async function until(path, ready, what, user = 'agent') {
 /** États des quittances d'un contrat, dans l'ordre : « 1/4 PAID », « REFUND ISSUED »… */
 const invoiceStates = (policy) =>
   policy.invoices
-    .map((invoice) => (invoice.kind === 'REFUND' ? `REFUND ${invoice.status}` : `${invoice.instalment}/${invoice.instalments} ${invoice.status}`))
+    .map((invoice) =>
+      invoice.endorsement !== undefined
+        ? `avenant ${invoice.endorsement} ${invoice.kind} ${invoice.status}`
+        : invoice.kind === 'REFUND'
+          ? `REFUND ${invoice.status}`
+          : `${invoice.instalment}/${invoice.instalments} ${invoice.status}`,
+    )
     .join(', ');
 const journey = {};
 
@@ -472,6 +480,48 @@ await step('agent : encaisserEcheance 2/4 par virement ; adm le valide ; quittan
   check(pdf.ok && (pdf.headers.get('content-type') ?? '').startsWith('application/pdf'), `PDF de la quittance : HTTP ${pdf.status}`);
 });
 
+await step('agent : modifierContrat dès aujourd’hui (7 → 9 CV) ; prime complémentaire due, encaissée par virement validé', async () => {
+  const path = `/api/v1/policies/${journey.quarterly}`;
+  const before = await read(path);
+  const { outputs } = await run(gestion, 'modifierContrat', 'agent', {
+    policyId: journey.quarterly,
+    effectiveOn: today,
+    reason: 'RISK_CHANGE',
+    answers: { puissanceFiscale: 9 },
+    note: 'Moteur remplacé.',
+  });
+  check(Number(outputs.premiumChange) > 0, `écart de prime : ${outputs.premiumChange} ${outputs.currency}`);
+  check(outputs.newAttestation === false, `nouvelle attestation : ${outputs.newAttestation}`);
+  const policy = await read(path);
+  check(policy.answers?.puissanceFiscale === 9, `réponse enregistrée : ${JSON.stringify(policy.answers)}`);
+  const additional = policy.invoices.find((invoice) => invoice.endorsement !== undefined);
+  check(
+    additional?.kind === 'PREMIUM' && additional.status === 'ISSUED' && Number(additional.total.amount) === Number(outputs.premiumChange),
+    `prime complémentaire : ${JSON.stringify(additional)}`,
+  );
+  // Les échéances déjà émises ne changent pas.
+  for (const instalment of [3, 4]) {
+    const was = before.invoices.find((invoice) => invoice.instalment === instalment);
+    const now = policy.invoices.find((invoice) => invoice.instalment === instalment);
+    check(was.total.amount === now.total.amount, `échéance ${instalment} : ${was.total.amount} → ${now.total.amount}`);
+  }
+  const paid = await run(quittancement, 'encaisserEcheance', 'agent', {
+    policyId: journey.quarterly,
+    invoiceId: additional.id,
+    method: 'BANK_TRANSFER',
+    externalReference: `VIR-E2E-${Date.now()}`,
+    payerName: CLIENT,
+  });
+  check(Number(paid.outputs.amount) === Number(additional.total.amount), `virement : ${paid.outputs.amount}`);
+  await run(souscription, 'validerVirement', 'adm', {
+    paymentRequestId: paid.outputs.paymentRequestId,
+    statementReference: `RELEVE-${Date.now()}`,
+  });
+  await until(`${path}/invoices/${additional.id}`, (invoice) => invoice.status === 'PAID', 'prime complémentaire non soldée');
+  journey.endorsement = additional;
+  console.log(`    avenant n°${additional.endorsement} : ${additional.number} ${additional.total.amount} ${additional.total.currency} payée`);
+});
+
 await step('agent : resilierContrat dès aujourd’hui ; échéances 3 et 4 annulées, remboursement au montant simulé', async () => {
   const path = `/api/v1/policies/${journey.quarterly}`;
   const simulation = await post(`${path}/cancellation-simulations`, { effectiveOn: today, reason: 'VEHICLE_SOLD' });
@@ -485,7 +535,8 @@ await step('agent : resilierContrat dès aujourd’hui ; échéances 3 et 4 annu
   });
   const policy = await until(path, (read) => read.invoices.some((invoice) => invoice.kind === 'REFUND'), 'aucune quittance de remboursement');
   const states = invoiceStates(policy);
-  check(states === '1/4 PAID, 2/4 PAID, 3/4 CANCELLED, 4/4 CANCELLED, REFUND ISSUED', `quittances : ${states}`);
+  const endorsed = `avenant ${journey.endorsement.endorsement} PREMIUM PAID`;
+  check(states === `1/4 PAID, 2/4 PAID, 3/4 CANCELLED, 4/4 CANCELLED, ${endorsed}, REFUND ISSUED`, `quittances : ${states}`);
   journey.refund = policy.invoices.find((invoice) => invoice.kind === 'REFUND');
   check(
     journey.refund.total.amount === simulation.refundDue.total.amount && journey.refund.total.currency === simulation.refundDue.total.currency,

@@ -62,7 +62,8 @@ remboursement effectué.
   contrôles déjà en place (caisse, double validation des virements et chèques).
 - Résiliation et annulation disent exactement quelles échéances tombent et ce que l'assureur doit rendre ; la dette
   d'une échéance passée impayée reste due au lieu d'être effacée.
-- L'avenant tarifé (3D) émettra ses quittances de prime complémentaire ou de ristourne sur ce même socle.
+- L'avenant tarifé (3D) émet ses quittances de prime complémentaire ou de ristourne sur ce même socle (voir
+  [ADR-0046](0046-avenants-tarifes.md)).
 - Hors périmètre de cet incrément : avis d'échéance et relances (J-30, J-7, J-1, J+1), procédure de non-paiement du
   pack, paiement depuis l'espace client, lettrage partiel et compensation, commissions, reversements, écritures
   Odoo.

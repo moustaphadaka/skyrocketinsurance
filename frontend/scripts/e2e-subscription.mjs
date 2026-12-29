@@ -43,6 +43,9 @@
 // le code dans la boîte de développement, fait confiance à l'appareil, voit son contrat et son attestation « Valide »,
 // télécharge ses conditions particulières ; une nouvelle page rouvre la session sans code ; la déconnexion oublie
 // l'appareil et la page suivante redemande un code.
+// Avenant (ADR-0046) : enfin, l'agent change l'immatriculation depuis la page du contrat (« Modifier le contrat »,
+// réponse préremplie, simulation qui annonce une nouvelle attestation, confirmation) : une nouvelle attestation à la
+// nouvelle plaque remplace l'ancienne et l'historique montre l'avenant avec son changement.
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -1159,6 +1162,43 @@ try {
     await expectText(issued, ['SMS', policyNumber, '/verify/'], 'message du contrat émis');
     const paid = sent.getByRole('row').filter({ hasText: 'Paiement confirmé' }).first();
     await expectText(paid, ['SMS'], 'message du paiement confirmé');
+  });
+
+  await step('agent change l’immatriculation par avenant depuis la page du contrat : nouvelle attestation à la nouvelle plaque', async () => {
+    const NEW_PLATE = 'RC-9876-CD';
+    await agent.goto(`${shellUrl}${policyPath}`);
+    await agent.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
+    const manage = agent.getByRole('region', { name: 'Gestion du contrat' });
+    await manage.getByRole('button', { name: 'Modifier le contrat' }).click();
+    const date = manage.getByLabel('Date d’effet');
+    const start = (await date.getAttribute('min')) ?? '';
+    const today = new Date().toISOString().slice(0, 10);
+    await date.fill(start > today ? start : today);
+    await manage.getByLabel('Motif').selectOption({ label: 'Changement de véhicule' });
+    const plate = manage.getByLabel('Immatriculation');
+    if ((await plate.inputValue()) !== PLATE) {
+      throw new Error(`immatriculation préremplie « ${await plate.inputValue()} »`);
+    }
+    await plate.fill(NEW_PLATE);
+    await manage.getByRole('button', { name: 'Simuler l’avenant' }).click();
+    const simulated = manage.getByRole('region', { name: 'Avenant simulé' });
+    await simulated.waitFor();
+    await expectText(simulated, ['Immatriculation', PLATE, NEW_PLATE, 'Nouvelle attestation (immatriculation modifiée)'], 'avenant simulé');
+    await manage.getByRole('button', { name: 'Confirmer l’avenant' }).click();
+    await agent.getByText('Avenant enregistré.').waitFor();
+    const attestation = agent.getByRole('region', { name: 'Attestation d’assurance' });
+    await attestation.getByText(NEW_PLATE).waitFor();
+    const status = ((await attestation.locator('.subscription-attestation-status').textContent()) ?? '').trim();
+    if (!/^(Valide|Pas encore en vigueur)/.test(status)) {
+      throw new Error(`état de la nouvelle attestation « ${status} »`);
+    }
+    const number = ((await attestation.getByText(/^ATT-\d{4}-\d{6}$/).textContent()) ?? '').trim();
+    if (number === attestationNumber) {
+      throw new Error(`l’attestation garde son numéro ${number}`);
+    }
+    const history = agent.getByRole('table', { name: 'Historique du contrat' });
+    const row = history.getByRole('row').filter({ hasText: 'Avenant' }).last();
+    await expectText(row, ['Changement de véhicule', `Immatriculation : ${PLATE} → ${NEW_PLATE}`], 'avenant à l’historique');
   });
 } finally {
   for (const session of sessions) {

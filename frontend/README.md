@@ -165,8 +165,11 @@ devis montre R1 « Remplacé » et R2 « Émis ». Enfin, sur un nouveau devis, 
 10 % passe. Une valeur vénale de 200 000 000 renvoie le devis au niveau 2 (« Renvoyé », règles affichées) sans lui
 offrir « Accorder le renvoi » ; `souscripteur` trouve « Renvoi du devis … (niveau 2) » dans sa corbeille, ouvre le
 devis et accorde le renvoi avec un commentaire ; `agent` émet le devis, dont l'historique montre le renvoi puis
-l'accord. Le script sert lui-même le shell, la souscription (port 3004) et la corbeille, sauf si `E2E_SHELL_URL`
-désigne un shell déjà servi.
+l'accord. Le parcours se poursuit jusqu'au contrat émis, à son attestation et à l'espace client (voir l'en-tête du
+script) ; enfin, `agent` change l'immatriculation du contrat par avenant depuis sa page (ADR-0046) : la simulation
+annonce une nouvelle attestation, qui porte la nouvelle plaque après confirmation, et l'historique montre l'avenant.
+Le script sert lui-même le shell, la souscription (port 3004) et la corbeille, sauf si `E2E_SHELL_URL` désigne un
+shell déjà servi.
 
 ```bash
 pnpm e2e:mcp
@@ -201,7 +204,11 @@ dès aujourd'hui pour vente du véhicule après simulation de la ristourne : l'h
 et leurs avenants, la vérification publique de l'attestation dit REVOKED, et la couverture du jour, telle que connue
 avant la résiliation, reste IN_FORCE ; `agent` en délivre un duplicata des conditions particulières. `agent` souscrit
 ensuite un second contrat qui prend effet à J+5 et l'annule pour erreur d'émission : la prime TTC est remboursée,
-l'attestation est REVOKED et la couverture VOID à sa date d'effet. `courtier` prépare,
+l'attestation est REVOKED et la couverture VOID à sa date d'effet. Un troisième contrat, payé en quatre échéances
+trimestrielles (ADR-0045), voit sa deuxième échéance encaissée par virement validé ; `agent` le modifie par avenant
+dès aujourd'hui (7 → 9 CV, `modifierContrat`, ADR-0046) : la prime complémentaire est émise, les échéances 3 et 4 ne
+changent pas, et elle est encaissée par virement validé ; puis il le résilie : les échéances 3 et 4 sont annulées et
+le remboursement simulé est émis, puis enregistré par `adm`. `courtier` prépare,
 fait accepter et transmet son devis ; `agent` le prend en charge. Enfin, `accepterDevis` rejoué sur un devis déjà
 accepté s'arrête à l'étape fautive avec le détail du cœur. Variables : `E2E_API_URL`, `E2E_PASSWORD`,
 `E2E_TIMEOUT`.
