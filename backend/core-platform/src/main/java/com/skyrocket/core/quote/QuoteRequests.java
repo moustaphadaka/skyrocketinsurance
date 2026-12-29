@@ -5,6 +5,8 @@ import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +63,29 @@ final class QuoteRequests {
             violations.add("/effectiveDate", "IN_THE_PAST",
                     "La date d'effet ne peut pas précéder aujourd'hui (" + today + ").",
                     "The effective date cannot be before today (" + today + ").");
+        }
+    }
+
+    /** Avance admise de l'horloge de l'appareil sur celle du serveur. */
+    static final Duration CLOCK_SKEW = Duration.ofMinutes(5);
+
+    /** Âge au-delà duquel un brouillon saisi hors ligne n'est plus accepté : il est à ressaisir. */
+    static final Duration OFFLINE_DRAFT_LIFETIME = Duration.ofDays(30);
+
+    /** Vérifie l'heure de saisie hors ligne déclarée par l'appareil : ni future, ni de plus de 30 jours. */
+    static void checkCapture(QuoteInput input, Instant now, Violations violations) {
+        Instant captured = input.capturedOfflineAt();
+        if (captured == null) {
+            return;
+        }
+        if (captured.isAfter(now.plus(CLOCK_SKEW))) {
+            violations.add("/capturedOfflineAt", "IN_THE_FUTURE",
+                    "La date de saisie hors ligne est dans le futur : vérifiez l'heure de l'appareil.",
+                    "The offline capture time is in the future: check the device's clock.");
+        } else if (captured.isBefore(now.minus(OFFLINE_DRAFT_LIFETIME))) {
+            violations.add("/capturedOfflineAt", "TOO_OLD",
+                    "Ce brouillon a été saisi hors ligne il y a plus de 30 jours : ressaisissez le devis.",
+                    "This draft was captured offline more than 30 days ago: enter the quote again.");
         }
     }
 

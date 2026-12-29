@@ -444,6 +444,11 @@ export interface components {
             };
             /** Format: date */
             effectiveDate: string;
+            /**
+             * Format: date-time
+             * @description Heure à laquelle le brouillon a été enregistré hors ligne sur l'appareil, pour une saisie faite sans réseau. Refusée (400 sous /capturedOfflineAt) si elle dépasse de plus de 5 minutes l'heure du serveur (IN_THE_FUTURE) ou date de plus de 30 jours (TOO_OLD). Ignorée à la modification d'un devis.
+             */
+            capturedOfflineAt?: string;
         };
         QuotePartyRef: {
             /** Format: uuid */
@@ -548,6 +553,11 @@ export interface components {
             acceptanceChannels?: components["schemas"]["AcceptanceChannel"][];
             transfer?: components["schemas"]["QuoteTransfer"];
             policy?: components["schemas"]["QuotePolicyRef"];
+            /**
+             * Format: date-time
+             * @description Heure de saisie sur l'appareil, pour un devis saisi hors ligne puis envoyé au retour du réseau.
+             */
+            capturedOfflineAt?: string;
             /** @description self, party, history, revisions, supersededBy (révision qui le remplace), evidence (dès qu'un dossier de preuve existe), policy (contrat émis) et une entrée par action permise dans l'état du jour et pour l'appelant : update, price, compare, issue, revise, cancel, approveReferral et rejectReferral (seulement si sa délégation couvre le niveau du renvoi), requestAcceptance (devis émis dont le client est joignable), accept (un code attend sa saisie), transfer (devis accepté, courtier), requestComplement, claimTransfer et rejectTransfer (devis transmis, agent qui n'en est pas l'auteur ; ni demande ni prise en charge pendant un complément attendu), sendComplement (complément attendu, courtier), finalCheck (devis accepté, agent seul) et bind (devis prêt à émettre, agent ou administrateur ; l'émission exige en plus la première échéance payée). */
             _links: {
                 self: components["schemas"]["Link"];

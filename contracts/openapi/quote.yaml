@@ -2032,6 +2032,13 @@ components:
         effectiveDate:
           type: string
           format: date
+        capturedOfflineAt:
+          type: string
+          format: date-time
+          description: >-
+            Heure à laquelle le brouillon a été enregistré hors ligne sur l'appareil, pour une saisie faite sans
+            réseau. Refusée (400 sous /capturedOfflineAt) si elle dépasse de plus de 5 minutes l'heure du serveur
+            (IN_THE_FUTURE) ou date de plus de 30 jours (TOO_OLD). Ignorée à la modification d'un devis.
     QuotePartyRef:
       type: object
       required: [id, displayName]
@@ -2227,6 +2234,10 @@ components:
           $ref: '#/components/schemas/QuoteTransfer'
         policy:
           $ref: '#/components/schemas/QuotePolicyRef'
+        capturedOfflineAt:
+          type: string
+          format: date-time
+          description: Heure de saisie sur l'appareil, pour un devis saisi hors ligne puis envoyé au retour du réseau.
         _links:
           type: object
           description: >-

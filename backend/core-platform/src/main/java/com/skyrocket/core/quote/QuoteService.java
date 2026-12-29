@@ -126,14 +126,18 @@ public class QuoteService {
         Offer offer = offer(input, violations);
         QuoteRequests.checkRisk(input, offer, today(), violations);
         QuoteAnswers.Declared declared = QuoteAnswers.declare(input, offer, violations);
+        QuoteRequests.checkCapture(input, clock.instant(), violations);
         violations.throwIfAny();
         Quote created = quotes.insert(Quote.draft(quotes.nextNumber(today().getYear()), 1, input.partyId(),
                 input.productCode(), input.versionNumber(), input.plan(), input.options(), declared.inputs(),
-                declared.answers(), input.effectiveDate(), actor.username()));
+                declared.answers(), input.effectiveDate(), actor.username()).capturedOffline(input.capturedOfflineAt()));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("partyId", created.partyId().toString());
         details.put("product", created.productCode() + " " + created.versionNumber());
         details.put("plan", created.plan());
+        if (created.capturedOfflineAt() != null) {
+            details.put("capturedOfflineAt", created.capturedOfflineAt().toString());
+        }
         record("quote.created", created, actor, details);
         return created;
     }

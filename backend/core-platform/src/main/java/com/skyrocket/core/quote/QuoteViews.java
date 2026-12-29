@@ -120,6 +120,7 @@ final class QuoteViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) List<String> acceptanceChannels,
             @JsonInclude(JsonInclude.Include.NON_NULL) TransferView transfer,
             @JsonInclude(JsonInclude.Include.NON_NULL) PolicyRef policy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant capturedOfflineAt,
             Map<String, Link> _links) {
 
         static QuoteView of(
@@ -180,6 +181,7 @@ final class QuoteViews {
                     acceptance.channels() == null ? null : acceptance.channels().stream().map(Enum::name).toList(),
                     TransferView.of(quote.transfer()),
                     PolicyRef.of(quote.binding()),
+                    quote.capturedOfflineAt(),
                     links);
         }
     }
