@@ -41,6 +41,7 @@ final class PolicyDocuments {
     static final String SCHEDULE = "POLICY_SCHEDULE";
     static final String INVOICE = "INVOICE";
     static final String ENDORSEMENT = "ENDORSEMENT";
+    static final String SCHEDULE_DUPLICATE = "POLICY_SCHEDULE_DUPLICATE";
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
@@ -50,6 +51,12 @@ final class PolicyDocuments {
     /** Nom du fichier des conditions particulières. */
     static String scheduleFileName(Policy policy, String language) {
         return policy.number() + (english(language) ? "-policy-schedule.pdf" : "-conditions-particulieres.pdf");
+    }
+
+    /** Nom du fichier d'un duplicata des conditions particulières. */
+    static String scheduleDuplicateFileName(Policy policy, String language) {
+        return policy.number() + (english(language) ? "-policy-schedule-duplicate.pdf"
+                : "-conditions-particulieres-duplicata.pdf");
     }
 
     /** Nom du fichier de la quittance. */
@@ -86,7 +93,9 @@ final class PolicyDocuments {
             facts.add(new Fact(t.of("Note", "Note"), transaction.note()));
         }
         if (transaction.refund() != null) {
-            facts.add(new Fact(t.of("Ristourne de prime nette", "Net premium refund"),
+            facts.add(new Fact(transaction.type() == PolicyTransactionType.ANNULMENT
+                            ? t.of("Remboursement de la prime", "Premium refund")
+                            : t.of("Ristourne de prime nette", "Net premium refund"),
                     money(transaction.refund(), transaction.currency())));
         }
         facts.add(new Fact(t.of("Dernier jour couvert", "Last day covered"), DAY.format(transaction.endsOn())));
@@ -151,6 +160,12 @@ final class PolicyDocuments {
             case "AGGRAVATION_REFUSED" -> t.of("Aggravation du risque refusée", "Refused aggravation of risk");
             case "VEHICLE_IMMOBILISED" -> t.of("Immobilisation du véhicule", "Vehicle off the road");
             case "UNPAID_PREMIUM" -> t.of("Prime impayée", "Unpaid premium");
+            case "ISSUANCE_ERROR" -> t.of("Erreur d'émission", "Issuance error");
+            case "NULLITY" -> t.of("Nullité (fausse déclaration intentionnelle)",
+                    "Nullity (intentional misrepresentation)");
+            case "LOST" -> t.of("Document perdu", "Document lost");
+            case "STOLEN" -> t.of("Document volé", "Document stolen");
+            case "DAMAGED" -> t.of("Document détérioré", "Document damaged");
             default -> code;
         };
     }
@@ -254,6 +269,24 @@ final class PolicyDocuments {
                         + " version " + policy.versionNumber() + " and by this schedule, which prevails in case of"
                         + " conflict.")));
         return new DocumentContent(language, brand, scheduleTitle(language), policy.number(), blocks);
+    }
+
+    /**
+     * Duplicata des conditions particulières (§5.6) : les termes figés du contrat rendus de nouveau, sous le titre et la
+     * mention « Duplicata délivré le … » avec son motif.
+     */
+    static DocumentContent scheduleDuplicate(String brand, String language, Policy policy, Party party, Quote quote,
+            Offer offer, Instant issuedAt, String reasonCode) {
+        Text t = new Text(language);
+        DocumentContent original = schedule(brand, language, policy, party, quote, offer);
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Duplicata délivré le", "Duplicate issued on"),
+                        DAY.format(issuedAt.atZone(ZoneOffset.UTC).toLocalDate())),
+                new Fact(t.of("Motif", "Reason"), reason(reasonCode, t)))));
+        blocks.addAll(original.blocks());
+        return new DocumentContent(original.language(), original.brand(),
+                original.title() + t.of(" — Duplicata", " — Duplicate"), original.reference(), blocks);
     }
 
     static DocumentContent invoice(String brand, String language, Invoice invoice, Policy policy) {

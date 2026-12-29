@@ -17,10 +17,14 @@ import com.skyrocket.core.org.Branding;
 import com.skyrocket.core.org.PermissionAction;
 import com.skyrocket.core.org.PermissionDecision;
 import com.skyrocket.core.org.PermissionService;
+import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.policy.PolicyTimeline.Reinstated;
 import com.skyrocket.core.policy.PolicyTimeline.Segment;
+import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
+import com.skyrocket.core.quote.Quote;
+import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -59,6 +63,9 @@ public class PolicyLifecycle {
     static final String CANCEL = "cancel";
     static final String SUSPEND = "suspend";
     static final String REINSTATE = "reinstate";
+    static final String SIMULATE_ANNULMENT = "simulateAnnulment";
+    static final String ANNUL = "annul";
+    static final String ISSUE_DUPLICATE = "issueDuplicate";
     static final int NOTE_MAX = 500;
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -73,11 +80,12 @@ public class PolicyLifecycle {
     private final ProductOffers offers;
     private final AuditTrail audit;
     private final ApplicationEventPublisher events;
+    private final QuoteService quotes;
     private final Clock clock = Clock.systemUTC();
 
     PolicyLifecycle(PolicyRepository policies, PolicyLedger ledger, PermissionService permissions,
             Attestations attestations, Documents documents, PartyService parties, Branding branding,
-            ProductOffers offers, AuditTrail audit, ApplicationEventPublisher events) {
+            ProductOffers offers, AuditTrail audit, ApplicationEventPublisher events, QuoteService quotes) {
         this.policies = policies;
         this.ledger = ledger;
         this.permissions = permissions;
@@ -88,6 +96,7 @@ public class PolicyLifecycle {
         this.offers = offers;
         this.audit = audit;
         this.events = events;
+        this.quotes = quotes;
     }
 
     /**
@@ -141,6 +150,118 @@ public class PolicyLifecycle {
         events.publishEvent(new PolicyCancelled(policyId, policy.partyId(), policy.number(), effectiveOn, reason,
                 refund.amount(), refund.currency()));
         return existing(policyId);
+    }
+
+    /**
+     * Annulation simulée : remboursement, annulation immédiate de l'attestation et état du contrat après, sans rien
+     * enregistrer. Mêmes refus que l'annulation (rôle, contrat déjà annulé, erreur d'émission après la prise d'effet),
+     * sauf le pouvoir de résilier, vérifié à la confirmation.
+     */
+    @Transactional(readOnly = true)
+    public AnnulmentSimulation simulateAnnulment(Actor actor, UUID policyId, AnnulmentReason reason) {
+        actor.requireAnyRole(MANAGERS);
+        Policy policy = existing(policyId);
+        requireReason(reason);
+        List<Segment> next = PolicyTimeline.annul(ledger.currentSegments(policyId), start(policy), today(), reason);
+        return new AnnulmentSimulation(reason, reason.refund(policy.total()), policy.currency(), clock.instant(),
+                PolicyTimeline.statusOn(next, start(policy), policy.endsOn()));
+    }
+
+    /**
+     * Annule le contrat depuis son début (§5.6) : réputé n'avoir jamais produit d'effet. Erreur d'émission avant la
+     * prise d'effet, prime TTC remboursée ; nullité pour fausse déclaration intentionnelle, à tout moment, prime
+     * acquise à l'assureur et pouvoir de résilier exigé. Transaction {@code ANNULMENT} datée du début, versions nulles,
+     * avenant, attestations annulées immédiatement ; journal {@code policy.annulled}. Rend le contrat relu.
+     */
+    @Transactional
+    public Policy annul(Actor actor, UUID policyId, LongConsumer ifMatch, AnnulmentReason reason, String note) {
+        actor.requireAnyRole(MANAGERS);
+        Policy policy = existing(policyId);
+        ifMatch.accept(policy.version());
+        requireReason(reason);
+        String remark = note(note);
+        if (reason.insurerInitiated()) {
+            requireCancelPower(actor, policy, reasonLabel(reason.name()));
+        }
+        lock(policy);
+        LocalDate start = start(policy);
+        List<Segment> next = PolicyTimeline.annul(ledger.currentSegments(policyId), start, today(), reason);
+        BigDecimal refund = reason.refund(policy.total());
+        Instant now = clock.instant();
+        Recorded recorded = record(actor, policy, PolicyTransactionType.ANNULMENT, start, reason.name(), remark, refund,
+                policy.endsOn(), next, now);
+        attestations.revokeFrom(actor, policyId, now, "Annulation du contrat " + policy.number() + " depuis son début ("
+                + reasonLabel(reason.name()).in("fr") + ").");
+        Map<String, Object> details = details(recorded);
+        details.put("refund", refund.toPlainString());
+        details.put("currency", policy.currency());
+        audit.record(new AuditRecord("policy.annulled", OBJECT_TYPE, policyId, policy.number(), actor, details));
+        events.publishEvent(new PolicyAnnulled(policyId, policy.partyId(), policy.number(), start, reason, refund,
+                policy.currency()));
+        return existing(policyId);
+    }
+
+    /**
+     * Duplicata d'un document perdu, volé ou détérioré (§5.6), sans frais ni {@code If-Match} : transaction
+     * {@code DUPLICATE} datée d'aujourd'hui, sans effet sur la garantie, dont le document est le duplicata. L'attestation
+     * garde son numéro et son QR code ; les conditions particulières sont rendues de nouveau depuis le devis. 409
+     * {@code INVALID_STATE_TRANSITION} pour un contrat annulé, ou une attestation annulée ou échue ; journal
+     * {@code policy.duplicate_issued}.
+     */
+    @Transactional
+    public PolicyTransaction duplicate(Actor actor, UUID policyId, DuplicateDocument document, DuplicateReason reason,
+            String note) {
+        actor.requireAnyRole(MANAGERS);
+        Policy policy = existing(policyId);
+        if (document == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of("Le document est obligatoire.", "A document is required."),
+                    List.of(new FieldViolation("/document", "REQUIRED",
+                            LocalizedMessage.of("Choisissez le document.", "Choose the document."))),
+                    List.of());
+        }
+        requireReason(reason);
+        String remark = note(note);
+        List<Segment> segments = ledger.currentSegments(policyId);
+        if (PolicyTimeline.statusOn(segments, today(), policy.endsOn()) == PolicyStatus.VOID) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "Le contrat " + policy.number() + " est annulé : il est réputé n'avoir jamais existé, aucun"
+                            + " duplicata n'en est délivré.",
+                    "Policy " + policy.number() + " is void: it is deemed never to have existed, no duplicate can be"
+                            + " issued."));
+        }
+        lock(policy);
+        Instant now = clock.instant();
+        Party party = parties.find(actor, policy.partyId());
+        String language = party.preferredLanguage();
+        StoredDocument issued = switch (document) {
+            case ATTESTATION -> attestations.duplicate(actor, policyId, language,
+                    PolicyDocuments.reason(reason.name(), language), now).document();
+            case POLICY_SCHEDULE -> {
+                Quote quote = quotes.find(actor, policy.quoteId());
+                Offer offer = offers.offer(policy.productCode(), policy.versionNumber());
+                yield documents.generate(OBJECT_TYPE, policyId, PolicyDocuments.SCHEDULE_DUPLICATE,
+                        PolicyDocuments.scheduleDuplicateFileName(policy, language),
+                        PolicyDocuments.scheduleDuplicate(branding.current().displayName(), language, policy, party,
+                                quote, offer, now, reason.name()),
+                        now, actor.username());
+            }
+        };
+        PolicyTransaction transaction = new PolicyTransaction(null, policyId, ledger.nextSequence(policyId),
+                PolicyTransactionType.DUPLICATE, today(), now, actor.username(), reason.name(), remark, null, null,
+                policy.endsOn(), issued.id(), document);
+        PolicyTransaction recorded = ledger.record(policy, transaction, segments);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("transaction", recorded.sequence());
+        details.put("document", document.name());
+        details.put("reason", reason.name());
+        if (remark != null) {
+            details.put("note", remark);
+        }
+        details.put("file", issued.sha256());
+        audit.record(new AuditRecord("policy.duplicate_issued", OBJECT_TYPE, policyId, policy.number(), actor,
+                details));
+        return recorded;
     }
 
     /**
@@ -249,23 +370,29 @@ public class PolicyLifecycle {
     }
 
     /**
-     * Actions de gestion permises maintenant à l'acteur sur le contrat : aucune au courtier, ni sur un contrat résilié
-     * ou échu ; la résiliation (et sa simulation) sinon, avec la suspension si la garantie court jusqu'au terme, ou la
-     * remise en vigueur si elle est suspendue jusqu'au terme. Le pouvoir de résilier des motifs de l'assureur n'y entre
-     * pas : il est vérifié à l'action.
+     * Actions de gestion permises maintenant à l'acteur sur le contrat : aucune au courtier, ni sur un contrat annulé.
+     * L'annulation (et sa simulation) et le duplicata sinon ; sur un contrat ni résilié ni échu, la résiliation (et sa
+     * simulation) en plus, avec la suspension si la garantie court jusqu'au terme, ou la remise en vigueur si elle est
+     * suspendue jusqu'au terme. Le pouvoir de résilier des motifs de l'assureur, et l'erreur d'émission passé le début
+     * de la garantie, n'y entrent pas : ils sont vérifiés à l'action.
      */
     @Transactional(readOnly = true)
     public Set<String> allowedActions(Actor actor, Policy policy) {
-        if (Arrays.stream(MANAGERS).noneMatch(actor::has) || today().isAfter(policy.endsOn())) {
+        if (Arrays.stream(MANAGERS).noneMatch(actor::has)) {
             return Set.of();
         }
         List<Segment> segments = ledger.currentSegments(policy.id());
-        if (segments.stream().anyMatch(segment -> segment.status() == PolicyStatus.CANCELLED)) {
+        if (segments.stream().anyMatch(segment -> segment.status() == PolicyStatus.VOID)) {
             return Set.of();
         }
-        Set<String> actions = new LinkedHashSet<>(List.of(SIMULATE_CANCELLATION, CANCEL));
-        PolicyStatus last = segments.isEmpty() ? PolicyStatus.IN_FORCE : segments.getLast().status();
-        actions.add(last == PolicyStatus.SUSPENDED ? REINSTATE : SUSPEND);
+        Set<String> actions = new LinkedHashSet<>();
+        boolean cancelled = segments.stream().anyMatch(segment -> segment.status() == PolicyStatus.CANCELLED);
+        if (!cancelled && !today().isAfter(policy.endsOn())) {
+            actions.addAll(List.of(SIMULATE_CANCELLATION, CANCEL));
+            PolicyStatus last = segments.isEmpty() ? PolicyStatus.IN_FORCE : segments.getLast().status();
+            actions.add(last == PolicyStatus.SUSPENDED ? REINSTATE : SUSPEND);
+        }
+        actions.addAll(List.of(SIMULATE_ANNULMENT, ANNUL, ISSUE_DUPLICATE));
         return actions;
     }
 
@@ -392,6 +519,10 @@ public class PolicyLifecycle {
 
     private static LocalizedMessage reasonLabel(String code) {
         return LocalizedMessage.of(PolicyDocuments.reason(code, "fr"), PolicyDocuments.reason(code, "en"));
+    }
+
+    private static LocalDate start(Policy policy) {
+        return policy.startsAt().atZone(ZoneOffset.UTC).toLocalDate();
     }
 
     private static Instant midnight(LocalDate day) {
