@@ -148,7 +148,7 @@ describe('brouillon de devis hors ligne', () => {
 
     expect(await screen.findByLabelText('Produit')).toHaveValue('AUTO-PART-GN 0.1');
     expect(await screen.findByText(/Mamadou DIALLO/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Zone de circulation')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Zone de circulation')).toBeInTheDocument();
   });
 
   it('sans_offre_gardee_le_formulaire_le_dit', async () => {
