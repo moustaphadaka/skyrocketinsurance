@@ -1,0 +1,163 @@
+arazzo: 1.0.1
+info:
+  title: Quittancement d'un contrat
+  summary: >-
+    Encaisser une échéance émise d'un contrat fractionné ; enregistrer le remboursement dû à l'assuré.
+  description: >-
+    Quittancement (phase 3, ADR-0045) : un contrat payé en plusieurs fois porte une quittance par échéance,
+    émise à l'émission du contrat et due à sa date ; la première est payée avant l'émission, les suivantes
+    s'encaissent comme le paiement d'un devis (Orange Money, espèces en caisse, virement ou chèque validés par un
+    administrateur), sur la quittance plutôt que sur le devis. Une résiliation ou une annulation annule les
+    échéances non payées et émet, si l'assuré a payé plus que la prime acquise, une quittance de remboursement que
+    l'administrateur solde après le virement, le chèque ou le transfert Orange Money effectué hors de la
+    plateforme. Ces workflows reviennent à un agent ou un administrateur dans l'application, jamais à un agent IA.
+  version: 1.0.0
+sourceDescriptions:
+  - name: core
+    url: /openapi/all.json
+    type: openapi
+workflows:
+  - workflowId: encaisserEcheance
+    summary: Encaisser une échéance émise d'un contrat
+    description: >-
+      Lit la quittance de l'échéance, qui doit être une prime émise non payée, puis demande son paiement par le
+      moyen choisi : Orange Money (validation par le client), espèces (reçu de la caisse ouverte de l'agent), virement
+      ou chèque (en attente de la validation d'un administrateur qui ne l'a pas déclaré). Le paiement confirmé solde
+      la quittance, qui passe à PAID et reçoit son PDF.
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [policyId, invoiceId, method]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        invoiceId:
+          type: string
+          description: Identifiant de la quittance de l'échéance.
+        method:
+          type: string
+          description: Moyen de paiement, ORANGE_MONEY, CASH, BANK_TRANSFER ou CHEQUE.
+        externalReference:
+          type: string
+          description: Référence du virement ou numéro du chèque (obligatoire pour ces deux moyens).
+        payerName:
+          type: string
+          description: Nom du payeur, s'il n'est pas l'assuré.
+    steps:
+      - stepId: lireQuittance
+        description: Lit la quittance, qui doit être une échéance émise.
+        operationId: getPolicyInvoice
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: invoiceId
+            in: path
+            value: $inputs.invoiceId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/kind == 'PREMIUM'
+          - condition: $response.body#/status == 'ISSUED'
+        outputs:
+          number: $response.body#/number
+          total: $response.body#/total/amount
+      - stepId: demanderPaiement
+        description: Demande le paiement de l'échéance par le moyen choisi.
+        operationId: requestPayment
+        requestBody:
+          contentType: application/json
+          payload:
+            invoiceId: $inputs.invoiceId
+            method: $inputs.method
+            externalReference: $inputs.externalReference
+            payerName: $inputs.payerName
+        successCriteria:
+          - condition: $statusCode == 201
+        outputs:
+          paymentRequestId: $response.body#/id
+          paymentReference: $response.body#/reference
+          status: $response.body#/status
+          amount: $response.body#/amount
+    outputs:
+      invoiceNumber: $steps.lireQuittance.outputs.number
+      paymentRequestId: $steps.demanderPaiement.outputs.paymentRequestId
+      paymentReference: $steps.demanderPaiement.outputs.paymentReference
+      status: $steps.demanderPaiement.outputs.status
+      amount: $steps.demanderPaiement.outputs.amount
+
+  - workflowId: rembourserAssure
+    summary: Enregistrer le remboursement effectué à l'assuré
+    description: >-
+      Lit la quittance de remboursement émise par une résiliation ou une annulation, puis enregistre, sous son ETag,
+      le remboursement effectué hors de la plateforme (virement, chèque ou transfert Orange Money, jamais en espèces)
+      avec la référence de l'opération : la quittance passe à REFUNDED et reçoit son PDF.
+    x-skyrocket-actors: [TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [policyId, invoiceId, method, reference]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        invoiceId:
+          type: string
+          description: Identifiant de la quittance de remboursement.
+        method:
+          type: string
+          description: Moyen du remboursement, BANK_TRANSFER, CHEQUE ou ORANGE_MONEY.
+        reference:
+          type: string
+          description: Référence du virement, numéro du chèque ou transaction Orange Money.
+        note:
+          type: string
+          description: Note facultative.
+    steps:
+      - stepId: lireQuittance
+        description: Lit la quittance de remboursement pour obtenir sa version courante.
+        operationId: getPolicyInvoice
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: invoiceId
+            in: path
+            value: $inputs.invoiceId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/kind == 'REFUND'
+          - condition: $response.body#/status == 'ISSUED'
+        outputs:
+          etag: $response.header.ETag
+          total: $response.body#/total/amount
+      - stepId: rembourser
+        description: Enregistre le remboursement effectué, sous l'ETag de la quittance lue.
+        operationId: recordInvoiceRefund
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: invoiceId
+            in: path
+            value: $inputs.invoiceId
+          - name: If-Match
+            in: header
+            value: $steps.lireQuittance.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            method: $inputs.method
+            reference: $inputs.reference
+            note: $inputs.note
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'REFUNDED'
+        outputs:
+          status: $response.body#/status
+          refundedAt: $response.body#/refundedAt
+    outputs:
+      total: $steps.lireQuittance.outputs.total
+      status: $steps.rembourser.outputs.status
+      refundedAt: $steps.rembourser.outputs.refundedAt

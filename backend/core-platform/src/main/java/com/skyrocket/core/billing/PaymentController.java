@@ -30,9 +30,11 @@ import tools.jackson.databind.JsonNode;
 class PaymentController {
 
     private final PaymentService service;
+    private final PaymentSubjects subjects;
 
-    PaymentController(PaymentService service) {
+    PaymentController(PaymentService service, PaymentSubjects subjects) {
         this.service = service;
+        this.subjects = subjects;
     }
 
     @GetMapping(path = PaymentViews.PAYMENTS, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -54,9 +56,10 @@ class PaymentController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PaymentViews.PaymentView> requestPayment(@RequestBody JsonNode body) {
         Actor actor = Actor.current();
-        PaymentRequest created = service.request(actor, quoteId(body), new PaymentInput(text(body, "method"),
+        PaymentRequest created = service.request(actor, new PaymentInput(text(body, "method"),
                 text(body, "payerPhone"), text(body, "externalReference"), text(body, "bankName"),
-                text(body, "payerName")));
+                text(body, "payerName"), id(body, "quoteId", "devis", "quote"),
+                id(body, "invoiceId", "quittance", "invoice")));
         return ResponseEntity.created(URI.create(PaymentViews.payment(created.id())))
                 .eTag(EntityTags.of(created.version()))
                 .body(view(actor, created));
@@ -98,26 +101,21 @@ class PaymentController {
 
     private PaymentViews.PaymentView view(Actor actor, PaymentRequest request) {
         return PaymentViews.PaymentView.of(request, request.effectiveStatus(Instant.now()),
-                service.allowedActions(actor, request));
+                service.allowedActions(actor, request), subjects.resource(request));
     }
 
-    private static UUID quoteId(JsonNode body) {
-        String value = text(body, "quoteId");
+    /** Identifiant du sujet lu dans le champ {@code field} ; nul s'il est absent, 400 sous le champ s'il est invalide. */
+    private static UUID id(JsonNode body, String field, String fr, String en) {
+        String value = text(body, field);
         try {
-            if (value != null) {
-                return UUID.fromString(value);
-            }
+            return value == null ? null : UUID.fromString(value);
         } catch (IllegalArgumentException invalid) {
-            throw invalid("INVALID_FORMAT", "Identifiant de devis invalide.", "Invalid quote identifier.");
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
+                            "La demande est invalide (1 erreur(s)) : voir errors.",
+                            "The request is invalid (1 error(s)): see errors."),
+                    List.of(new FieldViolation("/" + field, "INVALID_FORMAT", LocalizedMessage.of(
+                            "Identifiant de " + fr + " invalide.", "Invalid " + en + " identifier."))), List.of());
         }
-        throw invalid("REQUIRED", "Champ obligatoire.", "Required field.");
-    }
-
-    private static BusinessException invalid(String code, String fr, String en) {
-        return new BusinessException(ErrorCode.VALIDATION_FAILED, LocalizedMessage.of(
-                        "La demande est invalide (1 erreur(s)) : voir errors.",
-                        "The request is invalid (1 error(s)): see errors."),
-                List.of(new FieldViolation("/quoteId", code, LocalizedMessage.of(fr, en))), List.of());
     }
 
     static String text(JsonNode body, String field) {

@@ -1,10 +1,12 @@
 import type {
   Policy,
   PolicyCancellationReason,
+  PolicyEndorsement,
   PolicyCancellationSimulation,
   PolicySuspensionReason,
   PolicyTransaction,
   PolicyWithEtag,
+  ProductOffer,
 } from '@skyrocket/api-client';
 import { Button, MoneyText } from '@skyrocket/design-system';
 import { useTranslation } from '@skyrocket/i18n/react';
@@ -12,8 +14,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, problemOf } from '../format';
+import { planName } from '../quotes/labels';
 import { Facts, Section } from '../sections';
 import { AnnulForm, DuplicateForm } from './AnnulmentForms';
+import { absolute, EndorsementForm, optionsChanged, useAnswerText, useCoverageList } from './EndorsementForm';
 import { ChoiceField, NoteField, noteOf, transactionsKey, useRefreshPolicy } from './management-fields';
 
 export { transactionsKey };
@@ -30,8 +34,8 @@ const SUSPENSION_REASONS: readonly PolicySuspensionReason[] = ['VEHICLE_IMMOBILI
 
 /** Actes datés (suspension, remise en vigueur, résiliation) : une date d'effet dans la période du contrat. */
 type DatedAction = 'cancel' | 'suspend' | 'reinstate';
-type Action = DatedAction | 'annul' | 'issueDuplicate';
-const ACTIONS: readonly Action[] = ['suspend', 'reinstate', 'cancel', 'annul', 'issueDuplicate'];
+type Action = DatedAction | 'endorsePolicy' | 'annul' | 'issueDuplicate';
+const ACTIONS: readonly Action[] = ['endorsePolicy', 'suspend', 'reinstate', 'cancel', 'annul', 'issueDuplicate'];
 
 /** Historique du contrat, au plus 200 transactions (bien au-delà de la vie d'un contrat d'un an). */
 export function usePolicyTransactions(policyId: string) {
@@ -53,7 +57,7 @@ export function annulmentOf(transactions: readonly PolicyTransaction[] | undefin
  * Historique du contrat (ADR-0006) : transactions immuables dans l'ordre, avec leur date d'effet, leur motif, leur
  * ristourne ou leur remboursement, leur enregistrement et le PDF à télécharger (avenant, ou duplicata délivré).
  */
-export function PolicyHistory({ policyId }: { policyId: string }) {
+export function PolicyHistory({ policyId, offer }: { policyId: string; offer?: ProductOffer | undefined }) {
   const { t, locale } = useTranslation();
   const api = useApi();
   const loaded = usePolicyTransactions(policyId);
@@ -128,8 +132,17 @@ export function PolicyHistory({ policyId }: { policyId: string }) {
                   <td>
                     {transaction.reason ? t(`subscription.policy.reasons.${transaction.reason}`) : t('subscription.none')}
                     {transaction.note ? <span className="subscription-hint"> · {transaction.note}</span> : null}
+                    {transaction.endorsement ? <EndorsementChanges endorsement={transaction.endorsement} offer={offer} /> : null}
                   </td>
-                  <td>{transaction.refund ? <MoneyText money={transaction.refund} locale={locale} /> : t('subscription.none')}</td>
+                  <td>
+                    {transaction.endorsement ? (
+                      <PremiumChange endorsement={transaction.endorsement} />
+                    ) : transaction.refund ? (
+                      <MoneyText money={transaction.refund} locale={locale} />
+                    ) : (
+                      t('subscription.none')
+                    )}
+                  </td>
                   <td>{day(transaction.endsOn, locale)}</td>
                   <td>
                     {t('subscription.policy.history.recordedBy', {
@@ -166,8 +179,64 @@ export function PolicyHistory({ policyId }: { policyId: string }) {
   );
 }
 
+/** Ce que l'avenant a changé : formule, garanties optionnelles, puis chaque réponse contractuelle. */
+function EndorsementChanges({ endorsement, offer }: { endorsement: PolicyEndorsement; offer: ProductOffer | undefined }) {
+  const { t } = useTranslation();
+  const answerText = useAnswerText(offer);
+  const coverageList = useCoverageList(offer);
+  const lines: string[] = [];
+  if (endorsement.planBefore !== endorsement.planAfter) {
+    lines.push(
+      t('subscription.policy.history.planChange', {
+        before: planName(offer, endorsement.planBefore),
+        after: planName(offer, endorsement.planAfter),
+      }),
+    );
+  }
+  if (optionsChanged(endorsement.optionsBefore, endorsement.optionsAfter)) {
+    lines.push(
+      t('subscription.policy.history.optionsChange', {
+        before: coverageList(endorsement.optionsBefore),
+        after: coverageList(endorsement.optionsAfter),
+      }),
+    );
+  }
+  for (const change of endorsement.changes) {
+    lines.push(
+      t('subscription.policy.history.change', {
+        label: change.label,
+        before: answerText(change.question, change.before),
+        after: answerText(change.question, change.after),
+      }),
+    );
+  }
+  return lines.length > 0 ? (
+    <ul className="subscription-hint">
+      {lines.map((line) => (
+        <li key={line}>{line}</li>
+      ))}
+    </ul>
+  ) : null;
+}
+
+/** Écart de prime de l'avenant : prime complémentaire, ristourne (en positif), ou aucun. */
+function PremiumChange({ endorsement }: { endorsement: PolicyEndorsement }) {
+  const { t, locale } = useTranslation();
+  const total = endorsement.premiumChange.total;
+  const sign = Math.sign(Number(total.amount));
+  if (sign === 0) {
+    return <>{t('subscription.none')}</>;
+  }
+  return (
+    <>
+      {t(sign > 0 ? 'subscription.policy.history.additional' : 'subscription.policy.history.endorsementRefund')}{' '}
+      <MoneyText money={sign > 0 ? total : absolute(total)} locale={locale} />
+    </>
+  );
+}
+
 /**
- * Gestion du contrat : les actions dont le serveur donne le gabarit HAL-FORMS (suspendre, remettre en vigueur,
+ * Gestion du contrat : les actions dont le serveur donne le gabarit HAL-FORMS (modifier par avenant, suspendre, remettre en vigueur,
  * résilier ou annuler après simulation, sous If-Match du contrat lu ; délivrer un duplicata). Rien n'apparaît sans
  * gabarit : un contrat annulé n'en a aucun.
  */
@@ -206,6 +275,8 @@ export function PolicyManagement({
             </Button>
           ))}
         </div>
+      ) : current === 'endorsePolicy' ? (
+        <EndorsementForm key={current} {...form} />
       ) : current === 'annul' ? (
         <AnnulForm key={current} {...form} />
       ) : current === 'issueDuplicate' ? (
@@ -359,6 +430,15 @@ function ActionForm({
                 t('subscription.policy.manage.revokedFrom', { date: day(simulation.attestationRevokedFrom.slice(0, 10), locale) }),
               ],
               [t('subscription.policy.manage.statusAfter'), t(`subscription.policy.statuses.${simulation.statusAfter}`)],
+              [
+                t('subscription.policy.manage.refundDue'),
+                simulation.refundDue ? (
+                  <MoneyText money={simulation.refundDue.total} locale={locale} />
+                ) : (
+                  t('subscription.policy.manage.noRefund')
+                ),
+              ],
+              [t('subscription.policy.manage.cancelledInvoices'), String(simulation.cancelledInvoices)],
             ]}
           />
         </section>

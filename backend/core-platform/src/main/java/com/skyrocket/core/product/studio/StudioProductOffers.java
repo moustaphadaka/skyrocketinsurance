@@ -42,7 +42,34 @@ class StudioProductOffers implements ProductOffers {
     @Override
     @Transactional(readOnly = true)
     public Offer offer(String code, String version) {
-        ProductStudioService.SaleVersion sale = studio.sellable(code, version);
+        return offer(studio.sellable(code, version));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Offer reoffer(String code, String version) {
+        return offer(studio.priceable(code, version));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SalePrice price(String code, String version, SaleRequest request) {
+        return price(studio.sellable(code, version), request);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SalePrice reprice(String code, String version, SaleRequest request) {
+        return price(studio.priceable(code, version), request);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String renewalVersion(String code, String version) {
+        return studio.renewalVersion(code, version);
+    }
+
+    private Offer offer(ProductStudioService.SaleVersion sale) {
         ProductDefinition definition = sale.definition();
         Map<String, Coverage> coverages =
                 definition.coverages().stream().collect(Collectors.toMap(Coverage::code, Function.identity()));
@@ -138,10 +165,7 @@ class StudioProductOffers implements ProductOffers {
                         .toList());
     }
 
-    @Override
-    @Transactional(readOnly = true)
-    public SalePrice price(String code, String version, SaleRequest request) {
-        ProductStudioService.SaleVersion sale = studio.sellable(code, version);
+    private SalePrice price(ProductStudioService.SaleVersion sale, SaleRequest request) {
         PricingResult result = studio.sell(
                 sale, new PricingRequest(request.plan(), request.options(), request.inputs(), request.effectiveDate()));
         if (result.invoice() == null) {

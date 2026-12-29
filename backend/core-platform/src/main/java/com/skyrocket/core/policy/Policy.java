@@ -4,6 +4,8 @@ import com.skyrocket.core.product.SalePrice;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -26,6 +28,7 @@ public record Policy(
         String plan,
         List<String> options,
         Map<String, JsonNode> inputs,
+        Map<String, JsonNode> answers,
         SalePrice price,
         Instant startsAt,
         LocalDate endsOn,
@@ -38,6 +41,7 @@ public record Policy(
     public Policy {
         options = List.copyOf(options);
         inputs = Map.copyOf(inputs);
+        answers = answers == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(answers));
     }
 
     /** Prime TTC du prix figé. */

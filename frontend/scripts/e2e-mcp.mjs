@@ -58,6 +58,7 @@ const ANSWERS = {
   zone: 'CONAKRY',
   transportRemunere: false,
   remise: 0,
+  fractionnement: 'ANNUEL',
 };
 
 let failed = false;

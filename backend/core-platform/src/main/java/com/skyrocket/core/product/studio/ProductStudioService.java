@@ -50,6 +50,7 @@ import com.skyrocket.kernel.error.Remediation;
 import com.skyrocket.kernel.money.CurrencyCode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -195,8 +196,42 @@ class ProductStudioService {
      * n'est pas publiée, 422 {@code PRICING_FAILED} si sa définition est illisible.
      */
     SaleVersion sellable(String code, String number) {
+        return loaded(code, number, SELLABLE);
+    }
+
+    /**
+     * Version qui se tarifie encore pour les contrats déjà vendus (§5.6, avenant) : publiée, suspendue ou retirée du
+     * catalogue. 404 si inconnue, 409 {@code PRODUCT_NOT_SELLABLE} si elle n'a jamais été publiée ou est archivée,
+     * 422 {@code PRICING_FAILED} si sa définition est illisible.
+     */
+    SaleVersion priceable(String code, String number) {
+        return loaded(code, number, PRICEABLE);
+    }
+
+    /**
+     * Version de renouvellement (§5.7) : {@code number} si elle est publiée, sinon la version publiée du produit la
+     * plus récemment publiée. 404 si la version est inconnue, 409 {@code PRODUCT_NOT_SELLABLE} si aucune n'est en vente.
+     */
+    String renewalVersion(String code, String number) {
+        UUID tenant = TenantContext.require();
+        VersionRow row = find(tenant, code, number);
+        if (SELLABLE.contains(row.status())) {
+            return row.number();
+        }
+        return repository.latestPublished(tenant, code).orElseThrow(() -> new BusinessException(
+                ErrorCode.PRODUCT_NOT_SELLABLE,
+                LocalizedMessage.of(
+                        "Aucune version du produit " + code + " n'est en vente : le contrat ne se renouvelle pas.",
+                        "No version of product " + code + " is for sale: the policy cannot be renewed.")));
+    }
+
+    private static final Set<VersionStatus> SELLABLE = EnumSet.of(VersionStatus.PUBLISHED);
+    private static final Set<VersionStatus> PRICEABLE =
+            EnumSet.of(VersionStatus.PUBLISHED, VersionStatus.SUSPENDED, VersionStatus.RETIRED);
+
+    private SaleVersion loaded(String code, String number, Set<VersionStatus> allowed) {
         VersionRow row = find(TenantContext.require(), code, number);
-        if (row.status() != VersionStatus.PUBLISHED) {
+        if (!allowed.contains(row.status())) {
             throw new BusinessException(
                     ErrorCode.PRODUCT_NOT_SELLABLE,
                     LocalizedMessage.of(

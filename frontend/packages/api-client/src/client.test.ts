@@ -1289,6 +1289,7 @@ describe('devis', () => {
     const pending: PaymentRequest = {
       id,
       reference: 'PAI-7K2M9QX4TB',
+      subjectType: 'QUOTE',
       quote: { id: quoteId, reference: 'DEV-2027-000001 R1' },
       method: 'ORANGE_MONEY',
       provider: 'simulator',
@@ -1486,6 +1487,7 @@ describe('devis', () => {
     const cheque: PaymentRequest = {
       id,
       reference: 'PAI-9H3N2RW5VC',
+      subjectType: 'QUOTE',
       quote: { id: '0194b2c3-0000-7000-8000-0000000000d1', reference: 'DEV-2027-000001 R1' },
       method: 'CHEQUE',
       provider: 'bank',
@@ -1569,10 +1571,12 @@ describe('devis', () => {
     const invoice: PolicyInvoice = {
       id: '0194e5f6-0000-7000-8000-0000000000c1',
       number: 'QUI-2027-000001',
+      kind: 'PREMIUM',
       instalment: 1,
       instalments: 1,
       dueDate: '2027-01-15',
       status: 'PAID',
+      overdue: false,
       netPremium: { amount: '135000', currency: 'GNF' },
       policyFee: { amount: '2000', currency: 'GNF' },
       taxes: { amount: '24660', currency: 'GNF' },
@@ -1581,6 +1585,11 @@ describe('devis', () => {
       paymentReference: 'PAI-7K2M9QX4TB',
       paymentMethod: 'CASH',
       issuedAt: '2027-01-11T10:00:00Z',
+      version: 1,
+      _links: {
+        self: { href: `/api/v1/policies/${id}/invoices/0194e5f6-0000-7000-8000-0000000000c1` },
+        policy: { href: `/api/v1/policies/${id}` },
+      },
     };
     const document: PolicyDocument = {
       id: documentId,
@@ -1696,6 +1705,7 @@ describe('devis', () => {
       termDays: 365,
       attestationRevokedFrom: '2027-04-11T00:00:00Z',
       statusAfter: 'CANCELLED',
+      cancelledInvoices: 0,
     };
     const transaction: PolicyTransaction = {
       id: '0194e5f6-0000-7000-8000-0000000000e2',
@@ -1815,6 +1825,7 @@ describe('devis', () => {
       refund: { amount: '142000', currency: 'GNF' },
       attestationRevokedAt: '2027-01-02T09:14:00Z',
       statusAfter: 'VOID',
+      cancelledInvoices: 0,
     };
     const duplicate: PolicyTransaction = {
       id: '0194e5f6-0000-7000-8000-0000000000d2',
@@ -1872,6 +1883,161 @@ describe('devis', () => {
         body: { reason: 'ISSUANCE_ERROR', note: 'Mauvais véhicule' },
       },
       { method: 'POST', path: `${path}/duplicates`, ifMatch: null, key: true, body: { document: 'ATTESTATION', reason: 'LOST' } },
+    ]);
+  });
+  it('simulatePolicyEndorsement_et_endorsePolicy_suivent_le_contrat', async () => {
+    const id = '0194e5f6-0000-7000-8000-0000000000a1';
+    const gnf = (amount: string) => ({ amount, currency: 'GNF' });
+    const simulation = {
+      effectiveOn: '2027-04-11',
+      reason: 'RISK_CHANGE',
+      changes: [{ question: 'puissanceFiscale', label: 'Puissance fiscale', before: 7, after: 9 }],
+      planBefore: 'TIERS',
+      planAfter: 'TIERS',
+      optionsBefore: [],
+      optionsAfter: [],
+      annualPremiumBefore: gnf('118000'),
+      annualPremiumAfter: gnf('177000'),
+      premiumChange: {
+        netPremium: gnf('37500'),
+        policyFee: gnf('0'),
+        taxes: gnf('6750'),
+        rounding: gnf('-250'),
+        total: gnf('44000'),
+      },
+      warnings: [],
+      newAttestation: false,
+    };
+    const policy = { id, status: 'IN_FORCE', version: 1 } as unknown as Policy;
+    const calls: { method: string; path: string; ifMatch: string | null; key: boolean; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      calls.push({
+        method: request.method,
+        path: new URL(request.url).pathname,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key') !== null,
+        body: await request.json(),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/policies/:id/endorsement-simulations`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(simulation);
+      }),
+      http.post(`${BASE}/api/v1/policies/:id/endorsements`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(policy, { headers: { ETag: '"1"' } });
+      }),
+    );
+    const input = {
+      effectiveOn: '2027-04-11',
+      reason: 'RISK_CHANGE' as const,
+      answers: { puissanceFiscale: 9 },
+      note: 'Nouveau moteur',
+    };
+
+    const simulated = await client().simulatePolicyEndorsement(id, input);
+    const endorsed = await client().endorsePolicy(id, '"0"', input);
+
+    expect(simulated.premiumChange.total.amount).toBe('44000');
+    expect(simulated.changes[0]?.label).toBe('Puissance fiscale');
+    expect(endorsed).toEqual({ policy, etag: '"1"' });
+    const path = `/api/v1/policies/${id}`;
+    expect(calls).toEqual([
+      { method: 'POST', path: `${path}/endorsement-simulations`, ifMatch: null, key: true, body: input },
+      { method: 'POST', path: `${path}/endorsements`, ifMatch: '"0"', key: true, body: input },
+    ]);
+  });
+  it('lit_une_quittance_paie_une_echeance_et_enregistre_un_remboursement', async () => {
+    const policyId = '0194e5f6-0000-7000-8000-0000000000a1';
+    const invoiceId = '0194e5f6-0000-7000-8000-0000000000c2';
+    const path = `/api/v1/policies/${policyId}/invoices/${invoiceId}`;
+    const gnf = (amount: string) => ({ amount, currency: 'GNF' });
+    const invoice: PolicyInvoice = {
+      id: invoiceId,
+      number: 'QUI-2027-000005',
+      kind: 'REFUND',
+      dueDate: '2027-01-18',
+      status: 'ISSUED',
+      overdue: false,
+      netPremium: gnf('135000'),
+      policyFee: gnf('2000'),
+      taxes: gnf('24660'),
+      rounding: gnf('340'),
+      total: gnf('162000'),
+      refundOf: 'ANNULMENT',
+      issuedAt: '2027-01-18T15:30:00Z',
+      version: 0,
+      payments: [],
+      _links: { self: { href: path }, policy: { href: `/api/v1/policies/${policyId}` } },
+    };
+    const refunded: PolicyInvoice = {
+      ...invoice,
+      status: 'REFUNDED',
+      refundMethod: 'BANK_TRANSFER',
+      refundReference: 'VIR-REMB-0042',
+      refundedAt: '2027-01-20T11:02:00Z',
+      refundedBy: 'adm',
+      version: 1,
+    };
+    const calls: { method: string; path: string; ifMatch: string | null; key: boolean; body: unknown }[] = [];
+    server.use(
+      http.get(`${BASE}${path}`, ({ request }) => {
+        calls.push({ method: 'GET', path: new URL(request.url).pathname, ifMatch: null, key: false, body: null });
+        return HttpResponse.json(invoice, { headers: { ETag: '"0"' } });
+      }),
+      http.post(`${BASE}${path}/refund`, async ({ request }) => {
+        calls.push({
+          method: 'POST',
+          path: new URL(request.url).pathname,
+          ifMatch: request.headers.get('If-Match'),
+          key: request.headers.get('Idempotency-Key') !== null,
+          body: await request.json(),
+        });
+        return HttpResponse.json(refunded, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests`, async ({ request }) => {
+        calls.push({
+          method: 'POST',
+          path: new URL(request.url).pathname,
+          ifMatch: null,
+          key: request.headers.get('Idempotency-Key') !== null,
+          body: await request.json(),
+        });
+        return HttpResponse.json(
+          { id: 'p1', subjectType: 'INVOICE', invoice: { id: invoiceId, number: 'QUI-2027-000002' } },
+          { status: 201, headers: { ETag: '"0"' } },
+        );
+      }),
+    );
+
+    const read = await client().getPolicyInvoice(policyId, invoiceId);
+    const done = await client().recordInvoiceRefund(policyId, invoiceId, '"0"', {
+      method: 'BANK_TRANSFER',
+      reference: 'VIR-REMB-0042',
+    });
+    const paid = await client().requestPayment({ invoiceId, method: 'CASH', payerName: 'Mamadou Diallo' });
+
+    expect(read).toEqual({ invoice, etag: '"0"' });
+    expect(done).toEqual({ invoice: refunded, etag: '"1"' });
+    expect(paid.payment.subjectType).toBe('INVOICE');
+    expect(paid.payment.invoice?.number).toBe('QUI-2027-000002');
+    expect(calls).toEqual([
+      { method: 'GET', path, ifMatch: null, key: false, body: null },
+      {
+        method: 'POST',
+        path: `${path}/refund`,
+        ifMatch: '"0"',
+        key: true,
+        body: { method: 'BANK_TRANSFER', reference: 'VIR-REMB-0042' },
+      },
+      {
+        method: 'POST',
+        path: '/api/v1/payment-requests',
+        ifMatch: null,
+        key: true,
+        body: { invoiceId, method: 'CASH', payerName: 'Mamadou Diallo' },
+      },
     ]);
   });
   it('lit_et_revoque_l_attestation', async () => {

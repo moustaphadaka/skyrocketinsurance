@@ -10,7 +10,8 @@ import java.util.function.Function;
  * Règlement des quittances d'un contrat qui s'arrête (§5.6, §5.8), sans effet : quelles primes émises annuler, et quel
  * remboursement émettre. Résiliation : les échéances émises dues au jour de la résiliation ou après sont annulées ;
  * l'assuré est remboursé de la ristourne diminuée de leur prime nette, total arrondi selon le pack. Annulation : toutes
- * les échéances émises sont annulées ; l'erreur d'émission rembourse tout ce qui a été payé, composante par composante.
+ * les échéances émises sont annulées ; l'erreur d'émission rembourse ce qui a été payé, diminué des remboursements déjà
+ * accordés (ristournes d'avenant ou de résiliation), composante par composante.
  */
 public final class InvoiceSettlement {
 
@@ -52,7 +53,8 @@ public final class InvoiceSettlement {
 
     /**
      * Annulation : toutes les échéances émises sont annulées ; avec {@code refundPaid} (erreur d'émission), les primes
-     * payées sont remboursées en entier, composante par composante.
+     * payées sont remboursées, diminuées des remboursements déjà accordés (émis ou effectués : une ristourne d'avenant ou
+     * de résiliation ne se rembourse pas deux fois), composante par composante ; rien si ce total n'est pas positif.
      */
     public static Settlement onAnnulment(List<Invoice> invoices, boolean refundPaid) {
         List<Invoice> toCancel = issuedPremiums(invoices);
@@ -62,9 +64,15 @@ public final class InvoiceSettlement {
         if (!refundPaid || paid.isEmpty()) {
             return new Settlement(toCancel, null);
         }
-        Lines refund = new Lines(sum(paid, Invoice::netPremium), sum(paid, Invoice::policyFee),
-                sum(paid, Invoice::taxes), sum(paid, Invoice::rounding), sum(paid, Invoice::total));
+        List<Invoice> granted = invoices.stream().filter(invoice -> invoice.kind() == InvoiceKind.REFUND).toList();
+        Lines refund = new Lines(net(paid, granted, Invoice::netPremium), net(paid, granted, Invoice::policyFee),
+                net(paid, granted, Invoice::taxes), net(paid, granted, Invoice::rounding),
+                net(paid, granted, Invoice::total));
         return new Settlement(toCancel, refund.total().signum() > 0 ? refund : null);
+    }
+
+    private static BigDecimal net(List<Invoice> paid, List<Invoice> granted, Function<Invoice, BigDecimal> amount) {
+        return sum(paid, amount).subtract(sum(granted, amount));
     }
 
     private static List<Invoice> issuedPremiums(List<Invoice> invoices) {

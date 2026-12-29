@@ -37,7 +37,8 @@ class PolicyRepository {
     private static final String SUMMARY = "p.id, p.number, p.quote_id, p.quote_reference, p.party_id, p.party_name,"
             + " p.product_code, p.version_number, p.plan, p.starts_at, p.ends_on, " + STATUS + ", p.total, p.currency,"
             + " p.issued_at, p.issued_by";
-    private static final String COLUMNS = SUMMARY + ", p.options, p.inputs::text as inputs, p.price::text as price,"
+    private static final String COLUMNS = SUMMARY + ", p.options, p.inputs::text as inputs,"
+            + " p.answers::text as answers, p.price::text as price,"
             + " p.payment_request_id, p.version";
     private static final TypeReference<Map<String, JsonNode>> INPUTS = new TypeReference<>() {};
 
@@ -64,10 +65,11 @@ class PolicyRepository {
     Policy insert(Policy policy) {
         UUID id = jdbc.sql("""
                         insert into policy.policy (tenant_id, number, quote_id, quote_reference, party_id, party_name,
-                          product_code, version_number, plan, options, inputs, price, total, currency, starts_at,
-                          ends_on, issued_at, issued_by, payment_request_id)
+                          product_code, version_number, plan, options, inputs, answers, price, total, currency,
+                          starts_at, ends_on, issued_at, issued_by, payment_request_id)
                         values (:tenant, :number, :quoteId, :quoteReference, :partyId, :partyName, :productCode,
-                          :versionNumber, :plan, :options, cast(:inputs as jsonb), cast(:price as jsonb), :total,
+                          :versionNumber, :plan, :options, cast(:inputs as jsonb), cast(:answers as jsonb),
+                          cast(:price as jsonb), :total,
                           :currency, :startsAt, :endsOn, :issuedAt, :issuedBy, :paymentRequestId)
                         returning id
                         """)
@@ -82,6 +84,7 @@ class PolicyRepository {
                 .param("plan", policy.plan())
                 .param("options", policy.options().toArray(String[]::new))
                 .param("inputs", json.writeValueAsString(policy.inputs()))
+                .param("answers", json.writeValueAsString(policy.answers()))
                 .param("price", json.writeValueAsString(policy.price()))
                 .param("total", policy.total())
                 .param("currency", policy.currency())
@@ -148,6 +151,7 @@ class PolicyRepository {
                 rs.getString("plan"),
                 strings(rs.getArray("options")),
                 new LinkedHashMap<>(json.readValue(rs.getString("inputs"), INPUTS)),
+                new LinkedHashMap<>(json.readValue(rs.getString("answers"), INPUTS)),
                 json.readValue(rs.getString("price"), SalePrice.class),
                 instant(rs.getTimestamp("starts_at")),
                 rs.getObject("ends_on", LocalDate.class),
@@ -187,6 +191,26 @@ class PolicyRepository {
     void extendTerm(UUID id, LocalDate endsOn) {
         jdbc.sql("update policy.policy set ends_on = :endsOn where id = :id")
                 .param("endsOn", endsOn)
+                .param("id", id)
+                .update();
+    }
+
+    /**
+     * Risque courant remplacé par un avenant (§5.6) : formule, garanties, variables, réponses et prix, une fois
+     * l'en-tête verrouillé par {@link #touch}.
+     */
+    void replaceRisk(UUID id, String plan, List<String> options, Map<String, JsonNode> inputs,
+            Map<String, JsonNode> answers, SalePrice price) {
+        jdbc.sql("update policy.policy set plan = :plan, options = :options, inputs = cast(:inputs as jsonb),"
+                        + " answers = cast(:answers as jsonb), price = cast(:price as jsonb), total = :total,"
+                        + " currency = :currency where id = :id")
+                .param("plan", plan)
+                .param("options", options.toArray(String[]::new))
+                .param("inputs", json.writeValueAsString(inputs))
+                .param("answers", json.writeValueAsString(answers))
+                .param("price", json.writeValueAsString(price))
+                .param("total", price.invoice().total())
+                .param("currency", price.currency())
                 .param("id", id)
                 .update();
     }

@@ -6,7 +6,7 @@ Source de vérité des interfaces de la plateforme (§9.3 et §14 du plan direct
 |---|---|
 | `openapi/` | Un contrat OpenAPI 3.1 par module : `platform.yaml` (découverte, glossaire), `catalog.yaml` (catalogue publié) |
 | `asyncapi/` | Événements (à venir avec les premiers événements publiés) |
-| `arazzo/` | Workflows Arazzo 1.0 (§9.9, ADR-0044) : `souscription-auto.arazzo.yaml`, `transmission-courtier.arazzo.yaml`, `gestion-contrat.arazzo.yaml` (suspension, remise en vigueur, résiliation, annulation, duplicata ; ADR-0006) |
+| `arazzo/` | Workflows Arazzo 1.0 (§9.9, ADR-0044) : `souscription-auto.arazzo.yaml`, `transmission-courtier.arazzo.yaml`, `gestion-contrat.arazzo.yaml` (suspension, remise en vigueur, résiliation, annulation, duplicata, avenant tarifé ; ADR-0006, ADR-0046), `quittancement.arazzo.yaml` (encaissement d'une échéance, remboursement de l'assuré ; ADR-0045) |
 | `schemas/` | JSON Schemas des objets de risque et des pièces (à venir avec l'usine à produits) |
 
 Règles : [docs/api-guidelines.md](../docs/api-guidelines.md). Contrôle : `cd tools/spectral && npm test`.

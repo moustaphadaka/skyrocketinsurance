@@ -2,16 +2,25 @@ package com.skyrocket.core.policy;
 
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.policy.PolicyTimeline.Segment;
+import com.skyrocket.core.product.SalePrice;
+import java.math.BigDecimal;
+import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Journal des transactions et versions bi-temporelles des contrats du locataire courant (§5.6, ADR-0006). Les
@@ -23,10 +32,16 @@ public class PolicyLedger {
     private static final String TRANSACTION = "id, policy_id, sequence, type, effective_on, recorded_at, recorded_by,"
             + " reason, note, refund, currency, ends_on, document_id, duplicate_of";
 
-    private final JdbcClient jdbc;
+    private static final String ENDORSEMENT = "transaction_id, sequence, reason, changes::text as changes,"
+            + " plan_before, plan_after, options_before, options_after, price_before::text as price_before,"
+            + " price_after::text as price_after, net_change, taxes_change, rounding_change, total_change, invoice_id";
 
-    PolicyLedger(JdbcClient jdbc) {
+    private final JdbcClient jdbc;
+    private final ObjectMapper json;
+
+    PolicyLedger(JdbcClient jdbc, ObjectMapper json) {
         this.jdbc = jdbc;
+        this.json = json;
     }
 
     /** Versions courantes (telles que connues maintenant), par date d'effet. */
@@ -138,6 +153,96 @@ public class PolicyLedger {
         return new PolicyTransaction(id, policy.id(), sequence, transaction.type(), transaction.effectiveOn(), at,
                 transaction.recordedBy(), transaction.reason(), transaction.note(), transaction.refund(),
                 transaction.currency(), transaction.endsOn(), transaction.documentId(), transaction.duplicateOf());
+    }
+
+    /** Avenant de la transaction {@code endorsement.transactionId()}, enregistrée par {@link #record}. */
+    public void recordEndorsement(Policy policy, PolicyEndorsement endorsement) {
+        ArrayNode changes = json.createArrayNode();
+        for (EndorsementChanges.Change change : endorsement.changes()) {
+            ObjectNode node = changes.addObject().put("question", change.question());
+            node.set("before", change.before());
+            node.set("after", change.after());
+        }
+        EndorsementPremium.Lines premium = endorsement.premium();
+        jdbc.sql("""
+                        insert into policy.endorsement (transaction_id, tenant_id, policy_id, sequence, reason, changes,
+                          plan_before, plan_after, options_before, options_after, price_before, price_after,
+                          net_change, taxes_change, rounding_change, total_change, invoice_id)
+                        values (:transaction, :tenant, :policy, :sequence, :reason, cast(:changes as jsonb),
+                          :planBefore, :planAfter, :optionsBefore, :optionsAfter, cast(:priceBefore as jsonb),
+                          cast(:priceAfter as jsonb), :net, :taxes, :rounding, :total, :invoice)
+                        """)
+                .param("transaction", endorsement.transactionId())
+                .param("tenant", TenantContext.require())
+                .param("policy", policy.id())
+                .param("sequence", endorsement.sequence())
+                .param("reason", endorsement.reason().name())
+                .param("changes", json.writeValueAsString(changes))
+                .param("planBefore", endorsement.planBefore())
+                .param("planAfter", endorsement.planAfter())
+                .param("optionsBefore", endorsement.optionsBefore().toArray(String[]::new))
+                .param("optionsAfter", endorsement.optionsAfter().toArray(String[]::new))
+                .param("priceBefore", json.writeValueAsString(endorsement.priceBefore()))
+                .param("priceAfter", json.writeValueAsString(endorsement.priceAfter()))
+                .param("net", premium.netPremium())
+                .param("taxes", premium.taxes())
+                .param("rounding", premium.rounding())
+                .param("total", premium.total())
+                .param("invoice", endorsement.invoiceId())
+                .update();
+    }
+
+    /** Avenant d'une transaction, vide si elle n'est pas un avenant (ou d'un autre locataire). */
+    public Optional<PolicyEndorsement> endorsement(UUID transactionId) {
+        return jdbc.sql("select " + ENDORSEMENT + " from policy.endorsement where transaction_id = :id")
+                .param("id", transactionId)
+                .query(this::mapEndorsement)
+                .optional();
+    }
+
+    /** Avenants du contrat, dans l'ordre de leurs transactions. */
+    public List<PolicyEndorsement> endorsements(UUID policyId) {
+        return jdbc.sql("select " + ENDORSEMENT + " from policy.endorsement where policy_id = :id order by sequence")
+                .param("id", policyId)
+                .query(this::mapEndorsement)
+                .list();
+    }
+
+    private PolicyEndorsement mapEndorsement(ResultSet rs, int row) throws SQLException {
+        List<EndorsementChanges.Change> changes = new ArrayList<>();
+        for (JsonNode change : json.readTree(rs.getString("changes"))) {
+            changes.add(new EndorsementChanges.Change(change.get("question").asString(), answer(change.get("before")),
+                    answer(change.get("after"))));
+        }
+        return new PolicyEndorsement(
+                rs.getObject("transaction_id", UUID.class),
+                rs.getInt("sequence"),
+                EndorsementReason.valueOf(rs.getString("reason")),
+                changes,
+                rs.getString("plan_before"),
+                rs.getString("plan_after"),
+                strings(rs.getArray("options_before")),
+                strings(rs.getArray("options_after")),
+                json.readValue(rs.getString("price_before"), SalePrice.class),
+                json.readValue(rs.getString("price_after"), SalePrice.class),
+                new EndorsementPremium.Lines(amount(rs.getBigDecimal("net_change")),
+                        amount(rs.getBigDecimal("taxes_change")), amount(rs.getBigDecimal("rounding_change")),
+                        amount(rs.getBigDecimal("total_change"))),
+                rs.getObject("invoice_id", UUID.class));
+    }
+
+    private static JsonNode answer(JsonNode node) {
+        return node == null || node.isNull() ? null : node;
+    }
+
+    /** Montant lu sans les zéros de l'échelle de la colonne : 49500.00 se relit 49500. */
+    private static BigDecimal amount(BigDecimal value) {
+        BigDecimal plain = value.stripTrailingZeros();
+        return plain.scale() < 0 ? plain.setScale(0) : plain;
+    }
+
+    private static List<String> strings(Array array) throws SQLException {
+        return array == null ? List.of() : Arrays.asList((String[]) array.getArray());
     }
 
     private record CurrentVersion(UUID id, Segment segment) {}

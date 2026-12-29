@@ -103,13 +103,17 @@ class DevSeedTest {
                 .andExpect(jsonPath("$.questionnaire.steps[*].purpose").value(contains("NEED", "RISK", "RISK", "SALE")))
                 .andExpect(jsonPath("$.questionnaire.questions[*].code").value(contains(
                         "usage", "protectionVol", "immatriculation", "puissanceFiscale", "energie", "valeurVenale", "antivol",
-                        "antivolMarque", "zone", "transportRemunere", "remise")))
+                        "antivolMarque", "zone", "transportRemunere", "remise", "fractionnement")))
                 .andExpect(jsonPath("$.questionnaire.questions[5].type").value("AMOUNT"))
                 .andExpect(jsonPath("$.questionnaire.questions[7].label").value("Marque et modèle de l’antivol"))
                 .andExpect(jsonPath("$.questionnaire.questions[7].showIf[0].question").value("antivol"))
                 .andExpect(jsonPath("$.questionnaire.questions[7].showIf[0].values[0]").value(true))
                 .andExpect(jsonPath("$.questionnaire.questions[9].contractual").value(true))
-                .andExpect(jsonPath("$.questionnaire.questions[10].contractual").value(false));
+                .andExpect(jsonPath("$.questionnaire.questions[10].contractual").value(false))
+                .andExpect(jsonPath("$.questionnaire.questions[11].step").value("CONDITIONS"))
+                .andExpect(jsonPath("$.questionnaire.questions[11].required").value(true))
+                .andExpect(jsonPath("$.questionnaire.questions[11].options[*].value")
+                        .value(contains("ANNUEL", "SEMESTRIEL", "TRIMESTRIEL")));
     }
 
     @Test

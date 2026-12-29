@@ -210,10 +210,49 @@ public class Invoices {
         }
         Invoice model = invoices.firstOf(subjectId)
                 .orElseThrow(() -> new IllegalArgumentException("Aucune quittance pour l'objet " + subjectId));
-        Lines lines = settlement.refund();
+        return Optional.of(refund(actor, model.subjectType(), subjectId, model.subjectLabel(), model.partyId(), null,
+                model.currency(), settlement.refund(), reason, at));
+    }
+
+    /**
+     * Quittance d'un avenant (§5.6), dans la transaction de l'appelant : prime complémentaire émise, sans rang
+     * d'échéance, due le {@code dueDate}, qui se paie comme une échéance, si la différence {@code lines} est positive ;
+     * quittance de remboursement d'origine {@link RefundReason#ENDORSEMENT} de sa valeur absolue, avec la tâche de
+     * remboursement de l'administrateur, si elle est négative ; rien si elle est nulle.
+     *
+     * @param endorsement numéro de l'avenant (séquence de sa transaction)
+     * @param lines différence signée, composante par composante
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Invoice> issueEndorsement(Actor actor, String subjectType, UUID subjectId, String subjectLabel,
+            UUID partyId, int endorsement, String currency, Lines lines, LocalDate dueDate, Instant at) {
+        TenantContext.require();
+        int sign = lines.total().signum();
+        if (sign == 0) {
+            return Optional.empty();
+        }
+        if (sign < 0) {
+            Lines refund = new Lines(lines.netPremium().negate(), lines.policyFee().negate(), lines.taxes().negate(),
+                    lines.rounding().negate(), lines.total().negate());
+            return Optional.of(refund(actor, subjectType, subjectId, subjectLabel, partyId, endorsement, currency, refund,
+                    RefundReason.ENDORSEMENT, at));
+        }
+        Invoice premium = invoices.insert(new Invoice(null, invoices.nextNumber(year(at)), InvoiceKind.PREMIUM,
+                subjectType, subjectId, subjectLabel, partyId, null, null, endorsement, dueDate, currency,
+                lines.netPremium(), lines.policyFee(), lines.taxes(), List.of(), lines.rounding(), lines.total(),
+                InvoiceStatus.ISSUED, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, at, actor.username(), 0));
+        record("invoice.issued", premium, actor, Map.of("endorsement", endorsement,
+                "amount", CashDesk.plain(premium.total()) + " " + premium.currency()));
+        return Optional.of(premium);
+    }
+
+    /** Quittance de remboursement émise et tâche de remboursement de l'administrateur. */
+    private Invoice refund(Actor actor, String subjectType, UUID subjectId, String subjectLabel, UUID partyId,
+            Integer endorsement, String currency, Lines lines, RefundReason reason, Instant at) {
         Invoice refund = invoices.insert(new Invoice(null, invoices.nextNumber(year(at)), InvoiceKind.REFUND,
-                model.subjectType(), subjectId, model.subjectLabel(), model.partyId(), null, null,
-                at.atZone(ZoneOffset.UTC).toLocalDate(), model.currency(), lines.netPremium(), lines.policyFee(),
+                subjectType, subjectId, subjectLabel, partyId, null, null, endorsement,
+                at.atZone(ZoneOffset.UTC).toLocalDate(), currency, lines.netPremium(), lines.policyFee(),
                 lines.taxes(), List.of(), lines.rounding(), lines.total(), InvoiceStatus.ISSUED, null, null, null, null,
                 null, null, null, null, reason, null, null, null, null, null, at, actor.username(), 0));
         String amount = CashDesk.plain(refund.total()) + " " + refund.currency();
@@ -234,7 +273,7 @@ public class Invoices {
                 Set.of(),
                 Set.of(),
                 null), actor);
-        return Optional.of(refund);
+        return refund;
     }
 
     /**
@@ -327,14 +366,15 @@ public class Invoices {
             int instalment, int instalments, LocalDate dueDate, String currency, Lines lines, List<SaleTax> taxLines,
             Instant at, String by) {
         return new Invoice(null, null, InvoiceKind.PREMIUM, subjectType, subjectId, subjectLabel, partyId, instalment,
-                instalments, dueDate, currency, lines.netPremium(), lines.policyFee(), lines.taxes(), taxLines,
+                instalments, null, dueDate, currency, lines.netPremium(), lines.policyFee(), lines.taxes(), taxLines,
                 lines.rounding(), lines.total(), InvoiceStatus.ISSUED, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, at, by, 0);
     }
 
     private Invoice numbered(Invoice draft, Instant at) {
         return new Invoice(null, invoices.nextNumber(year(at)), draft.kind(), draft.subjectType(), draft.subjectId(),
-                draft.subjectLabel(), draft.partyId(), draft.instalment(), draft.instalments(), draft.dueDate(),
+                draft.subjectLabel(), draft.partyId(), draft.instalment(), draft.instalments(), draft.endorsement(),
+                draft.dueDate(),
                 draft.currency(), draft.netPremium(), draft.policyFee(), draft.taxes(), draft.taxLines(),
                 draft.rounding(), draft.total(), draft.status(), null, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, draft.issuedAt(), draft.issuedBy(), 0);

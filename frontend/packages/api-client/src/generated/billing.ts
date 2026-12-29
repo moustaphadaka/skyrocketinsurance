@@ -18,8 +18,8 @@ export interface paths {
         get: operations["getQuotePaymentRequests"];
         put?: never;
         /**
-         * Demander le paiement d'un devis prêt à émettre
-         * @description Demande le paiement de la première échéance du devis (ou de son total TTC sans échéancier) par le moyen choisi parmi ceux de la proposition. ORANGE_MONEY : envoi au téléphone du payeur (payerPhone obligatoire et normalisé, numéro guinéen sans indicatif accepté), en attente 15 minutes. CASH : encaissement dans la caisse ouverte de l'appelant, confirmé aussitôt avec un reçu (409 CASH_SESSION_REQUIRED sans caisse ouverte, 409 CASH_CEILING_EXCEEDED au-delà du plafond de la session). BANK_TRANSFER ou CHEQUE : déclaration avec externalReference (et bankName pour le chèque), en attente sans échéance d'un second valideur (tâche PAYMENT_VALIDATION). 400 sous le champ fautif. Rôles UNDERWRITER ou TENANT_ADMIN (le courtier : 403). 409 INVALID_STATE_TRANSITION si le devis n'est pas READY_TO_BIND, a déjà une demande en attente ou est déjà payé ; 409 MERCHANT_ACCOUNT_MISSING sans compte pour le moyen. 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond pas : la demande reste alors FAILED, avec son motif. Journalisé (payment.requested, payment.confirmed, payment.failed).
+         * Demander le paiement d'un devis prêt à émettre ou d'une échéance
+         * @description Demande le paiement de la première échéance du devis (quoteId ; ou de son total TTC sans échéancier), ou d'une échéance émise d'un contrat (invoiceId, la quittance ; exactement l'un des deux, 400 sous invoiceId s'il y a les deux, sous quoteId s'il n'y en a aucun), par le moyen choisi parmi ceux de la proposition. Une échéance se lettre sur sa quittance à la confirmation (la quittance passe à PAID) ; 409 INVALID_STATE_TRANSITION pour une quittance payée, annulée ou de remboursement. ORANGE_MONEY : envoi au téléphone du payeur (payerPhone obligatoire et normalisé, numéro guinéen sans indicatif accepté), en attente 15 minutes. CASH : encaissement dans la caisse ouverte de l'appelant, confirmé aussitôt avec un reçu (409 CASH_SESSION_REQUIRED sans caisse ouverte, 409 CASH_CEILING_EXCEEDED au-delà du plafond de la session). BANK_TRANSFER ou CHEQUE : déclaration avec externalReference (et bankName pour le chèque), en attente sans échéance d'un second valideur (tâche PAYMENT_VALIDATION). 400 sous le champ fautif. Rôles UNDERWRITER ou TENANT_ADMIN (le courtier : 403). 409 INVALID_STATE_TRANSITION si le devis n'est pas READY_TO_BIND, a déjà une demande en attente ou est déjà payé ; 409 MERCHANT_ACCOUNT_MISSING sans compte pour le moyen. 503 PAYMENT_UNAVAILABLE si l'opérateur ne répond pas : la demande reste alors FAILED, avec son motif. Journalisé (payment.requested, payment.confirmed, payment.failed).
          */
         post: operations["requestPayment"];
         delete?: never;
@@ -247,10 +247,29 @@ export interface components {
             /** @description Numéro et révision du devis. */
             reference: string;
         };
-        /** @description Demande de paiement : le devis, le moyen et ce que le moyen demande — téléphone pour Orange Money, référence du virement ou numéro du chèque et banque émettrice du chèque. Le montant n'est pas une donnée de la requête : il vient du prix figé du devis. */
-        PaymentRequestInput: {
+        /** @description Quittance de l'échéance payée. */
+        PaymentInvoiceRef: {
             /** Format: uuid */
-            quoteId: string;
+            id: string;
+            number: string;
+        };
+        /**
+         * @description Objet payé, QUOTE (première échéance d'un devis) ou INVOICE (échéance d'un contrat).
+         * @enum {string}
+         */
+        PaymentSubjectType: "QUOTE" | "INVOICE";
+        /** @description Demande de paiement : le devis ou la quittance de l'échéance (exactement l'un des deux), le moyen et ce que le moyen demande — téléphone pour Orange Money, référence du virement ou numéro du chèque et banque émettrice du chèque. Le montant n'est pas une donnée de la requête : il vient du prix figé du devis ou de la quittance. */
+        PaymentRequestInput: {
+            /**
+             * Format: uuid
+             * @description Devis prêt à émettre dont on paie la première échéance.
+             */
+            quoteId?: string;
+            /**
+             * Format: uuid
+             * @description Quittance émise de l'échéance d'un contrat à payer.
+             */
+            invoiceId?: string;
             method: components["schemas"]["PaymentMethod"];
             /** @description Téléphone Orange Money du payeur (obligatoire pour ORANGE_MONEY), international ou guinéen local. */
             payerPhone?: string;
@@ -286,13 +305,15 @@ export interface components {
             payerPhone?: string;
             methods: components["schemas"]["PaymentMethodOffer"][];
         };
-        /** @description Demande de paiement d'une échéance d'un devis, suivie jusqu'à la réponse de l'opérateur, au reçu de caisse ou à la décision du second valideur. */
+        /** @description Demande de paiement d'un devis (subjectType QUOTE, quote) ou d'une échéance d'un contrat (subjectType INVOICE, invoice), suivie jusqu'à la réponse de l'opérateur, au reçu de caisse ou à la décision du second valideur. */
         PaymentRequest: {
             /** Format: uuid */
             id: string;
             /** @description Référence transmise à l'opérateur et affichée au payeur (PAI- et 10 caractères). */
             reference: string;
-            quote: components["schemas"]["PaymentQuoteRef"];
+            subjectType: components["schemas"]["PaymentSubjectType"];
+            quote?: components["schemas"]["PaymentQuoteRef"];
+            invoice?: components["schemas"]["PaymentInvoiceRef"];
             method: components["schemas"]["PaymentMethod"];
             /** @description Fournisseur qui porte la demande (simulator au P0 ; cash-desk pour les espèces ; bank sinon). */
             provider: string;
@@ -359,10 +380,11 @@ export interface components {
             lastCheckedAt?: string;
             /** Format: int64 */
             version: number;
-            /** @description Liens self et quote ; cancel, check (Orange Money), confirm et reject (virement ou chèque, à un administrateur qui ne l'a pas déclaré) tant que l'appelant peut agir sur la demande en attente. */
+            /** @description Liens self, quote (un devis) ou invoice (la quittance sous son contrat) ; cancel, check (Orange Money), confirm et reject (virement ou chèque, à un administrateur qui ne l'a pas déclaré) tant que l'appelant peut agir sur la demande en attente. */
             _links: {
                 self: components["schemas"]["Link"];
-                quote: components["schemas"]["Link"];
+                quote?: components["schemas"]["Link"];
+                invoice?: components["schemas"]["Link"];
                 cancel?: components["schemas"]["Link"];
                 check?: components["schemas"]["Link"];
                 confirm?: components["schemas"]["Link"];
@@ -400,14 +422,16 @@ export interface components {
         CashApprovalInput: {
             comment?: string;
         };
-        /** @description Reçu d'un encaissement en espèces de la session. */
+        /** @description Reçu d'un encaissement en espèces de la session : la première échéance d'un devis (quote) ou une échéance d'un contrat (invoice). */
         CashReceipt: {
             /** Format: uuid */
             paymentId: string;
             /** @description Référence de la demande de paiement (PAI-…). */
             reference: string;
             receiptNumber: string;
-            quote: components["schemas"]["PaymentQuoteRef"];
+            subjectType: components["schemas"]["PaymentSubjectType"];
+            quote?: components["schemas"]["PaymentQuoteRef"];
+            invoice?: components["schemas"]["PaymentInvoiceRef"];
             amount: components["schemas"]["PaymentAmount"];
             currency: string;
             payerName?: string;

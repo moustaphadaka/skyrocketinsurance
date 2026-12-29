@@ -94,14 +94,19 @@ import type {
   DocumentType,
   QuoteDocuments,
   Policy,
+  PolicyInvoice,
   PolicyPage,
   PolicyQuery,
   PolicyWithEtag,
+  PolicyInvoiceWithEtag,
+  PolicyRefundInput,
   PolicyAnnulmentInput,
   PolicyAnnulmentSimulation,
   PolicyAnnulmentSimulationInput,
   PolicyCancellationInput,
   PolicyCancellationSimulation,
+  PolicyEndorsementInput,
+  PolicyEndorsementSimulation,
   PolicyCancellationSimulationInput,
   PolicyDuplicateInput,
   PolicyCoverage,
@@ -318,6 +323,14 @@ export interface ApiClient {
   listPolicyTransactions(policyId: string, page?: PageRequest): Promise<PolicyTransactionPage>;
   /** Couverture au jour lu, telle que connue à l'instant donné, et frise des périodes. */
   getPolicyCoverage(policyId: string, query?: PolicyCoverageQuery): Promise<PolicyCoverage>;
+  /** Simule l'avenant (changements, prime annuelle avant et après, différence au prorata) sans rien enregistrer. */
+  simulatePolicyEndorsement(
+    policyId: string,
+    input: PolicyEndorsementInput,
+    idempotencyKey?: string,
+  ): Promise<PolicyEndorsementSimulation>;
+  /** Modifie le contrat par avenant sous If-Match à la date d'effet (agent, administrateur). */
+  endorsePolicy(policyId: string, etag: string, input: PolicyEndorsementInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
   /** Simule la résiliation (ristourne, annulation de l'attestation, état après) sans rien enregistrer. */
   simulatePolicyCancellation(
     policyId: string,
@@ -338,6 +351,16 @@ export interface ApiClient {
   ): Promise<PolicyAnnulmentSimulation>;
   /** Annule le contrat depuis son début sous If-Match : erreur d'émission ou nullité (agent, administrateur). */
   annulPolicy(policyId: string, etag: string, input: PolicyAnnulmentInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Quittance du contrat : échéance ou remboursement, ses demandes de paiement, le paiement proposé et les actions. */
+  getPolicyInvoice(policyId: string, invoiceId: string): Promise<PolicyInvoiceWithEtag>;
+  /** Enregistre sous If-Match le remboursement effectué d'une quittance de remboursement (administrateur). */
+  recordInvoiceRefund(
+    policyId: string,
+    invoiceId: string,
+    etag: string,
+    input: PolicyRefundInput,
+    idempotencyKey?: string,
+  ): Promise<PolicyInvoiceWithEtag>;
   /** Délivre sans frais le duplicata de l'attestation ou des conditions particulières ; rend la transaction DUPLICATE. */
   issuePolicyDuplicate(policyId: string, input: PolicyDuplicateInput, idempotencyKey?: string): Promise<PolicyTransaction>;
   /** Attestation d'assurance par son identifiant. */
@@ -510,6 +533,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { policy: (await response.json()) as Policy, etag: response.headers.get('ETag') ?? '' };
   }
 
+  async function invoiceOf(response: Response): Promise<PolicyInvoiceWithEtag> {
+    return { invoice: (await response.json()) as PolicyInvoice, etag: response.headers.get('ETag') ?? '' };
+  }
+
   async function pieceOf(response: Response): Promise<DocumentPieceWithEtag> {
     return { piece: (await response.json()) as DocumentPiece, etag: response.headers.get('ETag') ?? '' };
   }
@@ -572,6 +599,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const PAYMENTS = '/api/v1/payment-requests';
   const POLICIES = '/api/v1/policies';
   const policyPath = (id: string) => `${POLICIES}/${encodeURIComponent(id)}`;
+  const policyInvoicePath = (id: string, invoiceId: string) =>
+    `${policyPath(id)}/invoices/${encodeURIComponent(invoiceId)}`;
   const attestationPath = (id: string) => `/api/v1/attestations/${encodeURIComponent(id)}`;
   const documentsPath = (quoteId: string) => `/api/v1/quotes/${encodeURIComponent(quoteId)}/documents`;
   const piecePath = (quoteId: string, pieceId: string) => `${documentsPath(quoteId)}/${encodeURIComponent(pieceId)}`;
@@ -893,6 +922,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       get<PolicyTransactionPage>(`${policyPath(policyId)}/transactions`, { cursor: page.cursor, limit: page.limit }),
     getPolicyCoverage: (policyId, query = {}) =>
       get<PolicyCoverage>(`${policyPath(policyId)}/coverage`, { on: query.on, asOf: query.asOf }),
+    simulatePolicyEndorsement: (policyId, input, idempotencyKey) =>
+      post<PolicyEndorsementSimulation>(`${policyPath(policyId)}/endorsement-simulations`, input, idempotencyKey),
+    endorsePolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`${policyPath(policyId)}/endorsements`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
+      ),
     simulatePolicyCancellation: (policyId, input, idempotencyKey) =>
       post<PolicyCancellationSimulation>(`${policyPath(policyId)}/cancellation-simulations`, input, idempotencyKey),
     cancelPolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
@@ -912,6 +947,15 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     annulPolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
       policyOf(
         await send(`${policyPath(policyId)}/annulments`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
+      ),
+    getPolicyInvoice: async (policyId, invoiceId) => invoiceOf(await send(policyInvoicePath(policyId, invoiceId), {})),
+    recordInvoiceRefund: async (policyId, invoiceId, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      invoiceOf(
+        await send(`${policyInvoicePath(policyId, invoiceId)}/refund`, {
+          method: 'POST',
+          body: input,
+          headers: guarded(etag, idempotencyKey),
+        }),
       ),
     issuePolicyDuplicate: (policyId, input, idempotencyKey) =>
       post<PolicyTransaction>(`${policyPath(policyId)}/duplicates`, input, idempotencyKey),

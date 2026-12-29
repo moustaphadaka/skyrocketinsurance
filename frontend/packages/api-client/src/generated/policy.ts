@@ -124,6 +124,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/policies/{id}/endorsement-simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simuler un avenant tarifé
+         * @description Calcule, sans rien enregistrer, ce que donnerait l'avenant à la date d'effet : réponses contractuelles changées (avec leur libellé), formule et garanties avant et après, prime annuelle avant et après re-tarifée sur la version du produit du contrat, différence de prime au prorata des jours restants (positive, prime complémentaire ; négative, ristourne ; sans accessoires), avertissements des règles de souscription et délivrance d'une nouvelle attestation (immatriculation changée). La date d'effet va d'aujourd'hui (ou du début de la garantie) au dernier jour couvert, sans précéder le dernier avenant ; le contrat doit être en vigueur à cette date. Rôles UNDERWRITER ou TENANT_ADMIN. 400 pour une question non contractuelle (NOT_ALLOWED sur /answers/<code>) ou un avenant qui ne change rien (NO_CHANGE sur /answers) ; 409 INVALID_STATE_TRANSITION pour un contrat qui n'est pas en vigueur ou une date antérieure au dernier avenant, UNDERWRITING_RULE pour une règle d'exclusion ou de renvoi déclenchée.
+         */
+        post: operations["simulatePolicyEndorsement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/endorsements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Modifier un contrat par avenant
+         * @description Modifie le contrat, sous If-Match, à la date d'effet de la simulation : transaction ENDORSEMENT avec ce qui a changé et les primes avant et après, avenant PDF dans la langue du client, risque courant remplacé (formule, garanties, réponses, prix annuel). Une prime complémentaire s'émet en quittance PREMIUM à payer (numéro d'avenant, sans échéance) ; une ristourne en quittance REFUND (refundOf ENDORSEMENT) à rembourser ; les échéances restantes ne changent pas. Une immatriculation changée annule les attestations à minuit UTC de la date d'effet et en délivre une nouvelle. Mêmes règles et erreurs que la simulation ; de deux avenants simultanés, le second reçoit 412. Journalisé (policy.endorsed).
+         */
+        post: operations["endorsePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/policies/{id}/cancellation-simulations": {
         parameters: {
             query?: never;
@@ -264,6 +304,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/policies/{id}/invoices/{invoiceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire une quittance du contrat
+         * @description Quittance du contrat : une prime (échéance n/N, sa date, en retard si elle reste émise après cette date) ou un remboursement (ristourne d'une résiliation, prime d'un contrat annulé), son état (ISSUED, PAID, CANCELLED, REFUNDED), son lettrage ou son remboursement, ses demandes de paiement (les plus récentes d'abord) et le paiement que l'appelant peut en demander (proposal, avec les moyens offerts). Le gabarit requestPayment (corps de POST /api/v1/payment-requests, avec l'invoiceId de la quittance) suit la proposition ; le gabarit recordInvoiceRefund n'est offert qu'à un administrateur, sur un remboursement émis. ETag de la quittance. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat inconnu ou une quittance d'un autre contrat.
+         */
+        get: operations["getPolicyInvoice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/invoices/{invoiceId}/refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enregistrer le remboursement effectué
+         * @description Enregistre le remboursement effectué d'une quittance de remboursement émise : par virement (BANK_TRANSFER), chèque (CHEQUE) ou Orange Money (ORANGE_MONEY), jamais en espèces, sous la référence de l'opération (au plus 100 caractères) et avec une note facultative (au plus 500). La quittance passe à REFUNDED, la tâche REFUND_PAYMENT se ferme et la quittance de remboursement PDF rejoint les documents du contrat. Rôle TENANT_ADMIN (les autres : 403) ; If-Match porte l'ETag de la quittance (428 sans, 412 périmé) ; 400 sous le champ fautif ; 404 pour une quittance d'un autre contrat ; 409 INVALID_STATE_TRANSITION si la quittance n'est pas un remboursement émis. Journalisé (invoice.refunded).
+         */
+        post: operations["recordInvoiceRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -309,38 +389,137 @@ export interface components {
             rounding: components["schemas"]["PolicyAmount"];
             total: components["schemas"]["PolicyAmount"];
         };
-        /** @description Quittance d'une échéance : numéro QUI-année-n, échéance n/N, montants, état (PAID au P0) et lettrage sur la demande de paiement confirmée. */
+        /** @description Quittance du contrat : une prime (échéance n/N et sa date, ou prime complémentaire d'un avenant) ou un remboursement (ristourne d'une résiliation ou d'un avenant, prime d'un contrat annulé), numéro QUI-année-n, montants, état — ISSUED (émise, à payer ou à rembourser), PAID (lettrée sur la demande de paiement confirmée), CANCELLED (échéance annulée par une résiliation ou une annulation), REFUNDED (remboursement effectué) — et overdue, vrai pour une prime émise dont la date est passée (une condition, pas un état). Dans la lecture de la quittance seule (getPolicyInvoice), payments, proposal et _templates s'ajoutent ; ils sont absents des quittances du contrat. */
         PolicyInvoice: {
             /** Format: uuid */
             id: string;
             number: string;
-            instalment: number;
-            instalments: number;
-            /** Format: date */
+            /** @enum {string} */
+            kind: "PREMIUM" | "REFUND";
+            /** @description Rang de l'échéance (une prime). */
+            instalment?: number;
+            /** @description Nombre d'échéances du terme (une prime). */
+            instalments?: number;
+            /** @description Numéro d'ordre de l'avenant (sa transaction) pour une prime complémentaire ou une ristourne d'avenant ; instalment et instalments sont alors absents. */
+            endorsement?: number;
+            /**
+             * Format: date
+             * @description Date de l'échéance ; jour d'émission pour un remboursement.
+             */
             dueDate: string;
             /** @enum {string} */
-            status: "PAID";
+            status: "ISSUED" | "PAID" | "CANCELLED" | "REFUNDED";
+            /** @description Prime émise dont la date d'échéance est passée. */
+            overdue: boolean;
             netPremium: components["schemas"]["PolicyAmount"];
             policyFee: components["schemas"]["PolicyAmount"];
             taxes: components["schemas"]["PolicyAmount"];
             rounding: components["schemas"]["PolicyAmount"];
             total: components["schemas"]["PolicyAmount"];
-            paymentReference: string;
+            /** @description Demande de paiement lettrée (une prime payée). */
+            paymentReference?: string;
             /** @enum {string} */
-            paymentMethod: "ORANGE_MONEY" | "CASH" | "BANK_TRANSFER" | "CHEQUE";
+            paymentMethod?: "ORANGE_MONEY" | "CASH" | "BANK_TRANSFER" | "CHEQUE";
             /** @description Identifiant de la transaction chez l'opérateur, s'il y en a un. */
             transactionId?: string;
             /** Format: date-time */
             paidAt?: string;
             /** Format: date-time */
+            cancelledAt?: string;
+            /** @description Motif de l'annulation de l'échéance (celui de la résiliation ou de l'annulation). */
+            cancelReason?: string;
+            /**
+             * @description Origine du remboursement (un remboursement).
+             * @enum {string}
+             */
+            refundOf?: "CANCELLATION" | "ANNULMENT" | "ENDORSEMENT";
+            /** @enum {string} */
+            refundMethod?: "BANK_TRANSFER" | "CHEQUE" | "ORANGE_MONEY";
+            /** @description Référence de l'opération de remboursement. */
+            refundReference?: string;
+            /** Format: date-time */
+            refundedAt?: string;
+            refundedBy?: string;
+            /** Format: date-time */
             issuedAt: string;
+            /** Format: int64 */
+            version: number;
+            /** @description Demandes de paiement de l'échéance, les plus récentes d'abord (lecture seule de la quittance). */
+            payments?: components["schemas"]["PolicyInvoicePayment"][];
+            proposal?: components["schemas"]["PolicyInvoiceProposal"];
+            /** @description Lien de la quittance, de son contrat et de son PDF une fois rendu. */
+            _links: {
+                self: components["schemas"]["Link"];
+                policy: components["schemas"]["Link"];
+                document?: components["schemas"]["Link"];
+            };
+            /** @description Actions permises maintenant (lecture seule de la quittance) : requestPayment (corps de POST /api/v1/payment-requests, avec l'invoiceId de la quittance) et recordInvoiceRefund. */
+            _templates?: {
+                [key: string]: components["schemas"]["PolicyTemplate"];
+            };
+        };
+        /** @description Demande de paiement d'une échéance, avec son état du moment. */
+        PolicyInvoicePayment: {
+            /** Format: uuid */
+            id: string;
+            reference: string;
+            /** @enum {string} */
+            method: "ORANGE_MONEY" | "CASH" | "BANK_TRANSFER" | "CHEQUE";
+            /** @enum {string} */
+            status: "CREATED" | "PENDING" | "CONFIRMED" | "FAILED" | "EXPIRED" | "CANCELLED";
+            amount: components["schemas"]["PolicyAmount"];
+            /** @description Reçu de caisse d'un encaissement en espèces. */
+            receiptNumber?: string;
+            /** Format: date-time */
+            createdAt: string;
+            createdBy: string;
+            /** Format: date-time */
+            confirmedAt?: string;
+            _links: {
+                self: components["schemas"]["Link"];
+            };
+        };
+        /** @description Paiement que l'appelant peut demander pour l'échéance : montant, échéance n/N, téléphone principal du client et moyens offerts selon les comptes du locataire, chacun avec son compte. Absent pour le courtier, pour une quittance qui n'est pas une prime émise, ou si une demande est active ou confirmée. */
+        PolicyInvoiceProposal: {
+            amount: components["schemas"]["PolicyAmount"];
+            instalment: number;
+            instalments: number;
+            payerPhone?: string;
+            methods: components["schemas"]["PolicyMethodOffer"][];
+        };
+        /** @description Moyen offert et compte crédité. */
+        PolicyMethodOffer: {
+            /** @enum {string} */
+            method: "ORANGE_MONEY" | "CASH" | "BANK_TRANSFER" | "CHEQUE";
+            merchant: {
+                /** @enum {string} */
+                holderKind: "DISTRIBUTOR" | "INSURER";
+                holderName: string;
+                accountCode: string;
+            };
+        };
+        /** @description Remboursement effectué d'une quittance de remboursement. */
+        PolicyRefundRequest: {
+            /** @enum {string} */
+            method: "BANK_TRANSFER" | "CHEQUE" | "ORANGE_MONEY";
+            /** @description Référence du virement, numéro du chèque ou transaction Orange Money. */
+            reference: string;
+            note?: string;
+        };
+        /** @description Quittance de remboursement qu'émettrait l'opération. */
+        PolicyRefundDue: {
+            netPremium: components["schemas"]["PolicyAmount"];
+            policyFee: components["schemas"]["PolicyAmount"];
+            taxes: components["schemas"]["PolicyAmount"];
+            rounding: components["schemas"]["PolicyAmount"];
+            total: components["schemas"]["PolicyAmount"];
         };
         /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION attestation d'assurance à QR code, ENDORSEMENT avenant d'une transaction de gestion, POLICY_SCHEDULE_DUPLICATE et ATTESTATION_DUPLICATE duplicatas), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
         PolicyDocument: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION" | "ENDORSEMENT" | "POLICY_SCHEDULE_DUPLICATE" | "ATTESTATION_DUPLICATE";
+            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION" | "ENDORSEMENT" | "POLICY_SCHEDULE_DUPLICATE" | "ATTESTATION_DUPLICATE" | "INSTALMENT_RECEIPT" | "REFUND_RECEIPT";
             fileName: string;
             /** @enum {string} */
             mediaType: "application/pdf";
@@ -363,8 +542,12 @@ export interface components {
             product: components["schemas"]["PolicyProductRef"];
             plan: string;
             options: string[];
-            /** @description Saisie du risque figée du devis. */
+            /** @description Saisie du risque courante (celle du devis, puis du dernier avenant). */
             inputs: {
+                [key: string]: unknown;
+            };
+            /** @description Réponses courantes au questionnaire, par code de question (celles du devis, puis du dernier avenant) ; vide pour un produit sans questionnaire. */
+            answers?: {
                 [key: string]: unknown;
             };
             /**
@@ -394,7 +577,7 @@ export interface components {
                 transactions?: components["schemas"]["Link"];
                 coverage?: components["schemas"]["Link"];
             };
-            /** @description Actions de gestion permises à l'appelant maintenant, par nom (simulateCancellation, cancel, suspend, reinstate, simulateAnnulment, annul, issueDuplicate) ; absente = non permise. Absent pour le courtier et pour un contrat annulé. */
+            /** @description Actions de gestion permises à l'appelant maintenant, par nom (endorsePolicy, simulateCancellation, cancel, suspend, reinstate, simulateAnnulment, annul, issueDuplicate) ; absente = non permise. Absent pour le courtier et pour un contrat annulé. endorsePolicy (« Modifier le contrat ») est offert pour un contrat en vigueur ; sa simulation se fait par simulatePolicyEndorsement avec le même corps. */
             _templates?: {
                 [key: string]: components["schemas"]["PolicyTemplate"];
             };
@@ -473,8 +656,11 @@ export interface components {
             /** @description Note facultative, gardée dans l'historique. */
             note?: string;
         };
-        /** @description Annulation simulée, rien n'est enregistré. */
+        /** @description Annulation simulée, rien n'est enregistré ; refundDue (absent s'il n'y a rien à rembourser) et cancelledInvoices décrivent le règlement des quittances. */
         PolicyAnnulmentSimulation: {
+            refundDue?: components["schemas"]["PolicyRefundDue"];
+            /** @description Échéances émises que l'opération annulerait. */
+            cancelledInvoices: number;
             reason: components["schemas"]["PolicyAnnulmentReason"];
             refund: components["schemas"]["PolicyAmount"];
             /**
@@ -483,6 +669,78 @@ export interface components {
              */
             attestationRevokedAt: string;
             statusAfter: components["schemas"]["PolicyStatus"];
+        };
+        /**
+         * @description Motif de l'avenant : VEHICLE_CHANGE (changement de véhicule), RISK_CHANGE (modification du risque déclaré), PLAN_CHANGE (changement de formule), COVERAGE_CHANGE (ajout ou retrait de garanties optionnelles).
+         * @enum {string}
+         */
+        PolicyEndorsementReason: "VEHICLE_CHANGE" | "RISK_CHANGE" | "PLAN_CHANGE" | "COVERAGE_CHANGE";
+        /** @description Avenant à simuler ou à enregistrer : date d'effet, motif, formule et garanties optionnelles (absentes = inchangées), réponses contractuelles changées (les autres restent), note facultative reprise dans l'avenant. */
+        PolicyEndorsementRequest: {
+            /**
+             * Format: date
+             * @description Date d'effet, d'aujourd'hui (ou du début de la garantie) au dernier jour couvert.
+             */
+            effectiveOn: string;
+            reason: components["schemas"]["PolicyEndorsementReason"];
+            /** @description Nouvelle formule (code), absente pour la garder. */
+            plan?: string;
+            /** @description Garanties optionnelles souscrites après l'avenant, absentes pour les garder. */
+            options?: string[];
+            /** @description Réponses changées par code de question ; null efface une réponse facultative. */
+            answers?: {
+                [key: string]: unknown;
+            };
+            /** @description Note facultative, reprise dans l'avenant. */
+            note?: string;
+        };
+        /** @description Réponse changée par l'avenant, avec le libellé de la question dans la langue de la réponse. */
+        PolicyEndorsementChange: {
+            question: string;
+            label: string;
+            /** @description Valeur avant l'avenant (null si la question n'avait pas de réponse). */
+            before: unknown;
+            /** @description Valeur après l'avenant (null pour une réponse effacée). */
+            after: unknown;
+        };
+        /** @description Règle de souscription déclenchée par l'avenant : seules les règles WARNING (information) laissent l'avenant se faire ; EXCLUSION et REFERRAL le refusent (409 UNDERWRITING_RULE). */
+        PolicyRule: {
+            code: string;
+            /** @enum {string} */
+            effect: "EXCLUSION" | "REFERRAL" | "WARNING";
+            /** @description Message dans la langue de la réponse. */
+            message: string;
+            level?: number;
+        };
+        /** @description Avenant simulé, rien n'est enregistré : changements, formule et garanties avant et après, prime annuelle TTC avant et après, différence de prime au prorata (premiumChange, accessoires nuls), avertissements et nouvelle attestation. */
+        PolicyEndorsementSimulation: {
+            /** Format: date */
+            effectiveOn: string;
+            reason: components["schemas"]["PolicyEndorsementReason"];
+            changes: components["schemas"]["PolicyEndorsementChange"][];
+            planBefore: string;
+            planAfter: string;
+            optionsBefore: string[];
+            optionsAfter: string[];
+            annualPremiumBefore: components["schemas"]["PolicyAmount"];
+            annualPremiumAfter: components["schemas"]["PolicyAmount"];
+            premiumChange: components["schemas"]["PolicyPremium"];
+            warnings: components["schemas"]["PolicyRule"][];
+            /** @description Vrai si l'immatriculation change (nouvelle attestation à la date d'effet). */
+            newAttestation: boolean;
+        };
+        /** @description Avenant d'une transaction ENDORSEMENT : motif, réponses changées, formule et garanties avant et après, prime annuelle TTC avant et après, différence de prime au prorata, et lien de la quittance émise (absent quand la différence est nulle). */
+        PolicyEndorsement: {
+            reason: components["schemas"]["PolicyEndorsementReason"];
+            changes: components["schemas"]["PolicyEndorsementChange"][];
+            planBefore: string;
+            planAfter: string;
+            optionsBefore: string[];
+            optionsAfter: string[];
+            annualPremiumBefore: components["schemas"]["PolicyAmount"];
+            annualPremiumAfter: components["schemas"]["PolicyAmount"];
+            premiumChange: components["schemas"]["PolicyPremium"];
+            invoice?: components["schemas"]["Link"];
         };
         /** @description Résiliation à simuler. */
         PolicyCancellationSimulationRequest: {
@@ -528,8 +786,11 @@ export interface components {
              */
             extendTerm: boolean;
         };
-        /** @description Résiliation simulée, rien n'est enregistré. */
+        /** @description Résiliation simulée, rien n'est enregistré ; refundDue (la ristourne diminuée des échéances annulées, absent s'il n'y a rien à rembourser) et cancelledInvoices décrivent le règlement des quittances. */
         PolicyCancellationSimulation: {
+            refundDue?: components["schemas"]["PolicyRefundDue"];
+            /** @description Échéances émises que l'opération annulerait. */
+            cancelledInvoices: number;
             /** Format: date */
             effectiveOn: string;
             reason: components["schemas"]["PolicyCancellationReason"];
@@ -552,17 +813,18 @@ export interface components {
             /** @description Numéro d'ordre dans le contrat, 1 pour l'affaire nouvelle. */
             sequence: number;
             /** @enum {string} */
-            type: "NEW_BUSINESS" | "SUSPENSION" | "REINSTATEMENT" | "CANCELLATION" | "ANNULMENT" | "DUPLICATE";
+            type: "NEW_BUSINESS" | "SUSPENSION" | "REINSTATEMENT" | "CANCELLATION" | "ANNULMENT" | "DUPLICATE" | "ENDORSEMENT";
             /** Format: date */
             effectiveOn: string;
             /** Format: date-time */
             recordedAt: string;
             recordedBy: string;
-            /** @description Motif de résiliation, de suspension, d'annulation ou du duplicata (absent sinon). */
+            /** @description Motif de résiliation, de suspension, d'annulation, du duplicata ou de l'avenant (absent sinon). */
             reason?: string;
             note?: string;
             refund?: components["schemas"]["PolicyAmount"];
             duplicateOf?: components["schemas"]["PolicyDuplicateDocument"];
+            endorsement?: components["schemas"]["PolicyEndorsement"];
             /**
              * Format: date
              * @description Dernier jour couvert après la transaction.
@@ -622,7 +884,7 @@ export interface components {
             properties: {
                 name: string;
                 required: boolean;
-                /** @description date, text, textarea ou checkbox. */
+                /** @description date, text, tel, textarea ou checkbox. */
                 type: string;
                 maxLength?: number;
             }[];
@@ -765,7 +1027,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Conflit : première échéance non payée (PAYMENT_REQUIRED) ; devis pas prêt à émettre ou déjà converti en contrat, ou transition impossible du contrat à la date d'effet — déjà résilié, déjà suspendu, pas suspendu (INVALID_STATE_TRANSITION) ; version du produit plus commercialisée (PRODUCT_NOT_SELLABLE) ; même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter). */
+        /** @description Conflit : première échéance non payée (PAYMENT_REQUIRED) ; devis pas prêt à émettre ou déjà converti en contrat, ou transition impossible du contrat à la date d'effet — déjà résilié, déjà suspendu, pas suspendu (INVALID_STATE_TRANSITION) ; version du produit plus commercialisée (PRODUCT_NOT_SELLABLE) ; règle d'exclusion ou de renvoi déclenchée par un avenant (UNDERWRITING_RULE) ; même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter). */
         PolicyConflict: {
             headers: {
                 [name: string]: unknown;
@@ -899,6 +1161,16 @@ export interface components {
          * @example 0194e5f6-0000-7000-8000-0000000000a1
          */
         PolicyId: string;
+        /**
+         * @description Identifiant de la quittance du contrat.
+         * @example 0194e5f6-0000-7000-8000-0000000000c2
+         */
+        PolicyInvoiceId: string;
+        /**
+         * @description ETag de la version lue de la quittance ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+         * @example "0"
+         */
+        PolicyInvoiceIfMatch: string;
         /**
          * @description Identifiant du document du contrat.
          * @example 0194e5f6-0000-7000-8000-0000000000b1
@@ -1315,6 +1587,175 @@ export interface operations {
             404: components["responses"]["PolicyNotFound"];
         };
     };
+    simulatePolicyEndorsement: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "effectiveOn": "2027-04-11",
+                 *       "reason": "RISK_CHANGE",
+                 *       "answers": {
+                 *         "puissanceFiscale": 9
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyEndorsementRequest"];
+            };
+        };
+        responses: {
+            /** @description Avenant simulé. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "effectiveOn": "2027-04-11",
+                     *       "reason": "RISK_CHANGE",
+                     *       "changes": [
+                     *         {
+                     *           "question": "puissanceFiscale",
+                     *           "label": "Puissance fiscale",
+                     *           "before": 7,
+                     *           "after": 9
+                     *         }
+                     *       ],
+                     *       "planBefore": "TIERS",
+                     *       "planAfter": "TIERS",
+                     *       "optionsBefore": [],
+                     *       "optionsAfter": [],
+                     *       "annualPremiumBefore": {
+                     *         "amount": "118000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "annualPremiumAfter": {
+                     *         "amount": "177000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "premiumChange": {
+                     *         "netPremium": {
+                     *           "amount": "37397",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "policyFee": {
+                     *           "amount": "0",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "taxes": {
+                     *           "amount": "6731",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "rounding": {
+                     *           "amount": "-128",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "total": {
+                     *           "amount": "44000",
+                     *           "currency": "GNF"
+                     *         }
+                     *       },
+                     *       "warnings": [],
+                     *       "newAttestation": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyEndorsementSimulation"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+        };
+    };
+    endorsePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du contrat ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["PolicyIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "effectiveOn": "2027-04-11",
+                 *       "reason": "RISK_CHANGE",
+                 *       "answers": {
+                 *         "puissanceFiscale": 9
+                 *       },
+                 *       "note": "Nouveau moteur déclaré par le client."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyEndorsementRequest"];
+            };
+        };
+        responses: {
+            /** @description Contrat modifié à la date d'effet, relu avec son nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Policy"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+            412: components["responses"]["PolicyPreconditionFailed"];
+            428: components["responses"]["PolicyPreconditionRequired"];
+        };
+    };
     simulatePolicyCancellation: {
         parameters: {
             query?: never;
@@ -1368,7 +1809,30 @@ export interface operations {
                      *       "unexpiredDays": 279,
                      *       "termDays": 365,
                      *       "attestationRevokedFrom": "2027-04-11T00:00:00Z",
-                     *       "statusAfter": "CANCELLED"
+                     *       "statusAfter": "CANCELLED",
+                     *       "refundDue": {
+                     *         "netPremium": {
+                     *           "amount": "84375",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "policyFee": {
+                     *           "amount": "0",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "taxes": {
+                     *           "amount": "15188",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "rounding": {
+                     *           "amount": "37",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "total": {
+                     *           "amount": "99600",
+                     *           "currency": "GNF"
+                     *         }
+                     *       },
+                     *       "cancelledInvoices": 0
                      *     }
                      */
                     "application/json": components["schemas"]["PolicyCancellationSimulation"];
@@ -1612,7 +2076,30 @@ export interface operations {
                      *         "currency": "GNF"
                      *       },
                      *       "attestationRevokedAt": "2027-01-02T09:14:00Z",
-                     *       "statusAfter": "VOID"
+                     *       "statusAfter": "VOID",
+                     *       "refundDue": {
+                     *         "netPremium": {
+                     *           "amount": "118000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "policyFee": {
+                     *           "amount": "2000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "taxes": {
+                     *           "amount": "21780",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "rounding": {
+                     *           "amount": "220",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "total": {
+                     *           "amount": "142000",
+                     *           "currency": "GNF"
+                     *         }
+                     *       },
+                     *       "cancelledInvoices": 0
                      *     }
                      */
                     "application/json": components["schemas"]["PolicyAnnulmentSimulation"];
@@ -1755,6 +2242,262 @@ export interface operations {
             403: components["responses"]["PolicyForbidden"];
             404: components["responses"]["PolicyNotFound"];
             409: components["responses"]["PolicyConflict"];
+        };
+    };
+    getPolicyInvoice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+                /**
+                 * @description Identifiant de la quittance du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000c2
+                 */
+                invoiceId: components["parameters"]["PolicyInvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Quittance, ses demandes de paiement, le paiement proposé et les actions permises. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0194e5f6-0000-7000-8000-0000000000c2",
+                     *       "number": "QUI-2027-000002",
+                     *       "kind": "PREMIUM",
+                     *       "instalment": 2,
+                     *       "instalments": 4,
+                     *       "dueDate": "2027-04-15",
+                     *       "status": "ISSUED",
+                     *       "overdue": false,
+                     *       "netPremium": {
+                     *         "amount": "33750",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "policyFee": {
+                     *         "amount": "0",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "taxes": {
+                     *         "amount": "6075",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "rounding": {
+                     *         "amount": "175",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "total": {
+                     *         "amount": "40000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "issuedAt": "2027-01-11T10:00:00Z",
+                     *       "version": 0,
+                     *       "payments": [],
+                     *       "proposal": {
+                     *         "amount": {
+                     *           "amount": "40000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "instalment": 2,
+                     *         "instalments": 4,
+                     *         "payerPhone": "+224622123456",
+                     *         "methods": [
+                     *           {
+                     *             "method": "CASH",
+                     *             "merchant": {
+                     *               "holderKind": "DISTRIBUTOR",
+                     *               "holderName": "SkyRocket Insurance",
+                     *               "accountCode": "GN-ECOBANK-0001"
+                     *             }
+                     *           }
+                     *         ]
+                     *       },
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c2"
+                     *         },
+                     *         "policy": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1"
+                     *         }
+                     *       },
+                     *       "_templates": {
+                     *         "requestPayment": {
+                     *           "method": "POST",
+                     *           "target": "/api/v1/payment-requests",
+                     *           "title": "Demander le paiement de l'échéance",
+                     *           "properties": [
+                     *             {
+                     *               "name": "method",
+                     *               "required": true,
+                     *               "type": "text"
+                     *             },
+                     *             {
+                     *               "name": "payerPhone",
+                     *               "required": false,
+                     *               "type": "tel",
+                     *               "maxLength": 30
+                     *             },
+                     *             {
+                     *               "name": "externalReference",
+                     *               "required": false,
+                     *               "type": "text",
+                     *               "maxLength": 100
+                     *             },
+                     *             {
+                     *               "name": "bankName",
+                     *               "required": false,
+                     *               "type": "text",
+                     *               "maxLength": 100
+                     *             },
+                     *             {
+                     *               "name": "payerName",
+                     *               "required": false,
+                     *               "type": "text",
+                     *               "maxLength": 200
+                     *             }
+                     *           ]
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyInvoice"];
+                };
+            };
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+        };
+    };
+    recordInvoiceRefund: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue de la quittance ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["PolicyInvoiceIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+                /**
+                 * @description Identifiant de la quittance du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000c2
+                 */
+                invoiceId: components["parameters"]["PolicyInvoiceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "method": "BANK_TRANSFER",
+                 *       "reference": "VIR-REMB-0042",
+                 *       "note": "Virement Ecobank du 20 janvier."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyRefundRequest"];
+            };
+        };
+        responses: {
+            /** @description Remboursement enregistré ; la quittance remboursée. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0194e5f6-0000-7000-8000-0000000000c5",
+                     *       "number": "QUI-2027-000005",
+                     *       "kind": "REFUND",
+                     *       "dueDate": "2027-01-18",
+                     *       "status": "REFUNDED",
+                     *       "overdue": false,
+                     *       "netPremium": {
+                     *         "amount": "135000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "policyFee": {
+                     *         "amount": "2000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "taxes": {
+                     *         "amount": "24660",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "rounding": {
+                     *         "amount": "340",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "total": {
+                     *         "amount": "162000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "refundOf": "ANNULMENT",
+                     *       "refundMethod": "BANK_TRANSFER",
+                     *       "refundReference": "VIR-REMB-0042",
+                     *       "refundedAt": "2027-01-20T11:02:00Z",
+                     *       "refundedBy": "adm",
+                     *       "issuedAt": "2027-01-18T15:30:00Z",
+                     *       "version": 1,
+                     *       "payments": [],
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c5"
+                     *         },
+                     *         "policy": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1"
+                     *         },
+                     *         "document": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000d7"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyInvoice"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+            412: components["responses"]["PolicyPreconditionFailed"];
+            428: components["responses"]["PolicyPreconditionRequired"];
         };
     };
 }

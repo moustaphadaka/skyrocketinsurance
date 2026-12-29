@@ -72,6 +72,33 @@ export function ContractPage() {
 
   const { policy } = state;
   const none = t('contract.none');
+  type Invoice = PortalPolicyDetail['invoices'][number];
+  // Ce qu'une quittance règle : une échéance ou la prime complémentaire d'un avenant (à payer avant sa date tant
+  // qu'elle est due), un remboursement ou la ristourne d'un avenant.
+  const invoiceSubject = (invoice: Invoice): string => {
+    const endorsement = invoice.endorsement;
+    if (invoice.kind === 'REFUND') {
+      return endorsement !== undefined ? t('contract.invoiceEndorsementRefund', { endorsement }) : t('contract.invoiceRefund');
+    }
+    const date = invoice.status === 'ISSUED' && !invoice.overdue && invoice.dueDate ? formatDate(invoice.dueDate, locale) : null;
+    if (endorsement !== undefined) {
+      return date
+        ? t('contract.invoiceEndorsementPremiumDue', { endorsement, date })
+        : t('contract.invoiceEndorsementPremium', { endorsement });
+    }
+    if ((invoice.instalments ?? 1) <= 1) {
+      return date ? t('contract.invoicePremiumDue', { date }) : t('contract.invoicePremium');
+    }
+    const counts = { instalment: invoice.instalment, instalments: invoice.instalments };
+    return date ? t('contract.instalmentDue', { ...counts, date }) : t('contract.instalment', counts);
+  };
+  const invoiceStatus = (invoice: Invoice): string => {
+    if (invoice.status === 'ISSUED') {
+      if (invoice.kind === 'REFUND') return t('contract.invoiceStatuses.TO_REFUND');
+      return invoice.overdue ? t('contract.invoiceStatuses.OVERDUE') : t('contract.invoiceStatuses.ISSUED');
+    }
+    return t(`contract.invoiceStatuses.${invoice.status}`, { defaultValue: invoice.status });
+  };
 
   async function download(document: PortalDocument) {
     setDownloading(document.id);
@@ -165,6 +192,7 @@ export function ContractPage() {
           <thead>
             <tr>
               <th scope="col">{t('contract.invoiceNumber')}</th>
+              <th scope="col">{t('contract.invoiceSubject')}</th>
               <th scope="col">{t('contract.invoiceStatus')}</th>
               <th scope="col">{t('contract.invoiceTotal')}</th>
               <th scope="col">{t('contract.invoicePaidAt')}</th>
@@ -174,7 +202,8 @@ export function ContractPage() {
             {policy.invoices.map((invoice) => (
               <tr key={invoice.number}>
                 <td>{invoice.number}</td>
-                <td>{t(`contract.invoiceStatuses.${invoice.status}`, { defaultValue: invoice.status })}</td>
+                <td>{invoiceSubject(invoice)}</td>
+                <td>{invoiceStatus(invoice)}</td>
                 <td>{formatAmount(invoice.total, invoice.currency, locale)}</td>
                 <td>{invoice.paidAt ? formatDate(invoice.paidAt, locale) : none}</td>
               </tr>

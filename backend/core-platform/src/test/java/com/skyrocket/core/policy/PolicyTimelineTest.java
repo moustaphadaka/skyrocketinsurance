@@ -216,4 +216,37 @@ class PolicyTimelineTest {
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.code()).isEqualTo(ErrorCode.INVALID_STATE_TRANSITION));
     }
+
+    @Test
+    void renouveler_ajoute_la_periode_suivante() {
+        List<Segment> renewed = PolicyTimeline.renew(NEW, ENDS_ON, LocalDate.of(2028, 12, 31));
+
+        assertThat(renewed).containsExactly(
+                new Segment(PolicyStatus.IN_FORCE, START, ENDS_ON.plusDays(1)),
+                new Segment(PolicyStatus.IN_FORCE, ENDS_ON.plusDays(1), LocalDate.of(2029, 1, 1)));
+        assertThat(PolicyTimeline.statusOn(renewed, LocalDate.of(2028, 6, 1), LocalDate.of(2028, 12, 31)))
+                .isEqualTo(PolicyStatus.IN_FORCE);
+        assertThat(PolicyTimeline.statusOn(renewed, LocalDate.of(2029, 1, 1), LocalDate.of(2028, 12, 31)))
+                .isEqualTo(PolicyStatus.EXPIRED);
+    }
+
+    @Test
+    void un_contrat_suspendu_a_son_terme_ne_se_renouvelle_pas() {
+        List<Segment> suspended = PolicyTimeline.suspend(NEW, LocalDate.of(2027, 12, 1), ENDS_ON);
+
+        assertThatThrownBy(() -> PolicyTimeline.renew(suspended, ENDS_ON, LocalDate.of(2028, 12, 31)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(thrown -> ((BusinessException) thrown).code())
+                .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
+    }
+
+    @Test
+    void un_contrat_resilie_ne_se_renouvelle_pas() {
+        List<Segment> cancelled = PolicyTimeline.cancel(NEW, LocalDate.of(2027, 6, 1));
+
+        assertThatThrownBy(() -> PolicyTimeline.renew(cancelled, ENDS_ON, LocalDate.of(2028, 12, 31)))
+                .isInstanceOf(BusinessException.class)
+                .extracting(thrown -> ((BusinessException) thrown).code())
+                .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
+    }
 }

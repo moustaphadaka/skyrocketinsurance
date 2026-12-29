@@ -125,12 +125,14 @@ class CashSessionRepository {
 
     /** Reçus de la session, dans l'ordre d'encaissement. */
     List<CashReceipt> receipts(UUID sessionId) {
-        return jdbc.sql("select id, reference, receipt_number, subject_id, subject_label, amount, currency, payer_name,"
+        return jdbc.sql("select id, reference, receipt_number, subject_type, subject_id, subject_label, amount,"
+                        + " currency, payer_name,"
                         + " confirmed_at from billing.payment_request where cash_session_id = :id and status = 'CONFIRMED'"
                         + " order by confirmed_at, id")
                 .param("id", sessionId)
                 .query((rs, row) -> new CashReceipt(rs.getObject("id", UUID.class), rs.getString("reference"),
-                        rs.getString("receipt_number"), rs.getObject("subject_id", UUID.class),
+                        rs.getString("receipt_number"), rs.getString("subject_type"),
+                        rs.getObject("subject_id", UUID.class),
                         rs.getString("subject_label"), rs.getBigDecimal("amount"), rs.getString("currency"),
                         rs.getString("payer_name"), instant(rs, "confirmed_at")))
                 .list();

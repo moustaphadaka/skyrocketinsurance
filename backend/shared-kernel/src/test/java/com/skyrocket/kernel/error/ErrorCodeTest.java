@@ -54,6 +54,9 @@ class ErrorCodeTest {
         assertThat(ErrorCode.QUOTE_PRICE_CHANGED.status()).isEqualTo(409);
         assertThat(ErrorCode.QUOTE_PRICE_CHANGED.retryable()).isFalse();
         assertThat(ErrorCode.QUOTE_PRICE_CHANGED.slug()).isEqualTo("quote-price-changed");
+        assertThat(ErrorCode.UNDERWRITING_RULE.status()).isEqualTo(409);
+        assertThat(ErrorCode.UNDERWRITING_RULE.retryable()).isFalse();
+        assertThat(ErrorCode.UNDERWRITING_RULE.slug()).isEqualTo("underwriting-rule");
     }
 
     @Test

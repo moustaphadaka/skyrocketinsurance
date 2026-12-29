@@ -55,7 +55,8 @@ public enum ErrorCode {
     INVALID_SIGN_IN_CODE(400, false, "Code de connexion invalide", "Invalid sign-in code"),
     SIGN_IN_CODE_EXPIRED(409, false, "Code de connexion expiré", "Sign-in code expired"),
     PORTAL_UNAVAILABLE(503, true, "Espace client indisponible", "Customer portal unavailable"),
-    DEVICE_NOT_TRUSTED(401, false, "Appareil non reconnu", "Device not trusted");
+    DEVICE_NOT_TRUSTED(401, false, "Appareil non reconnu", "Device not trusted"),
+    UNDERWRITING_RULE(409, false, "Règle de souscription déclenchée", "Underwriting rule triggered");
 
     private final int status;
     private final boolean retryable;

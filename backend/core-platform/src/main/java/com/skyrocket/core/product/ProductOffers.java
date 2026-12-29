@@ -24,6 +24,32 @@ public interface ProductOffers {
      */
     SalePrice price(String code, String version, SaleRequest request);
 
+    /**
+     * Offre de la version figée d'un contrat déjà vendu (§5.6, avenant) : comme {@link #offer}, mais une version
+     * suspendue ou retirée du catalogue s'offre encore.
+     *
+     * @throws com.skyrocket.kernel.error.BusinessException 404 version inconnue, 409 {@code PRODUCT_NOT_SELLABLE}
+     *     si elle n'a jamais été publiée ou est archivée
+     */
+    Offer reoffer(String code, String version);
+
+    /**
+     * Re-tarification d'un contrat déjà vendu (§5.6, avenant) : comme {@link #price}, mais une version suspendue ou
+     * retirée du catalogue se tarifie encore, à la date d'effet d'origine du contrat (même pack, même tarif).
+     *
+     * @throws com.skyrocket.kernel.error.BusinessException mêmes erreurs que {@link #price}
+     */
+    SalePrice reprice(String code, String version, SaleRequest request);
+
+    /**
+     * Version sur laquelle se renouvelle un contrat vendu sur {@code version} (§5.7) : elle-même tant qu'elle est en
+     * vente, sinon la version en vente du produit la plus récemment publiée.
+     *
+     * @throws com.skyrocket.kernel.error.BusinessException 404 si la version est inconnue, 409
+     *     {@code PRODUCT_NOT_SELLABLE} si aucune version du produit n'est en vente
+     */
+    String renewalVersion(String code, String version);
+
     /** Nom du produit d'une version, quel que soit son statut ; vide si la version est inconnue. */
     java.util.Optional<LocalizedText> productName(String code, String version);
 }

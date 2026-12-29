@@ -25,7 +25,10 @@ const FIELDS = ['payerPhone', 'externalReference', 'bankName', 'payerName', 'sta
 type Field = (typeof FIELDS)[number];
 type FieldErrors = Partial<Record<Field, string>>;
 
-type RequestInput = Omit<PaymentRequestInput, 'quoteId'>;
+/** Objet payé : le devis prêt à émettre ou la quittance d'une échéance du contrat. */
+export type PaymentSubject = { quoteId: string } | { invoiceId: string };
+
+type RequestInput = Omit<PaymentRequestInput, 'quoteId' | 'invoiceId'>;
 type Validation = 'confirm' | 'reject';
 
 type Command =
@@ -44,16 +47,18 @@ export function amountOf(payment: Pick<PaymentRequest, 'amount' | 'currency'>, l
 
 const etagOf = (payment: PaymentRequest) => `"${payment.version}"`;
 
+/** Délai de relecture tant que la demande la plus récente attend la validation du client sur Orange Money. */
+export function waitingRefresh(current: PaymentRequest | undefined): number | false {
+  return open(current) && current?.method === MOBILE ? PAYMENT_REFRESH_MS : false;
+}
+
 /** Demandes de paiement d'un devis, relues tant qu'une demande Orange Money attend le client. */
 export function useQuotePayments(quoteId: string) {
   const api = useApi();
   return useQuery({
     queryKey: ['payments', quoteId],
     queryFn: () => api.getQuotePaymentRequests(quoteId),
-    refetchInterval: (query) => {
-      const current = query.state.data?.items[0];
-      return open(current) && current?.method === MOBILE ? PAYMENT_REFRESH_MS : false;
-    },
+    refetchInterval: (query) => waitingRefresh(query.state.data?.items[0]),
   });
 }
 
@@ -70,6 +75,7 @@ export function confirmedPayment(list: PaymentRequestList | undefined): PaymentR
  */
 export function PaymentPanel({ quoteId }: { quoteId: string }) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const list = useQuotePayments(quoteId);
   const data = list.data;
   return (
@@ -80,25 +86,45 @@ export function PaymentPanel({ quoteId }: { quoteId: string }) {
           {t('subscription.quote.failed', { message: messageOf(list.error) })}
         </p>
       ) : null}
-      {data ? <PaymentContent quoteId={quoteId} data={data} /> : null}
+      {data ? (
+        <PaymentContent
+          subject={{ quoteId }}
+          items={data.items}
+          proposal={data.proposal}
+          onSettled={() => queryClient.invalidateQueries({ queryKey: ['payments', quoteId] })}
+        />
+      ) : null}
     </Section>
   );
 }
 
-function PaymentContent({ quoteId, data }: { quoteId: string; data: PaymentRequestList }) {
+/**
+ * Demande la plus récente et ses actions, demande d'un paiement selon la proposition et demandes précédentes, pour un
+ * devis ou pour la quittance d'une échéance ; `onSettled` relit ce qui dépend des demandes.
+ */
+export function PaymentContent({
+  subject,
+  items,
+  proposal,
+  onSettled,
+}: {
+  subject: PaymentSubject;
+  items: readonly PaymentRequest[];
+  proposal: PaymentProposal | undefined;
+  onSettled: () => unknown;
+}) {
   const { t } = useTranslation();
   const api = useApi();
-  const queryClient = useQueryClient();
   const [alert, setAlert] = useState<{ message: string; code?: string } | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [validation, setValidation] = useState<Validation | null>(null);
-  const [current, ...previous] = data.items;
+  const [current, ...previous] = items;
 
   const action = useMutation({
     mutationFn: (command: Command): Promise<unknown> => {
       switch (command.kind) {
         case 'request':
-          return api.requestPayment({ quoteId, ...command.input });
+          return api.requestPayment({ ...subject, ...command.input });
         case 'check':
           return api.checkPaymentRequest(command.payment.id);
         case 'cancel':
@@ -118,7 +144,7 @@ function PaymentContent({ quoteId, data }: { quoteId: string; data: PaymentReque
       setErrors({});
     },
     onSuccess: () => setValidation(null),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['payments', quoteId] }),
+    onSettled: () => onSettled(),
     onError: (error) => {
       const problem = problemOf(error);
       const onFields: FieldErrors = {};
@@ -142,7 +168,7 @@ function PaymentContent({ quoteId, data }: { quoteId: string; data: PaymentReque
 
   return (
     <>
-      {current ? <PaymentFacts payment={current} /> : data.proposal ? null : (
+      {current ? <PaymentFacts payment={current} /> : proposal ? null : (
         <p className="subscription-hint">{t('subscription.quote.payment.none')}</p>
       )}
       {current && links && validation === null && (links.check || links.cancel || links.confirm || links.reject) ? (
@@ -190,9 +216,9 @@ function PaymentContent({ quoteId, data }: { quoteId: string; data: PaymentReque
           }
         />
       ) : null}
-      {data.proposal ? (
+      {proposal ? (
         <PaymentRequestForm
-          proposal={data.proposal}
+          proposal={proposal}
           again={current !== undefined}
           busy={busy}
           errors={errors}

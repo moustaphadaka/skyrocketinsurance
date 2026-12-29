@@ -1,6 +1,9 @@
 import type {
   Attestation,
   Policy,
+  PolicyEndorsement,
+  PolicyEndorsementSimulation,
+  PolicyInvoice,
   PolicyAnnulmentSimulation,
   PolicyCancellationSimulation,
   PolicyPage,
@@ -81,10 +84,12 @@ export function policy(extra: Partial<Policy> = {}): Policy {
       {
         id: '0194e5f6-0000-7000-8000-0000000000c1',
         number: 'QUI-2027-000001',
+        kind: 'PREMIUM',
         instalment: 1,
         instalments: 1,
         dueDate: '2027-01-15',
         status: 'PAID',
+        overdue: false,
         netPremium: gnf('135000'),
         policyFee: gnf('2000'),
         taxes: gnf('24660'),
@@ -94,6 +99,11 @@ export function policy(extra: Partial<Policy> = {}): Policy {
         paymentMethod: 'CASH',
         paidAt: '2027-01-11T12:40:00Z',
         issuedAt: '2027-01-11T12:45:00Z',
+        version: 1,
+        _links: {
+          self: { href: `${SELF}/invoices/0194e5f6-0000-7000-8000-0000000000c1` },
+          policy: { href: SELF },
+        },
       },
     ],
     documents: [
@@ -138,12 +148,27 @@ export const ENDORSEMENT_ID = '0194e5f6-0000-7000-8000-0000000000b4';
 
 /** Gabarits HAL-FORMS des actions de gestion nommées, tels que le serveur les donne à l'agent. */
 export function templates(
-  ...names: ('simulateCancellation' | 'cancel' | 'suspend' | 'reinstate' | 'simulateAnnulment' | 'annul' | 'issueDuplicate')[]
+  ...names: (
+    | 'endorsePolicy'
+    | 'simulateCancellation'
+    | 'cancel'
+    | 'suspend'
+    | 'reinstate'
+    | 'simulateAnnulment'
+    | 'annul'
+    | 'issueDuplicate'
+  )[]
 ): NonNullable<Policy['_templates']> {
   const date = { name: 'effectiveOn', required: true, type: 'date' };
   const reason = { name: 'reason', required: true, type: 'text' };
   const note = { name: 'note', required: false, type: 'textarea', maxLength: 500 };
   const all: NonNullable<Policy['_templates']> = {
+    endorsePolicy: {
+      method: 'POST',
+      target: `${SELF}/endorsements`,
+      title: 'Modifier le contrat',
+      properties: [date, reason, { name: 'plan', required: false, type: 'text' }, note],
+    },
     simulateCancellation: { method: 'POST', target: `${SELF}/cancellation-simulations`, title: 'Simuler la résiliation', properties: [date, reason] },
     cancel: { method: 'POST', target: `${SELF}/cancellations`, title: 'Résilier le contrat', properties: [date, reason, note] },
     suspend: { method: 'POST', target: `${SELF}/suspensions`, title: 'Suspendre la garantie', properties: [date, reason, note] },
@@ -228,6 +253,7 @@ export const ANNULMENT_SIMULATION: PolicyAnnulmentSimulation = {
   refund: gnf('162000'),
   attestationRevokedAt: '2027-01-12T10:00:00Z',
   statusAfter: 'VOID',
+  cancelledInvoices: 0,
 };
 
 /** Page de transactions du contrat. */
@@ -244,6 +270,7 @@ export const SIMULATION: PolicyCancellationSimulation = {
   termDays: 365,
   attestationRevokedFrom: '2027-04-11T00:00:00Z',
   statusAfter: 'CANCELLED',
+  cancelledInvoices: 0,
 };
 
 /** Résumé d'un contrat dans une liste ; le n-ième contrat change de numéro et d'identifiant. */
@@ -311,3 +338,196 @@ export function revokedAttestation(): Attestation {
     version: 1,
   });
 }
+
+/** Quittances du contrat trimestriel : identifiants et PDF de l'échéance 1. */
+export const INVOICE_IDS = [1, 2, 3, 4, 5].map((n) => `0194e5f6-0000-7000-8000-0000000000c${n}`);
+export const INSTALMENT_RECEIPT_ID = '0194e5f6-0000-7000-8000-0000000000b6';
+export const INSTALMENT_2_RECEIPT_ID = '0194e5f6-0000-7000-8000-0000000000b7';
+
+/** Quittance n du contrat : une échéance trimestrielle de 40 500 FG, émise sauf `extra`. */
+export function invoice(n: number, extra: Partial<PolicyInvoice> = {}): PolicyInvoice {
+  const id = INVOICE_IDS[n - 1] ?? INVOICE_IDS[0]!;
+  return {
+    id,
+    number: `QUI-2027-00000${n}`,
+    kind: 'PREMIUM',
+    instalment: n,
+    instalments: 4,
+    dueDate: ['2027-01-15', '2027-04-15', '2027-07-15', '2027-10-15'][n - 1] ?? '2027-01-15',
+    status: 'ISSUED',
+    overdue: false,
+    netPremium: gnf('33750'),
+    policyFee: gnf(n === 1 ? '2000' : '0'),
+    taxes: gnf('6075'),
+    rounding: gnf('175'),
+    total: gnf('40500'),
+    issuedAt: '2027-01-11T12:45:00Z',
+    version: 0,
+    _links: { self: { href: `${SELF}/invoices/${id}` }, policy: { href: SELF } },
+    ...extra,
+  };
+}
+
+/** Échéance payée en espèces, avec son PDF. */
+export function paidInvoice(n: number, documentId: string, extra: Partial<PolicyInvoice> = {}): PolicyInvoice {
+  const base = invoice(n);
+  return {
+    ...base,
+    status: 'PAID',
+    paymentReference: 'PAI-9H3N2RW5VC',
+    paymentMethod: 'CASH',
+    paidAt: '2027-01-11T12:40:00Z',
+    version: 1,
+    _links: { ...base._links, document: { href: `${SELF}/documents/${documentId}` } },
+    ...extra,
+  };
+}
+
+/** Quittance de remboursement à émettre après l'annulation du contrat. */
+export const REFUND_INVOICE: PolicyInvoice = (() => {
+  const { instalment: _instalment, instalments: _instalments, ...base } = invoice(5);
+  return { ...base, kind: 'REFUND', dueDate: '2027-01-18', refundOf: 'ANNULMENT' };
+})();
+
+/** Contrat trimestriel : échéance 1 payée, 2 à payer, 3 en retard, 4 annulée, et un remboursement à faire. */
+export function quarterly(extra: Partial<Policy> = {}): Policy {
+  const base = policy();
+  return policy({
+    invoices: [
+      paidInvoice(1, INSTALMENT_RECEIPT_ID),
+      invoice(2),
+      invoice(3, { overdue: true }),
+      invoice(4, { status: 'CANCELLED', cancelledAt: '2027-01-18T15:30:00Z', cancelReason: 'ISSUANCE_ERROR' }),
+      REFUND_INVOICE,
+    ],
+    documents: [
+      ...base.documents,
+      {
+        id: INSTALMENT_RECEIPT_ID,
+        kind: 'INSTALMENT_RECEIPT',
+        fileName: 'QUI-2027-000001-quittance.pdf',
+        mediaType: 'application/pdf',
+        size: 20480,
+        sha256: 'd'.repeat(64),
+        createdAt: '2027-01-11T12:45:00Z',
+        _links: { download: { href: `${SELF}/documents/${INSTALMENT_RECEIPT_ID}` } },
+      },
+    ],
+    ...extra,
+  });
+}
+
+/** Lecture seule de l'échéance 2 : proposition (espèces sur le compte bancaire) et gabarit requestPayment. */
+export function invoiceDetail(item: PolicyInvoice, extra: Partial<PolicyInvoice> = {}): PolicyInvoice {
+  return { payments: [], ...item, ...extra };
+}
+
+export const INSTALMENT_2_PROPOSAL: NonNullable<PolicyInvoice['proposal']> = {
+  amount: gnf('40500'),
+  instalment: 2,
+  instalments: 4,
+  payerPhone: '+224622123456',
+  methods: [{ method: 'CASH', merchant: { holderKind: 'DISTRIBUTOR', holderName: 'SkyRocket Insurance', accountCode: 'GN-ECOBANK-0001' } }],
+};
+
+/** Prime complémentaire d'un passage de 7 à 9 CV au 15 avril 2027 : 189 000 FG par an au lieu de 162 000. */
+export const ENDORSEMENT_SIMULATION: PolicyEndorsementSimulation = {
+  effectiveOn: '2027-04-15',
+  reason: 'RISK_CHANGE',
+  changes: [{ question: 'puissanceFiscale', label: 'Puissance fiscale (CV)', before: 7, after: 9 }],
+  planBefore: 'TIERS',
+  planAfter: 'TIERS',
+  optionsBefore: [],
+  optionsAfter: [],
+  annualPremiumBefore: gnf('162000'),
+  annualPremiumAfter: gnf('189000'),
+  premiumChange: {
+    netPremium: gnf('17150'),
+    policyFee: gnf('0'),
+    taxes: gnf('3087'),
+    rounding: gnf('13'),
+    total: gnf('20250'),
+  },
+  warnings: [],
+  newAttestation: false,
+};
+
+/** Ristourne d'un passage de Tiers Plus à Tiers au 15 avril 2027 : 142 000 FG par an au lieu de 162 000. */
+export const DOWNGRADE_SIMULATION: PolicyEndorsementSimulation = {
+  ...ENDORSEMENT_SIMULATION,
+  reason: 'PLAN_CHANGE',
+  changes: [],
+  planBefore: 'TIERS_PLUS',
+  planAfter: 'TIERS',
+  annualPremiumAfter: gnf('142000'),
+  premiumChange: {
+    netPremium: gnf('-12700'),
+    policyFee: gnf('0'),
+    taxes: gnf('-2286'),
+    rounding: gnf('-14'),
+    total: gnf('-15000'),
+  },
+};
+
+export const ENDORSEMENT_INVOICE_ID = '0194e5f6-0000-7000-8000-0000000000c6';
+
+/** Avenant n°2 enregistré : la puissance passe de 7 à 9 CV, avec sa prime complémentaire. */
+export const ENDORSEMENT_DETAIL: PolicyEndorsement = {
+  reason: 'RISK_CHANGE',
+  changes: ENDORSEMENT_SIMULATION.changes,
+  planBefore: 'TIERS',
+  planAfter: 'TIERS',
+  optionsBefore: [],
+  optionsAfter: [],
+  annualPremiumBefore: gnf('162000'),
+  annualPremiumAfter: gnf('189000'),
+  premiumChange: ENDORSEMENT_SIMULATION.premiumChange,
+  invoice: { href: `${SELF}/invoices/${ENDORSEMENT_INVOICE_ID}` },
+};
+
+/** Transaction de l'avenant n°2, avec son PDF. */
+export const ENDORSEMENT: PolicyTransaction = {
+  id: '0194e5f6-0000-7000-8000-0000000000e5',
+  sequence: 2,
+  type: 'ENDORSEMENT',
+  effectiveOn: '2027-04-15',
+  recordedAt: '2027-04-10T10:00:00Z',
+  recordedBy: 'agent',
+  reason: 'RISK_CHANGE',
+  note: 'Nouveau moteur',
+  endorsement: ENDORSEMENT_DETAIL,
+  endsOn: '2028-01-14',
+  _links: { endorsement: { href: `${SELF}/documents/${ENDORSEMENT_ID}` } },
+};
+
+/** Prime complémentaire de l'avenant n°2, à payer. */
+export const ENDORSEMENT_INVOICE: PolicyInvoice = (() => {
+  const { instalment: _instalment, instalments: _instalments, ...base } = invoice(1);
+  return {
+    ...base,
+    id: ENDORSEMENT_INVOICE_ID,
+    number: 'QUI-2027-000006',
+    endorsement: 2,
+    dueDate: '2027-04-15',
+    netPremium: gnf('17150'),
+    policyFee: gnf('0'),
+    taxes: gnf('3087'),
+    rounding: gnf('13'),
+    total: gnf('20250'),
+    _links: { self: { href: `${SELF}/invoices/${ENDORSEMENT_INVOICE_ID}` }, policy: { href: SELF } },
+  };
+})();
+
+/** Ristourne d'un avenant n°3, à rembourser. */
+export const ENDORSEMENT_REFUND: PolicyInvoice = (() => {
+  const { instalment: _instalment, instalments: _instalments, ...base } = invoice(5);
+  return {
+    ...base,
+    number: 'QUI-2027-000007',
+    kind: 'REFUND',
+    endorsement: 3,
+    dueDate: '2027-05-02',
+    refundOf: 'ENDORSEMENT',
+    total: gnf('8000'),
+  };
+})();

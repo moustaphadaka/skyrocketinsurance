@@ -102,7 +102,7 @@ export default function SubscriptionApp(props: MicrofrontendProps) {
               <Route path="devis/nouveau" element={<NewQuotePage />} />
               <Route path="devis/:id" element={<QuotePage />} />
               <Route path="contrats" element={<PolicyListPage />} />
-              <Route path="contrats/:id" element={<PolicyPage />} />
+              <Route path="contrats/:id" element={<PolicyPage roles={roles} />} />
               <Route path="caisse" element={<CashPage roles={roles} />} />
               <Route path="caisse/:id" element={<CashSessionPage />} />
               <Route path="brouillons" element={<DraftsPage />} />

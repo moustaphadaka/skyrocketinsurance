@@ -42,6 +42,18 @@ public final class PublishedProducts {
                 """.formatted(AUTO_VERSION, status, json, tenant, AUTO));
     }
 
+    /** Autre version de « Auto Particulier Guinée », de même définition, publiée au moment donné dans le statut donné. */
+    public static void version(UUID tenant, String number, String status, String publishedAt) {
+        String json = Fixtures.JSON.writeValueAsString(Fixtures.autoParticulierWithPricing()).replace("'", "''");
+        OwnerDatabase.execute(
+                """
+                insert into product.product_version
+                    (tenant_id, product_id, number, status, commercial_start, published_at, definition)
+                select tenant_id, id, '%s', '%s', date '2027-09-01', timestamptz '%s', '%s'
+                from product.product where tenant_id = '%s' and code = '%s'
+                """.formatted(number, status, publishedAt, json, tenant, AUTO));
+    }
+
     /** Change le statut de la version 0.1 (suspension, retrait). */
     public static void setStatus(UUID tenant, String status) {
         OwnerDatabase.execute(

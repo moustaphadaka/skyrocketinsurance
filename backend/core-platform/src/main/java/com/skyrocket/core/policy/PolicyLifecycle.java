@@ -30,6 +30,8 @@ import com.skyrocket.core.policy.PolicyTimeline.Reinstated;
 import com.skyrocket.core.policy.PolicyTimeline.Segment;
 import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
+import com.skyrocket.core.product.SalePrice;
+import com.skyrocket.core.product.SaleRequest;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.core.referential.JurisdictionPack;
@@ -50,12 +52,14 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Gestion du contrat émis (§5.6, §10, ADR-0006) : résiliation (simulée puis confirmée), suspension et remise en vigueur.
@@ -76,6 +80,10 @@ public class PolicyLifecycle {
     static final String SIMULATE_ANNULMENT = "simulateAnnulment";
     static final String ANNUL = "annul";
     static final String ISSUE_DUPLICATE = "issueDuplicate";
+    static final String ENDORSE = "endorsePolicy";
+    static final String IMMATRICULATION = "immatriculation";
+    private static final Set<String> BLOCKING_RULES = Set.of("EXCLUSION", "REFERRAL");
+    private static final String WARNING = "WARNING";
     static final int NOTE_MAX = 500;
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -126,6 +134,7 @@ public class PolicyLifecycle {
         Policy policy = existing(policyId);
         requireReason(reason);
         requireEffectiveDate(policy, effectiveOn);
+        requireAfterLastEndorsement(policy, effectiveOn);
         List<Segment> next = PolicyTimeline.cancel(ledger.currentSegments(policyId), effectiveOn);
         Refund refund = refund(policy, effectiveOn, reason);
         Settlement settlement = InvoiceSettlement.onCancellation(invoices.forSubject(OBJECT_TYPE, policyId),
@@ -149,6 +158,7 @@ public class PolicyLifecycle {
         requireReason(reason);
         String remark = note(note);
         requireEffectiveDate(policy, effectiveOn);
+        requireAfterLastEndorsement(policy, effectiveOn);
         if (reason.insurerInitiated()) {
             requireCancelPower(actor, policy, reasonLabel(reason.name()));
         }
@@ -307,6 +317,7 @@ public class PolicyLifecycle {
         requireReason(reason);
         String remark = note(note);
         requireEffectiveDate(policy, effectiveOn);
+        requireAfterLastEndorsement(policy, effectiveOn);
         if (reason.insurerInitiated()) {
             requireCancelPower(actor, policy, reasonLabel(reason.name()));
         }
@@ -357,6 +368,102 @@ public class PolicyLifecycle {
         audit.record(new AuditRecord("policy.reinstated", OBJECT_TYPE, policyId, policy.number(), actor, details));
         events.publishEvent(new PolicyReinstated(policyId, policy.partyId(), policy.number(), effectiveOn, endsOn,
                 attestations.verificationUrl(attestation.attestation())));
+        return existing(policyId);
+    }
+
+    /**
+     * Avenant simulé : réponses changées, prix annuel avant et après, différence de prime au prorata, avertissements et
+     * nouvelle attestation, sans rien enregistrer. Mêmes refus que l'avenant (rôle, motif, note, date, ordre des dates,
+     * état, changements, règles de souscription).
+     */
+    @Transactional(readOnly = true)
+    public EndorsementSimulation simulateEndorsement(Actor actor, UUID policyId, EndorsementInput input) {
+        actor.requireAnyRole(MANAGERS);
+        Policy policy = existing(policyId);
+        Endorsement endorsement = endorsement(policy, input);
+        return new EndorsementSimulation(input.effectiveOn(), input.reason(), endorsement.result().changes(),
+                policy.price(), endorsement.price(), endorsement.premium(), endorsement.warnings(),
+                endorsement.newAttestation(), policy.plan(), endorsement.result().plan(), policy.options(),
+                endorsement.result().options(), endorsement.offer());
+    }
+
+    /**
+     * Avenants du contrat par transaction, avec l'offre de sa version pour en nommer les questions (sans offre ni
+     * avenant pour un contrat jamais modifié). Rôles de lecture des contrats.
+     */
+    @Transactional(readOnly = true)
+    public PolicyEndorsements endorsements(Actor actor, UUID policyId) {
+        actor.requireAnyRole(PolicyService.READERS);
+        Policy policy = existing(policyId);
+        List<PolicyEndorsement> recorded = ledger.endorsements(policyId);
+        if (recorded.isEmpty()) {
+            return PolicyEndorsements.NONE;
+        }
+        Map<UUID, PolicyEndorsement> byTransaction = new LinkedHashMap<>();
+        recorded.forEach(endorsement -> byTransaction.put(endorsement.transactionId(), endorsement));
+        return new PolicyEndorsements(offers.reoffer(policy.productCode(), policy.versionNumber()), byTransaction);
+    }
+
+    /**
+     * Modifie le contrat par avenant à la date d'effet (§5.6) : transaction {@code ENDORSEMENT} et avenant PDF, risque
+     * courant remplacé (formule, garanties, réponses, prix), avant et après gardés, prime complémentaire ou ristourne
+     * au prorata, nouvelle attestation si l'immatriculation change ; journal {@code policy.endorsed}. Rend le contrat
+     * relu.
+     */
+    @Transactional
+    public Policy endorse(Actor actor, UUID policyId, LongConsumer ifMatch, EndorsementInput input) {
+        actor.requireAnyRole(MANAGERS);
+        Policy policy = existing(policyId);
+        ifMatch.accept(policy.version());
+        Endorsement endorsement = endorsement(policy, input);
+        lock(policy);
+        Instant now = clock.instant();
+        LocalDate effectiveOn = input.effectiveOn();
+        EndorsementChanges.Result result = endorsement.result();
+        EndorsementPremium.Lines premium = endorsement.premium();
+        PolicyEndorsement draft = new PolicyEndorsement(null, ledger.nextSequence(policyId), input.reason(),
+                result.changes(), policy.plan(), result.plan(), policy.options(), result.options(), policy.price(),
+                endorsement.price(), premium, null);
+        Recorded recorded = record(actor, policy, PolicyTransactionType.ENDORSEMENT, effectiveOn, input.reason().name(),
+                endorsement.note(), null, policy.endsOn(), ledger.currentSegments(policyId), now, draft,
+                endorsement.offer());
+        PolicyTransaction transaction = recorded.transaction();
+        policies.replaceRisk(policyId, result.plan(), result.options(), result.inputs(), result.answers(),
+                endorsement.price());
+        Optional<Invoice> invoice = invoices.issueEndorsement(actor, OBJECT_TYPE, policyId, policy.number(),
+                policy.partyId(), transaction.sequence(), policy.currency(),
+                new InvoiceSettlement.Lines(premium.netPremium(), BigDecimal.ZERO.setScale(premium.total().scale()),
+                        premium.taxes(), premium.rounding(), premium.total()),
+                effectiveOn, now);
+        ledger.recordEndorsement(policy, new PolicyEndorsement(transaction.id(), transaction.sequence(),
+                draft.reason(), draft.changes(), draft.planBefore(), draft.planAfter(), draft.optionsBefore(),
+                draft.optionsAfter(), draft.priceBefore(), draft.priceAfter(), premium,
+                invoice.map(Invoice::id).orElse(null)));
+        Map<String, Object> details = details(recorded);
+        details.put("changes", result.changes().stream().map(EndorsementChanges.Change::question).toList());
+        if (!result.plan().equals(policy.plan())) {
+            details.put("plan", result.plan());
+        }
+        if (!Set.copyOf(result.options()).equals(Set.copyOf(policy.options()))) {
+            details.put("options", result.options());
+        }
+        details.put("totalChange", premium.total().toPlainString());
+        details.put("currency", policy.currency());
+        invoice.ifPresent(issued -> details.put("invoice", issued.number()));
+        if (endorsement.newAttestation()) {
+            JsonNode plate = result.answers().get(IMMATRICULATION);
+            attestations.revokeFrom(actor, policyId, midnight(effectiveOn), "Avenant n°" + transaction.sequence()
+                    + " du contrat " + policy.number() + " à compter du " + DAY.format(effectiveOn)
+                    + " : changement d'immatriculation.");
+            Attestations.Issued attestation = attestations.issue(actor, new AttestationRequest(policyId,
+                    policy.number(), policy.partyName(), plate == null ? null : plate.asString(),
+                    endorsement.offer().productName().in(recorded.language()), midnight(effectiveOn),
+                    policy.endsOn(), recorded.brand(), recorded.language(), now));
+            details.put("attestation", attestation.attestation().number());
+        }
+        audit.record(new AuditRecord("policy.endorsed", OBJECT_TYPE, policyId, policy.number(), actor, details));
+        events.publishEvent(new PolicyEndorsed(policyId, policy.partyId(), policy.number(), effectiveOn,
+                premium.total(), policy.currency()));
         return existing(policyId);
     }
 
@@ -421,6 +528,9 @@ public class PolicyLifecycle {
             actions.addAll(List.of(SIMULATE_CANCELLATION, CANCEL));
             PolicyStatus last = segments.isEmpty() ? PolicyStatus.IN_FORCE : segments.getLast().status();
             actions.add(last == PolicyStatus.SUSPENDED ? REINSTATE : SUSPEND);
+            if (PolicyTimeline.statusOn(segments, today(), policy.endsOn()) == PolicyStatus.IN_FORCE) {
+                actions.add(ENDORSE);
+            }
         }
         actions.addAll(List.of(SIMULATE_ANNULMENT, ANNUL, ISSUE_DUPLICATE));
         return actions;
@@ -435,6 +545,12 @@ public class PolicyLifecycle {
      */
     private Recorded record(Actor actor, Policy policy, PolicyTransactionType type, LocalDate effectiveOn,
             String reason, String note, BigDecimal refund, LocalDate endsOn, List<Segment> next, Instant now) {
+        return record(actor, policy, type, effectiveOn, reason, note, refund, endsOn, next, now, null, null);
+    }
+
+    private Recorded record(Actor actor, Policy policy, PolicyTransactionType type, LocalDate effectiveOn,
+            String reason, String note, BigDecimal refund, LocalDate endsOn, List<Segment> next, Instant now,
+            PolicyEndorsement amendment, Offer offer) {
         String language = parties.find(actor, policy.partyId()).preferredLanguage();
         String brand = branding.current().displayName();
         PolicyTransaction transaction = new PolicyTransaction(null, policy.id(), ledger.nextSequence(policy.id()), type,
@@ -442,7 +558,8 @@ public class PolicyLifecycle {
                 endsOn, null, null);
         StoredDocument endorsement = documents.generate(OBJECT_TYPE, policy.id(), PolicyDocuments.ENDORSEMENT,
                 PolicyDocuments.endorsementFileName(policy, transaction.sequence(), language),
-                PolicyDocuments.endorsement(brand, language, policy, transaction), now, actor.username());
+                PolicyDocuments.endorsement(brand, language, policy, transaction, amendment, offer), now,
+                actor.username());
         PolicyTransaction recorded = ledger.record(policy, transaction.withDocument(endorsement.id()), next);
         return new Recorded(recorded, endorsement, language, brand);
     }
@@ -461,6 +578,71 @@ public class PolicyLifecycle {
         details.put("endsOn", transaction.endsOn().toString());
         details.put("endorsement", recorded.endorsement().sha256());
         return details;
+    }
+
+    /** Avenant préparé et vérifié : offre, changements, prix re-tarifé, prime au prorata, avertissements. */
+    private record Endorsement(Offer offer, EndorsementChanges.Result result, SalePrice price,
+            EndorsementPremium.Lines premium, List<SalePrice.SaleRule> warnings, String note) {
+
+        boolean newAttestation() {
+            return result.changes().stream().anyMatch(change -> IMMATRICULATION.equals(change.question()));
+        }
+    }
+
+    /**
+     * Vérifie l'avenant dans l'ordre (motif, note, date, ordre des dates, état, changements, re-tarification, règles)
+     * et calcule la prime au prorata. 409 {@code UNDERWRITING_RULE} si une exclusion ou un renvoi se déclenche.
+     */
+    private Endorsement endorsement(Policy policy, EndorsementInput input) {
+        requireReason(input.reason());
+        String remark = note(input.note());
+        LocalDate effectiveOn = input.effectiveOn();
+        requireEffectiveDate(policy, effectiveOn);
+        requireAfterLastEndorsement(policy, effectiveOn);
+        PolicyTimeline.requireInForce(ledger.currentSegments(policy.id()), effectiveOn, policy.endsOn());
+        Offer offer = offers.reoffer(policy.productCode(), policy.versionNumber());
+        EndorsementChanges.Result result = EndorsementChanges.apply(offer, policy.plan(), policy.options(),
+                policy.inputs(), policy.answers(), input.plan(), input.options(), input.answers());
+        SalePrice price = offers.reprice(policy.productCode(), policy.versionNumber(),
+                new SaleRequest(result.plan(), result.options(), result.inputs(), start(policy)));
+        List<SalePrice.SaleRule> blocking = price.rules().stream()
+                .filter(rule -> BLOCKING_RULES.contains(rule.effect()))
+                .toList();
+        if (!blocking.isEmpty()) {
+            throw new BusinessException(ErrorCode.UNDERWRITING_RULE, LocalizedMessage.of(
+                    "L'avenant déclenche une règle de souscription : " + String.join(" ; ",
+                            blocking.stream().map(rule -> rule.message().fr()).toList()),
+                    "The endorsement triggers an underwriting rule: " + String.join("; ",
+                            blocking.stream().map(rule -> rule.message().en()).toList())));
+        }
+        List<SalePrice.SaleRule> warnings = price.rules().stream()
+                .filter(rule -> WARNING.equals(rule.effect()))
+                .toList();
+        EndorsementPremium.Lines premium = EndorsementPremium.prorata(policy.price().invoice(), price.invoice(),
+                start(policy), policy.endsOn(), effectiveOn, rounding(policy));
+        return new Endorsement(offer, result, price, premium, warnings, remark);
+    }
+
+    /**
+     * Aucune transaction datée ne prend effet avant le dernier avenant : le risque courant vaut à partir de sa date
+     * (409 {@code INVALID_STATE_TRANSITION}).
+     */
+    private void requireAfterLastEndorsement(Policy policy, LocalDate effectiveOn) {
+        if (effectiveOn == null) {
+            return;
+        }
+        ledger.transactions(policy.id()).stream()
+                .filter(transaction -> transaction.type() == PolicyTransactionType.ENDORSEMENT)
+                .map(PolicyTransaction::effectiveOn)
+                .max(LocalDate::compareTo)
+                .filter(effectiveOn::isBefore)
+                .ifPresent(last -> {
+                    throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                            "Le contrat " + policy.number() + " est modifié par avenant à compter du "
+                                    + DAY.format(last) + " : aucune opération ne peut prendre effet avant cette date.",
+                            "Policy " + policy.number() + " is amended by endorsement from " + DAY.format(last)
+                                    + ": no operation can take effect before that date."));
+                });
     }
 
     private Policy existing(UUID policyId) {

@@ -97,10 +97,13 @@ paths:
           $ref: '#/components/responses/PaymentNotFound'
     post:
       operationId: requestPayment
-      summary: Demander le paiement d'un devis prêt à émettre
+      summary: Demander le paiement d'un devis prêt à émettre ou d'une échéance
       description: >-
-        Demande le paiement de la première échéance du devis (ou de son total TTC sans échéancier) par le moyen
-        choisi parmi ceux de la proposition. ORANGE_MONEY : envoi au téléphone du payeur (payerPhone obligatoire et
+        Demande le paiement de la première échéance du devis (quoteId ; ou de son total TTC sans échéancier), ou
+        d'une échéance émise d'un contrat (invoiceId, la quittance ; exactement l'un des deux, 400 sous invoiceId
+        s'il y a les deux, sous quoteId s'il n'y en a aucun), par le moyen choisi parmi ceux de la proposition. Une
+        échéance se lettre sur sa quittance à la confirmation (la quittance passe à PAID) ; 409
+        INVALID_STATE_TRANSITION pour une quittance payée, annulée ou de remboursement. ORANGE_MONEY : envoi au téléphone du payeur (payerPhone obligatoire et
         normalisé, numéro guinéen sans indicatif accepté), en attente 15 minutes. CASH : encaissement dans la caisse
         ouverte de l'appelant, confirmé aussitôt avec un reçu (409 CASH_SESSION_REQUIRED sans caisse ouverte, 409
         CASH_CEILING_EXCEEDED au-delà du plafond de la session). BANK_TRANSFER ou CHEQUE : déclaration avec
@@ -128,6 +131,12 @@ paths:
                   quoteId: 0194b2c3-0000-7000-8000-0000000000d1
                   method: ORANGE_MONEY
                   payerPhone: '+224622123456'
+              instalment:
+                summary: Échéance 2/4 d'un contrat, en espèces
+                value:
+                  invoiceId: 0194e5f6-0000-7000-8000-0000000000c2
+                  method: CASH
+                  payerName: Mamadou Diallo
               cheque:
                 summary: Chèque déclaré, à confirmer par un second valideur
                 value:
@@ -726,6 +735,7 @@ components:
       value:
         id: 0194c3d4-0000-7000-8000-0000000000e1
         reference: PAI-7K2M9QX4TB
+        subjectType: QUOTE
         quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
         method: ORANGE_MONEY
         provider: simulator
@@ -751,6 +761,7 @@ components:
       value:
         id: 0194c3d4-0000-7000-8000-0000000000e1
         reference: PAI-7K2M9QX4TB
+        subjectType: QUOTE
         quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
         method: ORANGE_MONEY
         provider: simulator
@@ -776,6 +787,7 @@ components:
       value:
         id: 0194c3d4-0000-7000-8000-0000000000e1
         reference: PAI-7K2M9QX4TB
+        subjectType: QUOTE
         quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
         method: ORANGE_MONEY
         provider: simulator
@@ -801,6 +813,7 @@ components:
       value:
         id: 0194c3d4-0000-7000-8000-0000000000e2
         reference: PAI-9H3N2RW5VC
+        subjectType: QUOTE
         quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
         method: CHEQUE
         provider: bank
@@ -827,6 +840,7 @@ components:
       value:
         id: 0194c3d4-0000-7000-8000-0000000000e2
         reference: PAI-9H3N2RW5VC
+        subjectType: QUOTE
         quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
         method: CHEQUE
         provider: bank
@@ -908,6 +922,7 @@ components:
           - paymentId: 0194c3d4-0000-7000-8000-0000000000e3
             reference: PAI-4F8K2MZ7QD
             receiptNumber: REC-2027-000001
+            subjectType: QUOTE
             quote: { id: 0194b2c3-0000-7000-8000-0000000000d1, reference: DEV-2027-000001 R1 }
             amount: 437500
             currency: GNF
@@ -1126,17 +1141,37 @@ components:
         reference:
           type: string
           description: Numéro et révision du devis.
+    PaymentInvoiceRef:
+      type: object
+      description: Quittance de l'échéance payée.
+      required: [id, number]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^QUI-\d{4}-\d{6}$'
+    PaymentSubjectType:
+      type: string
+      description: Objet payé, QUOTE (première échéance d'un devis) ou INVOICE (échéance d'un contrat).
+      enum: [QUOTE, INVOICE]
     PaymentRequestInput:
       type: object
       description: >-
-        Demande de paiement : le devis, le moyen et ce que le moyen demande — téléphone pour Orange Money, référence
-        du virement ou numéro du chèque et banque émettrice du chèque. Le montant n'est pas une donnée de la
-        requête : il vient du prix figé du devis.
-      required: [quoteId, method]
+        Demande de paiement : le devis ou la quittance de l'échéance (exactement l'un des deux), le moyen et ce que le
+        moyen demande — téléphone pour Orange Money, référence du virement ou numéro du chèque et banque émettrice du
+        chèque. Le montant n'est pas une donnée de la requête : il vient du prix figé du devis ou de la quittance.
+      required: [method]
       properties:
         quoteId:
           type: string
           format: uuid
+          description: Devis prêt à émettre dont on paie la première échéance.
+        invoiceId:
+          type: string
+          format: uuid
+          description: Quittance émise de l'échéance d'un contrat à payer.
         method:
           $ref: '#/components/schemas/PaymentMethod'
         payerPhone:
@@ -1212,10 +1247,10 @@ components:
     PaymentRequest:
       type: object
       description: >-
-        Demande de paiement d'une échéance d'un devis, suivie jusqu'à la réponse de l'opérateur, au reçu de caisse
-        ou à la décision du second valideur.
-      required: [id, reference, quote, method, provider, amount, currency, instalment, instalments, merchant, status,
-                 createdAt, createdBy, version, _links]
+        Demande de paiement d'un devis (subjectType QUOTE, quote) ou d'une échéance d'un contrat (subjectType INVOICE,
+        invoice), suivie jusqu'à la réponse de l'opérateur, au reçu de caisse ou à la décision du second valideur.
+      required: [id, reference, subjectType, method, provider, amount, currency, instalment, instalments, merchant,
+                 status, createdAt, createdBy, version, _links]
       properties:
         id:
           type: string
@@ -1224,8 +1259,12 @@ components:
           type: string
           description: Référence transmise à l'opérateur et affichée au payeur (PAI- et 10 caractères).
           pattern: '^PAI-[0-9A-HJKMNP-TV-Z]{10}$'
+        subjectType:
+          $ref: '#/components/schemas/PaymentSubjectType'
         quote:
           $ref: '#/components/schemas/PaymentQuoteRef'
+        invoice:
+          $ref: '#/components/schemas/PaymentInvoiceRef'
         method:
           $ref: '#/components/schemas/PaymentMethod'
         provider:
@@ -1317,13 +1356,16 @@ components:
         _links:
           type: object
           description: >-
-            Liens self et quote ; cancel, check (Orange Money), confirm et reject (virement ou chèque, à un
-            administrateur qui ne l'a pas déclaré) tant que l'appelant peut agir sur la demande en attente.
-          required: [self, quote]
+            Liens self, quote (un devis) ou invoice (la quittance sous son contrat) ; cancel, check (Orange Money),
+            confirm et reject (virement ou chèque, à un administrateur qui ne l'a pas déclaré) tant que l'appelant
+            peut agir sur la demande en attente.
+          required: [self]
           properties:
             self:
               $ref: '#/components/schemas/Link'
             quote:
+              $ref: '#/components/schemas/Link'
+            invoice:
               $ref: '#/components/schemas/Link'
             cancel:
               $ref: '#/components/schemas/Link'
@@ -1388,8 +1430,10 @@ components:
           maxLength: 1000
     CashReceipt:
       type: object
-      description: Reçu d'un encaissement en espèces de la session.
-      required: [paymentId, reference, receiptNumber, quote, amount, currency, confirmedAt, _links]
+      description: >-
+        Reçu d'un encaissement en espèces de la session : la première échéance d'un devis (quote) ou une échéance d'un
+        contrat (invoice).
+      required: [paymentId, reference, receiptNumber, subjectType, amount, currency, confirmedAt, _links]
       properties:
         paymentId:
           type: string
@@ -1400,8 +1444,12 @@ components:
         receiptNumber:
           type: string
           pattern: '^REC-[0-9]{4}-[0-9]{6}$'
+        subjectType:
+          $ref: '#/components/schemas/PaymentSubjectType'
         quote:
           $ref: '#/components/schemas/PaymentQuoteRef'
+        invoice:
+          $ref: '#/components/schemas/PaymentInvoiceRef'
         amount:
           $ref: '#/components/schemas/PaymentAmount'
         currency:

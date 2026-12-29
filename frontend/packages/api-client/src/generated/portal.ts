@@ -349,7 +349,7 @@ export interface components {
             documents: {
                 /** Format: uuid */
                 id: string;
-                /** @description POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT (avenant), POLICY_SCHEDULE_DUPLICATE ou ATTESTATION_DUPLICATE (duplicatas). */
+                /** @description POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT (avenant), POLICY_SCHEDULE_DUPLICATE ou ATTESTATION_DUPLICATE (duplicatas), INSTALMENT_RECEIPT (quittance d'échéance) ou REFUND_RECEIPT (quittance de remboursement). */
                 kind: string;
                 /** @description Intitulé du document dans la langue de la réponse. */
                 title: string;
@@ -359,9 +359,23 @@ export interface components {
                 /** @description Lien de téléchargement dans l'espace client. */
                 href: string;
             }[];
+            /** @description Quittances du contrat : primes (échéance n/N, date, en retard si elle reste à payer après cette date, ou prime complémentaire d'un avenant) et remboursements (dont la ristourne d'un avenant). */
             invoices: {
                 number: string;
-                status: string;
+                /** @enum {string} */
+                kind: "PREMIUM" | "REFUND";
+                instalment?: number;
+                instalments?: number;
+                /** @description Numéro d'ordre de l'avenant, pour une prime complémentaire ou une ristourne d'avenant. */
+                endorsement?: number;
+                /**
+                 * Format: date
+                 * @description Date de l'échéance (une prime).
+                 */
+                dueDate?: string;
+                /** @enum {string} */
+                status: "ISSUED" | "PAID" | "CANCELLED" | "REFUNDED";
+                overdue: boolean;
                 total: string;
                 currency: string;
                 /** Format: date-time */
@@ -1075,7 +1089,12 @@ export interface operations {
                      *       "invoices": [
                      *         {
                      *           "number": "QUI-2027-000001",
+                     *           "kind": "PREMIUM",
+                     *           "instalment": 1,
+                     *           "instalments": 1,
+                     *           "dueDate": "2027-01-15",
                      *           "status": "PAID",
+                     *           "overdue": false,
                      *           "total": "162000",
                      *           "currency": "GNF",
                      *           "paidAt": "2027-01-11T09:58:00Z"
