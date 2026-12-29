@@ -13,6 +13,9 @@ import { Facts, Section } from '../sections';
 import { DeclarationPanel } from './DeclarationPanel';
 import { BindPanel } from './BindPanel';
 import { DocumentsPanel } from './DocumentsPanel';
+import { newDraft, saveDraft } from '../offline/drafts';
+import { isNetworkFailure, keptRead, NotKeptOfflineError } from '../offline/offline-cache';
+import { useOffline } from '../offline/OfflineContext';
 import { EvidencePanel } from './EvidencePanel';
 import { PaymentPanel } from './PaymentPanel';
 import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
@@ -107,8 +110,16 @@ export function NewQuotePage() {
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
   const partyId = params.get('client') ?? '';
-  const party = useQuery({ queryKey: ['party', partyId], queryFn: () => api.getParty(partyId), enabled: partyId !== '' });
-  const catalog = useQuery({ queryKey: ['catalog-products'], queryFn: () => api.listCatalogProducts({ limit: 200 }) });
+  const { vault, offline } = useOffline();
+  const party = useQuery({
+    queryKey: ['party', partyId],
+    queryFn: () => keptRead(vault, `party:${partyId}`, offline, () => api.getParty(partyId)),
+    enabled: partyId !== '',
+  });
+  const catalog = useQuery({
+    queryKey: ['catalog-products'],
+    queryFn: () => keptRead(vault, 'catalog', offline, () => api.listCatalogProducts({ limit: 200 })),
+  });
   const [draft, setDraft] = useState<QuoteDraft>(() => emptyDraft(todayUtc()));
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [notice, setNotice] = useState<string | null>(null);
@@ -123,10 +134,29 @@ export function NewQuotePage() {
       : undefined;
   const offer = useQuery({
     queryKey: ['offer', selected?.code, selected?.version],
-    queryFn: () => api.getProductOffer(selected!.code, selected!.version),
+    queryFn: () =>
+      keptRead(vault, `offer:${selected!.code}:${selected!.version}`, offline, () =>
+        api.getProductOffer(selected!.code, selected!.version),
+      ),
     enabled: selected !== undefined,
   });
   const shown = offer.data ? draftForOffer(draft, offer.data) : draft;
+
+  /** Garde la saisie, déjà contrôlée, sur l'appareil : elle partira au retour du réseau. */
+  const keep = async () => {
+    if (!vault || !party.data || !offer.data) {
+      setNotice(t('subscription.offline.cannotKeep'));
+      return;
+    }
+    const kept = newDraft({
+      partyId,
+      partyName: party.data.party.displayName,
+      productName: offer.data.productName,
+      draft: shown,
+    });
+    await saveDraft(vault, kept);
+    navigate(`/brouillons/${kept.id}`);
+  };
 
   const create = useMutation({
     mutationFn: (input: QuoteInput) => api.createQuote(input),
@@ -136,6 +166,10 @@ export function NewQuotePage() {
       navigate(`/devis/${result.quote.id}`);
     },
     onError: (error) => {
+      if (vault && isNetworkFailure(error)) {
+        void keep();
+        return;
+      }
       const problem = problemOf(error);
       if (problem?.status === 400) {
         const { fields, others } = serverErrors(problem);
@@ -160,6 +194,10 @@ export function NewQuotePage() {
     }
     setErrors(new Map());
     setNotice(null);
+    if (offline) {
+      void keep();
+      return;
+    }
     create.mutate(input);
   };
 
@@ -211,7 +249,9 @@ export function NewQuotePage() {
       {catalog.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
       {catalog.isError ? (
         <p role="alert" className="subscription-error">
-          {t('subscription.loadFailed', { message: messageOf(catalog.error) })}
+          {catalog.error instanceof NotKeptOfflineError
+            ? t('subscription.offline.notKept')
+            : t('subscription.loadFailed', { message: messageOf(catalog.error) })}
         </p>
       ) : null}
       {catalog.data && products.length === 0 ? <p>{t('subscription.quote.noProduct')}</p> : null}
@@ -235,7 +275,9 @@ export function NewQuotePage() {
           {offer.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
           {offer.isError ? (
             <p role="alert" className="subscription-error">
-              {t('subscription.quote.offerUnavailable', { message: messageOf(offer.error) })}
+              {offer.error instanceof NotKeptOfflineError
+                ? t('subscription.offline.notKept')
+                : t('subscription.quote.offerUnavailable', { message: messageOf(offer.error) })}
             </p>
           ) : null}
           {notice ? (

@@ -17,6 +17,7 @@
     "@skyrocket/design-system": "workspace:*",
     "@skyrocket/i18n": "workspace:*",
     "@skyrocket/mfe-runtime": "workspace:*",
+    "@skyrocket/offline": "workspace:*",
     "i18next": "27.2.15",
     "react": "19.3.1",
     "react-dom": "19.3.1"

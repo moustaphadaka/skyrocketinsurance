@@ -16,6 +16,9 @@ import { PolicyPage } from './policies/PolicyPage';
 import { QuoteListPage } from './quotes/QuoteListPage';
 import { NewQuotePage, QuotePage } from './quotes/QuotePage';
 import { createSubscriptionI18n } from './i18n';
+import { DraftPage } from './offline/DraftPage';
+import { NotKeptOfflineError } from './offline/offline-cache';
+import { OfflineProvider } from './offline/OfflineContext';
 
 /** Navigation interne de la souscription : clients, devis, contrats et, pour qui encaisse, caisse. */
 function Navigation({ roles }: { roles: readonly string[] }) {
@@ -39,6 +42,9 @@ function NotFound() {
 
 /** Une erreur est retentée seulement si l'API la déclare transitoire (retryable), deux fois au plus. */
 function shouldRetry(failureCount: number, error: Error): boolean {
+  if (error instanceof NotKeptOfflineError) {
+    return false;
+  }
   const retryable = error instanceof ApiProblemError ? error.problem.retryable : true;
   return retryable && failureCount < 2;
 }
@@ -50,9 +56,17 @@ function shouldRetry(failureCount: number, error: Error): boolean {
  * Elle possède son routeur, limité au chemin de montage choisi par le
  * shell (basePath).
  */
-export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, basePath, roles = [] }: MicrofrontendProps) {
+export default function SubscriptionApp(props: MicrofrontendProps) {
+  const { apiBaseUrl, locale, getAccessToken, basePath, roles = [], userId, offline = false } = props;
+  // networkMode always : sans réseau, les lectures passent par le coffre de l'appareil au lieu d'attendre.
   const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { retry: shouldRetry, staleTime: 15_000 } } }),
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { retry: shouldRetry, staleTime: 15_000, networkMode: 'always' },
+          mutations: { networkMode: 'always' },
+        },
+      }),
   );
   const api = useMemo(
     () => createApiClient({ baseUrl: apiBaseUrl, getAccessToken, locale }),
@@ -64,6 +78,7 @@ export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, ba
     <QueryClientProvider client={queryClient}>
       <I18nProvider i18n={i18n}>
         <ApiContext value={api}>
+          <OfflineProvider userId={userId} sessionOffline={offline}>
           <BrowserRouter basename={basePath}>
             <Navigation roles={roles} />
             <Routes>
@@ -79,9 +94,11 @@ export default function SubscriptionApp({ apiBaseUrl, locale, getAccessToken, ba
               <Route path="contrats/:id" element={<PolicyPage />} />
               <Route path="caisse" element={<CashPage roles={roles} />} />
               <Route path="caisse/:id" element={<CashSessionPage />} />
+              <Route path="brouillons/:id" element={<DraftPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
+          </OfflineProvider>
         </ApiContext>
       </I18nProvider>
     </QueryClientProvider>

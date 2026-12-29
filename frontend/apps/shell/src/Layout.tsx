@@ -1,11 +1,11 @@
 import { useAuth } from '@skyrocket/auth';
 import { Button, useTenantTheme } from '@skyrocket/design-system';
+import { useOnline } from '@skyrocket/offline';
 import type { ReactNode } from 'react';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useLocale } from './locale';
 import { modulesFor } from './navigation';
 import { Link } from './router';
-import { useOnline } from './online';
 import { useTaskCount } from './task-count';
 
 /**

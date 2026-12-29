@@ -14,6 +14,8 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, phone, problemOf } from '../format';
+import { keptRead } from '../offline/offline-cache';
+import { useOffline } from '../offline/OfflineContext';
 import { PartyPolicies } from '../policies/PolicyListPage';
 import { PartyQuotes } from '../quotes/QuoteListPage';
 import { Facts, Section } from '../sections';
@@ -322,7 +324,12 @@ export function PartyPage() {
   const { t, locale } = useTranslation();
   const api = useApi();
   const { id = '' } = useParams();
-  const loaded = useQuery({ queryKey: ['party', id], queryFn: () => api.getParty(id) });
+  const { vault, offline } = useOffline();
+  // Gardée sur l'appareil : un devis pourra être saisi hors ligne pour ce client.
+  const loaded = useQuery({
+    queryKey: ['party', id],
+    queryFn: () => keptRead(vault, `party:${id}`, offline, () => api.getParty(id)),
+  });
 
   if (loaded.isLoading) {
     return <p role="status">{t('subscription.loading')}</p>;

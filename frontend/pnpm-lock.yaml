@@ -231,6 +231,9 @@ importers:
       '@skyrocket/mfe-runtime':
         specifier: workspace:*
         version: link:../../packages/mfe-runtime
+      '@skyrocket/offline':
+        specifier: workspace:*
+        version: link:../../packages/offline
       '@skyrocket/questionnaire':
         specifier: workspace:*
         version: link:../../packages/questionnaire
@@ -317,6 +320,9 @@ importers:
       '@skyrocket/mfe-runtime':
         specifier: workspace:*
         version: link:../../packages/mfe-runtime
+      '@skyrocket/offline':
+        specifier: workspace:*
+        version: link:../../packages/offline
       i18next:
         specifier: 27.2.15
         version: 27.2.15(typescript@7.1.2)
@@ -385,7 +391,11 @@ importers:
         specifier: ^19.0.0
         version: 19.3.1
 
-  packages/offline: {}
+  packages/offline:
+    dependencies:
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
 
   packages/questionnaire:
     dependencies:

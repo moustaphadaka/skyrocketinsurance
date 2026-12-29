@@ -4,6 +4,26 @@ import { questionnaireResources } from '@skyrocket/questionnaire';
 const subscriptionResources = {
   fr: {
     subscription: {
+      offline: {
+        notKept:
+          'Ce produit n’a pas encore été ouvert en ligne sur cet appareil : connectez-vous une fois pour pouvoir le saisir hors ligne.',
+        cannotKeep: 'Ce devis ne peut pas être gardé sur cet appareil : ouvrez une fois ce client en ligne.',
+        draft: {
+          title: 'Brouillon de devis',
+          notFound: 'Ce brouillon n’est pas sur cet appareil.',
+          summary: 'Saisie',
+          client: 'Client',
+          product: 'Produit',
+          plan: 'Formule',
+          effectiveDate: 'Date d’effet',
+          capturedAt: 'Saisi le',
+          statuses: {
+            PENDING: 'Gardé sur cet appareil : le devis partira au retour du réseau.',
+            INVALID: 'À corriger : le serveur a refusé ce devis.',
+            PARTIAL: 'Envoi partiel : le devis est créé, des pièces restent à envoyer.',
+          },
+        },
+      },
       notFound: 'Page introuvable.',
       loading: 'Chargement…',
       loadFailed: 'Le chargement a échoué : {{message}}',
@@ -733,6 +753,25 @@ const subscriptionResources = {
   },
   en: {
     subscription: {
+      offline: {
+        notKept: 'This product has not been opened online on this device yet: sign in once to be able to enter it offline.',
+        cannotKeep: 'This quote cannot be kept on this device: open this client online once.',
+        draft: {
+          title: 'Quote draft',
+          notFound: 'This draft is not on this device.',
+          summary: 'Entry',
+          client: 'Client',
+          product: 'Product',
+          plan: 'Plan',
+          effectiveDate: 'Effective date',
+          capturedAt: 'Entered on',
+          statuses: {
+            PENDING: 'Kept on this device: the quote will be sent when the network is back.',
+            INVALID: 'To correct: the server refused this quote.',
+            PARTIAL: 'Partly sent: the quote is created, some documents remain to be sent.',
+          },
+        },
+      },
       notFound: 'Page not found.',
       loading: 'Loading…',
       loadFailed: 'Loading failed: {{message}}',
