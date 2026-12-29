@@ -151,13 +151,13 @@ class EndorsementChangesTest {
         assertThat(result.changes()).extracting(EndorsementChanges.Change::question).containsExactly("usage");
     }
 
-    private static BusinessException refusal(Runnable action) {
+    static BusinessException refusal(Runnable action) {
         Throwable thrown = catchThrowable(action::run);
         assertThat(thrown).isInstanceOf(BusinessException.class);
         return (BusinessException) thrown;
     }
 
-    private static OfferPlan plan(String code, String... optional) {
+    static OfferPlan plan(String code, String... optional) {
         List<OfferCoverage> coverages = new java.util.ArrayList<>();
         coverages.add(new OfferCoverage("RC", text("Responsabilité civile"), true, true));
         for (String option : optional) {
@@ -166,11 +166,11 @@ class EndorsementChangesTest {
         return new OfferPlan(code, text(code), coverages);
     }
 
-    private static OfferVariable variable(String code) {
+    static OfferVariable variable(String code) {
         return new OfferVariable(code, text(code), "TEXT", List.of(), null, null);
     }
 
-    private static OfferQuestion question(String code, String type, boolean contractual, String variable,
+    static OfferQuestion question(String code, String type, boolean contractual, String variable,
             String... options) {
         return new OfferQuestion(code, "RISQUE", type, text(code), null, true, contractual, variable,
                 java.util.Arrays.stream(options).map(value -> new OfferOption(value, text(value))).toList(),
@@ -178,11 +178,11 @@ class EndorsementChangesTest {
                 null, List.of());
     }
 
-    private static LocalizedText text(String value) {
+    static LocalizedText text(String value) {
         return new LocalizedText(value, value);
     }
 
-    private static Map<String, JsonNode> answers(Object... pairs) {
+    static Map<String, JsonNode> answers(Object... pairs) {
         Map<String, JsonNode> answers = new LinkedHashMap<>();
         for (int i = 0; i < pairs.length; i += 2) {
             answers.put((String) pairs[i], (JsonNode) pairs[i + 1]);
