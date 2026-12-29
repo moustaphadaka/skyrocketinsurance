@@ -25,10 +25,13 @@ import tools.jackson.databind.ObjectMapper;
 class PolicyRepository {
 
     /**
-     * État du contrat au jour {@code :today}, lu dans ses versions courantes (ADR-0006) : sans version ce jour-là, expiré
-     * après le dernier jour couvert, en vigueur avant le premier (garantie à venir).
+     * État du contrat au jour {@code :today}, lu dans ses versions courantes (ADR-0006) : annulé à toute date s'il est
+     * annulé (nul depuis son début) ; sinon, sans version ce jour-là, expiré après le dernier jour couvert, en vigueur
+     * avant le premier (garantie à venir).
      */
-    private static final String STATUS = "coalesce((select v.status from policy.version v where v.policy_id = p.id"
+    private static final String STATUS = "coalesce((select 'VOID' from policy.version v where v.policy_id = p.id"
+            + "   and v.status = 'VOID' and upper_inf(v.recorded) limit 1),"
+            + " (select v.status from policy.version v where v.policy_id = p.id"
             + "   and v.valid @> cast(:today as date) and upper_inf(v.recorded)),"
             + " case when p.ends_on < cast(:today as date) then 'EXPIRED' else 'IN_FORCE' end) as status";
     private static final String SUMMARY = "p.id, p.number, p.quote_id, p.quote_reference, p.party_id, p.party_name,"

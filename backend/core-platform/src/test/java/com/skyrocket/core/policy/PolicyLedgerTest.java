@@ -93,7 +93,7 @@ class PolicyLedgerTest extends IntegrationTest {
             List<Segment> next = PolicyTimeline.cancel(ledger.currentSegments(policy.id()), effect);
             ledger.record(policy, new PolicyTransaction(null, policy.id(), 0, PolicyTransactionType.CANCELLATION,
                     effect, Instant.now(), "souscripteur", CancellationReason.VEHICLE_SOLD.name(), null,
-                    BigDecimal.TEN, "GNF", policy.endsOn(), null), next);
+                    BigDecimal.TEN, "GNF", policy.endsOn(), null, null), next);
             return null;
         });
 
@@ -112,6 +112,101 @@ class PolicyLedgerTest extends IntegrationTest {
         Policy reread = issued.fixtures().as(() -> policies.find(AGENT, policy.id()));
         assertThat(reread.status()).isEqualTo(effect.isAfter(LocalDate.now(ZoneOffset.UTC))
                 ? PolicyStatus.IN_FORCE : PolicyStatus.CANCELLED);
+    }
+
+    private Issued issuedFrom(LocalDate effectiveDate) {
+        BillingFixtures fixtures = BillingFixtures.withBank(quotes, box);
+        Quote ready = fixtures.ready(effectiveDate);
+        fixtures.as(() -> desk.current(AGENT).orElseGet(() -> desk.open(AGENT, BigDecimal.ZERO)));
+        fixtures.as(() -> payments.request(AGENT, ready.id(),
+                new PaymentInput("CASH", null, null, null, "Mamadou Diallo")));
+        return new Issued(fixtures, fixtures.as(() -> policies.bind(AGENT, ready.id(), ANY)));
+    }
+
+    private PolicyTransaction record(Issued issued, PolicyTransactionType type, LocalDate effective,
+            List<Segment> next, DuplicateDocument duplicateOf) {
+        Policy policy = issued.policy();
+        return issued.fixtures().as(() -> ledger.record(policy, new PolicyTransaction(null, policy.id(), 0, type,
+                effective, Instant.now(), "souscripteur", duplicateOf == null ? "NULLITY" : "LOST", null, null, null,
+                policy.endsOn(), null, duplicateOf), next));
+    }
+
+    @Test
+    void l_annulation_clot_les_versions_et_ouvre_une_version_nulle() {
+        Issued issued = issued();
+        Policy policy = issued.policy();
+        LocalDate start = startOf(policy);
+        Instant before = Instant.now();
+        List<Segment> suspended = issued.fixtures().as(() -> PolicyTimeline.suspend(
+                ledger.currentSegments(policy.id()), start.plusDays(20), policy.endsOn()));
+        record(issued, PolicyTransactionType.SUSPENSION, start.plusDays(20), suspended, null);
+
+        record(issued, PolicyTransactionType.ANNULMENT, start,
+                PolicyTimeline.annul(suspended, start, start.plusDays(1), AnnulmentReason.NULLITY), null);
+
+        assertThat(issued.fixtures().as(() -> ledger.currentSegments(policy.id())))
+                .containsExactly(new Segment(PolicyStatus.VOID, start, null));
+        assertThat(issued.fixtures().as(() -> policies.find(AGENT, policy.id())).status())
+                .isEqualTo(PolicyStatus.VOID);
+        // Telle que connue avant l'annulation, la garantie courait.
+        List<Segment> known = issued.fixtures().as(() -> ledger.segmentsAsOf(policy.id(), before));
+        assertThat(PolicyTimeline.statusOn(known, start.plusDays(5), policy.endsOn())).isEqualTo(PolicyStatus.IN_FORCE);
+    }
+
+    @Test
+    void le_contrat_annule_avant_son_debut_se_lit_annule() {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        Issued issued = issuedFrom(today.plusDays(5));
+        Policy policy = issued.policy();
+        assertThat(startOf(policy)).isEqualTo(today.plusDays(5));
+
+        record(issued, PolicyTransactionType.ANNULMENT, startOf(policy), PolicyTimeline.annul(
+                issued.fixtures().as(() -> ledger.currentSegments(policy.id())), startOf(policy), today,
+                AnnulmentReason.ISSUANCE_ERROR), null);
+
+        assertThat(issued.fixtures().as(() -> policies.find(AGENT, policy.id())).status())
+                .isEqualTo(PolicyStatus.VOID);
+        assertThat(issued.fixtures().as(() -> policies.list(AGENT, new PolicyFilter(policy.partyId(), null), 50,
+                null)))
+                .filteredOn(summary -> summary.id().equals(policy.id()))
+                .singleElement()
+                .satisfies(summary -> assertThat(summary.status()).isEqualTo(PolicyStatus.VOID));
+    }
+
+    @Test
+    void un_duplicata_n_ouvre_aucune_version() {
+        Issued issued = issued();
+        Policy policy = issued.policy();
+        List<Segment> current = issued.fixtures().as(() -> ledger.currentSegments(policy.id()));
+        Integer versions = issued.fixtures().as(() -> jdbc.sql("select count(*) from policy.version where policy_id = :p")
+                .param("p", policy.id()).query(Integer.class).single());
+
+        record(issued, PolicyTransactionType.DUPLICATE, LocalDate.now(ZoneOffset.UTC), current,
+                DuplicateDocument.ATTESTATION);
+
+        assertThat(issued.fixtures().as(() -> jdbc.sql("select count(*) from policy.version where policy_id = :p")
+                .param("p", policy.id()).query(Integer.class).single())).isEqualTo(versions);
+        assertThat(issued.fixtures().as(() -> ledger.currentSegments(policy.id()))).isEqualTo(current);
+        assertThat(issued.fixtures().as(() -> ledger.transactions(policy.id())).getLast()).satisfies(transaction -> {
+            assertThat(transaction.type()).isEqualTo(PolicyTransactionType.DUPLICATE);
+            assertThat(transaction.duplicateOf()).isEqualTo(DuplicateDocument.ATTESTATION);
+        });
+    }
+
+    @Test
+    void duplicate_of_n_existe_que_pour_un_duplicata() {
+        Issued issued = issued();
+        Policy policy = issued.policy();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+
+        assertThatThrownBy(() -> record(issued, PolicyTransactionType.DUPLICATE, today,
+                issued.fixtures().as(() -> ledger.currentSegments(policy.id())), null))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("transaction_duplicate_type_check");
+        assertThatThrownBy(() -> record(issued, PolicyTransactionType.SUSPENSION, today,
+                issued.fixtures().as(() -> ledger.currentSegments(policy.id())), DuplicateDocument.POLICY_SCHEDULE))
+                .isInstanceOf(DataAccessException.class)
+                .hasMessageContaining("transaction_duplicate_type_check");
     }
 
     @Test

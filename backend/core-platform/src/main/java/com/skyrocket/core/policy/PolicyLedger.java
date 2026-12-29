@@ -21,7 +21,7 @@ import org.springframework.stereotype.Repository;
 public class PolicyLedger {
 
     private static final String TRANSACTION = "id, policy_id, sequence, type, effective_on, recorded_at, recorded_by,"
-            + " reason, note, refund, currency, ends_on, document_id";
+            + " reason, note, refund, currency, ends_on, document_id, duplicate_of";
 
     private final JdbcClient jdbc;
 
@@ -86,9 +86,9 @@ public class PolicyLedger {
         Instant at = transaction.recordedAt();
         UUID id = jdbc.sql("""
                         insert into policy.transaction (tenant_id, policy_id, sequence, type, effective_on, recorded_at,
-                          recorded_by, reason, note, refund, currency, ends_on, document_id)
+                          recorded_by, reason, note, refund, currency, ends_on, document_id, duplicate_of)
                         values (:tenant, :policy, :sequence, :type, :effectiveOn, :recordedAt, :recordedBy, :reason,
-                          :note, :refund, :currency, :endsOn, :document)
+                          :note, :refund, :currency, :endsOn, :document, :duplicateOf)
                         returning id
                         """)
                 .param("tenant", TenantContext.require())
@@ -104,6 +104,7 @@ public class PolicyLedger {
                 .param("currency", transaction.currency())
                 .param("endsOn", transaction.endsOn())
                 .param("document", transaction.documentId())
+                .param("duplicateOf", transaction.duplicateOf() == null ? null : transaction.duplicateOf().name())
                 .query(UUID.class)
                 .single();
         List<Segment> kept = new ArrayList<>();
@@ -136,7 +137,7 @@ public class PolicyLedger {
         }
         return new PolicyTransaction(id, policy.id(), sequence, transaction.type(), transaction.effectiveOn(), at,
                 transaction.recordedBy(), transaction.reason(), transaction.note(), transaction.refund(),
-                transaction.currency(), transaction.endsOn(), transaction.documentId());
+                transaction.currency(), transaction.endsOn(), transaction.documentId(), transaction.duplicateOf());
     }
 
     private record CurrentVersion(UUID id, Segment segment) {}
@@ -168,6 +169,7 @@ public class PolicyLedger {
                 rs.getBigDecimal("refund"),
                 rs.getString("currency"),
                 rs.getObject("ends_on", LocalDate.class),
-                rs.getObject("document_id", UUID.class));
+                rs.getObject("document_id", UUID.class),
+                rs.getString("duplicate_of") == null ? null : DuplicateDocument.valueOf(rs.getString("duplicate_of")));
     }
 }

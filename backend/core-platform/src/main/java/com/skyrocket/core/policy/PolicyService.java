@@ -138,7 +138,7 @@ public class PolicyService {
                 quote.plan(), quote.options(), quote.inputs(), quote.price(), startsAt, endsOn, PolicyStatus.IN_FORCE,
                 now, actor.username(), payment.id(), 0));
         ledger.record(policy, new PolicyTransaction(null, policy.id(), 1, PolicyTransactionType.NEW_BUSINESS, start, now,
-                actor.username(), null, null, null, policy.currency(), endsOn, null),
+                actor.username(), null, null, null, policy.currency(), endsOn, null, null),
                 PolicyTimeline.issued(start, endsOn));
         Invoice invoice = invoices.issueFirstPaid(OBJECT_TYPE, policy.id(), policy.number(), quote.price(),
                 quote.effectiveDate(), payment, now, actor.username());

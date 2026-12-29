@@ -282,7 +282,7 @@ public class PolicyLifecycle {
         String brand = branding.current().displayName();
         PolicyTransaction transaction = new PolicyTransaction(null, policy.id(), ledger.nextSequence(policy.id()), type,
                 effectiveOn, now, actor.username(), reason, note, refund, refund == null ? null : policy.currency(),
-                endsOn, null);
+                endsOn, null, null);
         StoredDocument endorsement = documents.generate(OBJECT_TYPE, policy.id(), PolicyDocuments.ENDORSEMENT,
                 PolicyDocuments.endorsementFileName(policy, transaction.sequence(), language),
                 PolicyDocuments.endorsement(brand, language, policy, transaction), now, actor.username());
