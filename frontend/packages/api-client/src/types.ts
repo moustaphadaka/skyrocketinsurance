@@ -279,6 +279,13 @@ export type PolicyCancellationSimulationInput = policy['schemas']['PolicyCancell
 export type PolicyCancellationInput = policy['schemas']['PolicyCancellationRequest'];
 export type PolicySuspensionInput = policy['schemas']['PolicySuspensionRequest'];
 export type PolicyReinstatementInput = policy['schemas']['PolicyReinstatementRequest'];
+export type PolicyAnnulmentReason = policy['schemas']['PolicyAnnulmentReason'];
+export type PolicyAnnulmentSimulation = policy['schemas']['PolicyAnnulmentSimulation'];
+export type PolicyAnnulmentSimulationInput = policy['schemas']['PolicyAnnulmentSimulationRequest'];
+export type PolicyAnnulmentInput = policy['schemas']['PolicyAnnulmentRequest'];
+export type PolicyDuplicateDocument = policy['schemas']['PolicyDuplicateDocument'];
+export type PolicyDuplicateReason = policy['schemas']['PolicyDuplicateReason'];
+export type PolicyDuplicateInput = policy['schemas']['PolicyDuplicateRequest'];
 
 /** Lecture bi-temporelle de la couverture : jour lu et instant de connaissance (par défaut, aujourd'hui et maintenant). */
 export interface PolicyCoverageQuery {

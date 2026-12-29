@@ -230,6 +230,106 @@ class PolicyLifecycleApiTest extends IntegrationTest {
     }
 
     @Test
+    void simuler_puis_annuler_par_l_api() throws Exception {
+        Policy policy = issued();
+        String path = path(policy);
+        String total = policy.total().stripTrailingZeros().toPlainString();
+
+        mvc.perform(get(path).with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._templates.simulateAnnulment.target").value(path + "/annulment-simulations"))
+                .andExpect(jsonPath("$._templates.simulateAnnulment.properties[0].name").value("reason"))
+                .andExpect(jsonPath("$._templates.annul.target").value(path + "/annulments"))
+                .andExpect(jsonPath("$._templates.annul.properties[1].name").value("note"))
+                .andExpect(jsonPath("$._templates.issueDuplicate.target").value(path + "/duplicates"))
+                .andExpect(jsonPath("$._templates.issueDuplicate.properties[0].name").value("document"));
+
+        mvc.perform(action(policy, "annulment-simulations", null, "{\"reason\":\"ISSUANCE_ERROR\"}").with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reason").value("ISSUANCE_ERROR"))
+                .andExpect(jsonPath("$.refund.amount").value(total))
+                .andExpect(jsonPath("$.refund.currency").value("GNF"))
+                .andExpect(jsonPath("$.attestationRevokedAt").exists())
+                .andExpect(jsonPath("$.statusAfter").value("VOID"));
+        String body = "{\"reason\":\"ISSUANCE_ERROR\",\"note\":\"Mauvais véhicule\"}";
+        mvc.perform(action(policy, "annulments", "\"7\"", body).with(agent()))
+                .andExpect(status().isPreconditionFailed());
+
+        mvc.perform(action(policy, "annulments", "\"0\"", body).with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"1\""))
+                .andExpect(jsonPath("$.status").value("VOID"))
+                .andExpect(jsonPath("$._templates").doesNotExist())
+                .andExpect(jsonPath("$.documents[3].kind").value("ENDORSEMENT"));
+
+        mvc.perform(get(path + "/transactions").with(broker()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[1].type").value("ANNULMENT"))
+                .andExpect(jsonPath("$.items[1].effectiveOn").value(start(policy).toString()))
+                .andExpect(jsonPath("$.items[1].reason").value("ISSUANCE_ERROR"))
+                .andExpect(jsonPath("$.items[1].refund.amount").value(total))
+                .andExpect(jsonPath("$.items[1].duplicateOf").doesNotExist())
+                .andExpect(jsonPath("$.items[1]._links.endorsement").exists());
+        mvc.perform(get(path + "/coverage").with(broker()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("VOID"))
+                .andExpect(jsonPath("$.periods[0].status").value("VOID"))
+                .andExpect(jsonPath("$.periods[0].through").doesNotExist());
+        mvc.perform(action(policy, "duplicates", null, "{\"document\":\"POLICY_SCHEDULE\",\"reason\":\"LOST\"}")
+                        .with(agent()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE_TRANSITION"));
+    }
+
+    @Test
+    void delivrer_un_duplicata_par_l_api() throws Exception {
+        Policy policy = issued();
+        String path = path(policy);
+
+        String location = mvc.perform(action(policy, "duplicates", null,
+                        "{\"document\":\"ATTESTATION\",\"reason\":\"LOST\",\"note\":\"Perdue\"}").with(agent()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("DUPLICATE"))
+                .andExpect(jsonPath("$.sequence").value(2))
+                .andExpect(jsonPath("$.duplicateOf").value("ATTESTATION"))
+                .andExpect(jsonPath("$.reason").value("LOST"))
+                .andExpect(jsonPath("$.note").value("Perdue"))
+                .andExpect(jsonPath("$.refund").doesNotExist())
+                .andExpect(jsonPath("$._links.document.href").exists())
+                .andReturn().getResponse().getHeader("Location");
+
+        mvc.perform(get(location).with(broker()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"));
+        mvc.perform(get(path).with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("ETag", "\"1\""))
+                .andExpect(jsonPath("$.status").value("IN_FORCE"))
+                .andExpect(jsonPath("$.documents[3].kind").value("ATTESTATION_DUPLICATE"))
+                .andExpect(jsonPath("$.documents[3]._links.download.href").value(location));
+        mvc.perform(action(policy, "duplicates", null, "{\"document\":\"PERMIS\",\"reason\":\"LOST\"}")
+                        .with(agent()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/document"))
+                .andExpect(jsonPath("$.errors[0].code").value("UNKNOWN_VALUE"));
+    }
+
+    @Test
+    void le_courtier_n_annule_ni_ne_duplique() throws Exception {
+        Policy policy = issued();
+
+        mvc.perform(action(policy, "annulments", "\"0\"", "{\"reason\":\"ISSUANCE_ERROR\"}").with(broker()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        mvc.perform(action(policy, "duplicates", null, "{\"document\":\"ATTESTATION\",\"reason\":\"LOST\"}")
+                        .with(broker()))
+                .andExpect(status().isForbidden());
+        mvc.perform(action(policy, "annulments", "\"0\"", "{\"reason\":\"NULLITY\"}").with(agent()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("DELEGATION_EXCEEDED"));
+    }
+
+    @Test
     void le_courtier_lit_sans_gerer() throws Exception {
         Policy policy = issued();
 

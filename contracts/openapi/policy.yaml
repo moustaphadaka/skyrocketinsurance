@@ -22,8 +22,11 @@ info:
     transactions immuables (affaire nouvelle, suspension, remise en vigueur, résiliation) et versions bi-temporelles
     lues « telles que connues » à un instant ; résiliation simulée puis confirmée avec ristourne au prorata de la prime
     nette, suspension et remise en vigueur avec report du terme, chacune sous If-Match du contrat, avec son avenant
-    PDF et l'annulation ou la délivrance de l'attestation à minuit UTC de la date d'effet. Un contrat se lit, au jour,
-    IN_FORCE, SUSPENDED, CANCELLED, ou EXPIRED après son dernier jour couvert.
+    PDF et l'annulation ou la délivrance de l'attestation à minuit UTC de la date d'effet. Annulation simulée puis
+    confirmée (erreur d'émission avant la prise d'effet, prime TTC remboursée ; nullité, prime acquise) : le contrat
+    est réputé n'avoir jamais produit d'effet et son attestation est annulée sur-le-champ. Duplicata sans frais de
+    l'attestation (même numéro, même QR code) ou des conditions particulières. Un contrat se lit, au jour, IN_FORCE,
+    SUSPENDED, CANCELLED, EXPIRED après son dernier jour couvert, ou VOID s'il est annulé.
   contact:
     name: Équipe Socle — SkyRocket Insurance
     url: https://api.skyrocket.example/llms.txt
@@ -146,7 +149,8 @@ paths:
         Contrat complet avec son ETag : état du jour, devis d'origine, client, produit, formule, options et saisie
         figées, période de garantie, prime détaillée, quittances (payées et lettrées) et documents PDF avec leur
         empreinte et leur lien de téléchargement ; liens transactions et coverage, et gabarits HAL-FORMS des actions
-        de gestion permises à l'appelant maintenant (simulateCancellation, cancel, suspend, reinstate). Rôles
+        de gestion permises à l'appelant maintenant (simulateCancellation, cancel, suspend, reinstate,
+        simulateAnnulment, annul, issueDuplicate). Rôles
         UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat d'un autre locataire.
       tags: [policies]
       x-agent-risk: read
@@ -520,6 +524,169 @@ paths:
           $ref: '#/components/responses/PolicyPreconditionFailed'
         '428':
           $ref: '#/components/responses/PolicyPreconditionRequired'
+  /api/v1/policies/{id}/annulment-simulations:
+    post:
+      operationId: simulatePolicyAnnulment
+      summary: Simuler l'annulation d'un contrat
+      description: >-
+        Calcule, sans rien enregistrer, ce que donnerait l'annulation du contrat depuis son début pour le motif
+        choisi : remboursement de la prime (toute la prime TTC pour une erreur d'émission, rien pour la nullité),
+        instant d'annulation de l'attestation (maintenant) et état du contrat après (VOID). Rôles UNDERWRITER ou
+        TENANT_ADMIN ; 409 INVALID_STATE_TRANSITION pour un contrat déjà annulé, ou pour une erreur d'émission une
+        fois la garantie commencée.
+      tags: [policies]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyAnnulmentSimulationRequest'
+            example:
+              reason: ISSUANCE_ERROR
+      responses:
+        '200':
+          description: Annulation simulée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyAnnulmentSimulation'
+              example:
+                reason: ISSUANCE_ERROR
+                refund: { amount: '142000', currency: GNF }
+                attestationRevokedAt: '2027-01-02T09:14:00Z'
+                statusAfter: VOID
+        '400':
+          $ref: '#/components/responses/PolicyBadRequest'
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
+        '409':
+          $ref: '#/components/responses/PolicyConflict'
+  /api/v1/policies/{id}/annulments:
+    post:
+      operationId: annulPolicy
+      summary: Annuler un contrat depuis son début
+      description: >-
+        Annule le contrat, sous If-Match : il est réputé n'avoir jamais produit d'effet. ISSUANCE_ERROR (erreur
+        d'émission) avant la prise d'effet seulement, toute la prime TTC remboursée ; NULLITY (fausse déclaration
+        intentionnelle) à tout moment, même résilié ou échu, prime acquise à l'assureur et pouvoir de résilier de la
+        délégation exigé (403 DELEGATION_EXCEEDED). Transaction ANNULMENT datée du début de la garantie, versions
+        nulles, avenant PDF dans la langue du client, attestations annulées sur-le-champ (même si une résiliation à
+        date future les annulait plus tard). Le contrat se lit VOID à toute date. Rôles UNDERWRITER ou TENANT_ADMIN ;
+        409 INVALID_STATE_TRANSITION pour un contrat déjà annulé ou une erreur d'émission passé le début ; d'une
+        annulation et d'une autre transaction simultanées, la seconde reçoit 412. Journalisé (policy.annulled,
+        attestation.revoked).
+      tags: [policies]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/PolicyIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyAnnulmentRequest'
+            example:
+              reason: ISSUANCE_ERROR
+              note: Contrat émis sur le mauvais véhicule.
+      responses:
+        '200':
+          description: Contrat annulé, relu avec son nouvel ETag.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Policy'
+              examples:
+                policy:
+                  $ref: '#/components/examples/PolicyIssued'
+        '400':
+          $ref: '#/components/responses/PolicyBadRequest'
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
+        '409':
+          $ref: '#/components/responses/PolicyConflict'
+        '412':
+          $ref: '#/components/responses/PolicyPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PolicyPreconditionRequired'
+  /api/v1/policies/{id}/duplicates:
+    post:
+      operationId: issuePolicyDuplicate
+      summary: Délivrer un duplicata
+      description: >-
+        Délivre sans frais le duplicata d'un document perdu, volé ou détérioré : ATTESTATION (même numéro, même QR code
+        de vérification, mention « Duplicata délivré le … ») ou POLICY_SCHEDULE (conditions particulières rendues de
+        nouveau). Transaction DUPLICATE datée du jour, sans effet sur la garantie, dont le document est le duplicata ;
+        la version du contrat change (son ETag suit) mais If-Match n'est pas demandé. Location désigne le PDF du
+        duplicata. Rôles UNDERWRITER ou TENANT_ADMIN ; 409 INVALID_STATE_TRANSITION pour un contrat annulé, ou une
+        attestation annulée ou échue. Journalisé (policy.duplicate_issued, attestation.duplicated).
+      tags: [policies]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyDuplicateRequest'
+            example:
+              document: ATTESTATION
+              reason: LOST
+              note: Perdue lors d'un contrôle routier.
+      responses:
+        '201':
+          description: Duplicata délivré ; la transaction DUPLICATE et le lien de son PDF.
+          headers:
+            Location:
+              $ref: '#/components/headers/PolicyDocumentLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyTransaction'
+              example:
+                id: 0194e5f6-0000-7000-8000-0000000000d2
+                sequence: 2
+                type: DUPLICATE
+                effectiveOn: '2027-01-02'
+                recordedAt: '2027-01-02T09:14:00Z'
+                recordedBy: agent
+                reason: LOST
+                duplicateOf: ATTESTATION
+                endsOn: '2027-12-31'
+                _links:
+                  document:
+                    href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000d3
+        '400':
+          $ref: '#/components/responses/PolicyBadRequest'
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
+        '409':
+          $ref: '#/components/responses/PolicyConflict'
 components:
   securitySchemes:
     bearerAuth:
@@ -651,6 +818,11 @@ components:
       schema:
         type: string
       example: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1
+    PolicyDocumentLocation:
+      description: Adresse du PDF du duplicata.
+      schema:
+        type: string
+      example: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000d3
   examples:
     PolicyIssued:
       summary: Contrat émis depuis un devis payé en espèces
@@ -890,8 +1062,9 @@ components:
       description: >-
         État du jour, lu dans les versions du contrat : IN_FORCE (en vigueur, de l'émission à la fin du dernier jour
         couvert, même si la garantie ne commence qu'à la date d'effet), SUSPENDED (garantie suspendue), CANCELLED
-        (résilié à partir de la date d'effet), EXPIRED (dernier jour couvert passé).
-      enum: [IN_FORCE, SUSPENDED, CANCELLED, EXPIRED]
+        (résilié à partir de la date d'effet), EXPIRED (dernier jour couvert passé), VOID (annulé depuis son début,
+        à toute date).
+      enum: [IN_FORCE, SUSPENDED, CANCELLED, EXPIRED, VOID]
     PolicyAmount:
       type: object
       description: Montant en texte décimal (sans zéros superflus) et sa devise.
@@ -1004,7 +1177,8 @@ components:
       type: object
       description: >-
         Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION
-        attestation d'assurance à QR code), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement.
+        attestation d'assurance à QR code, ENDORSEMENT avenant d'une transaction de gestion, POLICY_SCHEDULE_DUPLICATE
+        et ATTESTATION_DUPLICATE duplicatas), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement.
       required: [id, kind, fileName, mediaType, size, sha256, createdAt, _links]
       properties:
         id:
@@ -1012,7 +1186,7 @@ components:
           format: uuid
         kind:
           type: string
-          enum: [POLICY_SCHEDULE, INVOICE, ATTESTATION]
+          enum: [POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT, POLICY_SCHEDULE_DUPLICATE, ATTESTATION_DUPLICATE]
         fileName:
           type: string
         mediaType:
@@ -1113,7 +1287,8 @@ components:
           type: object
           description: >-
             Actions de gestion permises à l'appelant maintenant, par nom (simulateCancellation, cancel, suspend,
-            reinstate) ; absente = non permise. Absent pour le courtier.
+            reinstate, simulateAnnulment, annul, issueDuplicate) ; absente = non permise. Absent pour le courtier et
+            pour un contrat annulé.
           additionalProperties:
             $ref: '#/components/schemas/PolicyTemplate'
     PolicySummary:
@@ -1189,6 +1364,67 @@ components:
         Motif de suspension : VEHICLE_IMMOBILISED (immobilisation du véhicule, à la demande de l'assuré) ou
         UNPAID_PREMIUM (prime impayée, de l'assureur, avec le pouvoir de résilier).
       enum: [VEHICLE_IMMOBILISED, UNPAID_PREMIUM]
+    PolicyAnnulmentReason:
+      type: string
+      description: >-
+        Motif d'annulation : ISSUANCE_ERROR (erreur d'émission, avant la prise d'effet, prime TTC remboursée) ou
+        NULLITY (nullité pour fausse déclaration intentionnelle, de l'assureur, avec le pouvoir de résilier, prime
+        acquise).
+      enum: [ISSUANCE_ERROR, NULLITY]
+    PolicyDuplicateDocument:
+      type: string
+      description: Document dont délivrer un duplicata, ATTESTATION ou POLICY_SCHEDULE (conditions particulières).
+      enum: [ATTESTATION, POLICY_SCHEDULE]
+    PolicyDuplicateReason:
+      type: string
+      description: Motif du duplicata, LOST (perdu), STOLEN (volé) ou DAMAGED (détérioré).
+      enum: [LOST, STOLEN, DAMAGED]
+    PolicyAnnulmentSimulationRequest:
+      type: object
+      description: Annulation à simuler.
+      required: [reason]
+      properties:
+        reason:
+          $ref: '#/components/schemas/PolicyAnnulmentReason'
+    PolicyAnnulmentRequest:
+      type: object
+      description: Annulation à enregistrer.
+      required: [reason]
+      properties:
+        reason:
+          $ref: '#/components/schemas/PolicyAnnulmentReason'
+        note:
+          type: string
+          maxLength: 500
+          description: Note facultative, reprise dans l'avenant.
+    PolicyDuplicateRequest:
+      type: object
+      description: Duplicata à délivrer.
+      required: [document, reason]
+      properties:
+        document:
+          $ref: '#/components/schemas/PolicyDuplicateDocument'
+        reason:
+          $ref: '#/components/schemas/PolicyDuplicateReason'
+        note:
+          type: string
+          maxLength: 500
+          description: Note facultative, gardée dans l'historique.
+    PolicyAnnulmentSimulation:
+      type: object
+      description: Annulation simulée, rien n'est enregistré.
+      required: [reason, refund, attestationRevokedAt, statusAfter]
+      properties:
+        reason:
+          $ref: '#/components/schemas/PolicyAnnulmentReason'
+        refund:
+          $ref: '#/components/schemas/PolicyAmount'
+        attestationRevokedAt:
+          type: string
+          format: date-time
+          description: Instant d'annulation des attestations, celui de la simulation.
+        statusAfter:
+          $ref: '#/components/schemas/PolicyStatus'
     PolicyCancellationSimulationRequest:
       type: object
       description: Résiliation à simuler.
@@ -1283,7 +1519,7 @@ components:
           description: Numéro d'ordre dans le contrat, 1 pour l'affaire nouvelle.
         type:
           type: string
-          enum: [NEW_BUSINESS, SUSPENSION, REINSTATEMENT, CANCELLATION]
+          enum: [NEW_BUSINESS, SUSPENSION, REINSTATEMENT, CANCELLATION, ANNULMENT, DUPLICATE]
         effectiveOn:
           type: string
           format: date
@@ -1294,20 +1530,25 @@ components:
           type: string
         reason:
           type: string
-          description: Motif de résiliation ou de suspension (absent sinon).
+          description: Motif de résiliation, de suspension, d'annulation ou du duplicata (absent sinon).
         note:
           type: string
         refund:
           $ref: '#/components/schemas/PolicyAmount'
+        duplicateOf:
+          $ref: '#/components/schemas/PolicyDuplicateDocument'
         endsOn:
           type: string
           format: date
           description: Dernier jour couvert après la transaction.
         _links:
           type: object
-          description: endorsement, le PDF de l'avenant (absent pour l'affaire nouvelle).
+          description: >-
+            endorsement, le PDF de l'avenant (absent pour l'affaire nouvelle) ; document, le PDF du duplicata.
           properties:
             endorsement:
+              $ref: '#/components/schemas/Link'
+            document:
               $ref: '#/components/schemas/Link'
     PolicyTransactionPage:
       type: object
@@ -1336,14 +1577,14 @@ components:
       properties:
         status:
           type: string
-          enum: [IN_FORCE, SUSPENDED, CANCELLED]
+          enum: [IN_FORCE, SUSPENDED, CANCELLED, VOID]
         from:
           type: string
           format: date
         through:
           type: [string, 'null']
           format: date
-          description: Dernier jour de la période ; null pour une résiliation, sans fin.
+          description: Dernier jour de la période ; null pour une résiliation ou une annulation, sans fin.
     PolicyCoverage:
       type: object
       description: Couverture du contrat au jour on, telle que connue à l'instant asOf.

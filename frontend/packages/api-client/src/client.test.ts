@@ -16,6 +16,7 @@ import {
   type EvidenceFile,
   type CashSession,
   type Policy,
+  type PolicyAnnulmentSimulation,
   type PolicyCancellationSimulation,
   type PolicyCoverage,
   type PolicyTransaction,
@@ -1805,6 +1806,72 @@ describe('devis', () => {
         key: true,
         body: { effectiveOn: '2027-03-21', extendTerm: true },
       },
+    ]);
+  });
+  it('annule_le_contrat_et_delivre_un_duplicata', async () => {
+    const id = '0194e5f6-0000-7000-8000-0000000000a1';
+    const simulation: PolicyAnnulmentSimulation = {
+      reason: 'ISSUANCE_ERROR',
+      refund: { amount: '142000', currency: 'GNF' },
+      attestationRevokedAt: '2027-01-02T09:14:00Z',
+      statusAfter: 'VOID',
+    };
+    const duplicate: PolicyTransaction = {
+      id: '0194e5f6-0000-7000-8000-0000000000d2',
+      sequence: 2,
+      type: 'DUPLICATE',
+      effectiveOn: '2027-01-02',
+      recordedAt: '2027-01-02T09:14:00Z',
+      recordedBy: 'agent',
+      reason: 'LOST',
+      duplicateOf: 'ATTESTATION',
+      endsOn: '2027-12-31',
+      _links: { document: { href: `/api/v1/policies/${id}/documents/0194e5f6-0000-7000-8000-0000000000d3` } },
+    };
+    const policy = { id, status: 'VOID', version: 1 } as unknown as Policy;
+    const calls: { method: string; path: string; ifMatch: string | null; key: boolean; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      calls.push({
+        method: request.method,
+        path: new URL(request.url).pathname,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key') !== null,
+        body: await request.json(),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/policies/:id/annulment-simulations`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(simulation);
+      }),
+      http.post(`${BASE}/api/v1/policies/:id/annulments`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(policy, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/policies/:id/duplicates`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(duplicate, { status: 201, headers: { Location: duplicate._links.document?.href ?? '' } });
+      }),
+    );
+
+    const simulated = await client().simulatePolicyAnnulment(id, { reason: 'ISSUANCE_ERROR' });
+    const annulled = await client().annulPolicy(id, '"0"', { reason: 'ISSUANCE_ERROR', note: 'Mauvais véhicule' });
+    const issued = await client().issuePolicyDuplicate(id, { document: 'ATTESTATION', reason: 'LOST' });
+
+    expect(simulated.refund.amount).toBe('142000');
+    expect(annulled).toEqual({ policy, etag: '"1"' });
+    expect(issued.duplicateOf).toBe('ATTESTATION');
+    const path = `/api/v1/policies/${id}`;
+    expect(calls).toEqual([
+      { method: 'POST', path: `${path}/annulment-simulations`, ifMatch: null, key: true, body: { reason: 'ISSUANCE_ERROR' } },
+      {
+        method: 'POST',
+        path: `${path}/annulments`,
+        ifMatch: '"0"',
+        key: true,
+        body: { reason: 'ISSUANCE_ERROR', note: 'Mauvais véhicule' },
+      },
+      { method: 'POST', path: `${path}/duplicates`, ifMatch: null, key: true, body: { document: 'ATTESTATION', reason: 'LOST' } },
     ]);
   });
   it('lit_et_revoque_l_attestation', async () => {

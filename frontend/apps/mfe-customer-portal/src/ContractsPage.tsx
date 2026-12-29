@@ -11,6 +11,7 @@ const BADGES: Record<PortalPolicyStatus, string> = {
   SUSPENDED: 'warning',
   CANCELLED: 'danger',
   EXPIRED: 'muted',
+  VOID: 'danger',
 };
 
 type State = { kind: 'loading' } | { kind: 'ready'; items: PortalPolicy[]; next: string | null } | { kind: 'failed' };

@@ -56,6 +56,12 @@ class PolicyController {
     /** Remise en vigueur à enregistrer. */
     record ReinstatementInput(LocalDate effectiveOn, Boolean extendTerm) {}
 
+    /** Annulation à simuler ou à enregistrer. */
+    record AnnulmentInput(String reason, String note) {}
+
+    /** Duplicata à délivrer. */
+    record DuplicateInput(String document, String reason, String note) {}
+
     @PostMapping(path = "/api/v1/quotes/{id}/bind", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PolicyViews.PolicyView> bindQuote(@PathVariable UUID id, HttpServletRequest request) {
         Actor actor = Actor.current();
@@ -174,6 +180,34 @@ class PolicyController {
         return managed(actor, policy, request);
     }
 
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/annulment-simulations",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.AnnulmentSimulationView> simulatePolicyAnnulment(
+            @PathVariable UUID id, @RequestBody AnnulmentInput input) {
+        AnnulmentSimulation simulation = lifecycle.simulateAnnulment(Actor.current(), id,
+                reason(AnnulmentReason.class, input.reason()));
+        return ResponseEntity.ok(PolicyViews.AnnulmentSimulationView.of(simulation));
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/annulments", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.PolicyView> annulPolicy(
+            @PathVariable UUID id, @RequestBody AnnulmentInput input, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Policy policy = lifecycle.annul(actor, id, ifMatch(request, id), reason(AnnulmentReason.class, input.reason()),
+                input.note());
+        return managed(actor, policy, request);
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/duplicates", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.TransactionView> issuePolicyDuplicate(
+            @PathVariable UUID id, @RequestBody DuplicateInput input) {
+        PolicyTransaction transaction = lifecycle.duplicate(Actor.current(), id,
+                value(DuplicateDocument.class, input.document(), "/document", "Document", "Document"),
+                reason(DuplicateReason.class, input.reason()), input.note());
+        return ResponseEntity.created(URI.create(PolicyViews.document(id, transaction.documentId())))
+                .body(PolicyViews.TransactionView.of(transaction));
+    }
+
     private static LongConsumer ifMatch(HttpServletRequest request, UUID id) {
         return current -> EntityTags.requireMatch(request, current, PolicyViews.policy(id));
     }
@@ -186,6 +220,11 @@ class PolicyController {
 
     /** Motif lu par son code ; nul s'il est absent, 400 {@code UNKNOWN_VALUE} s'il est inconnu. */
     private static <E extends Enum<E>> E reason(Class<E> type, String code) {
+        return value(type, code, "/reason", "Motif", "Reason");
+    }
+
+    /** Valeur lue par son code ; nulle si elle est absente, 400 {@code UNKNOWN_VALUE} sur le pointeur si inconnue. */
+    private static <E extends Enum<E>> E value(Class<E> type, String code, String pointer, String fr, String en) {
         if (code == null) {
             return null;
         }
@@ -194,10 +233,12 @@ class PolicyController {
         } catch (IllegalArgumentException unknown) {
             String known = String.join(", ", Arrays.stream(type.getEnumConstants()).map(Enum::name).toList());
             throw new BusinessException(ErrorCode.VALIDATION_FAILED,
-                    LocalizedMessage.of("Motif inconnu : " + code + ".", "Unknown reason: " + code + "."),
-                    List.of(new FieldViolation("/reason", "UNKNOWN_VALUE", LocalizedMessage.of(
-                            "Motif inconnu : " + code + " (attendu : " + known + ").",
-                            "Unknown reason: " + code + " (expected: " + known + ")."))),
+                    LocalizedMessage.of(fr + " inconnu : " + code + ".", "Unknown " + en.toLowerCase(java.util.Locale.ROOT)
+                            + ": " + code + "."),
+                    List.of(new FieldViolation(pointer, "UNKNOWN_VALUE", LocalizedMessage.of(
+                            fr + " inconnu : " + code + " (attendu : " + known + ").",
+                            "Unknown " + en.toLowerCase(java.util.Locale.ROOT) + ": " + code + " (expected: " + known
+                                    + ")."))),
                     List.of());
         }
     }

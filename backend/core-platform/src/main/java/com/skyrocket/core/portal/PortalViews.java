@@ -66,6 +66,11 @@ final class PortalViews {
                 case "POLICY_SCHEDULE" -> en ? "Policy schedule" : "Conditions particulières";
                 case "INVOICE" -> en ? "Premium receipt" : "Quittance";
                 case "ATTESTATION" -> en ? "Insurance certificate" : "Attestation d'assurance";
+                case "ENDORSEMENT" -> en ? "Endorsement" : "Avenant";
+                case "POLICY_SCHEDULE_DUPLICATE" -> en ? "Policy schedule (duplicate)"
+                        : "Conditions particulières (duplicata)";
+                case "ATTESTATION_DUPLICATE" -> en ? "Insurance certificate (duplicate)"
+                        : "Attestation d'assurance (duplicata)";
                 default -> document.fileName();
             };
         }

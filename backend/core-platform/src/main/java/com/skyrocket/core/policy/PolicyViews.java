@@ -143,8 +143,8 @@ final class PolicyViews {
     }
 
     /**
-     * Gabarits HAL-FORMS des actions de gestion permises (simulateCancellation, cancel, suspend, reinstate), dans cet
-     * ordre, titrés dans la langue de la réponse.
+     * Gabarits HAL-FORMS des actions de gestion permises (simulateCancellation, cancel, suspend, reinstate,
+     * simulateAnnulment, annul, issueDuplicate), dans cet ordre, titrés dans la langue de la réponse.
      */
     static Map<String, HalFormsTemplate> templates(UUID policyId, Set<String> actions, String language) {
         boolean en = Languages.ENGLISH.equals(language);
@@ -163,6 +163,13 @@ final class PolicyViews {
         all.put(PolicyLifecycle.REINSTATE, new HalFormsTemplate("POST", self + "/reinstatements",
                 en ? "Reinstate cover" : "Remettre en vigueur", List.of(effectiveOn,
                         new HalFormsTemplate.Property("extendTerm", false, "checkbox", null))));
+        all.put(PolicyLifecycle.SIMULATE_ANNULMENT, new HalFormsTemplate("POST", self + "/annulment-simulations",
+                en ? "Simulate the annulment" : "Simuler l'annulation", List.of(reason)));
+        all.put(PolicyLifecycle.ANNUL, new HalFormsTemplate("POST", self + "/annulments",
+                en ? "Annul the policy" : "Annuler le contrat", List.of(reason, note)));
+        all.put(PolicyLifecycle.ISSUE_DUPLICATE, new HalFormsTemplate("POST", self + "/duplicates",
+                en ? "Issue a duplicate" : "Délivrer un duplicata",
+                List.of(new HalFormsTemplate.Property("document", true, "text", null), reason, note)));
         all.keySet().retainAll(actions);
         return all;
     }
@@ -185,7 +192,17 @@ final class PolicyViews {
         }
     }
 
-    /** Transaction du contrat, avec le lien de son avenant. */
+    /** Annulation simulée. */
+    record AnnulmentSimulationView(String reason, Amount refund, Instant attestationRevokedAt, String statusAfter) {
+
+        static AnnulmentSimulationView of(AnnulmentSimulation simulation) {
+            return new AnnulmentSimulationView(simulation.reason().name(),
+                    Amount.of(simulation.refund(), simulation.currency()), simulation.attestationRevokedAt(),
+                    simulation.statusAfter().name());
+        }
+    }
+
+    /** Transaction du contrat, avec le lien de son avenant ({@code endorsement}) ou de son duplicata ({@code document}). */
     record TransactionView(
             UUID id,
             int sequence,
@@ -196,16 +213,19 @@ final class PolicyViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) String reason,
             @JsonInclude(JsonInclude.Include.NON_NULL) String note,
             @JsonInclude(JsonInclude.Include.NON_NULL) Amount refund,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String duplicateOf,
             LocalDate endsOn,
             Map<String, Link> _links) {
 
         static TransactionView of(PolicyTransaction transaction) {
+            String rel = transaction.type() == PolicyTransactionType.DUPLICATE ? "document" : "endorsement";
             Map<String, Link> links = transaction.documentId() == null
                     ? Map.of()
-                    : Map.of("endorsement", new Link(document(transaction.policyId(), transaction.documentId())));
+                    : Map.of(rel, new Link(document(transaction.policyId(), transaction.documentId())));
             return new TransactionView(transaction.id(), transaction.sequence(), transaction.type().name(),
                     transaction.effectiveOn(), transaction.recordedAt(), transaction.recordedBy(), transaction.reason(),
-                    transaction.note(), Amount.of(transaction.refund(), transaction.currency()), transaction.endsOn(),
+                    transaction.note(), Amount.of(transaction.refund(), transaction.currency()),
+                    transaction.duplicateOf() == null ? null : transaction.duplicateOf().name(), transaction.endsOn(),
                     links);
         }
     }
