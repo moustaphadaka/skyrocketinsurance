@@ -99,6 +99,38 @@ paths:
             application/json:
               schema: { type: object }
               example: { id: 0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11, status: ACTIVE }
+  /api/v1/portal/{tenant}/sign-in:
+    post:
+      operationId: requestPortalSignInCode
+      summary: Demander un code de connexion
+      description: >-
+        Envoie un code à usage unique au téléphone du client s'il est connu, avec la même réponse
+        sinon. Étape de connexion : jamais rejouée par clé d'idempotence, limitée par numéro.
+      tags: [quotes]
+      security: []
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - name: tenant
+          in: path
+          required: true
+          description: Code du locataire.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+            example: { phone: '+224621000000' }
+      responses:
+        '202':
+          description: Demande enregistrée.
+          content:
+            application/json:
+              schema: { type: object }
+              example: { challengeId: 0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11 }
+        '429':
+          $ref: '#/components/responses/Problem'
 components:
   responses:
     Problem:

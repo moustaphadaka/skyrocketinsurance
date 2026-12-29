@@ -22,7 +22,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 /**
  * Sécurité de l'API (§8.8) : serveur de ressources OAuth 2 (jetons Keycloak), sans session ni cookie,
  * réponses d'erreur RFC 9457, métadonnées de ressource protégée (RFC 9728). Les ressources de
- * découverte et le glossaire sont publics.
+ * découverte et le glossaire sont publics. L'espace client ({@code /api/v1/portal/**}) a sa propre chaîne,
+ * prioritaire ({@code portal.PortalSecurityConfig}) ; ses jetons (HS256) ne sont pas acceptés ici.
  */
 @Configuration
 public class SecurityConfig {
@@ -36,8 +37,6 @@ public class SecurityConfig {
         "/dev/payments",
         // Vérification publique des attestations (QR code) : protégée par la signature de l'adresse, pas par un jeton.
         "/verify/attestations/*",
-        // Marque de l'espace client, lue avant la connexion par le code du locataire.
-        "/api/v1/portal/*/brand",
         // Vérification de l'adresse des accusés WhatsApp par Meta : protégée par le jeton de vérification.
         "/webhooks/messaging/whatsapp"
     };

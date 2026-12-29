@@ -35,6 +35,14 @@ public class TenantDirectory {
                 .optional();
     }
 
+    /** Code public de ce locataire, vide s'il n'en a pas. */
+    public Optional<String> code(UUID tenantId) {
+        return jdbc.sql("select code from org.tenant_directory where tenant_id = :tenant")
+                .param("tenant", tenantId)
+                .query(String.class)
+                .optional();
+    }
+
     /** Marque du locataire de ce code public, vide s'il est inconnu. */
     public Optional<PublicBrand> brand(String code) {
         return tenantId(code).map(tenant -> TenantContext.callAs(tenant, () -> {

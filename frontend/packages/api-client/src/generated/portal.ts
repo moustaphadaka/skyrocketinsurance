@@ -24,6 +24,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portal/{tenant}/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Demander un code de connexion
+         * @description Envoie un code à usage unique (6 chiffres, valable 10 minutes) au téléphone saisi, par SMS ou WhatsApp, si un client du locataire a ce téléphone principal. La réponse est la même pour un numéro inconnu, sans message : rien ne révèle qui est client. Un code par numéro toutes les 60 secondes et cinq par heure, vingt demandes par heure depuis une même adresse (429 avec Retry-After). Un nouveau code remplace le précédent.
+         */
+        post: operations["requestPortalSignInCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/{tenant}/sign-in/{challengeId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vérifier le code et ouvrir une session
+         * @description Vérifie le code reçu et ouvre une session de 30 minutes (jeton d'accès du portail). Avec trustDevice, rend en plus, une seule fois, le jeton d'un appareil de confiance (90 jours, révocable) qui rouvre une session sans code. Un code faux compte un essai (cinq au plus) ; un défi inconnu, déjà utilisé, épuisé ou remplacé donne la même erreur 400 INVALID_SIGN_IN_CODE ; un code expiré donne 409 SIGN_IN_CODE_EXPIRED.
+         */
+        post: operations["verifyPortalSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/{tenant}/sessions/device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rouvrir une session par appareil de confiance
+         * @description Rouvre une session de 30 minutes sans code, avec le jeton d'un appareil de confiance rendu à la vérification d'un code. 401 DEVICE_NOT_TRUSTED si l'appareil est inconnu, révoqué, expiré ou d'un autre locataire : l'écran revient alors à la connexion par code. Le jeton d'appareil n'est jamais rendu à nouveau.
+         */
+        post: operations["createPortalDeviceSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Se déconnecter de l'espace client
+         * @description Ferme la session du client : révoque l'appareil de confiance dont le jeton est donné, s'il appartient au client connecté (sans effet sinon). Le jeton d'accès, de courte durée, est simplement oublié par l'application.
+         */
+        post: operations["closePortalSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire le client connecté
+         * @description Client connecté à l'espace client : code du locataire, téléphone vérifié (masqué) et fiches client dont c'est le téléphone principal. Exige un jeton du portail ; un jeton du back-office n'y donne pas accès.
+         */
+        get: operations["getPortalMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -36,6 +136,71 @@ export interface components {
             name: string;
             /** @description Couleur principale des écrans, en hexadécimal. */
             primaryColor: string;
+        };
+        /** @description Téléphone du client, en format national guinéen ou international. */
+        PortalSignInRequest: {
+            /** @description Téléphone saisi (621 00 00 00 ou +224 621 00 00 00). */
+            phone: string;
+        };
+        /** @description Défi de connexion, de même forme que le numéro soit connu ou non. */
+        PortalSignInChallenge: {
+            /**
+             * Format: uuid
+             * @description Identifiant du défi, à rappeler à la vérification.
+             */
+            challengeId: string;
+            /**
+             * Format: date-time
+             * @description Fin de validité du code.
+             */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Moment à partir duquel un nouveau code peut être demandé.
+             */
+            resendAt: string;
+        };
+        /** @description Code reçu et choix de faire confiance à l'appareil. */
+        PortalVerifyRequest: {
+            /** @description Code à 6 chiffres reçu par SMS ou WhatsApp. */
+            code: string;
+            /**
+             * @description Vrai pour recevoir un jeton d'appareil de confiance (90 jours).
+             * @default false
+             */
+            trustDevice: boolean;
+        };
+        /** @description Jeton d'un appareil de confiance. */
+        PortalDeviceRequest: {
+            /** @description Jeton rendu une fois à la vérification d'un code avec trustDevice. */
+            deviceToken: string;
+        };
+        /** @description Session du client ouverte pour 30 minutes. */
+        PortalSession: {
+            /** @description Jeton d'accès du portail, à présenter en en-tête Authorization Bearer. */
+            accessToken: string;
+            /** @enum {string} */
+            tokenType: "Bearer";
+            /**
+             * Format: date-time
+             * @description Échéance du jeton d'accès.
+             */
+            expiresAt: string;
+            /** @description Jeton de l'appareil de confiance, rendu une seule fois (vérification avec trustDevice). */
+            deviceToken?: string;
+        };
+        /** @description Client connecté. */
+        PortalMe: {
+            /** @description Code public du locataire. */
+            tenant?: string;
+            /** @description Téléphone vérifié, masqué (indicatif et deux derniers chiffres). */
+            phone: string;
+            /** @description Fiches client du locataire dont ce téléphone est le téléphone principal. */
+            parties: {
+                /** Format: uuid */
+                id: string;
+                displayName: string;
+            }[];
         };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
         Problem: {
@@ -84,6 +249,172 @@ export interface components {
                  *       "detail": "Aucun espace client « ASSUREUR-X ».",
                  *       "instance": "/api/v1/portal/ASSUREUR-X/brand",
                  *       "code": "RESOURCE_NOT_FOUND",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Téléphone illisible (VALIDATION_FAILED), ou code faux et défi qui ne vaut plus (INVALID_SIGN_IN_CODE, même erreur dans tous les cas). */
+        PortalBadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/invalid-sign-in-code",
+                 *       "title": "Code de connexion invalide",
+                 *       "status": 400,
+                 *       "detail": "Code incorrect ou plus valable : vérifiez-le ou demandez un nouveau code.",
+                 *       "instance": "/api/v1/portal/SKYROCKET/sign-in/0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b/verify",
+                 *       "code": "INVALID_SIGN_IN_CODE",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code expiré : en demander un nouveau. */
+        PortalCodeExpired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/sign-in-code-expired",
+                 *       "title": "Code de connexion expiré",
+                 *       "status": 409,
+                 *       "detail": "Ce code a expiré : demandez un nouveau code.",
+                 *       "instance": "/api/v1/portal/SKYROCKET/sign-in/0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b/verify",
+                 *       "code": "SIGN_IN_CODE_EXPIRED",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Trop de demandes : réessayer après le délai indiqué (Retry-After). */
+        PortalTooManyRequests: {
+            headers: {
+                /**
+                 * @description Délai en secondes avant de pouvoir refaire la demande.
+                 * @example 42
+                 */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/too-many-requests",
+                 *       "title": "Trop de demandes",
+                 *       "status": 429,
+                 *       "detail": "Un code vient d'être envoyé à ce numéro : réessayez dans 42 s.",
+                 *       "instance": "/api/v1/portal/SKYROCKET/sign-in",
+                 *       "code": "TOO_MANY_REQUESTS",
+                 *       "retryable": true,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Espace client non configuré (clé absente) ; réessayer plus tard. */
+        PortalUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/portal-unavailable",
+                 *       "title": "Espace client indisponible",
+                 *       "status": 503,
+                 *       "detail": "L'espace client n'est pas configuré (clé absente).",
+                 *       "instance": "/api/v1/portal/SKYROCKET/sign-in",
+                 *       "code": "PORTAL_UNAVAILABLE",
+                 *       "retryable": true,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Appareil inconnu, révoqué, expiré ou d'un autre locataire : se connecter avec un code. */
+        PortalDeviceNotTrusted: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/device-not-trusted",
+                 *       "title": "Appareil non reconnu",
+                 *       "status": 401,
+                 *       "detail": "Cet appareil n'est plus reconnu : connectez-vous avec un code.",
+                 *       "instance": "/api/v1/portal/SKYROCKET/sessions/device",
+                 *       "code": "DEVICE_NOT_TRUSTED",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Jeton du portail absent, expiré ou invalide : se connecter. */
+        PortalUnauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/authentication-required",
+                 *       "title": "Authentification requise",
+                 *       "status": 401,
+                 *       "detail": "Authentification requise.",
+                 *       "instance": "/api/v1/portal/me",
+                 *       "code": "AUTHENTICATION_REQUIRED",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Jeton valide mais qui n'est pas celui d'un client de l'espace client (jeton du back-office). */
+        PortalForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/access-denied",
+                 *       "title": "Accès refusé",
+                 *       "status": 403,
+                 *       "detail": "Accès refusé.",
+                 *       "instance": "/api/v1/portal/me",
+                 *       "code": "ACCESS_DENIED",
                  *       "retryable": false,
                  *       "errors": [],
                  *       "remediation": [],
@@ -157,6 +488,246 @@ export interface operations {
                 };
             };
             404: components["responses"]["PortalNotFound"];
+        };
+    };
+    requestPortalSignInCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code public du locataire (lettres majuscules, chiffres et tirets), porté par l'adresse de l'espace client.
+                 * @example SKYROCKET
+                 */
+                tenant: components["parameters"]["PortalTenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "phone": "621 00 00 00"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PortalSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Demande enregistrée ; le code est envoyé si le numéro est celui d'un client. */
+            202: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "challengeId": "0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b",
+                     *       "expiresAt": "2026-12-29T10:52:00Z",
+                     *       "resendAt": "2026-12-29T10:43:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PortalSignInChallenge"];
+                };
+            };
+            400: components["responses"]["PortalBadRequest"];
+            404: components["responses"]["PortalNotFound"];
+            429: components["responses"]["PortalTooManyRequests"];
+            503: components["responses"]["PortalUnavailable"];
+        };
+    };
+    verifyPortalSignIn: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code public du locataire (lettres majuscules, chiffres et tirets), porté par l'adresse de l'espace client.
+                 * @example SKYROCKET
+                 */
+                tenant: components["parameters"]["PortalTenant"];
+                /**
+                 * @description Identifiant du défi rendu par la demande de code.
+                 * @example 0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b
+                 */
+                challengeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "code": "482193",
+                 *       "trustDevice": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["PortalVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description Session ouverte. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accessToken": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJza3lyb2NrZXQtcG9ydGFsIn0.c2lnbmF0dXJl",
+                     *       "tokenType": "Bearer",
+                     *       "expiresAt": "2026-12-29T11:13:00Z",
+                     *       "deviceToken": "Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PortalSession"];
+                };
+            };
+            400: components["responses"]["PortalBadRequest"];
+            404: components["responses"]["PortalNotFound"];
+            409: components["responses"]["PortalCodeExpired"];
+            503: components["responses"]["PortalUnavailable"];
+        };
+    };
+    createPortalDeviceSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Code public du locataire (lettres majuscules, chiffres et tirets), porté par l'adresse de l'espace client.
+                 * @example SKYROCKET
+                 */
+                tenant: components["parameters"]["PortalTenant"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "deviceToken": "Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PortalDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Session ouverte. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "accessToken": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJza3lyb2NrZXQtcG9ydGFsIn0.c2lnbmF0dXJl",
+                     *       "tokenType": "Bearer",
+                     *       "expiresAt": "2026-12-29T11:13:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PortalSession"];
+                };
+            };
+            401: components["responses"]["PortalDeviceNotTrusted"];
+            404: components["responses"]["PortalNotFound"];
+            503: components["responses"]["PortalUnavailable"];
+        };
+    };
+    closePortalSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "deviceToken": "Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PortalDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description Session fermée. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["PortalUnauthorized"];
+        };
+    };
+    getPortalMe: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Client connecté. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "tenant": "SKYROCKET",
+                     *       "phone": "+224•••••••34",
+                     *       "parties": [
+                     *         {
+                     *           "id": "0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0c",
+                     *           "displayName": "Fatoumata CAMARA"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PortalMe"];
+                };
+            };
+            401: components["responses"]["PortalUnauthorized"];
+            403: components["responses"]["PortalForbidden"];
         };
     };
 }

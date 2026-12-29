@@ -80,7 +80,9 @@ rules:
 
   skyrocket-post-idempotency-key:
     description: >-
-      Un POST non idempotent (x-idempotent absent ou faux) déclare l'en-tête Idempotency-Key (§9.6).
+      Un POST non idempotent (x-idempotent absent ou faux) déclare l'en-tête Idempotency-Key (§9.6), sauf une étape
+      de connexion (x-authentication-step: true) : sa réponse porte un secret (jeton, jeton d'appareil) qu'aucun
+      magasin d'idempotence ne doit conserver, et ses répétitions sont bornées par les limites de débit.
     message: "POST sans en-tête Idempotency-Key : le déclarer, ou marquer l'opération x-idempotent: true."
     severity: error
     given: "$.paths[*].post"
@@ -91,9 +93,13 @@ rules:
           type: object
           if:
             not:
-              required: [x-idempotent]
-              properties:
-                x-idempotent: { const: true }
+              anyOf:
+                - required: [x-idempotent]
+                  properties:
+                    x-idempotent: { const: true }
+                - required: [x-authentication-step]
+                  properties:
+                    x-authentication-step: { const: true }
           then:
             required: [parameters]
             properties:

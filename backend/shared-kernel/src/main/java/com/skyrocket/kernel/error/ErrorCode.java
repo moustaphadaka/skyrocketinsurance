@@ -52,7 +52,8 @@ public enum ErrorCode {
     DOCUMENTS_INCOMPLETE(409, false, "Pièces du dossier incomplètes", "Dossier documents incomplete"),
     INVALID_SIGN_IN_CODE(400, false, "Code de connexion invalide", "Invalid sign-in code"),
     SIGN_IN_CODE_EXPIRED(409, false, "Code de connexion expiré", "Sign-in code expired"),
-    PORTAL_UNAVAILABLE(503, true, "Espace client indisponible", "Customer portal unavailable");
+    PORTAL_UNAVAILABLE(503, true, "Espace client indisponible", "Customer portal unavailable"),
+    DEVICE_NOT_TRUSTED(401, false, "Appareil non reconnu", "Device not trusted");
 
     private final int status;
     private final boolean retryable;

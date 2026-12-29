@@ -51,6 +51,208 @@ paths:
                 primaryColor: '#0B3D91'
         '404':
           $ref: '#/components/responses/PortalNotFound'
+  /api/v1/portal/{tenant}/sign-in:
+    post:
+      operationId: requestPortalSignInCode
+      summary: Demander un code de connexion
+      description: >-
+        Envoie un code à usage unique (6 chiffres, valable 10 minutes) au téléphone saisi, par SMS ou WhatsApp, si un
+        client du locataire a ce téléphone principal. La réponse est la même pour un numéro inconnu, sans message :
+        rien ne révèle qui est client. Un code par numéro toutes les 60 secondes et cinq par heure, vingt demandes par
+        heure depuis une même adresse (429 avec Retry-After). Un nouveau code remplace le précédent.
+      tags: [customer-portal]
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - $ref: '#/components/parameters/PortalTenant'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalSignInRequest'
+            example:
+              phone: 621 00 00 00
+      responses:
+        '202':
+          description: Demande enregistrée ; le code est envoyé si le numéro est celui d'un client.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalSignInChallenge'
+              example:
+                challengeId: 0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b
+                expiresAt: '2026-12-29T10:52:00Z'
+                resendAt: '2026-12-29T10:43:00Z'
+        '400':
+          $ref: '#/components/responses/PortalBadRequest'
+        '404':
+          $ref: '#/components/responses/PortalNotFound'
+        '429':
+          $ref: '#/components/responses/PortalTooManyRequests'
+        '503':
+          $ref: '#/components/responses/PortalUnavailable'
+  /api/v1/portal/{tenant}/sign-in/{challengeId}/verify:
+    post:
+      operationId: verifyPortalSignIn
+      summary: Vérifier le code et ouvrir une session
+      description: >-
+        Vérifie le code reçu et ouvre une session de 30 minutes (jeton d'accès du portail). Avec trustDevice, rend en
+        plus, une seule fois, le jeton d'un appareil de confiance (90 jours, révocable) qui rouvre une session sans
+        code. Un code faux compte un essai (cinq au plus) ; un défi inconnu, déjà utilisé, épuisé ou remplacé donne la
+        même erreur 400 INVALID_SIGN_IN_CODE ; un code expiré donne 409 SIGN_IN_CODE_EXPIRED.
+      tags: [customer-portal]
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - $ref: '#/components/parameters/PortalTenant'
+        - name: challengeId
+          in: path
+          required: true
+          description: Identifiant du défi rendu par la demande de code.
+          schema:
+            type: string
+            format: uuid
+          example: 0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalVerifyRequest'
+            example:
+              code: '482193'
+              trustDevice: true
+      responses:
+        '200':
+          description: Session ouverte.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalSession'
+              example:
+                accessToken: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJza3lyb2NrZXQtcG9ydGFsIn0.c2lnbmF0dXJl
+                tokenType: Bearer
+                expiresAt: '2026-12-29T11:13:00Z'
+                deviceToken: Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o
+        '400':
+          $ref: '#/components/responses/PortalBadRequest'
+        '404':
+          $ref: '#/components/responses/PortalNotFound'
+        '409':
+          $ref: '#/components/responses/PortalCodeExpired'
+        '503':
+          $ref: '#/components/responses/PortalUnavailable'
+  /api/v1/portal/{tenant}/sessions/device:
+    post:
+      operationId: createPortalDeviceSession
+      summary: Rouvrir une session par appareil de confiance
+      description: >-
+        Rouvre une session de 30 minutes sans code, avec le jeton d'un appareil de confiance rendu à la vérification
+        d'un code. 401 DEVICE_NOT_TRUSTED si l'appareil est inconnu, révoqué, expiré ou d'un autre locataire :
+        l'écran revient alors à la connexion par code. Le jeton d'appareil n'est jamais rendu à nouveau.
+      tags: [customer-portal]
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - $ref: '#/components/parameters/PortalTenant'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalDeviceRequest'
+            example:
+              deviceToken: Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o
+      responses:
+        '200':
+          description: Session ouverte.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalSession'
+              example:
+                accessToken: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJza3lyb2NrZXQtcG9ydGFsIn0.c2lnbmF0dXJl
+                tokenType: Bearer
+                expiresAt: '2026-12-29T11:13:00Z'
+        '401':
+          $ref: '#/components/responses/PortalDeviceNotTrusted'
+        '404':
+          $ref: '#/components/responses/PortalNotFound'
+        '503':
+          $ref: '#/components/responses/PortalUnavailable'
+  /api/v1/portal/sign-out:
+    post:
+      operationId: closePortalSession
+      summary: Se déconnecter de l'espace client
+      description: >-
+        Ferme la session du client : révoque l'appareil de confiance dont le jeton est donné, s'il appartient au client
+        connecté (sans effet sinon). Le jeton d'accès, de courte durée, est simplement oublié par l'application.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalDeviceRequest'
+            example:
+              deviceToken: Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o
+      responses:
+        '204':
+          description: Session fermée.
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+  /api/v1/portal/me:
+    get:
+      operationId: getPortalMe
+      summary: Lire le client connecté
+      description: >-
+        Client connecté à l'espace client : code du locataire, téléphone vérifié (masqué) et fiches client dont c'est
+        le téléphone principal. Exige un jeton du portail ; un jeton du back-office n'y donne pas accès.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Client connecté.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalMe'
+              example:
+                tenant: SKYROCKET
+                phone: +224•••••••34
+                parties:
+                  - id: 0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0c
+                    displayName: Fatoumata CAMARA
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+        '403':
+          $ref: '#/components/responses/PortalForbidden'
 components:
   parameters:
     AcceptLanguage:
@@ -69,6 +271,14 @@ components:
         type: string
         pattern: '^[A-Z0-9][A-Z0-9-]{1,31}$'
       example: SKYROCKET
+  securitySchemes:
+    portalToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès du portail (30 minutes) rendu par verifyPortalSignIn ou createPortalDeviceSession ; émetteur et
+        audience skyrocket-portal. Les jetons Keycloak du back-office n'y sont pas acceptés, ni ceux-ci ailleurs.
   headers:
     NoStore:
       description: Réponse jamais mise en cache.
@@ -93,6 +303,131 @@ components:
             errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalBadRequest:
+      description: 'Téléphone illisible (VALIDATION_FAILED), ou code faux et défi qui ne vaut plus (INVALID_SIGN_IN_CODE, même erreur dans tous les cas).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/invalid-sign-in-code
+            title: 'Code de connexion invalide'
+            status: 400
+            detail: 'Code incorrect ou plus valable : vérifiez-le ou demandez un nouveau code.'
+            instance: /api/v1/portal/SKYROCKET/sign-in/0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b/verify
+            code: INVALID_SIGN_IN_CODE
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalCodeExpired:
+      description: 'Code expiré : en demander un nouveau.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/sign-in-code-expired
+            title: 'Code de connexion expiré'
+            status: 409
+            detail: 'Ce code a expiré : demandez un nouveau code.'
+            instance: /api/v1/portal/SKYROCKET/sign-in/0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b/verify
+            code: SIGN_IN_CODE_EXPIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalTooManyRequests:
+      description: 'Trop de demandes : réessayer après le délai indiqué (Retry-After).'
+      headers:
+        Retry-After:
+          description: Délai en secondes avant de pouvoir refaire la demande.
+          schema:
+            type: integer
+          example: 42
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/too-many-requests
+            title: 'Trop de demandes'
+            status: 429
+            detail: 'Un code vient d''être envoyé à ce numéro : réessayez dans 42 s.'
+            instance: /api/v1/portal/SKYROCKET/sign-in
+            code: TOO_MANY_REQUESTS
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalUnavailable:
+      description: 'Espace client non configuré (clé absente) ; réessayer plus tard.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/portal-unavailable
+            title: 'Espace client indisponible'
+            status: 503
+            detail: 'L''espace client n''est pas configuré (clé absente).'
+            instance: /api/v1/portal/SKYROCKET/sign-in
+            code: PORTAL_UNAVAILABLE
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalDeviceNotTrusted:
+      description: 'Appareil inconnu, révoqué, expiré ou d''un autre locataire : se connecter avec un code.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/device-not-trusted
+            title: 'Appareil non reconnu'
+            status: 401
+            detail: 'Cet appareil n''est plus reconnu : connectez-vous avec un code.'
+            instance: /api/v1/portal/SKYROCKET/sessions/device
+            code: DEVICE_NOT_TRUSTED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalUnauthorized:
+      description: 'Jeton du portail absent, expiré ou invalide : se connecter.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: 'Authentification requise'
+            status: 401
+            detail: 'Authentification requise.'
+            instance: /api/v1/portal/me
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalForbidden:
+      description: 'Jeton valide mais qui n''est pas celui d''un client de l''espace client (jeton du back-office).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: 'Accès refusé'
+            status: 403
+            detail: 'Accès refusé.'
+            instance: /api/v1/portal/me
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
   schemas:
     PortalBrand:
       type: object
@@ -109,6 +444,95 @@ components:
           type: string
           pattern: '^#[0-9A-F]{6}$'
           description: Couleur principale des écrans, en hexadécimal.
+    PortalSignInRequest:
+      type: object
+      description: Téléphone du client, en format national guinéen ou international.
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          maxLength: 32
+          description: Téléphone saisi (621 00 00 00 ou +224 621 00 00 00).
+    PortalSignInChallenge:
+      type: object
+      description: Défi de connexion, de même forme que le numéro soit connu ou non.
+      required: [challengeId, expiresAt, resendAt]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+          description: Identifiant du défi, à rappeler à la vérification.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Fin de validité du code.
+        resendAt:
+          type: string
+          format: date-time
+          description: Moment à partir duquel un nouveau code peut être demandé.
+    PortalVerifyRequest:
+      type: object
+      description: Code reçu et choix de faire confiance à l'appareil.
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: Code à 6 chiffres reçu par SMS ou WhatsApp.
+        trustDevice:
+          type: boolean
+          default: false
+          description: Vrai pour recevoir un jeton d'appareil de confiance (90 jours).
+    PortalDeviceRequest:
+      type: object
+      description: Jeton d'un appareil de confiance.
+      required: [deviceToken]
+      properties:
+        deviceToken:
+          type: string
+          maxLength: 64
+          description: Jeton rendu une fois à la vérification d'un code avec trustDevice.
+    PortalSession:
+      type: object
+      description: Session du client ouverte pour 30 minutes.
+      required: [accessToken, tokenType, expiresAt]
+      properties:
+        accessToken:
+          type: string
+          description: Jeton d'accès du portail, à présenter en en-tête Authorization Bearer.
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresAt:
+          type: string
+          format: date-time
+          description: Échéance du jeton d'accès.
+        deviceToken:
+          type: string
+          description: Jeton de l'appareil de confiance, rendu une seule fois (vérification avec trustDevice).
+    PortalMe:
+      type: object
+      description: Client connecté.
+      required: [phone, parties]
+      properties:
+        tenant:
+          type: string
+          description: Code public du locataire.
+        phone:
+          type: string
+          description: Téléphone vérifié, masqué (indicatif et deux derniers chiffres).
+        parties:
+          type: array
+          description: Fiches client du locataire dont ce téléphone est le téléphone principal.
+          items:
+            type: object
+            required: [id, displayName]
+            properties:
+              id:
+                type: string
+                format: uuid
+              displayName:
+                type: string
     Problem:
       type: object
       description: >-
