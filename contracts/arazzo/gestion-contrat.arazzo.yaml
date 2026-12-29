@@ -1,0 +1,260 @@
+arazzo: 1.0.1
+info:
+  title: Gestion d'un contrat émis
+  summary: Suspendre, remettre en vigueur ou résilier un contrat, chaque fois sous l'ETag du contrat lu.
+  description: >-
+    Gestion du contrat émis (phase 3, ADR-0006) : chaque acte enregistre une transaction immuable, de nouvelles
+    versions bi-temporelles du contrat et un avenant PDF, et annule ou délivre l'attestation à minuit UTC de la date
+    d'effet. La date d'effet va d'aujourd'hui (ou du début de la garantie) au dernier jour couvert. Les motifs de
+    l'assureur (non-paiement, après sinistre, aggravation refusée, prime impayée) demandent en outre le pouvoir de
+    résilier de la délégation de l'agent. Ces workflows reviennent à un agent ou un administrateur dans
+    l'application, jamais à un agent IA.
+  version: 1.0.0
+sourceDescriptions:
+  - name: core
+    url: /openapi/all.json
+    type: openapi
+workflows:
+  - workflowId: suspendreContrat
+    summary: Suspendre la garantie d'un contrat
+    description: >-
+      Suspend la garantie à la date d'effet, jusqu'à la remise en vigueur, pour immobilisation du véhicule ou prime
+      impayée : l'attestation est annulée à minuit UTC de cette date et un avenant de suspension est produit.
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [policyId, effectiveOn, reason]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        effectiveOn:
+          type: string
+          format: date
+          description: Date d'effet de la suspension (AAAA-MM-JJ).
+        reason:
+          type: string
+          description: Motif, VEHICLE_IMMOBILISED (assuré) ou UNPAID_PREMIUM (assureur).
+        note:
+          type: string
+          description: Note facultative, reprise dans l'avenant.
+    steps:
+      - stepId: lireContrat
+        description: Lit le contrat pour obtenir sa version courante.
+        operationId: getPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: suspendre
+        description: Suspend la garantie à la date d'effet, sous l'ETag du contrat lu.
+        operationId: suspendPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: If-Match
+            in: header
+            value: $steps.lireContrat.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            effectiveOn: $inputs.effectiveOn
+            reason: $inputs.reason
+            note: $inputs.note
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          status: $response.body#/status
+          endsOn: $response.body#/endsOn
+      - stepId: lireCouverture
+        description: Lit l'état du contrat au jour de la suspension, qui doit être SUSPENDED.
+        operationId: getPolicyCoverage
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: on
+            in: query
+            value: $inputs.effectiveOn
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'SUSPENDED'
+        outputs:
+          statusOn: $response.body#/status
+    outputs:
+      status: $steps.suspendre.outputs.status
+      statusOn: $steps.lireCouverture.outputs.statusOn
+      endsOn: $steps.suspendre.outputs.endsOn
+
+  - workflowId: remettreEnVigueur
+    summary: Remettre en vigueur un contrat suspendu
+    description: >-
+      Remet la garantie en vigueur à la date d'effet, un jour où le contrat est suspendu ; avec extendTerm, le terme
+      est reporté d'autant de jours que la suspension a duré. Une nouvelle attestation court de la date d'effet au
+      dernier jour couvert.
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [policyId, effectiveOn]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat suspendu.
+        effectiveOn:
+          type: string
+          format: date
+          description: Date de reprise de la garantie (AAAA-MM-JJ).
+        extendTerm:
+          type: boolean
+          description: Reporter le terme du nombre de jours suspendus.
+    steps:
+      - stepId: lireContrat
+        description: Lit le contrat pour obtenir sa version courante.
+        operationId: getPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: remettre
+        description: Remet la garantie en vigueur à la date d'effet, sous l'ETag du contrat lu.
+        operationId: reinstatePolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: If-Match
+            in: header
+            value: $steps.lireContrat.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            effectiveOn: $inputs.effectiveOn
+            extendTerm: $inputs.extendTerm
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          endsOn: $response.body#/endsOn
+      - stepId: lireAttestation
+        description: Lit la nouvelle attestation du contrat, délivrée à partir de la date d'effet.
+        operationId: getPolicyAttestation
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          attestationNumber: $response.body#/number
+          attestationStatus: $response.body#/status
+    outputs:
+      endsOn: $steps.remettre.outputs.endsOn
+      attestationNumber: $steps.lireAttestation.outputs.attestationNumber
+      attestationStatus: $steps.lireAttestation.outputs.attestationStatus
+
+  - workflowId: resilierContrat
+    summary: Simuler puis résilier un contrat
+    description: >-
+      Simule la résiliation à la date d'effet pour le motif choisi (ristourne de prime nette au prorata des jours non
+      courus, nulle pour le non-paiement ; instant d'annulation de l'attestation), puis la confirme sous l'ETag du
+      contrat lu : avenant de résiliation, attestations annulées à minuit UTC de la date d'effet, contrat CANCELLED
+      à partir de cette date.
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [policyId, effectiveOn, reason]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        effectiveOn:
+          type: string
+          format: date
+          description: Date d'effet de la résiliation (AAAA-MM-JJ).
+        reason:
+          type: string
+          description: >-
+            Motif, de l'assuré (INSURED_REQUEST, VEHICLE_SOLD, DEATH) ou de l'assureur (NON_PAYMENT, AFTER_CLAIM,
+            AGGRAVATION_REFUSED).
+        note:
+          type: string
+          description: Note facultative, reprise dans l'avenant.
+    steps:
+      - stepId: simuler
+        description: Simule la résiliation sans rien enregistrer.
+        operationId: simulatePolicyCancellation
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        requestBody:
+          contentType: application/json
+          payload:
+            effectiveOn: $inputs.effectiveOn
+            reason: $inputs.reason
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          refund: $response.body#/refund/amount
+          currency: $response.body#/refund/currency
+          attestationRevokedFrom: $response.body#/attestationRevokedFrom
+      - stepId: lireContrat
+        description: Lit le contrat pour obtenir sa version courante.
+        operationId: getPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: resilier
+        description: Résilie le contrat à la date d'effet, sous l'ETag du contrat lu.
+        operationId: cancelPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: If-Match
+            in: header
+            value: $steps.lireContrat.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            effectiveOn: $inputs.effectiveOn
+            reason: $inputs.reason
+            note: $inputs.note
+        successCriteria:
+          - condition: $statusCode == 200
+      - stepId: lireCouverture
+        description: Lit l'état du contrat à la date d'effet, qui doit être CANCELLED.
+        operationId: getPolicyCoverage
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: on
+            in: query
+            value: $inputs.effectiveOn
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'CANCELLED'
+        outputs:
+          statusOn: $response.body#/status
+    outputs:
+      refund: $steps.simuler.outputs.refund
+      currency: $steps.simuler.outputs.currency
+      attestationRevokedFrom: $steps.simuler.outputs.attestationRevokedFrom
+      statusOn: $steps.lireCouverture.outputs.statusOn

@@ -6,8 +6,11 @@
 // formules, l'émet, fait accepter le client par le code reçu par SMS (boîte de développement) ; les trois pièces
 // valides sont déposées par l'API, hors workflow ; l'agent déclare le virement de la prime, un administrateur le
 // valide, l'agent émet le contrat dès les pièces validées : l'attestation est valide, à la plaque du devis. Le
-// courtier prépare, fait accepter puis transmet son devis ; l'agent le prend en charge. Enfin, un workflow rejoué
-// sur un devis déjà accepté s'arrête à l'étape fautive avec le statut HTTP et le détail RFC 9457 du cœur.
+// contrat est ensuite géré (ADR-0006) : suspendu à J+10, remis en vigueur à J+20 avec report du terme, puis résilié
+// dès aujourd'hui pour vente du véhicule après simulation ; la vérification publique de l'attestation dit REVOKED
+// et la couverture du jour, telle que connue avant la résiliation, reste IN_FORCE. Le courtier prépare, fait
+// accepter puis transmet son devis ; l'agent le prend en charge. Enfin, un workflow rejoué sur un devis déjà accepté
+// s'arrête à l'étape fautive avec le statut HTTP et le détail RFC 9457 du cœur.
 //
 // Prérequis : la pile locale (cœur en profil dev, Keycloak), et `pnpm e2e:subscription` déjà passé (le client
 // Mamadou DIALLO existe). L'outillage de tools/arazzo doit être installé (`npm ci` dans tools/arazzo).
@@ -139,12 +142,22 @@ async function upload(quoteId, type, file) {
 }
 
 const today = new Date().toISOString().slice(0, 10);
+/** Jour (AAAA-MM-JJ) décalé de `days` jours. */
+const plusDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Lecture JSON authentifiée d'une ressource du cœur, avec l'ETag de la réponse. */
+async function read(path, user = 'agent') {
+  const response = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${tokens[user]}` } });
+  const body = await response.json();
+  check(response.ok, `${path} : HTTP ${response.status} ${JSON.stringify(body)}`);
+  return body;
+}
 const journey = {};
 
 await step('Le cœur sert le catalogue des workflows ; chaque document est cohérent avec /openapi/all.json', async () => {
   const catalog = await (await fetch(`${API_URL}/arazzo`)).json();
   const names = catalog.items.map((item) => item.name);
-  for (const expected of ['souscription-auto.arazzo.yaml', 'transmission-courtier.arazzo.yaml']) {
+  for (const expected of ['gestion-contrat.arazzo.yaml', 'souscription-auto.arazzo.yaml', 'transmission-courtier.arazzo.yaml']) {
     check(names.includes(expected), `${expected} absent du catalogue : ${names.join(', ')}`);
   }
   openapi = await (await fetch(`${API_URL}/openapi/all.json`)).json();
@@ -168,6 +181,7 @@ await step('Le cœur sert le catalogue des workflows ; chaque document est cohé
 
 const souscription = 'souscription-auto.arazzo.yaml';
 const transmission = 'transmission-courtier.arazzo.yaml';
+const gestion = 'gestion-contrat.arazzo.yaml';
 const preparation = () => ({
   client: PHONE,
   productCode: PRODUCT,
@@ -230,6 +244,62 @@ await step(`agent : emettreContrat attend les pièces validées puis émet ; att
   check(outputs.attestationStatus === 'VALID', `attestation ${outputs.attestationNumber} : ${outputs.attestationStatus}`);
   check(outputs.plate === PLATE, `plaque de l’attestation : ${outputs.plate}`);
   console.log(`    contrat ${outputs.policyNumber}, attestation ${outputs.attestationNumber} (pièces relues ${retries.attendrePieces ?? 1} fois)`);
+  journey.policyId = outputs.policyId;
+});
+
+await step('agent : suspendreContrat à J+10 (immobilisation du véhicule) ; le contrat y est SUSPENDED', async () => {
+  journey.endsOn = (await read(`/api/v1/policies/${journey.policyId}`)).endsOn;
+  const { outputs } = await run(gestion, 'suspendreContrat', 'agent', {
+    policyId: journey.policyId,
+    effectiveOn: plusDays(today, 10),
+    reason: 'VEHICLE_IMMOBILISED',
+    note: 'Véhicule au garage.',
+  });
+  check(outputs.status === 'IN_FORCE', `état du jour : ${outputs.status}`);
+  check(outputs.statusOn === 'SUSPENDED', `état à J+10 : ${outputs.statusOn}`);
+});
+
+await step('agent : remettreEnVigueur à J+20 avec report : terme reporté de 10 jours, nouvelle attestation', async () => {
+  const { outputs } = await run(gestion, 'remettreEnVigueur', 'agent', {
+    policyId: journey.policyId,
+    effectiveOn: plusDays(today, 20),
+    extendTerm: true,
+  });
+  check(outputs.endsOn === plusDays(journey.endsOn, 10), `dernier jour couvert : ${outputs.endsOn} (avant : ${journey.endsOn})`);
+  check(outputs.attestationStatus === 'NOT_YET_VALID', `attestation ${outputs.attestationNumber} : ${outputs.attestationStatus}`);
+});
+
+await step('agent : resilierContrat dès aujourd’hui (vente du véhicule) après simulation ; contrat CANCELLED', async () => {
+  journey.beforeCancellation = new Date().toISOString();
+  const { outputs } = await run(gestion, 'resilierContrat', 'agent', {
+    policyId: journey.policyId,
+    effectiveOn: today,
+    reason: 'VEHICLE_SOLD',
+    note: 'Véhicule vendu.',
+  });
+  check(outputs.currency === 'GNF' && Number(outputs.refund) > 0, `ristourne : ${outputs.refund} ${outputs.currency}`);
+  check(outputs.attestationRevokedFrom === `${today}T00:00:00Z`, `annulation de l’attestation : ${outputs.attestationRevokedFrom}`);
+  check(outputs.statusOn === 'CANCELLED', `état : ${outputs.statusOn}`);
+  const history = await read(`/api/v1/policies/${journey.policyId}/transactions`);
+  const types = history.items.map((transaction) => transaction.type).join(', ');
+  check(types === 'NEW_BUSINESS, SUSPENSION, REINSTATEMENT, CANCELLATION', `transactions : ${types}`);
+  check(history.items.slice(1).every((transaction) => transaction._links.endorsement), 'avenant manquant');
+  console.log(`    ristourne ${outputs.refund} ${outputs.currency}`);
+});
+
+await step('La vérification publique de l’attestation dit REVOKED', async () => {
+  const attestation = await read(`/api/v1/policies/${journey.policyId}/attestation`);
+  const response = await fetch(attestation.verificationUrl, { headers: { Accept: 'application/json' } });
+  const body = await response.json();
+  check(response.ok && body.status === 'REVOKED', `vérification ${attestation.number} : HTTP ${response.status} ${JSON.stringify(body)}`);
+});
+
+await step('La couverture du jour, telle que connue avant la résiliation, reste IN_FORCE ; aujourd’hui CANCELLED', async () => {
+  const path = `/api/v1/policies/${journey.policyId}/coverage?on=${today}`;
+  const before = await read(`${path}&asOf=${encodeURIComponent(journey.beforeCancellation)}`, 'courtier');
+  check(before.status === 'IN_FORCE', `telle que connue avant : ${before.status}`);
+  const now = await read(path, 'courtier');
+  check(now.status === 'CANCELLED', `telle que connue maintenant : ${now.status}`);
 });
 
 await step('courtier : preparerDevisAuto, emettreEtDemanderAcceptation, accepterDevis puis transmettreDevis', async () => {

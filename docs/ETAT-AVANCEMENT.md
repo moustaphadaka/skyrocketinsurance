@@ -1,10 +1,10 @@
 # État d'avancement de l'implémentation
 
 - **Date** : 29 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.29, feuille de route du §15.2
-- **Dernier incrément** : 2P (serveur MCP des agents IA, outils `read` et `low`), sur la branche
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.31, feuille de route du §15.2
+- **Dernier incrément** : 3A (suspension, remise en vigueur et résiliation sur un contrat bi-temporel), sur la branche
   `claude/suite-plan-directeur` ; les incréments jusqu'au 2O sont fusionnés dans `main` (pull requests #10 et #11),
-  le 2P est proposé dans la pull request #12
+  2P, 2Q et 3A sont proposés dans la pull request #12
 
 ## En bref
 
@@ -95,11 +95,19 @@
     une fois, servis par le cœur et contrôlés contre les contrats. Ils sont exécutés de bout en bout en
     intégration continue, du devis au contrat émis, et l'assistant IA en reçoit deux prompts MCP qui lui disent
     quel outil prendre à chaque étape et ce qui revient à un utilisateur.
-- **Phases 3 à 6** : non commencées.
+- **Phase 3, contrats et sinistres** : commencée (3A), environ 6 %.
+  - « Suspension, remise en vigueur et résiliation » est livré (3A) : le contrat devient une suite de transactions
+    immuables et de versions bi-temporelles. L'agent suspend le contrat (véhicule immobilisé, prime impayée), le
+    remet en vigueur en reportant le terme s'il le veut, ou le résilie après avoir simulé la ristourne ; chaque acte
+    produit un avenant PDF, annule ou délivre l'attestation à minuit UTC de la date d'effet et s'inscrit dans
+    l'historique du contrat. Les motifs de l'assureur demandent le pouvoir de résilier. On sait dire si le contrat
+    couvrait tel jour, tel qu'on le savait à tel instant. Le workflow Arazzo `gestion-contrat` est joué de bout en
+    bout.
+- **Phases 4 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **53 % du lot 1** du P0 ;
-  - environ **41 % du P0 complet** (lots 1 et 2) ;
-  - environ **24 %** du programme jusqu'à la phase 6.
+  - environ **54 % du lot 1** du P0 ;
+  - environ **42 % du P0 complet** (lots 1 et 2) ;
+  - environ **25 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -138,6 +146,7 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2O — parcours mobile hors ligne | branche `claude/suite-plan-directeur` | Coffre chiffré `@skyrocket/offline` (AES-GCM 256 non exportable par utilisateur, données associées) ; session hors ligne du shell (profil sans jeton, 7 jours) ; catalogue, offre et fiche client gardés ; brouillon de devis et pièces photographiées (JPEG 1600 px, PDF tel quel) ; `capturedOfflineAt` (5 min dans le futur, 30 jours au plus) ; synchronisation idempotente au retour du réseau (« À corriger », « Envoi partiel ») ; page « Brouillons » ; service worker du shell (page gardée, `/static/` cache d'abord, manifestes des distants réseau d'abord, `/api/` jamais gardé) ; parcours `e2e:offline` ; ADR-0043 | Fusionné (#11) |
 | 2P — serveur MCP des agents IA | branche `claude/suite-plan-directeur` | Passerelle `agent-gateway` (port 8081, serveur MCP de Spring AI, HTTP « streamable », sessions MCP en mémoire, sans base ni secret) ; jeton Keycloak de l'utilisateur à l'audience `skyrocket-agent-gateway`, relayé tel quel au cœur ; métadonnées de ressource protégée (RFC 9728) et client public `skyrocket-mcp` (PKCE S256) ; limite des agents dans le cœur (`AgentAccessFilter` : `x-agent-risk` du contrat comparé au risque maximal du client, 403 `AGENT_ACTION_NOT_ALLOWED` avec la piste `ASK_A_HUMAN`, journal agent/utilisateur/outil/intention) ; 13 outils `read` et `low` (produits, clients, devis, formules, pièces, contrat, attestation) avec résumé en français, `structuredContent`, actions de l'agent et actions réservées à un utilisateur, idempotence et `If-Match` ; ressources `glossary://terms`, `catalog://products/{code}`, `jurisdiction://{country}/rules` ; `llms.txt` annonce le serveur ; parcours `e2e:mcp` avec le client MCP TypeScript officiel ; ADR-0011 | Poussé, pull request #12 ouverte |
 | 2Q — workflows Arazzo et prompts MCP | branche `claude/suite-plan-directeur` | Documents Arazzo 1.0.1 dans `contracts/arazzo` (`souscription-auto` : 7 workflows du devis au contrat ; `transmission-courtier` : 2) avec les extensions `x-skyrocket-actors`, `x-agent-risk` et `x-mcp-prompt` ; règles Spectral `spectral:arazzo` et 4 règles SkyRocket ; `tools/arazzo` : exécuteur (expressions, critères, `retry`, clé d'idempotence par étape, arrêt avec l'étape, le statut et le détail RFC 9457) et contrôle des documents contre les contrats (opérations, paramètres, risque) ; le cœur sert `GET /arazzo` et `GET /arazzo/{name}`, annoncés par le catalogue des APIs et `llms.txt` ; prompts MCP `souscrire_assurance_auto` et `comparer_formules` dérivés des workflows dans la passerelle ; parcours `e2e:arazzo` (agent, adm et courtier, du devis au contrat avec attestation, puis transmission) et prompts vérifiés par `e2e:mcp` ; ADR-0044 | Poussé, pull request #12 ouverte |
+| 3A — suspension, remise en vigueur et résiliation | branche `claude/suite-plan-directeur` | Transactions immuables (`policy.transaction`, ajout seul) et versions bi-temporelles (`policy.version` : état sur `valid` daterange, tel que connu sur `recorded` tstzrange, exclusion GiST) ; colonne `policy.status` supprimée, état lu dans les versions ; reprise des contrats existants ; frise pure `PolicyTimeline` ; `PolicyLifecycle` : suspension, remise en vigueur (report du terme), simulation puis résiliation (ristourne au prorata, nulle pour non-paiement), avenant PDF, attestations annulées ou délivrées à minuit UTC, audit et événements, pouvoir de résilier pour les motifs de l'assureur ; API `listPolicyTransactions`, `getPolicyCoverage` (`on`, `asOf`), `simulatePolicyCancellation`, `cancelPolicy`, `suspendPolicy`, `reinstatePolicy` sous `If-Match`, gabarits HAL-FORMS ; écran Contrat : historique avec avenants, gestion par gabarits ; espace client : états Suspendu et Résilié ; workflow Arazzo `gestion-contrat` joué par `e2e:arazzo` ; ADR-0006 | Poussé, pull request #12 ouverte |
 
 Chaque incrément est vérifié par :
 
@@ -247,9 +256,13 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
 
 ### Phase 3 — Gestion des contrats et sinistres
 
-❌ Non commencée. Livrables :
+🟡 Commencée (3A). Livrables :
 
-- avenants, suspensions, résiliations, renouvellements ;
+- avenants, suspensions, résiliations, renouvellements — suspensions, remises en vigueur et résiliations livrées
+  (3A) ; reportés : annulation et duplicata, avenants tarifés (3B), remboursement de la ristourne et quittance de
+  ristourne (quittancement), résiliation rétroactive, préavis et délai de grâce du pack, procédure de non-paiement
+  (mise en demeure, suspension automatique), demande du courtier ou de l'espace client, notification de l'assuré,
+  résiliation à l'échéance et renouvellements ;
 - quittancement, encaissements et commissions ;
 - reversements et bordereaux de l'assureur porteur ;
 - écritures vers Odoo, documents vers Alfresco ;
@@ -258,7 +271,7 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
 - sinistres : déclaration, provisions, expertise, règlements, recours, calculateur du corporel ;
 - tableaux de bord.
 
-Ordre de grandeur : 12 à 15 incréments.
+Ordre de grandeur : 12 à 15 incréments, dont un livré.
 
 ### Phase 4 — Durcissement, pilote et généralisation
 
@@ -286,14 +299,14 @@ Elle se termine par la **mise en production du lot 1**.
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
 | 2 — Souscription | 14 semaines | ≈ 100 % | 14,0 semaines |
-| 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
+| 3 — Contrats et sinistres | 12 semaines | ≈ 6 % | 0,75 semaine |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 53 %** | **26,4 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 54 %** | **27,2 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 41 %** | **26,4 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 42 %** | **27,2 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 24 %** | **26,4 semaines** |
+| **Programme** | **109 semaines** | **≈ 25 %** | **27,2 semaines** |
 
 **Méthode et limites**
 
@@ -303,7 +316,8 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 12 à 15, tous pour la phase 3.
+  produits réels attend l'actuariat. Il en reste 11 à 14, tous pour la phase 3 (la phase 3 compte la moitié d'un
+  de ses huit livrables, « avenants, suspensions, résiliations, renouvellements », comme partiel).
 
 ## Points qui attendent une décision ou une contribution extérieure
 

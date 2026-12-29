@@ -46,6 +46,7 @@ Les parcours multi-étapes sont décrits au format Arazzo 1.0 ([catalogue]({{bas
 - Écritures : `Idempotency-Key` obligatoire sur tout `POST` (même clé et même requête → même réponse rejouée) ; `If-Match` (valeur de l'en-tête `ETag` lu) obligatoire pour modifier une version.
 - Erreurs : format RFC 9457 (`application/problem+json`) avec un `code` stable (`VALIDATION_FAILED`, `AUTHENTICATION_REQUIRED`, `TENANT_CONTEXT_MISSING`, `RESOURCE_NOT_FOUND`, `PRICING_FAILED`…), les champs en cause (`errors`) et des pistes de résolution (`remediation`).
 - Règle métier clé : un contrat ne prend effet qu'après le paiement de la prime ; aucune attestation n'est délivrée avant.
+- Un contrat émis se suspend, se remet en vigueur ou se résilie par une transaction datée, jamais en réécrivant son passé : `GET /api/v1/policies/{id}/coverage?on=…&asOf=…` dit s'il couvrait un jour donné, tel qu'on le savait à un instant donné. Ces actes reviennent à un agent ou un administrateur dans l'application.
 
 ## Vocabulaire
 
@@ -54,4 +55,4 @@ Les parcours multi-étapes sont décrits au format Arazzo 1.0 ([catalogue]({{bas
 
 ## À venir
 
-Sinistres et renouvellements ; workflows des produits Moto et Multirisque habitation.
+Avenants tarifés, annulation et duplicata ; renouvellements ; sinistres ; workflows des produits Moto et Multirisque habitation.

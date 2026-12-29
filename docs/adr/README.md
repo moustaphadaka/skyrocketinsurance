@@ -19,7 +19,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | ADR-0003 | Produit configuré comme une donnée versionnée et immuable | Décidée au plan, à rédiger |
 | [ADR-0004](0004-cel-et-tables-de-decision.md) | CEL pour les expressions et tables de décision inspirées de DMN | Acceptée |
 | [ADR-0005](0005-packs-juridictionnels-dates.md) | Packs juridictionnels datés | Acceptée |
-| ADR-0006 | Contrats bi-temporels et transactions immuables | Décidée au plan, à rédiger |
+| [ADR-0006](0006-contrats-bi-temporels.md) | Contrats bi-temporels et transactions immuables | Acceptée |
 | [ADR-0007](0007-multi-locataire-rls.md) | Multi-locataire par colonne et sécurité au niveau des lignes de PostgreSQL | Acceptée |
 | [ADR-0008](0008-keycloak.md) | Keycloak pour l'identité, OAuth 2.1, échange de jetons et CIBA | Acceptée |
 | [ADR-0009](0009-hal-forms-et-rfc-9457.md) | HAL-FORMS pour les actions possibles et RFC 9457 pour les erreurs | Acceptée |
