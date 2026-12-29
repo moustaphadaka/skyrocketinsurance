@@ -57,6 +57,11 @@ public final class PolicyTimeline {
         return on.isAfter(endsOn) ? PolicyStatus.EXPIRED : PolicyStatus.IN_FORCE;
     }
 
+    /** Avenant à compter de {@code on} : le contrat doit y être en vigueur (409 sinon). */
+    public static void requireInForce(List<Segment> segments, LocalDate on, LocalDate endsOn) {
+        require(segments, on, endsOn, PolicyStatus.IN_FORCE, "modifier", "endorse");
+    }
+
     /** Suspension à compter de {@code from} : le contrat doit y être en vigueur. */
     public static List<Segment> suspend(List<Segment> segments, LocalDate from, LocalDate endsOn) {
         require(segments, from, endsOn, PolicyStatus.IN_FORCE, "suspendre", "suspend");

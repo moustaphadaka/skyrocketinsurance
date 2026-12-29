@@ -108,8 +108,20 @@ public final class BillingFixtures {
      * complètes du questionnaire et, si {@code plate} n'est pas nul, cette immatriculation.
      */
     public static BillingFixtures withQuestionnaire(QuoteService quotes, MemoryMessageBox box, String plate) {
+        return withQuestionnaire(quotes, box, plate, false);
+    }
+
+    /**
+     * Comme {@link #withQuestionnaire(QuoteService, MemoryMessageBox, String)}, avec en plus, si {@code rules}, les
+     * trois règles de souscription de {@link Fixtures#withRules} (aucune ne se déclenche sur les réponses des devis).
+     */
+    public static BillingFixtures withQuestionnaire(QuoteService quotes, MemoryMessageBox box, String plate,
+            boolean rules) {
         UUID tenant = PublishedProducts.newTenant();
         ObjectNode definition = Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing());
+        if (rules) {
+            Fixtures.withRules(definition);
+        }
         ObjectNode question = ((ArrayNode) definition.get("questionnaire").get("questions")).addObject()
                 .put("code", "immatriculation").put("step", "VEHICULE").put("type", "TEXT")
                 .put("required", false).put("contractual", true).put("maxLength", 20);

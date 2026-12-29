@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import tools.jackson.databind.JsonNode;
@@ -84,6 +85,16 @@ final class PolicyDocuments {
      * terme du contrat après la transaction, enregistrement.
      */
     static DocumentContent endorsement(String brand, String language, Policy policy, PolicyTransaction transaction) {
+        return endorsement(brand, language, policy, transaction, null, null);
+    }
+
+    /**
+     * Avenant d'une transaction ; pour un avenant tarifé ({@code amendment} non nul), en plus : réponses changées
+     * (libellés des questions de {@code offer}, avant → après), formule et garanties si elles changent, prime annuelle
+     * TTC avant et après et différence au prorata.
+     */
+    static DocumentContent endorsement(String brand, String language, Policy policy, PolicyTransaction transaction,
+            PolicyEndorsement amendment, Offer offer) {
         Text t = new Text(language);
         List<Fact> facts = new ArrayList<>();
         facts.add(new Fact(t.of("Avenant n°", "Endorsement no."), policy.number() + "-" + transaction.sequence()));
@@ -108,6 +119,9 @@ final class PolicyDocuments {
         facts.add(new Fact(t.of("Enregistré le", "Recorded on"), dateTime(transaction.recordedAt(), t)));
         List<DocumentBlock> blocks = new ArrayList<>();
         blocks.add(new Facts(facts));
+        if (amendment != null) {
+            blocks.addAll(amendment(amendment, offer, t));
+        }
         String day = DAY.format(transaction.effectiveOn());
         blocks.add(new Paragraph(switch (transaction.type()) {
             case CANCELLATION -> t.of(
@@ -178,6 +192,10 @@ final class PolicyDocuments {
             case "LOST" -> t.of("Document perdu", "Document lost");
             case "STOLEN" -> t.of("Document volé", "Document stolen");
             case "DAMAGED" -> t.of("Document détérioré", "Document damaged");
+            case "VEHICLE_CHANGE" -> t.of("Changement de véhicule", "Vehicle change");
+            case "RISK_CHANGE" -> t.of("Modification du risque", "Change of risk");
+            case "PLAN_CHANGE" -> t.of("Changement de formule", "Plan change");
+            case "COVERAGE_CHANGE" -> t.of("Changement de garanties", "Coverage change");
             default -> code;
         };
     }
@@ -309,7 +327,9 @@ final class PolicyDocuments {
                 new Fact(t.of("Quittance n°", "Receipt no."), invoice.number()),
                 new Fact(t.of("Contrat", "Policy"), policy.number()),
                 new Fact(t.of("Assuré", "Insured"), policy.partyName()),
-                new Fact(t.of("Échéance", "Instalment"), invoice.instalment() + " / " + invoice.instalments()),
+                invoice.endorsement() != null
+                        ? new Fact(t.of("Avenant n°", "Endorsement no."), policy.number() + "-" + invoice.endorsement())
+                        : new Fact(t.of("Échéance", "Instalment"), invoice.instalment() + " / " + invoice.instalments()),
                 new Fact(t.of("Date d'échéance", "Due date"), DAY.format(invoice.dueDate())),
                 new Fact(t.of("Émise le", "Issued on"), dateTime(invoice.issuedAt(), t)))));
         blocks.add(new Heading(t.of("Détail de la prime", "Premium breakdown")));
@@ -339,19 +359,31 @@ final class PolicyDocuments {
             payment.add(new Fact(t.of("Payée le", "Paid on"), dateTime(invoice.paidAt(), t)));
         }
         blocks.add(new Facts(payment));
-        blocks.add(new Paragraph(t.of(
-                "Quittance délivrée pour la prime de l'échéance indiquée du contrat " + policy.number()
-                        + ", réglée par le paiement " + invoice.paymentReference() + ".",
-                "Receipt issued for the premium of the stated instalment of policy " + policy.number()
-                        + ", settled by payment " + invoice.paymentReference() + ".")));
+        blocks.add(new Paragraph(invoice.endorsement() != null
+                ? t.of("Quittance délivrée pour la prime complémentaire de l'avenant n°" + invoice.endorsement()
+                                + " du contrat " + policy.number() + ", réglée par le paiement "
+                                + invoice.paymentReference() + ".",
+                        "Receipt issued for the additional premium of endorsement no. " + invoice.endorsement()
+                                + " of policy " + policy.number() + ", settled by payment "
+                                + invoice.paymentReference() + ".")
+                : t.of("Quittance délivrée pour la prime de l'échéance indiquée du contrat " + policy.number()
+                                + ", réglée par le paiement " + invoice.paymentReference() + ".",
+                        "Receipt issued for the premium of the stated instalment of policy " + policy.number()
+                                + ", settled by payment " + invoice.paymentReference() + ".")));
         return new DocumentContent(language, brand, invoiceTitle(language), invoice.number(), blocks);
     }
 
-    /** Quittance d'une échéance payée après l'émission : « Quittance d'échéance n/N ». */
+    /**
+     * Quittance d'une échéance payée après l'émission : « Quittance d'échéance n/N » ; d'une prime d'avenant :
+     * « Prime complémentaire — avenant n°k ».
+     */
     static DocumentContent instalmentReceipt(String brand, String language, Invoice invoice, Policy policy) {
         DocumentContent receipt = invoice(brand, language, invoice, policy);
-        String title = (english(language) ? "Instalment receipt " : "Quittance d'échéance ") + invoice.instalment() + "/"
-                + invoice.instalments();
+        String title = invoice.endorsement() != null
+                ? (english(language) ? "Additional premium — endorsement no. " : "Prime complémentaire — avenant n°")
+                        + invoice.endorsement()
+                : (english(language) ? "Instalment receipt " : "Quittance d'échéance ") + invoice.instalment() + "/"
+                        + invoice.instalments();
         return new DocumentContent(receipt.language(), receipt.brand(), title, receipt.reference(), receipt.blocks());
     }
 
@@ -359,9 +391,11 @@ final class PolicyDocuments {
     static DocumentContent refundReceipt(String brand, String language, Invoice invoice, Policy policy) {
         Text t = new Text(language);
         String currency = invoice.currency();
-        String origin = invoice.refundOf() == com.skyrocket.core.billing.RefundReason.ANNULMENT
-                ? t.of("Annulation du contrat", "Policy annulment")
-                : t.of("Résiliation du contrat", "Policy cancellation");
+        String origin = switch (invoice.refundOf()) {
+            case ANNULMENT -> t.of("Annulation du contrat", "Policy annulment");
+            case ENDORSEMENT -> t.of("Ristourne — avenant n°", "Refund — endorsement no. ") + invoice.endorsement();
+            case CANCELLATION -> t.of("Résiliation du contrat", "Policy cancellation");
+        };
         List<DocumentBlock> blocks = new ArrayList<>();
         blocks.add(new Facts(List.of(
                 new Fact(t.of("Quittance n°", "Receipt no."), invoice.number()),
@@ -392,6 +426,104 @@ final class PolicyDocuments {
                         + policy.number() + ", made under reference " + invoice.refundReference() + ".")));
         return new DocumentContent(language, brand, t.of("Quittance de remboursement", "Refund receipt"),
                 invoice.number(), blocks);
+    }
+
+    /** Blocs d'un avenant tarifé : déclaration modifiée, formule et garanties, prime. */
+    private static List<DocumentBlock> amendment(PolicyEndorsement amendment, Offer offer, Text t) {
+        List<DocumentBlock> blocks = new ArrayList<>();
+        String currency = amendment.priceAfter().currency();
+        if (!amendment.changes().isEmpty()) {
+            blocks.add(new Heading(t.of("Déclaration modifiée", "Amended declaration")));
+            blocks.add(new Table(List.of(t.of("Question", "Question"), t.of("Avant", "Before"), t.of("Après", "After")),
+                    amendment.changes().stream()
+                            .map(change -> List.of(questionLabel(offer, change.question(), t),
+                                    changedValue(offer, change.question(), change.before(), t),
+                                    changedValue(offer, change.question(), change.after(), t)))
+                            .toList()));
+        }
+        List<Fact> cover = new ArrayList<>();
+        if (!amendment.planBefore().equals(amendment.planAfter())) {
+            cover.add(new Fact(t.of("Formule", "Plan"), planName(offer, amendment.planBefore(), t) + " → "
+                    + planName(offer, amendment.planAfter(), t)));
+        }
+        if (!Set.copyOf(amendment.optionsBefore()).equals(Set.copyOf(amendment.optionsAfter()))) {
+            cover.add(new Fact(t.of("Garanties optionnelles", "Optional coverages"),
+                    coverageNames(offer, amendment.optionsBefore(), t) + " → "
+                            + coverageNames(offer, amendment.optionsAfter(), t)));
+        }
+        if (!cover.isEmpty()) {
+            blocks.add(new Heading(t.of("Formule et garanties", "Plan and coverages")));
+            blocks.add(new Facts(cover));
+        }
+        EndorsementPremium.Lines premium = amendment.premium();
+        blocks.add(new Heading(t.of("Prime", "Premium")));
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Prime annuelle TTC avant", "Annual premium incl. taxes before"),
+                        money(amendment.priceBefore().invoice().total(), currency)),
+                new Fact(t.of("Prime annuelle TTC après", "Annual premium incl. taxes after"),
+                        money(amendment.priceAfter().invoice().total(), currency)),
+                new Fact(t.of("Prime nette au prorata", "Prorated net premium"), money(premium.netPremium(), currency)),
+                new Fact(t.of("Taxes au prorata", "Prorated taxes"), money(premium.taxes(), currency)),
+                new Fact(t.of("Arrondi", "Rounding"), money(premium.rounding(), currency)),
+                new Fact(premium.total().signum() < 0
+                                ? t.of("Ristourne", "Refund")
+                                : t.of("Prime complémentaire", "Additional premium"),
+                        money(premium.total().abs(), currency)))));
+        return blocks;
+    }
+
+    private static Offer.OfferQuestion question(Offer offer, String code) {
+        if (offer == null || offer.questionnaire() == null) {
+            return null;
+        }
+        return offer.questionnaire().questions().stream()
+                .filter(question -> question.code().equals(code)).findFirst().orElse(null);
+    }
+
+    private static String questionLabel(Offer offer, String code, Text t) {
+        Offer.OfferQuestion question = question(offer, code);
+        if (question != null) {
+            return question.label().in(t.language);
+        }
+        return offer == null ? code : offer.variables().stream()
+                .filter(variable -> variable.code().equals(code)).findFirst()
+                .map(variable -> variable.label().in(t.language))
+                .orElse(code);
+    }
+
+    private static String changedValue(Offer offer, String code, JsonNode value, Text t) {
+        if (value == null || value.isNull()) {
+            return "—";
+        }
+        Offer.OfferQuestion question = question(offer, code);
+        if (question != null && value.isString() && question.option(value.stringValue()) != null) {
+            return question.option(value.stringValue()).label().in(t.language);
+        }
+        if (value.isBoolean()) {
+            return value.booleanValue() ? t.of("Oui", "Yes") : t.of("Non", "No");
+        }
+        if (value.isNumber()) {
+            return value.decimalValue().stripTrailingZeros().toPlainString();
+        }
+        return value.isString() ? value.stringValue() : value.toString();
+    }
+
+    private static String planName(Offer offer, String code, Text t) {
+        return offer == null ? code : offer.plans().stream()
+                .filter(plan -> plan.code().equals(code)).findFirst()
+                .map(plan -> plan.name().in(t.language))
+                .orElse(code);
+    }
+
+    private static String coverageNames(Offer offer, List<String> codes, Text t) {
+        if (codes.isEmpty()) {
+            return t.of("aucune", "none");
+        }
+        return String.join(", ", codes.stream().map(code -> offer == null ? code : offer.plans().stream()
+                .flatMap(plan -> plan.coverages().stream())
+                .filter(coverage -> coverage.code().equals(code)).findFirst()
+                .map(coverage -> coverage.name().in(t.language))
+                .orElse(code)).toList());
     }
 
     /** « 1 234 567 GNF » : milliers séparés par une espace, décimales seulement si le montant en porte. */
