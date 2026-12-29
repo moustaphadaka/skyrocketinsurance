@@ -57,11 +57,19 @@ public class CoreClient {
 
     /** Action : la clé d'idempotence rend la relance sûre (même clé, même effet). */
     public CoreResponse post(CallContext call, String path, Object body, String idempotencyKey) {
+        return post(call, path, body, idempotencyKey, null);
+    }
+
+    /** Action sur une version lue (If-Match), relançable par sa clé d'idempotence. */
+    public CoreResponse post(CallContext call, String path, Object body, String idempotencyKey, String ifMatch) {
         HttpRequest.Builder request = request(call, path)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body == null ? "" : json.writeValueAsString(body)));
         if (idempotencyKey != null) {
             request.header("Idempotency-Key", idempotencyKey);
+        }
+        if (ifMatch != null) {
+            request.header("If-Match", ifMatch);
         }
         return send(call, request);
     }

@@ -29,6 +29,11 @@ public final class ToolResults {
 
     /** Erreur du cœur, transmise avec ses pistes. */
     public static McpSchema.CallToolResult error(CoreProblem error) {
+        return error(error, null);
+    }
+
+    /** Erreur du cœur, avec un conseil propre à l'outil en plus des pistes du cœur. */
+    public static McpSchema.CallToolResult error(CoreProblem error, String toolAdvice) {
         JsonNode problem = error.problem();
         List<String> lines = new ArrayList<>();
         String title = problem.path("title").asString("Erreur");
@@ -42,6 +47,9 @@ public final class ToolResults {
             String href = step.path("href").asString("");
             lines.add("Piste : " + step.path("description").asString(step.path("action").asString(""))
                     + (href.isEmpty() ? "" : " (" + step.path("method").asString("GET") + " " + href + ")"));
+        }
+        if (toolAdvice != null) {
+            lines.add(toolAdvice);
         }
         String advice = advice(error);
         if (advice != null) {

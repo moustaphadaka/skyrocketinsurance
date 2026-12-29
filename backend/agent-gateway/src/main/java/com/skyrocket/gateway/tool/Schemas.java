@@ -35,6 +35,28 @@ final class Schemas {
     }
 
     static Map<String, Object> free(String description) {
-        return Map.of("type", "object", "description", description);
+        return Map.of("type", "object", "description", description, "additionalProperties", true);
+    }
+
+    static Map<String, Object> strings(String description) {
+        return Map.of("type", "array", "description", description, "items", Map.of("type", "string"));
+    }
+
+    static Map<String, Object> uuid(String description) {
+        return Map.of("type", "string", "format", "uuid", "description", description);
+    }
+
+    static Map<String, Object> date(String description) {
+        return Map.of("type", "string", "format", "date", "description", description);
+    }
+
+    /** Clé d'idempotence facultative des outils qui créent ou modifient. */
+    static Map<String, Object> idempotencyKey() {
+        return Map.of(
+                "type", "string",
+                "maxLength", 255,
+                "description", "Clé d'idempotence facultative : la même valeur rejoue le même appel sans doublon (à"
+                        + " réutiliser pour relancer après une erreur passagère). Sans valeur, une clé est tirée au"
+                        + " hasard.");
     }
 }
