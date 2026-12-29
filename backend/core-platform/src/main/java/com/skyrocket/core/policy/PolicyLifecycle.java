@@ -9,6 +9,13 @@ import com.skyrocket.core.attestation.AttestationRequest;
 import com.skyrocket.core.attestation.Attestations;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.billing.Invoice;
+import com.skyrocket.core.billing.InvoiceKind;
+import com.skyrocket.core.billing.InvoiceSettlement;
+import com.skyrocket.core.billing.InvoiceSettlement.Settlement;
+import com.skyrocket.core.billing.InvoiceStatus;
+import com.skyrocket.core.billing.Invoices;
+import com.skyrocket.core.billing.RefundReason;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.document.Documents;
@@ -25,10 +32,13 @@ import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteService;
+import com.skyrocket.core.referential.JurisdictionPack;
+import com.skyrocket.core.referential.JurisdictionPacks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
+import com.skyrocket.kernel.money.RoundingRule;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -81,11 +91,14 @@ public class PolicyLifecycle {
     private final AuditTrail audit;
     private final ApplicationEventPublisher events;
     private final QuoteService quotes;
+    private final Invoices invoices;
+    private final JurisdictionPacks packs;
     private final Clock clock = Clock.systemUTC();
 
     PolicyLifecycle(PolicyRepository policies, PolicyLedger ledger, PermissionService permissions,
             Attestations attestations, Documents documents, PartyService parties, Branding branding,
-            ProductOffers offers, AuditTrail audit, ApplicationEventPublisher events, QuoteService quotes) {
+            ProductOffers offers, AuditTrail audit, ApplicationEventPublisher events, QuoteService quotes,
+            Invoices invoices, JurisdictionPacks packs) {
         this.policies = policies;
         this.ledger = ledger;
         this.permissions = permissions;
@@ -97,6 +110,8 @@ public class PolicyLifecycle {
         this.audit = audit;
         this.events = events;
         this.quotes = quotes;
+        this.invoices = invoices;
+        this.packs = packs;
     }
 
     /**
@@ -112,8 +127,12 @@ public class PolicyLifecycle {
         requireReason(reason);
         requireEffectiveDate(policy, effectiveOn);
         List<Segment> next = PolicyTimeline.cancel(ledger.currentSegments(policyId), effectiveOn);
-        return new CancellationSimulation(effectiveOn, reason, refund(policy, effectiveOn, reason),
-                midnight(effectiveOn), PolicyTimeline.statusOn(next, effectiveOn, policy.endsOn()));
+        Refund refund = refund(policy, effectiveOn, reason);
+        Settlement settlement = InvoiceSettlement.onCancellation(invoices.forSubject(OBJECT_TYPE, policyId),
+                effectiveOn, refund.amount(), rounding(policy));
+        return new CancellationSimulation(effectiveOn, reason, refund, midnight(effectiveOn),
+                PolicyTimeline.statusOn(next, effectiveOn, policy.endsOn()), settlement.refund(),
+                settlement.toCancel().size());
     }
 
     /**
@@ -136,12 +155,16 @@ public class PolicyLifecycle {
         lock(policy);
         List<Segment> next = PolicyTimeline.cancel(ledger.currentSegments(policyId), effectiveOn);
         Refund refund = refund(policy, effectiveOn, reason);
+        Settlement settlement = InvoiceSettlement.onCancellation(invoices.forSubjectLocked(OBJECT_TYPE, policyId),
+                effectiveOn, refund.amount(), rounding(policy));
         Instant now = clock.instant();
         Recorded recorded = record(actor, policy, PolicyTransactionType.CANCELLATION, effectiveOn, reason.name(),
                 remark, refund.amount(), policy.endsOn(), next, now);
-        attestations.revokeFrom(actor, policyId, midnight(effectiveOn), "Résiliation du contrat " + policy.number()
-                + " à compter du " + DAY.format(effectiveOn) + " (" + reasonLabel(reason.name()).in("fr") + ").");
+        String motive = "Résiliation du contrat " + policy.number() + " à compter du " + DAY.format(effectiveOn) + " ("
+                + reasonLabel(reason.name()).in("fr") + ").";
+        attestations.revokeFrom(actor, policyId, midnight(effectiveOn), motive);
         Map<String, Object> details = details(recorded);
+        settle(actor, policyId, settlement, RefundReason.CANCELLATION, motive, now, details);
         details.put("refund", refund.amount().toPlainString());
         details.put("currency", refund.currency());
         details.put("unexpiredDays", refund.unexpiredDays());
@@ -163,8 +186,11 @@ public class PolicyLifecycle {
         Policy policy = existing(policyId);
         requireReason(reason);
         List<Segment> next = PolicyTimeline.annul(ledger.currentSegments(policyId), start(policy), today(), reason);
-        return new AnnulmentSimulation(reason, reason.refund(policy.total()), policy.currency(), clock.instant(),
-                PolicyTimeline.statusOn(next, start(policy), policy.endsOn()));
+        List<Invoice> current = invoices.forSubject(OBJECT_TYPE, policyId);
+        Settlement settlement = InvoiceSettlement.onAnnulment(current, reason.refundsPaid());
+        return new AnnulmentSimulation(reason, reason.refund(paidTotal(policy, current)), policy.currency(),
+                clock.instant(), PolicyTimeline.statusOn(next, start(policy), policy.endsOn()), settlement.refund(),
+                settlement.toCancel().size());
     }
 
     /**
@@ -186,13 +212,17 @@ public class PolicyLifecycle {
         lock(policy);
         LocalDate start = start(policy);
         List<Segment> next = PolicyTimeline.annul(ledger.currentSegments(policyId), start, today(), reason);
-        BigDecimal refund = reason.refund(policy.total());
+        List<Invoice> current = invoices.forSubjectLocked(OBJECT_TYPE, policyId);
+        BigDecimal refund = reason.refund(paidTotal(policy, current));
+        Settlement settlement = InvoiceSettlement.onAnnulment(current, reason.refundsPaid());
         Instant now = clock.instant();
         Recorded recorded = record(actor, policy, PolicyTransactionType.ANNULMENT, start, reason.name(), remark, refund,
                 policy.endsOn(), next, now);
-        attestations.revokeFrom(actor, policyId, now, "Annulation du contrat " + policy.number() + " depuis son début ("
-                + reasonLabel(reason.name()).in("fr") + ").");
+        String motive = "Annulation du contrat " + policy.number() + " depuis son début ("
+                + reasonLabel(reason.name()).in("fr") + ").";
+        attestations.revokeFrom(actor, policyId, now, motive);
         Map<String, Object> details = details(recorded);
+        settle(actor, policyId, settlement, RefundReason.ANNULMENT, motive, now, details);
         details.put("refund", refund.toPlainString());
         details.put("currency", policy.currency());
         audit.record(new AuditRecord("policy.annulled", OBJECT_TYPE, policyId, policy.number(), actor, details));
@@ -510,6 +540,34 @@ public class PolicyLifecycle {
                     List.of());
         }
         return stripped.isEmpty() ? null : stripped;
+    }
+
+    /**
+     * Règle les quittances du contrat (§5.8) : échéances annulées, remboursement émis ; le détail du journal en garde le
+     * nombre et le numéro du remboursement.
+     */
+    private void settle(Actor actor, UUID policyId, Settlement settlement, RefundReason reason, String motive,
+            Instant now, Map<String, Object> details) {
+        invoices.settle(actor, policyId, settlement, reason, motive, now)
+                .ifPresent(refund -> details.put("refundInvoice", refund.number()));
+        details.put("cancelledInvoices", settlement.toCancel().size());
+    }
+
+    /** Arrondi des quittances du pack du prix figé ; aucun si le prix n'a pas de pack ou si celui-ci n'en impose pas. */
+    private RoundingRule rounding(Policy policy) {
+        var pack = policy.price().pack();
+        return pack == null ? null : packs.find(pack.jurisdiction(), pack.version())
+                .map(JurisdictionPack::invoiceRounding)
+                .orElse(null);
+    }
+
+    /** Prime TTC payée du contrat : le total de ses quittances de prime payées. */
+    private static BigDecimal paidTotal(Policy policy, List<Invoice> invoices) {
+        return invoices.stream()
+                .filter(invoice -> invoice.kind() == InvoiceKind.PREMIUM && invoice.status() == InvoiceStatus.PAID)
+                .map(Invoice::total)
+                .reduce(BigDecimal::add)
+                .orElse(BigDecimal.ZERO.setScale(policy.total().scale()));
     }
 
     private static Refund refund(Policy policy, LocalDate effectiveOn, CancellationReason reason) {

@@ -23,8 +23,16 @@ public enum AnnulmentReason {
         return insurerInitiated;
     }
 
-    /** Remboursement dû sur la prime TTC du contrat : entière pour l'erreur d'émission, nulle pour la nullité. */
-    public BigDecimal refund(BigDecimal total) {
-        return this == ISSUANCE_ERROR ? total : BigDecimal.ZERO.setScale(total.scale());
+    /**
+     * Remboursement dû sur la prime TTC payée du contrat ({@code paidTotal}, les quittances payées) : entière pour
+     * l'erreur d'émission, nulle pour la nullité.
+     */
+    public BigDecimal refund(BigDecimal paidTotal) {
+        return refundsPaid() ? paidTotal : BigDecimal.ZERO.setScale(paidTotal.scale());
+    }
+
+    /** Vrai si l'annulation rembourse les quittances payées (erreur d'émission). */
+    public boolean refundsPaid() {
+        return this == ISSUANCE_ERROR;
     }
 }

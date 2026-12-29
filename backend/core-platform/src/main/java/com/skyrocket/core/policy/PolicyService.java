@@ -184,6 +184,7 @@ public class PolicyService {
         StoredDocument receipt = documents.generate(OBJECT_TYPE, policy.id(), PolicyDocuments.INVOICE,
                 PolicyDocuments.invoiceFileName(invoice, language),
                 PolicyDocuments.invoice(brand, language, invoice, policy), at, actor.username());
+        invoices.attachDocument(invoice.id(), receipt.id());
         return List.of(schedule, receipt);
     }
 

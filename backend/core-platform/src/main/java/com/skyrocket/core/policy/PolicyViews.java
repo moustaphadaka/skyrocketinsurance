@@ -48,12 +48,12 @@ final class PolicyViews {
     /** Prime figée du contrat : prime nette, accessoires, taxes, arrondi et total. */
     record PremiumView(Amount netPremium, Amount policyFee, Amount taxes, Amount rounding, Amount total) {}
 
-    /** Quittance : numéro, échéance, montants, état et lettrage. */
+    /** Quittance : numéro, échéance (absente pour un remboursement), montants, état et lettrage. */
     record InvoiceView(
             UUID id,
             String number,
-            int instalment,
-            int instalments,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalment,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalments,
             LocalDate dueDate,
             String status,
             Amount netPremium,

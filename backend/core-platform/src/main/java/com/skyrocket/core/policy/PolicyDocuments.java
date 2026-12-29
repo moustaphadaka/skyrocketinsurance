@@ -42,6 +42,8 @@ final class PolicyDocuments {
     static final String INVOICE = "INVOICE";
     static final String ENDORSEMENT = "ENDORSEMENT";
     static final String SCHEDULE_DUPLICATE = "POLICY_SCHEDULE_DUPLICATE";
+    static final String INSTALMENT_RECEIPT = "INSTALMENT_RECEIPT";
+    static final String REFUND_RECEIPT = "REFUND_RECEIPT";
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
@@ -62,6 +64,10 @@ final class PolicyDocuments {
     /** Nom du fichier de la quittance. */
     static String invoiceFileName(Invoice invoice, String language) {
         return invoice.number() + (english(language) ? "-premium-receipt.pdf" : "-quittance.pdf");
+    }
+
+    static String refundFileName(Invoice invoice, String language) {
+        return invoice.number() + (english(language) ? "-refund-receipt.pdf" : "-quittance-remboursement.pdf");
     }
 
     /** Nom du fichier de l'avenant, numéroté comme sa transaction. */
@@ -333,6 +339,53 @@ final class PolicyDocuments {
                 "Receipt issued for the premium of the stated instalment of policy " + policy.number()
                         + ", settled by payment " + invoice.paymentReference() + ".")));
         return new DocumentContent(language, brand, invoiceTitle(language), invoice.number(), blocks);
+    }
+
+    /** Quittance d'une échéance payée après l'émission : « Quittance d'échéance n/N ». */
+    static DocumentContent instalmentReceipt(String brand, String language, Invoice invoice, Policy policy) {
+        DocumentContent receipt = invoice(brand, language, invoice, policy);
+        String title = (english(language) ? "Instalment receipt " : "Quittance d'échéance ") + invoice.instalment() + "/"
+                + invoice.instalments();
+        return new DocumentContent(receipt.language(), receipt.brand(), title, receipt.reference(), receipt.blocks());
+    }
+
+    /** Quittance de remboursement effectué d'une résiliation ou d'une annulation. */
+    static DocumentContent refundReceipt(String brand, String language, Invoice invoice, Policy policy) {
+        Text t = new Text(language);
+        String currency = invoice.currency();
+        String origin = invoice.refundOf() == com.skyrocket.core.billing.RefundReason.ANNULMENT
+                ? t.of("Annulation du contrat", "Policy annulment")
+                : t.of("Résiliation du contrat", "Policy cancellation");
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Quittance n°", "Receipt no."), invoice.number()),
+                new Fact(t.of("Contrat", "Policy"), policy.number()),
+                new Fact(t.of("Assuré", "Insured"), policy.partyName()),
+                new Fact(t.of("Origine", "Origin"), origin),
+                new Fact(t.of("Émise le", "Issued on"), dateTime(invoice.issuedAt(), t)))));
+        blocks.add(new Heading(t.of("Détail du remboursement", "Refund breakdown")));
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Prime nette", "Net premium"), money(invoice.netPremium(), currency)),
+                new Fact(t.of("Accessoires (coût de police)", "Policy fee"), money(invoice.policyFee(), currency)),
+                new Fact(t.of("Taxes", "Taxes"), money(invoice.taxes(), currency)),
+                new Fact(t.of("Arrondi", "Rounding"), money(invoice.rounding(), currency)),
+                new Fact(t.of("Total remboursé", "Total refunded"), money(invoice.total(), currency)))));
+        blocks.add(new Heading(t.of("Remboursement", "Refund")));
+        List<Fact> refund = new ArrayList<>();
+        refund.add(new Fact(t.of("Statut", "Status"), t.of("Remboursée", "Refunded")));
+        refund.add(new Fact(t.of("Moyen", "Method"), method(invoice.refundMethod(), t)));
+        refund.add(new Fact(t.of("Référence", "Reference"), invoice.refundReference()));
+        if (invoice.refundedAt() != null) {
+            refund.add(new Fact(t.of("Remboursée le", "Refunded on"), dateTime(invoice.refundedAt(), t)));
+        }
+        blocks.add(new Facts(refund));
+        blocks.add(new Paragraph(t.of(
+                "Quittance délivrée pour le remboursement de " + money(invoice.total(), currency) + " au titre du contrat "
+                        + policy.number() + ", effectué sous la référence " + invoice.refundReference() + ".",
+                "Receipt issued for the refund of " + money(invoice.total(), currency) + " under policy "
+                        + policy.number() + ", made under reference " + invoice.refundReference() + ".")));
+        return new DocumentContent(language, brand, t.of("Quittance de remboursement", "Refund receipt"),
+                invoice.number(), blocks);
     }
 
     /** « 1 234 567 GNF » : milliers séparés par une espace, décimales seulement si le montant en porte. */
