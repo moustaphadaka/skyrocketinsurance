@@ -118,6 +118,15 @@ class PartyRepository {
                 .map(this::withChildren);
     }
 
+    /** Clients qui ont ce numéro parmi leurs téléphones, du plus ancien au plus récent. */
+    List<UUID> withPhone(String phone) {
+        return jdbc.sql("select distinct party_id from party.contact where kind = 'PHONE' and value = :phone"
+                        + " order by party_id")
+                .param("phone", phone)
+                .query(UUID.class)
+                .list();
+    }
+
     /** Résumés des clients demandés (score nul, sans raison) ; les identifiants inconnus sont ignorés. */
     List<PartyMatch> summaries(java.util.Collection<UUID> ids) {
         if (ids.isEmpty()) {

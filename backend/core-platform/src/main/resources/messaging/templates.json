@@ -12,6 +12,18 @@
     }
   },
   {
+    "code": "PORTAL_SIGN_IN_CODE",
+    "version": 1,
+    "sensitive": true,
+    "fr": "{{brand}} : code {{code}} pour vous connecter à votre espace client. Valable {{minutes}} min. Ne le communiquez à personne.",
+    "en": "{{brand}}: code {{code}} to sign in to your customer area. Valid {{minutes}} min. Never share it.",
+    "whatsapp": {
+      "name": "portal_sign_in_code",
+      "parameters": ["brand", "code", "minutes"],
+      "copyCode": "code"
+    }
+  },
+  {
     "code": "QUOTE_ISSUED",
     "version": 1,
     "sensitive": false,

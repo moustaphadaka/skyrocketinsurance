@@ -47,7 +47,7 @@ class MessageTemplatesTest {
     @Test
     void chaque_modele_existe_en_version_1_dans_les_deux_langues_et_pour_whatsapp() {
         assertThat(templates.codes()).containsExactlyInAnyOrder("QUOTE_ACCEPTANCE_CODE", "QUOTE_ISSUED",
-                "DOCUMENT_REJECTED", "PAYMENT_CONFIRMED", "POLICY_ISSUED");
+                "DOCUMENT_REJECTED", "PAYMENT_CONFIRMED", "POLICY_ISSUED", "PORTAL_SIGN_IN_CODE");
         for (String code : templates.codes()) {
             MessageTemplates.Template template = templates.template(code);
             assertThat(template.version()).as(code).isEqualTo(1);
@@ -57,6 +57,8 @@ class MessageTemplatesTest {
         }
         assertThat(templates.template("QUOTE_ACCEPTANCE_CODE").sensitive()).isTrue();
         assertThat(templates.template("QUOTE_ACCEPTANCE_CODE").whatsapp().copyCode()).isEqualTo("code");
+        assertThat(templates.template("PORTAL_SIGN_IN_CODE").sensitive()).isTrue();
+        assertThat(templates.template("PORTAL_SIGN_IN_CODE").whatsapp().copyCode()).isEqualTo("code");
         assertThat(templates.template("POLICY_ISSUED").sensitive()).isFalse();
     }
 }
