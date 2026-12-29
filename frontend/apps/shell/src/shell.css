@@ -77,8 +77,9 @@ body,
 .shell-offline {
   margin: 0;
   padding: var(--sr-space-2) var(--sr-space-6);
-  background: var(--sr-color-surface);
-  border-bottom: 1px solid var(--sr-color-text-muted);
+  background: var(--sr-color-warning-surface);
+  color: var(--sr-color-warning);
+  border-bottom: 1px solid var(--sr-color-warning);
   font-size: var(--sr-font-size-sm);
 }
 
