@@ -105,6 +105,8 @@ import type {
   PolicyAnnulmentSimulationInput,
   PolicyCancellationInput,
   PolicyCancellationSimulation,
+  PolicyEndorsementInput,
+  PolicyEndorsementSimulation,
   PolicyCancellationSimulationInput,
   PolicyDuplicateInput,
   PolicyCoverage,
@@ -321,6 +323,14 @@ export interface ApiClient {
   listPolicyTransactions(policyId: string, page?: PageRequest): Promise<PolicyTransactionPage>;
   /** Couverture au jour lu, telle que connue à l'instant donné, et frise des périodes. */
   getPolicyCoverage(policyId: string, query?: PolicyCoverageQuery): Promise<PolicyCoverage>;
+  /** Simule l'avenant (changements, prime annuelle avant et après, différence au prorata) sans rien enregistrer. */
+  simulatePolicyEndorsement(
+    policyId: string,
+    input: PolicyEndorsementInput,
+    idempotencyKey?: string,
+  ): Promise<PolicyEndorsementSimulation>;
+  /** Modifie le contrat par avenant sous If-Match à la date d'effet (agent, administrateur). */
+  endorsePolicy(policyId: string, etag: string, input: PolicyEndorsementInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
   /** Simule la résiliation (ristourne, annulation de l'attestation, état après) sans rien enregistrer. */
   simulatePolicyCancellation(
     policyId: string,
@@ -912,6 +922,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       get<PolicyTransactionPage>(`${policyPath(policyId)}/transactions`, { cursor: page.cursor, limit: page.limit }),
     getPolicyCoverage: (policyId, query = {}) =>
       get<PolicyCoverage>(`${policyPath(policyId)}/coverage`, { on: query.on, asOf: query.asOf }),
+    simulatePolicyEndorsement: (policyId, input, idempotencyKey) =>
+      post<PolicyEndorsementSimulation>(`${policyPath(policyId)}/endorsement-simulations`, input, idempotencyKey),
+    endorsePolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`${policyPath(policyId)}/endorsements`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
+      ),
     simulatePolicyCancellation: (policyId, input, idempotencyKey) =>
       post<PolicyCancellationSimulation>(`${policyPath(policyId)}/cancellation-simulations`, input, idempotencyKey),
     cancelPolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>

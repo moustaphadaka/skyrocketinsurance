@@ -481,13 +481,18 @@ final class PolicyDocuments {
     }
 
     private static String questionLabel(Offer offer, String code, Text t) {
+        return questionLabel(offer, code, t.language);
+    }
+
+    /** Libellé d'une question (à défaut, de la variable) dans la langue donnée ; le code sans offre ni libellé. */
+    static String questionLabel(Offer offer, String code, String language) {
         Offer.OfferQuestion question = question(offer, code);
         if (question != null) {
-            return question.label().in(t.language);
+            return question.label().in(language);
         }
         return offer == null ? code : offer.variables().stream()
                 .filter(variable -> variable.code().equals(code)).findFirst()
-                .map(variable -> variable.label().in(t.language))
+                .map(variable -> variable.label().in(language))
                 .orElse(code);
     }
 

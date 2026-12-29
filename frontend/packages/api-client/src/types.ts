@@ -291,6 +291,12 @@ export type PolicyAnnulmentInput = policy['schemas']['PolicyAnnulmentRequest'];
 export type PolicyDuplicateDocument = policy['schemas']['PolicyDuplicateDocument'];
 export type PolicyDuplicateReason = policy['schemas']['PolicyDuplicateReason'];
 export type PolicyDuplicateInput = policy['schemas']['PolicyDuplicateRequest'];
+export type PolicyEndorsementReason = policy['schemas']['PolicyEndorsementReason'];
+export type PolicyEndorsementInput = policy['schemas']['PolicyEndorsementRequest'];
+export type PolicyEndorsementChange = policy['schemas']['PolicyEndorsementChange'];
+export type PolicyEndorsementSimulation = policy['schemas']['PolicyEndorsementSimulation'];
+export type PolicyEndorsement = policy['schemas']['PolicyEndorsement'];
+export type PolicyRule = policy['schemas']['PolicyRule'];
 
 /** Lecture bi-temporelle de la couverture : jour lu et instant de connaissance (par défaut, aujourd'hui et maintenant). */
 export interface PolicyCoverageQuery {

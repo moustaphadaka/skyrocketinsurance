@@ -9,6 +9,8 @@ import com.skyrocket.core.common.web.HalFormsTemplate;
 import com.skyrocket.core.common.web.Languages;
 import com.skyrocket.core.common.web.Link;
 import com.skyrocket.core.document.StoredDocument;
+import com.skyrocket.core.product.Offer;
+import com.skyrocket.core.product.SalePrice;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -67,6 +69,7 @@ final class PolicyViews {
             String kind,
             Integer instalment,
             Integer instalments,
+            Integer endorsement,
             LocalDate dueDate,
             String status,
             boolean overdue,
@@ -118,7 +121,7 @@ final class PolicyViews {
                 links.put("document", new Link(document(policyId, invoice.documentId())));
             }
             return new InvoiceView(invoice.id(), invoice.number(), invoice.kind().name(), invoice.instalment(),
-                    invoice.instalments(), invoice.dueDate(), invoice.status().name(), invoice.overdue(today),
+                    invoice.instalments(), invoice.endorsement(), invoice.dueDate(), invoice.status().name(), invoice.overdue(today),
                     Amount.of(invoice.netPremium(), currency), Amount.of(invoice.policyFee(), currency),
                     Amount.of(invoice.taxes(), currency), Amount.of(invoice.rounding(), currency),
                     Amount.of(invoice.total(), currency), invoice.paymentReference(), invoice.paymentMethod(),
@@ -219,6 +222,7 @@ final class PolicyViews {
             String plan,
             List<String> options,
             Map<String, JsonNode> inputs,
+            Map<String, JsonNode> answers,
             Instant startsAt,
             LocalDate endsOn,
             int termMonths,
@@ -249,7 +253,7 @@ final class PolicyViews {
                     new QuoteRef(policy.quoteId(), policy.quoteReference()),
                     new PartyRef(policy.partyId(), policy.partyName()),
                     new ProductRef(policy.productCode(), productName, policy.versionNumber()),
-                    policy.plan(), policy.options(), policy.inputs(), policy.startsAt(), policy.endsOn(),
+                    policy.plan(), policy.options(), policy.inputs(), policy.answers(), policy.startsAt(), policy.endsOn(),
                     policy.price().termMonths(), Amount.of(policy.total(), currency),
                     new PremiumView(Amount.of(invoice.netPremium(), currency), Amount.of(invoice.policyFee(), currency),
                             Amount.of(taxes, currency), Amount.of(invoice.rounding(), currency),
@@ -261,8 +265,8 @@ final class PolicyViews {
     }
 
     /**
-     * Gabarits HAL-FORMS des actions de gestion permises (simulateCancellation, cancel, suspend, reinstate,
-     * simulateAnnulment, annul, issueDuplicate), dans cet ordre, titrés dans la langue de la réponse.
+     * Gabarits HAL-FORMS des actions de gestion permises (endorsePolicy, simulateCancellation, cancel, suspend,
+     * reinstate, simulateAnnulment, annul, issueDuplicate), dans cet ordre, titrés dans la langue de la réponse.
      */
     static Map<String, HalFormsTemplate> templates(UUID policyId, Set<String> actions, String language) {
         boolean en = Languages.ENGLISH.equals(language);
@@ -272,6 +276,9 @@ final class PolicyViews {
         HalFormsTemplate.Property note = new HalFormsTemplate.Property("note", false, "textarea",
                 PolicyLifecycle.NOTE_MAX);
         Map<String, HalFormsTemplate> all = new LinkedHashMap<>();
+        all.put(PolicyLifecycle.ENDORSE, new HalFormsTemplate("POST", self + "/endorsements",
+                en ? "Endorse the policy" : "Modifier le contrat", List.of(effectiveOn, reason,
+                        new HalFormsTemplate.Property("plan", false, "text", null), note)));
         all.put(PolicyLifecycle.SIMULATE_CANCELLATION, new HalFormsTemplate("POST", self + "/cancellation-simulations",
                 en ? "Simulate the cancellation" : "Simuler la résiliation", List.of(effectiveOn, reason)));
         all.put(PolicyLifecycle.CANCEL, new HalFormsTemplate("POST", self + "/cancellations",
@@ -340,7 +347,91 @@ final class PolicyViews {
         }
     }
 
-    /** Transaction du contrat, avec le lien de son avenant ({@code endorsement}) ou de son duplicata ({@code document}). */
+    /** Règle de souscription déclenchée, message dans la langue de la réponse. */
+    record RuleView(String code, String effect, String message, @JsonInclude(JsonInclude.Include.NON_NULL) Integer level) {
+
+        static RuleView of(SalePrice.SaleRule rule, String language) {
+            return new RuleView(rule.code(), rule.effect(), rule.message().in(language), rule.level());
+        }
+    }
+
+    /** Réponse changée par l'avenant : question, son libellé dans la langue de la réponse, valeur avant et après. */
+    record EndorsementChangeView(String question, String label, JsonNode before, JsonNode after) {
+
+        static List<EndorsementChangeView> of(List<EndorsementChanges.Change> changes, Offer offer, String language) {
+            return changes.stream()
+                    .map(change -> new EndorsementChangeView(change.question(),
+                            PolicyDocuments.questionLabel(offer, change.question(), language), change.before(),
+                            change.after()))
+                    .toList();
+        }
+    }
+
+    /** Différence de prime au prorata, sans accessoires : positive pour une prime complémentaire, négative sinon. */
+    static PremiumView premiumChange(EndorsementPremium.Lines lines, String currency) {
+        return new PremiumView(Amount.of(lines.netPremium(), currency),
+                Amount.of(BigDecimal.ZERO.setScale(lines.total().scale()), currency), Amount.of(lines.taxes(), currency),
+                Amount.of(lines.rounding(), currency), Amount.of(lines.total(), currency));
+    }
+
+    /** Avenant simulé : changements, formule et garanties, prime annuelle avant et après, différence au prorata. */
+    record EndorsementSimulationView(
+            LocalDate effectiveOn,
+            String reason,
+            List<EndorsementChangeView> changes,
+            String planBefore,
+            String planAfter,
+            List<String> optionsBefore,
+            List<String> optionsAfter,
+            Amount annualPremiumBefore,
+            Amount annualPremiumAfter,
+            PremiumView premiumChange,
+            List<RuleView> warnings,
+            boolean newAttestation) {
+
+        static EndorsementSimulationView of(EndorsementSimulation simulation, String language) {
+            String currency = simulation.priceAfter().currency();
+            return new EndorsementSimulationView(simulation.effectiveOn(), simulation.reason().name(),
+                    EndorsementChangeView.of(simulation.changes(), simulation.offer(), language),
+                    simulation.planBefore(), simulation.planAfter(), simulation.optionsBefore(),
+                    simulation.optionsAfter(), Amount.of(simulation.priceBefore().invoice().total(), currency),
+                    Amount.of(simulation.priceAfter().invoice().total(), currency),
+                    PolicyViews.premiumChange(simulation.premium(), currency),
+                    simulation.warnings().stream().map(rule -> RuleView.of(rule, language)).toList(),
+                    simulation.newAttestation());
+        }
+    }
+
+    /** Avenant d'une transaction ENDORSEMENT : ce qui a changé, les primes et la quittance émise (s'il y en a une). */
+    record EndorsementView(
+            String reason,
+            List<EndorsementChangeView> changes,
+            String planBefore,
+            String planAfter,
+            List<String> optionsBefore,
+            List<String> optionsAfter,
+            Amount annualPremiumBefore,
+            Amount annualPremiumAfter,
+            PremiumView premiumChange,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Link invoice) {
+
+        static EndorsementView of(UUID policyId, PolicyEndorsement endorsement, Offer offer, String language) {
+            String currency = endorsement.priceAfter().currency();
+            return new EndorsementView(endorsement.reason().name(),
+                    EndorsementChangeView.of(endorsement.changes(), offer, language), endorsement.planBefore(),
+                    endorsement.planAfter(), endorsement.optionsBefore(), endorsement.optionsAfter(),
+                    Amount.of(endorsement.priceBefore().invoice().total(), currency),
+                    Amount.of(endorsement.priceAfter().invoice().total(), currency),
+                    PolicyViews.premiumChange(endorsement.premium(), currency),
+                    endorsement.invoiceId() == null ? null
+                            : new Link(PolicyViews.invoice(policyId, endorsement.invoiceId())));
+        }
+    }
+
+    /**
+     * Transaction du contrat, avec le lien de son avenant ({@code endorsement}) ou de son duplicata ({@code document}) ;
+     * pour une transaction ENDORSEMENT, le détail de l'avenant.
+     */
     record TransactionView(
             UUID id,
             int sequence,
@@ -352,10 +443,12 @@ final class PolicyViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) String note,
             @JsonInclude(JsonInclude.Include.NON_NULL) Amount refund,
             @JsonInclude(JsonInclude.Include.NON_NULL) String duplicateOf,
+            @JsonInclude(JsonInclude.Include.NON_NULL) EndorsementView endorsement,
             LocalDate endsOn,
             Map<String, Link> _links) {
 
-        static TransactionView of(PolicyTransaction transaction) {
+        static TransactionView of(PolicyTransaction transaction, PolicyEndorsements endorsements, String language) {
+            PolicyEndorsement endorsement = endorsements.of(transaction.id());
             String rel = transaction.type() == PolicyTransactionType.DUPLICATE ? "document" : "endorsement";
             Map<String, Link> links = transaction.documentId() == null
                     ? Map.of()
@@ -363,8 +456,10 @@ final class PolicyViews {
             return new TransactionView(transaction.id(), transaction.sequence(), transaction.type().name(),
                     transaction.effectiveOn(), transaction.recordedAt(), transaction.recordedBy(), transaction.reason(),
                     transaction.note(), Amount.of(transaction.refund(), transaction.currency()),
-                    transaction.duplicateOf() == null ? null : transaction.duplicateOf().name(), transaction.endsOn(),
-                    links);
+                    transaction.duplicateOf() == null ? null : transaction.duplicateOf().name(),
+                    endorsement == null ? null
+                            : EndorsementView.of(transaction.policyId(), endorsement, endorsements.offer(), language),
+                    transaction.endsOn(), links);
         }
     }
 

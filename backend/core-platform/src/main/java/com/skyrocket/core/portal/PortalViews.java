@@ -80,12 +80,13 @@ final class PortalViews {
     }
 
     /**
-     * Quittance : numéro, nature (prime ou remboursement), échéance n/N et sa date (une prime), état, retard, total et
-     * date de paiement.
+     * Quittance : numéro, nature (prime ou remboursement), échéance n/N et sa date (une prime), numéro d'avenant (une
+     * prime complémentaire ou une ristourne d'avenant), état, retard, total et date de paiement.
      */
     record InvoiceView(String number, String kind,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalment,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalments,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer endorsement,
             @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate dueDate,
             String status, boolean overdue, String total, String currency,
             @JsonInclude(JsonInclude.Include.NON_NULL) Instant paidAt) {
@@ -93,7 +94,7 @@ final class PortalViews {
         static InvoiceView of(Invoice invoice, LocalDate today) {
             boolean premium = invoice.kind() == InvoiceKind.PREMIUM;
             return new InvoiceView(invoice.number(), invoice.kind().name(), invoice.instalment(),
-                    invoice.instalments(), premium ? invoice.dueDate() : null, invoice.status().name(),
+                    invoice.instalments(), invoice.endorsement(), premium ? invoice.dueDate() : null, invoice.status().name(),
                     invoice.overdue(today), amount(invoice.total()), invoice.currency(), invoice.paidAt());
         }
     }

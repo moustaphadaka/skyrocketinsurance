@@ -359,13 +359,15 @@ export interface components {
                 /** @description Lien de téléchargement dans l'espace client. */
                 href: string;
             }[];
-            /** @description Quittances du contrat : primes (échéance n/N, date, en retard si elle reste à payer après cette date) et remboursements. */
+            /** @description Quittances du contrat : primes (échéance n/N, date, en retard si elle reste à payer après cette date, ou prime complémentaire d'un avenant) et remboursements (dont la ristourne d'un avenant). */
             invoices: {
                 number: string;
                 /** @enum {string} */
                 kind: "PREMIUM" | "REFUND";
                 instalment?: number;
                 instalments?: number;
+                /** @description Numéro d'ordre de l'avenant, pour une prime complémentaire ou une ristourne d'avenant. */
+                endorsement?: number;
                 /**
                  * Format: date
                  * @description Date de l'échéance (une prime).

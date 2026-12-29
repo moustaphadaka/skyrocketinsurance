@@ -908,8 +908,8 @@ components:
         invoices:
           type: array
           description: >-
-            Quittances du contrat : primes (échéance n/N, date, en retard si elle reste à payer après cette date) et
-            remboursements.
+            Quittances du contrat : primes (échéance n/N, date, en retard si elle reste à payer après cette date, ou
+            prime complémentaire d'un avenant) et remboursements (dont la ristourne d'un avenant).
           items:
             type: object
             required: [number, kind, status, overdue, total, currency]
@@ -925,6 +925,10 @@ components:
               instalments:
                 type: integer
                 minimum: 1
+              endorsement:
+                type: integer
+                minimum: 2
+                description: Numéro d'ordre de l'avenant, pour une prime complémentaire ou une ristourne d'avenant.
               dueDate:
                 type: string
                 format: date

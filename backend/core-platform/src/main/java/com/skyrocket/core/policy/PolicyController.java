@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 /** Émission et lecture des contrats (§5.6, contrat {@code policy.yaml}). */
 @RestController
@@ -64,6 +65,17 @@ class PolicyController {
 
     /** Remboursement effectué à enregistrer. */
     record RefundInput(String method, String reference, String note) {}
+
+    /** Avenant demandé : date d'effet, motif, formule et garanties (absentes = inchangées), réponses changées, note. */
+    record EndorsementBody(LocalDate effectiveOn, String reason, String plan, List<String> options,
+            Map<String, JsonNode> answers, String note) {
+
+        EndorsementInput toInput() {
+            return new EndorsementInput(effectiveOn, PolicyController.reason(EndorsementReason.class, reason), plan,
+                    options,
+                    answers == null ? Map.of() : answers, note);
+        }
+    }
 
     @PostMapping(path = "/api/v1/quotes/{id}/bind", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PolicyViews.PolicyView> bindQuote(@PathVariable UUID id, HttpServletRequest request) {
@@ -126,11 +138,19 @@ class PolicyController {
             HttpServletRequest request) {
         CursorPage.Request page = CursorPage.Request.of(cursor, limit, DEFAULT_LIMIT, MAX_LIMIT);
         Integer after = page.afterAs(Integer::valueOf);
-        List<PolicyTransaction> rows = lifecycle.transactions(Actor.current(), id, after, page.fetchSize());
+        Actor actor = Actor.current();
+        List<PolicyTransaction> rows = lifecycle.transactions(actor, id, after, page.fetchSize());
         CursorPage<PolicyTransaction> transactions = CursorPage.of(rows, page,
                 transaction -> String.valueOf(transaction.sequence()), request);
+        PolicyEndorsements endorsements = transactions.items().stream()
+                .anyMatch(transaction -> transaction.type() == PolicyTransactionType.ENDORSEMENT)
+                ? lifecycle.endorsements(actor, id)
+                : PolicyEndorsements.NONE;
+        String language = Languages.resolve(request);
         return ResponseEntity.ok(new CursorPage<>(
-                transactions.items().stream().map(PolicyViews.TransactionView::of).toList(),
+                transactions.items().stream()
+                        .map(transaction -> PolicyViews.TransactionView.of(transaction, endorsements, language))
+                        .toList(),
                 transactions.nextCursor(),
                 transactions._links()));
     }
@@ -145,6 +165,22 @@ class PolicyController {
         String query = request.getQueryString();
         return ResponseEntity.ok(PolicyViews.CoverageView.of(coverage,
                 request.getRequestURI() + (query == null ? "" : "?" + query)));
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/endorsement-simulations",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.EndorsementSimulationView> simulatePolicyEndorsement(
+            @PathVariable UUID id, @RequestBody EndorsementBody input, HttpServletRequest request) {
+        EndorsementSimulation simulation = lifecycle.simulateEndorsement(Actor.current(), id, input.toInput());
+        return ResponseEntity.ok(PolicyViews.EndorsementSimulationView.of(simulation, Languages.resolve(request)));
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/endorsements", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.PolicyView> endorsePolicy(
+            @PathVariable UUID id, @RequestBody EndorsementBody input, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Policy policy = lifecycle.endorse(actor, id, ifMatch(request, id), input.toInput());
+        return managed(actor, policy, request);
     }
 
     @PostMapping(path = PolicyViews.POLICIES + "/{id}/cancellation-simulations",
@@ -203,12 +239,12 @@ class PolicyController {
 
     @PostMapping(path = PolicyViews.POLICIES + "/{id}/duplicates", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PolicyViews.TransactionView> issuePolicyDuplicate(
-            @PathVariable UUID id, @RequestBody DuplicateInput input) {
+            @PathVariable UUID id, @RequestBody DuplicateInput input, HttpServletRequest request) {
         PolicyTransaction transaction = lifecycle.duplicate(Actor.current(), id,
                 value(DuplicateDocument.class, input.document(), "/document", "Document", "Document"),
                 reason(DuplicateReason.class, input.reason()), input.note());
         return ResponseEntity.created(URI.create(PolicyViews.document(id, transaction.documentId())))
-                .body(PolicyViews.TransactionView.of(transaction));
+                .body(PolicyViews.TransactionView.of(transaction, PolicyEndorsements.NONE, Languages.resolve(request)));
     }
 
     @GetMapping(path = PolicyViews.POLICIES + "/{id}/invoices/{invoiceId}", produces = MediaType.APPLICATION_JSON_VALUE)

@@ -383,7 +383,25 @@ public class PolicyLifecycle {
         Endorsement endorsement = endorsement(policy, input);
         return new EndorsementSimulation(input.effectiveOn(), input.reason(), endorsement.result().changes(),
                 policy.price(), endorsement.price(), endorsement.premium(), endorsement.warnings(),
-                endorsement.newAttestation());
+                endorsement.newAttestation(), policy.plan(), endorsement.result().plan(), policy.options(),
+                endorsement.result().options(), endorsement.offer());
+    }
+
+    /**
+     * Avenants du contrat par transaction, avec l'offre de sa version pour en nommer les questions (sans offre ni
+     * avenant pour un contrat jamais modifié). Rôles de lecture des contrats.
+     */
+    @Transactional(readOnly = true)
+    public PolicyEndorsements endorsements(Actor actor, UUID policyId) {
+        actor.requireAnyRole(PolicyService.READERS);
+        Policy policy = existing(policyId);
+        List<PolicyEndorsement> recorded = ledger.endorsements(policyId);
+        if (recorded.isEmpty()) {
+            return PolicyEndorsements.NONE;
+        }
+        Map<UUID, PolicyEndorsement> byTransaction = new LinkedHashMap<>();
+        recorded.forEach(endorsement -> byTransaction.put(endorsement.transactionId(), endorsement));
+        return new PolicyEndorsements(offers.reoffer(policy.productCode(), policy.versionNumber()), byTransaction);
     }
 
     /**

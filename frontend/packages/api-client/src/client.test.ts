@@ -1885,6 +1885,69 @@ describe('devis', () => {
       { method: 'POST', path: `${path}/duplicates`, ifMatch: null, key: true, body: { document: 'ATTESTATION', reason: 'LOST' } },
     ]);
   });
+  it('simulatePolicyEndorsement_et_endorsePolicy_suivent_le_contrat', async () => {
+    const id = '0194e5f6-0000-7000-8000-0000000000a1';
+    const gnf = (amount: string) => ({ amount, currency: 'GNF' });
+    const simulation = {
+      effectiveOn: '2027-04-11',
+      reason: 'RISK_CHANGE',
+      changes: [{ question: 'puissanceFiscale', label: 'Puissance fiscale', before: 7, after: 9 }],
+      planBefore: 'TIERS',
+      planAfter: 'TIERS',
+      optionsBefore: [],
+      optionsAfter: [],
+      annualPremiumBefore: gnf('118000'),
+      annualPremiumAfter: gnf('177000'),
+      premiumChange: {
+        netPremium: gnf('37500'),
+        policyFee: gnf('0'),
+        taxes: gnf('6750'),
+        rounding: gnf('-250'),
+        total: gnf('44000'),
+      },
+      warnings: [],
+      newAttestation: false,
+    };
+    const policy = { id, status: 'IN_FORCE', version: 1 } as unknown as Policy;
+    const calls: { method: string; path: string; ifMatch: string | null; key: boolean; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      calls.push({
+        method: request.method,
+        path: new URL(request.url).pathname,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key') !== null,
+        body: await request.json(),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/policies/:id/endorsement-simulations`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(simulation);
+      }),
+      http.post(`${BASE}/api/v1/policies/:id/endorsements`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(policy, { headers: { ETag: '"1"' } });
+      }),
+    );
+    const input = {
+      effectiveOn: '2027-04-11',
+      reason: 'RISK_CHANGE' as const,
+      answers: { puissanceFiscale: 9 },
+      note: 'Nouveau moteur',
+    };
+
+    const simulated = await client().simulatePolicyEndorsement(id, input);
+    const endorsed = await client().endorsePolicy(id, '"0"', input);
+
+    expect(simulated.premiumChange.total.amount).toBe('44000');
+    expect(simulated.changes[0]?.label).toBe('Puissance fiscale');
+    expect(endorsed).toEqual({ policy, etag: '"1"' });
+    const path = `/api/v1/policies/${id}`;
+    expect(calls).toEqual([
+      { method: 'POST', path: `${path}/endorsement-simulations`, ifMatch: null, key: true, body: input },
+      { method: 'POST', path: `${path}/endorsements`, ifMatch: '"0"', key: true, body: input },
+    ]);
+  });
   it('lit_une_quittance_paie_une_echeance_et_enregistre_un_remboursement', async () => {
     const policyId = '0194e5f6-0000-7000-8000-0000000000a1';
     const invoiceId = '0194e5f6-0000-7000-8000-0000000000c2';
