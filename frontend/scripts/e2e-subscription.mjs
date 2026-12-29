@@ -99,7 +99,9 @@ async function step(label, action) {
   } catch (error) {
     failed = true;
     console.log(`✘ ${label}`);
-    console.log(`    ${String(error?.message ?? error).split('\n')[0]}`);
+    // Première ligne et journal d'appel de Playwright : l'élément attendu y est nommé.
+    const lines = String(error?.message ?? error).split('\n').filter((line) => line.trim() !== '');
+    console.log(`    ${lines.slice(0, 4).join('\n    ')}`);
   }
 }
 
@@ -436,6 +438,29 @@ try {
       throw new Error(`étapes du dossier : ${names.join(' / ')}`);
     }
     await agent.getByRole('region', { name: 'Historique' }).getByText('Acceptation du client').waitFor();
+  });
+
+  let partyPath;
+  await step('la fiche du client montre le code par SMS et le devis émis par WhatsApp ; agent passe le client au SMS', async () => {
+    const quoteUrl = agent.url();
+    await agent.getByRole('link', { name: 'Retour à la fiche du client' }).click();
+    await agent.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    partyPath = new URL(agent.url()).pathname;
+    await expectText(agent.getByRole('region', { name: 'Identité', exact: true }), ['Canal préféré', 'WhatsApp'], 'canal préféré');
+    const sent = agent.getByRole('region', { name: 'Messages envoyés' });
+    const issued = sent.getByRole('row').filter({ hasText: 'Devis émis' }).first();
+    await issued.waitFor();
+    await expectText(issued, ['WhatsApp', '•••••••••3456', 'SkyRocket : votre devis'], 'message du devis émis');
+    const code = sent.getByRole('row').filter({ hasText: 'Code d’acceptation du devis' }).first();
+    await expectText(code, ['SMS', 'Texte masqué après l’envoi'], 'message du code d’acceptation');
+    await agent.getByRole('link', { name: 'Modifier', exact: true }).click();
+    await agent.getByRole('group', { name: 'Canal préféré des messages' }).getByLabel('SMS').check();
+    await agent.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    // Le titre du formulaire (« Modifier Mamadou DIALLO ») contient aussi le nom : on attend le retour sur la fiche.
+    await agent.waitForURL((url) => url.pathname === partyPath);
+    await expectText(agent.getByRole('region', { name: 'Identité', exact: true }), ['Canal préféré', 'SMS'], 'canal préféré modifié');
+    await agent.goto(quoteUrl);
+    await quoteHeading(agent, 2);
   });
 
   let r2Path;
@@ -1003,6 +1028,17 @@ try {
       throw new Error('le courtier ne voit pas les trois documents du contrat');
     }
     await broker.getByRole('region', { name: 'Attestation d’assurance' }).getByText('Annulée', { exact: true }).waitFor();
+  });
+
+  await step('le client passé au SMS reçoit le contrat émis par SMS : la fiche le montre avec le lien de vérification', async () => {
+    await agent.goto(`${shellUrl}${partyPath}`);
+    await agent.getByRole('heading', { level: 1, name: CLIENT }).waitFor();
+    const sent = agent.getByRole('region', { name: 'Messages envoyés' });
+    const issued = sent.getByRole('row').filter({ hasText: 'Contrat émis' }).first();
+    await issued.waitFor();
+    await expectText(issued, ['SMS', policyNumber, '/verify/'], 'message du contrat émis');
+    const paid = sent.getByRole('row').filter({ hasText: 'Paiement confirmé' }).first();
+    await expectText(paid, ['SMS'], 'message du paiement confirmé');
   });
 } finally {
   for (const session of sessions) {

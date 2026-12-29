@@ -51,16 +51,24 @@ développement aux valeurs fictives (`backend/core-platform/src/main/resources/j
 sans jeton : `curl http://localhost:8080/api/v1/jurisdiction-packs/GN` (ADR-0005).
 
 Le profil `dev` fournit aussi des clés de développement pour l'acceptation des devis (ADR-0034) et garde les SMS
-et messages WhatsApp dans une boîte en mémoire au lieu de les envoyer : le code d'acceptation envoyé à un client
-se lit sans jeton sur `curl 'http://localhost:8080/dev/messages?recipient=%2B224622123456'` (du plus récent au plus
-ancien). Hors du profil `dev`, la configuration suivante est exigée :
+et messages WhatsApp dans une boîte en mémoire au lieu de les envoyer (ADR-0041) : le code d'acceptation et les
+notifications envoyés à un client se lisent sans jeton sur
+`curl 'http://localhost:8080/dev/messages?recipient=%2B224622123456'` (du plus récent au plus ancien), et la fiche du
+client les liste sous « Messages envoyés ». Hors du profil `dev`, la configuration suivante est exigée :
 
 | Variable | Rôle | Sans elle |
 |---|---|---|
 | `SKYROCKET_ACCEPTANCE_CODE_KEY` | Clé HMAC des empreintes des codes d'acceptation (base64, 32 octets au moins) | 503 `ACCEPTANCE_UNAVAILABLE` sur la demande et la saisie d'un code |
 | `SKYROCKET_EVIDENCE_SEAL_KEY` | Clé privée Ed25519 du cachet du dossier de preuve (PKCS#8, base64) | 503 `EVIDENCE_SEAL_UNAVAILABLE` : aucune étape ne s'enregistre |
 | `SKYROCKET_ATTESTATION_VERIFICATION_KEY` | Clé HMAC de la signature des adresses de vérification des attestations, portées par le QR code (base64, 32 octets au moins) | 503 `ATTESTATION_UNAVAILABLE` : aucune attestation ne se délivre, donc aucun contrat ne s'émet ; toute vérification répond 404 |
-| `skyrocket.messaging.provider` | `none` (défaut : refus 503 en attendant les fournisseurs SMS et WhatsApp) ou `memory` (boîte de développement, jamais en production) | — |
+| `skyrocket.messaging.sms.provider` | `orange` (API SMS d'Orange) ou `memory` (boîte de développement, jamais en production) ; à défaut, `skyrocket.messaging.provider` | 503 `MESSAGING_UNAVAILABLE` sur l'envoi d'un code par SMS ; les notifications passent par WhatsApp si possible, sinon ne partent pas |
+| `skyrocket.messaging.whatsapp.provider` | `cloud` (API WhatsApp Business Cloud) ou `memory` ; à défaut, `skyrocket.messaging.provider` | Codes et notifications par SMS seulement |
+| `SKYROCKET_ORANGE_CLIENT_ID`, `SKYROCKET_ORANGE_CLIENT_SECRET` | Identifiants OAuth 2 de l'application Orange (`sms.provider: orange`) | Démarrage refusé, la propriété manquante est nommée |
+| `SKYROCKET_ORANGE_SENDER` | Numéro d'expéditeur Orange, chiffres et indicatif compris | Démarrage refusé |
+| `SKYROCKET_ORANGE_WEBHOOK_TOKEN` | Jeton secret de l'adresse des accusés `POST /webhooks/messaging/orange-sms/{jeton}`, à déclarer chez Orange | Accusés refusés (404) : les SMS restent « Envoyé » |
+| `SKYROCKET_WHATSAPP_PHONE_NUMBER_ID`, `SKYROCKET_WHATSAPP_ACCESS_TOKEN` | Numéro d'envoi et jeton d'accès de WhatsApp Business (`whatsapp.provider: cloud`) | Démarrage refusé |
+| `SKYROCKET_WHATSAPP_APP_SECRET` | Secret de l'application Meta, qui signe les accusés `POST /webhooks/messaging/whatsapp` (`X-Hub-Signature-256`) | Accusés refusés (404) : les WhatsApp restent « Envoyé » |
+| `SKYROCKET_WHATSAPP_VERIFY_TOKEN` | Jeton de vérification de l'adresse des accusés (`GET /webhooks/messaging/whatsapp`) | Vérification de l'adresse refusée (404) |
 
 Générer des clés : `openssl rand -base64 32` pour le code ; pour le cachet,
 `openssl genpkey -algorithm ed25519 -outform DER | base64 -w0`.

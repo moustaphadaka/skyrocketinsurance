@@ -111,6 +111,20 @@ describe('messages envoyés au client', () => {
     expect(rows[3]).toHaveTextContent('numéro invalide');
   });
 
+  it('revenir_sur_la_fiche_relit_les_messages', async () => {
+    messages([]);
+
+    renderSubscription(PATH);
+    const before = await screen.findByRole('region', { name: 'Messages envoyés' });
+    await within(before).findByText('Aucun message envoyé à ce client.');
+    await userEvent.click(screen.getByRole('link', { name: 'Retour à la recherche' }));
+    messages([message({})]);
+    window.history.back();
+
+    const after = await screen.findByRole('region', { name: 'Messages envoyés' });
+    expect(await within(after).findByText('Devis émis')).toBeInTheDocument();
+  });
+
   it('sans_message_la_section_le_dit', async () => {
     messages([]);
 

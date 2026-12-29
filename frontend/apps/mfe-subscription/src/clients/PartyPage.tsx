@@ -252,11 +252,16 @@ function lastEvent(message: PartyMessage): string {
   return message.readAt ?? message.deliveredAt ?? message.failedAt ?? message.sentAt ?? message.createdAt;
 }
 
-/** SMS et WhatsApp envoyés au client, du plus récent au plus ancien (50 derniers). */
+/** SMS et WhatsApp envoyés au client, du plus récent au plus ancien (50 derniers), relus à chaque ouverture. */
 function PartyMessages({ partyId }: { partyId: string }) {
   const { t, locale } = useTranslation();
   const api = useApi();
-  const loaded = useQuery({ queryKey: ['party-messages', partyId], queryFn: () => api.listPartyMessages(partyId, { limit: 50 }) });
+  // Les messages partent et changent d'état sans que l'écran agisse : relus à chaque ouverture de la fiche.
+  const loaded = useQuery({
+    queryKey: ['party-messages', partyId],
+    queryFn: () => api.listPartyMessages(partyId, { limit: 50 }),
+    staleTime: 0,
+  });
   const items = loaded.data?.items ?? [];
   return (
     <Section title={t('subscription.messages.title')}>

@@ -488,7 +488,7 @@ export function CreatePartyPage() {
 }
 
 /**
- * Modification d'un client sous If-Match. La saisie part de la version lue à l'ouverture ; si la fiche a changé
+ * Modification d'un client sous If-Match. La saisie part de la version relue à l'ouverture ; si la fiche a changé
  * entre-temps (412), l'agent la recharge pour repartir de la dernière version.
  */
 export function EditPartyPage() {
@@ -497,12 +497,14 @@ export function EditPartyPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { id = '' } = useParams();
-  const loaded = useQuery({ queryKey: ['party', id], queryFn: () => api.getParty(id) });
+  // Toujours relue à l'ouverture : la version en cache peut dater d'avant une modification faite ailleurs, et son
+  // ETag ferait échouer l'enregistrement (412).
+  const loaded = useQuery({ queryKey: ['party', id], queryFn: () => api.getParty(id), refetchOnMount: 'always' });
   const [base, setBase] = useState<PartyWithEtag>();
   const [errors, setErrors] = useState<Map<string, string>>(new Map());
   const [failure, setFailure] = useState<string>();
   const [stale, setStale] = useState(false);
-  if (!base && loaded.data) {
+  if (!base && loaded.data && loaded.isFetchedAfterMount) {
     setBase(loaded.data);
   }
 

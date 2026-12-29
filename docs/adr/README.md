@@ -54,6 +54,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0038](0038-emission-contrat.md) | Émission du contrat, conditions particulières et quittance | Acceptée |
 | [ADR-0039](0039-attestation-qr-code.md) | Attestation d'assurance à QR code et vérification publique | Acceptée |
 | [ADR-0040](0040-console-revue-pieces.md) | Console de revue des pièces et audit par échantillonnage | Acceptée |
+| [ADR-0041](0041-sms-whatsapp.md) | SMS et WhatsApp : file d'envoi, fournisseurs et notifications au client | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.

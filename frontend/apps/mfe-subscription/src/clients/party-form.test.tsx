@@ -242,4 +242,29 @@ describe('modification de client', () => {
     expect(sent.map((call) => call.ifMatch)).toEqual(['"3"', '"4"']);
     expect(sent[1]?.body.person?.lastName).toBe('Diallo-Barry');
   });
+
+  it('modifier_depuis_la_fiche_repart_de_la_derniere_version', async () => {
+    // La fiche est lue une première fois, puis modifiée ailleurs (un courtier) avant l'ouverture du formulaire.
+    let reads = 0;
+    const sent: (string | null)[] = [];
+    server.use(
+      http.get(`${API}/api/v1/parties/${DIALLO.id}`, () => {
+        reads += 1;
+        const current: Party = reads === 1 ? DIALLO : { ...DIALLO, preferredLanguage: 'en' };
+        return HttpResponse.json(current, { headers: { ETag: `"${reads}"` } });
+      }),
+      http.put(`${API}/api/v1/parties/${DIALLO.id}`, ({ request }) => {
+        sent.push(request.headers.get('If-Match'));
+        return HttpResponse.json(DIALLO, { headers: { ETag: '"9"' } });
+      }),
+    );
+
+    renderSubscription(`/souscription/clients/${DIALLO.id}`);
+    await userEvent.click(await screen.findByRole('link', { name: 'Modifier' }));
+
+    expect(await screen.findByRole('radio', { name: 'Anglais' })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await screen.findByRole('heading', { level: 1, name: 'Mamadou DIALLO' });
+    expect(sent).toEqual(['"2"']);
+  });
 });
