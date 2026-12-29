@@ -37,6 +37,9 @@ humain) et de CIBA (approbation d'une action par un humain sur un autre appareil
   l'audience des jetons par le backend, échange de jetons et CIBA pour `agent-gateway` (ADR-0011), connexion par
   code à usage unique pour l'espace client.
 - Keycloak est un composant à exploiter (mises à jour, sauvegarde de sa base) ; sa configuration est versionnée.
+- Les **clients finaux** ne passent pas par Keycloak : l'espace client les connecte par un code à usage unique
+  envoyé à leur téléphone et leur émet un jeton propre (HS256, chaîne de sécurité séparée, droit `PORTAL_CUSTOMER`),
+  que le back-office refuse (son décodeur n'admet que RS256) — voir ADR-0042.
 
 ## Options écartées
 

@@ -1,10 +1,10 @@
 # État d'avancement de l'implémentation
 
-- **Date** : 28 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.26, feuille de route du §15.2
-- **Dernier incrément** : 2M (SMS et WhatsApp : file d'envoi, fournisseurs, notifications au client), sur la
+- **Date** : 29 décembre 2026
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.27, feuille de route du §15.2
+- **Dernier incrément** : 2N (espace client : connexion par code, contrats, attestation et documents), sur la
   branche `claude/suite-plan-directeur` ; les incréments jusqu'au 2M (tâches 1 à 6) sont fusionnés dans `main`
-  (pull request #10)
+  (pull request #10), la suite est proposée dans la pull request #11
 
 ## En bref
 
@@ -28,7 +28,7 @@
     classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
   - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
     référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
-- **Phase 2, souscription** : commencée, environ 71 %.
+- **Phase 2, souscription** : commencée, environ 79 %.
   - « Clients et KYC » est livré (2A) : recherche tolérante aux fautes et à la phonétique, alerte de doublon
     avant création, consentements tracés, niveau de KYC calculé, dans un nouveau microfrontend de souscription.
   - « Devis et révisions » est livré (2B) : devis établi depuis la fiche du client sur un produit publié,
@@ -76,10 +76,15 @@
     par SMS selon le canal préféré du client, dans sa langue, depuis une file d'envoi persistante avec reprises.
     Un WhatsApp non remis bascule en SMS. Les adaptateurs de l'API SMS d'Orange et de WhatsApp Business Cloud
     reçoivent leurs accusés signés. La fiche du client liste les messages envoyés et leur état.
+  - « Espace client » est livré (2N) : à l'adresse de son assureur, le client se connecte avec son seul téléphone
+    et un code reçu par SMS ou WhatsApp, sans mot de passe, et peut faire confiance à son appareil pour ne plus
+    saisir de code. Il retrouve ses contrats, l'état de son attestation avec son lien de vérification, ses
+    conditions particulières et quittances en PDF, et ses paiements. Le jeton du client est isolé de celui des
+    collaborateurs : aucun des deux n'ouvre les routes de l'autre.
 - **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **45 % du lot 1** du P0 ;
-  - environ **34 % du P0 complet** (lots 1 et 2) ;
+  - environ **47 % du lot 1** du P0 ;
+  - environ **36 % du P0 complet** (lots 1 et 2) ;
   - environ **21 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
@@ -115,6 +120,7 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2K — pièces du dossier et IA documentaire v1 | branche `claude/suite-plan-directeur` | Module `docai` (schéma `docai`, RLS) : pièces rattachées au dossier du devis, dépôt multipart (JPEG, PNG, PDF, 10 Mo) sous verrou du dossier, remplacement par type ; file en base et worker planifié (bail, `SKIP LOCKED`, reprises exponentielles, revue après 5 échecs) ; qualité d'image, consentement au traitement automatisé, lecture par le port `DocumentUnderstandingPort` (adaptateur Claude par le SDK Java officiel, sortie contrainte par JSON Schema, repli serveur ; adaptateur de spécimens en dev) ; contrôles déterministes (validité, majorité, MRZ, rapprochement des noms avec dictionnaire de variantes, catégorie de permis, plaque, puissance, VIN, titulaire) et politique JSON versionnée (`BLOCKING`/`REVIEW`) ; consignes bilingues fixes ; tâche `DOCUMENT_REVIEW` et décision motivée d'un agent sous `If-Match` ; émission refusée sans les pièces (409 `DOCUMENTS_INCOMPLETE`) ; empreinte d'idempotence des envois multipart ; contrat `docai.yaml` et client front ; souscription : section « Pièces du dossier » ; ADR-0012 et ADR-0013 | Poussée, à fusionner |
 | 2M — SMS et WhatsApp | branche `claude/suite-plan-directeur` | File d'envoi persistante (`messaging.message`, RLS) enfilée dans la transaction de l'appelant, premier envoi après la validation, répartiteur planifié (bail conditionnel, 5 essais exponentiels, disjoncteur par fournisseur) ; bascule SMS d'un WhatsApp en échec ; modèles versionnés bilingues (`templates.json`, code d'acceptation expurgé après l'envoi) ; adaptateurs API SMS d'Orange et WhatsApp Business Cloud, accusés signés (`/webhooks/messaging/...`) ; module `notification` : devis émis, pièce refusée, paiement confirmé, contrat émis, selon le canal préféré du client (`preferredChannel`) ; historique `listPartyMessages` (numéro masqué) ; souscription : canal préféré et « Messages envoyés » ; ADR-0041 | Tâches 1 à 6 fusionnées (#10) ; parcours et documentation poussés |
 | 2L — console de revue des pièces et audit par échantillonnage | branche `claude/suite-plan-directeur` | Zones des champs lus en pixels de l'image normalisée (schéma d'extraction 2026.2) ; image de revue servie en JPEG normalisé (`no-store`, `nosniff`, lecture journalisée) ; file `listDocumentReviews` (à vérifier, audit) triée par échéance, délai de revue par produit (`reviewDelay`, 72 h par défaut) ; corrections vérifiées sans effet (`checkQuoteDocument`) puis portées par la décision motivée, contrôles rejoués et table `docai.correction` ; audit par échantillonnage déterministe (`auditRate`), tâche `DOCUMENT_AUDIT` et `auditQuoteDocument` (infirmation avant émission = refus, après émission = tracée) ; microfrontend `mfe-docai-review` (`/revue-pieces`) : file à deux onglets, image et calque des zones, champs corrigeables, contrôles rejoués, décision et audit motivés, 412 signalé ; ADR-0040 | Poussée, à fusionner |
+| 2N — espace client | branche `claude/suite-plan-directeur` | Annuaire public des locataires et marque (`getPortalBrand`) ; connexion par code à usage unique envoyé au téléphone de la fiche (réponse identique pour un numéro inconnu, envoi en arrière-plan, limites par numéro et par adresse, code et adresse gardés en HMAC) ; jeton du client HS256 sur une chaîne de sécurité propre à `/api/v1/portal/**`, refusé par le back-office (RS256 seul) ; appareil de confiance (90 jours, révocable) ; exemption Spectral `x-authentication-step` ; lectures `listPortalPolicies`, `getPortalPolicy`, `downloadPortalPolicyDocument` limitées aux fiches du téléphone ; application autonome `mfe-customer-portal` (marque du locataire, français et anglais, 106 Ko) ; ADR-0042 | Poussé, pull request #11 ouverte |
 
 Chaque incrément est vérifié par :
 
@@ -192,7 +198,7 @@ Critères de sortie de la phase 1 :
 
 ### Phase 2 — Souscription de bout en bout
 
-🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J, 2K, 2L, 2M). Elle réutilise directement :
+🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J, 2K, 2L, 2M, 2N). Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
@@ -211,15 +217,15 @@ Critères de sortie de la phase 1 :
 | Émission : contrat, conditions particulières, quittance, attestation à QR code | ✅ Livré (2I, 2J) | Attestations papier numérotées et cartes brunes CEDEAO, plateforme nationale (phase 3) ; duplicata et annulation à la résiliation (phase 3) ; limitation de débit de la vérification publique et rotation de sa clé ; quittancement des échéances suivantes ; envoi des documents au client par SMS, WhatsApp ou courriel ; PDF/A, police embarquée et cachet ; stockage objet (Alfresco) ; règle de prise d'effet guinéenne confirmée par le pack ; impression du reçu de caisse |
 | SMS et WhatsApp, notifications au client | ✅ Livré (2M) | Enrôlement chez Orange (accusés) et Meta (modèles approuvés) et recette avec de vrais comptes ; courriel et notifications push ; second fournisseur SMS ; notification « paiement demandé » et relances d'échéance ; validation des modèles par la Direction Juridique ; langues nationales ; préférences par type de notification et désinscription ; agent conversationnel WhatsApp (P1) ; liens vers l'espace client |
 | Pièces, IA documentaire v1 et console de revue | ✅ Livré (2K, 2L) | Processus `docai-worker` séparé ; photos du véhicule ; classification par un modèle distinct ; authenticité et fraude (empreinte perceptuelle, réutilisation, retouches) ; antivirus, HEIC et PDF multipages ; stockage objet ; jeu d'évaluation `docai-evals` (≥ 60 % de décisions automatiques, < 1 % de faux acceptés), mesures en intégration continue et recalibration des seuils ; export des corrections pour l'annotation ; cellule centrale de revue inter-agences ; suite donnée à une infirmation d'audit après l'émission (phase 3) ; arrêt d'urgence par type de pièce ; politique de production validée par la souscription ; pièces dans l'espace client |
+| Espace client | ✅ Livré (2N) | Déclaration de sinistre et paiement d'échéance (phases suivantes) ; acceptation du devis depuis l'espace client ; rotation du jeton d'appareil et liste des appareils de confiance ; nom de domaine par assureur ; pièces et messages dans l'espace client ; langues nationales |
 
 Livrables suivants :
 
-- espace client ;
 - parcours mobile hors-ligne ;
 - serveur MCP (outils `read` et `low`) ;
 - workflows Arazzo.
 
-Ordre de grandeur : 2 à 3 incréments restants.
+Ordre de grandeur : 2 incréments restants.
 
 ### Phase 3 — Gestion des contrats et sinistres
 
@@ -261,15 +267,15 @@ Elle se termine par la **mise en production du lot 1**.
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
-| 2 — Souscription | 14 semaines | ≈ 71 % | 10,0 semaines |
+| 2 — Souscription | 14 semaines | ≈ 79 % | 11,0 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 45 %** | **22,4 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 47 %** | **23,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 34 %** | **22,4 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 36 %** | **23,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 21 %** | **22,4 semaines** |
+| **Programme** | **109 semaines** | **≈ 21 %** | **23,4 semaines** |
 
 **Méthode et limites**
 
@@ -279,7 +285,7 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 16 à 21 pour les phases 2 et 3.
+  produits réels attend l'actuariat. Il en reste 15 à 20 pour les phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
 

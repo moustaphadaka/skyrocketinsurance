@@ -39,11 +39,16 @@
 // l'attestation du contrat ; sa page de vérification s'ouvre sans connexion (état, plaque, assureur, jamais le nom du
 // client), une signature modifiée donne « Attestation introuvable » ; adm annule l'attestation avec un motif et la page
 // publique affiche aussitôt « Attestation annulée ».
+// Espace client (ADR-0042), avant l'annulation : Mamadou ouvre l'espace client de SKYROCKET, saisit son téléphone, lit
+// le code dans la boîte de développement, fait confiance à l'appareil, voit son contrat et son attestation « Valide »,
+// télécharge ses conditions particulières ; une nouvelle page rouvre la session sans code ; la déconnexion oublie
+// l'appareil et la page suivante redemande un code.
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
 // (pnpm nx run-many -t build). Le script sert lui-même le shell (port 3000), la souscription (port 3004), la
-// corbeille (port 3003) et la console de revue (port 3005), sauf si E2E_SHELL_URL désigne un shell déjà servi.
+// corbeille (port 3003) et la console de revue (port 3005), sauf si E2E_SHELL_URL désigne un shell déjà servi ; il sert
+// aussi l'espace client (port 3006), sauf si E2E_PORTAL_URL désigne un espace client déjà servi.
 //
 //   pnpm e2e:subscription
 //   CHROMIUM_EXECUTABLE=/chemin/vers/chromium pnpm e2e:subscription
@@ -81,6 +86,11 @@ if (!shellUrl) {
   servers.push(await serve(dists.tasks, Number(new URL(tasksOrigin()).port)));
   servers.push(await serve(dists.docaiReview, Number(new URL(docaiReviewOrigin()).port)));
   shellUrl = 'http://localhost:3000';
+}
+let portalUrl = process.env.E2E_PORTAL_URL;
+if (!portalUrl) {
+  servers.push(await serve(dists.customerPortal, 3006));
+  portalUrl = 'http://localhost:3006';
 }
 
 const browser = await chromium.launch(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {});
@@ -222,6 +232,30 @@ async function lastCode(recipient) {
     throw new Error(`aucun code dans le dernier message : « ${latest?.text ?? '(aucun)'} »`);
   }
   return code;
+}
+
+/** Codes de connexion à l'espace client envoyés à `recipient`, du plus récent au plus ancien (boîte de développement). */
+async function portalCodes(recipient) {
+  const response = await fetch(`${API_URL}/dev/messages?recipient=${encodeURIComponent(recipient)}`);
+  if (!response.ok) {
+    throw new Error(`boîte de développement : HTTP ${response.status}`);
+  }
+  return (await response.json())
+    .map((message) => /code (\d{6}) pour vous connecter/.exec(message?.text ?? '')?.[1])
+    .filter(Boolean);
+}
+
+/** Attend un nouveau code de connexion (l'envoi passe par la file d'envoi, en arrière-plan). */
+async function nextPortalCode(recipient, known) {
+  const deadline = Date.now() + TIMEOUT;
+  while (Date.now() < deadline) {
+    const codes = await portalCodes(recipient);
+    if (codes.length > known) {
+      return codes[0];
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`aucun code de connexion reçu au ${recipient}`);
 }
 
 /** Référence PAI-… de la demande de paiement la plus récente, lue dans le panneau. */
@@ -966,6 +1000,91 @@ try {
       throw new Error(`réponse ${response?.status()}`);
     }
     await publicPage.getByRole('heading', { level: 1, name: 'Attestation introuvable' }).waitFor();
+  });
+
+  let customer;
+  let portalContext;
+  let codesBefore = 0;
+  await step('le client ouvre l’espace client de SKYROCKET : la marque de l’assureur et la connexion par téléphone', async () => {
+    portalContext = await browser.newContext({ locale: 'fr-FR' });
+    portalContext.setDefaultTimeout(TIMEOUT);
+    customer = await portalContext.newPage();
+    sessions.push({ context: portalContext, page: customer });
+    customer.on('pageerror', (error) => errors.push(`client : ${error.message}`));
+    await customer.goto(`${portalUrl}/SKYROCKET/connexion`);
+    await customer.getByLabel('Numéro de téléphone').waitFor();
+    const brand = await (await fetch(`${API_URL}/api/v1/portal/SKYROCKET/brand`)).json();
+    await expectText(customer.locator('header'), [brand.name], 'en-tête de l’espace client');
+    if ((await customer.title()) !== `${brand.name} — Espace client`) {
+      throw new Error(`titre « ${await customer.title()} »`);
+    }
+    codesBefore = (await portalCodes(CLIENT_PHONE)).length;
+  });
+
+  await step('il saisit son téléphone, lit le code reçu, fait confiance à l’appareil : son contrat est listé', async () => {
+    await customer.getByLabel('Numéro de téléphone').fill('622 12 34 56');
+    await customer.getByRole('button', { name: 'Recevoir un code' }).click();
+    await customer.getByText('Si ce numéro est celui d’un client, un code vient d’y être envoyé.').waitFor();
+    const code = await nextPortalCode(CLIENT_PHONE, codesBefore);
+    await customer.getByLabel('Code reçu').fill(code);
+    await customer.getByLabel('Faire confiance à cet appareil').check();
+    await customer.getByRole('button', { name: 'Se connecter' }).click();
+    await customer.getByRole('heading', { level: 1, name: 'Mes contrats' }).waitFor();
+    const item = customer.getByRole('listitem').filter({ hasText: policyNumber });
+    await expectText(item, ['Auto Particulier', PLATE, 'En vigueur', 'valide'], 'contrat listé');
+  });
+
+  await step('son contrat montre l’attestation « Valide » et le lien de vérification publique', async () => {
+    await customer.getByRole('link', { name: policyNumber }).click();
+    await customer.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
+    const attestation = customer.getByRole('region', { name: 'Attestation d’assurance' });
+    await attestation.getByText('Valide', { exact: true }).waitFor();
+    const link = attestation.getByRole('link', { name: 'Vérifier l’attestation' });
+    if ((await link.getAttribute('href')) !== verificationUrl) {
+      throw new Error(`lien de vérification « ${await link.getAttribute('href')} »`);
+    }
+    await expectText(customer.getByRole('table', { name: 'Quittances' }), ['Payée'], 'quittances');
+    await expectText(customer.getByRole('table', { name: 'Paiements' }), ['Espèces'], 'paiements');
+  });
+
+  await step('il télécharge ses conditions particulières : un PDF au nom du contrat', async () => {
+    const [download] = await Promise.all([
+      customer.waitForEvent('download'),
+      customer.getByRole('button', { name: 'Télécharger : Conditions particulières' }).click(),
+    ]);
+    const name = download.suggestedFilename();
+    if (name !== `${policyNumber}-conditions-particulieres.pdf`) {
+      throw new Error(`fichier téléchargé « ${name} »`);
+    }
+    const pdf = await readFile(await download.path());
+    if (pdf.subarray(0, 5).toString('latin1') !== '%PDF-' || pdf.length < 1000) {
+      throw new Error(`le fichier téléchargé n’est pas un PDF (${pdf.length} octets)`);
+    }
+  });
+
+  await step('une nouvelle page du même appareil rouvre la session sans code', async () => {
+    const codes = (await portalCodes(CLIENT_PHONE)).length;
+    const again = await portalContext.newPage();
+    again.on('pageerror', (error) => errors.push(`client : ${error.message}`));
+    await again.goto(`${portalUrl}/SKYROCKET/contrats`);
+    await again.getByRole('heading', { level: 1, name: 'Mes contrats' }).waitFor();
+    await again.getByRole('link', { name: policyNumber }).waitFor();
+    await again.close();
+    if ((await portalCodes(CLIENT_PHONE)).length !== codes) {
+      throw new Error('la réouverture a envoyé un code');
+    }
+  });
+
+  await step('la déconnexion oublie l’appareil : la page suivante redemande un code', async () => {
+    await customer.getByRole('button', { name: 'Se déconnecter' }).click();
+    await customer.getByLabel('Numéro de téléphone').waitFor();
+    const next = await portalContext.newPage();
+    await next.goto(`${portalUrl}/SKYROCKET/contrats`);
+    await next.getByLabel('Numéro de téléphone').waitFor();
+    if (await next.getByRole('heading', { level: 1, name: 'Mes contrats' }).isVisible()) {
+      throw new Error('la session a été rouverte après la déconnexion');
+    }
+    await next.close();
   });
 
   await step('adm annule l’attestation avec un motif ; la vérification publique affiche aussitôt « Attestation annulée »', async () => {
