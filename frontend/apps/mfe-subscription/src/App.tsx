@@ -18,12 +18,16 @@ import { NewQuotePage, QuotePage } from './quotes/QuotePage';
 import { createSubscriptionI18n } from './i18n';
 import { DraftPage } from './offline/DraftPage';
 import { NotKeptOfflineError } from './offline/offline-cache';
-import { OfflineProvider } from './offline/OfflineContext';
+import { DraftsPage, useDrafts } from './offline/DraftsPage';
+import { OfflineProvider, useOffline } from './offline/OfflineContext';
 import { OfflineSyncProvider } from './offline/OfflineSync';
 
 /** Navigation interne de la souscription : clients, devis, contrats et, pour qui encaisse, caisse. */
 function Navigation({ roles }: { roles: readonly string[] }) {
   const { t } = useTranslation();
+  const { vault } = useOffline();
+  const drafts = useDrafts();
+  const count = drafts.data?.length ?? 0;
   return (
     <nav className="subscription-nav" aria-label={t('subscription.nav.label')}>
       <NavLink to="/clients">{t('subscription.nav.clients')}</NavLink>
@@ -31,6 +35,11 @@ function Navigation({ roles }: { roles: readonly string[] }) {
       <NavLink to="/contrats">{t('subscription.nav.policies')}</NavLink>
       {roles.some((role) => CASHIER_ROLES.includes(role)) ? (
         <NavLink to="/caisse">{t('subscription.nav.cash')}</NavLink>
+      ) : null}
+      {vault ? (
+        <NavLink to="/brouillons" end>
+          {count > 0 ? t('subscription.nav.draftsCount', { count }) : t('subscription.nav.drafts')}
+        </NavLink>
       ) : null}
     </nav>
   );
@@ -96,6 +105,7 @@ export default function SubscriptionApp(props: MicrofrontendProps) {
               <Route path="contrats/:id" element={<PolicyPage />} />
               <Route path="caisse" element={<CashPage roles={roles} />} />
               <Route path="caisse/:id" element={<CashSessionPage />} />
+              <Route path="brouillons" element={<DraftsPage />} />
               <Route path="brouillons/:id" element={<DraftPage />} />
               <Route path="*" element={<NotFound />} />
             </Routes>

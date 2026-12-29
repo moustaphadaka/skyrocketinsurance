@@ -23,13 +23,13 @@ export function useOfflineEnvironment() {
   });
 }
 
-export function renderApp(path: string, offline = false) {
+export function renderApp(path: string, offline = false, userId = 'agent-1') {
   window.history.replaceState(null, '', path);
-  return render(app(offline));
+  return render(app(offline, userId));
 }
 
 /** La souscription telle que le shell la monte, en ligne ou en session hors ligne. */
-export function app(offline: boolean) {
+export function app(offline: boolean, userId = 'agent-1') {
   return (
     <App
       apiBaseUrl={API}
@@ -37,7 +37,7 @@ export function app(offline: boolean) {
       getAccessToken={async () => (offline ? undefined : 'jeton')}
       basePath="/souscription"
       roles={['UNDERWRITER']}
-      userId="agent-1"
+      userId={userId}
       offline={offline}
     />
   );

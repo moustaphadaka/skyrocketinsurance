@@ -110,6 +110,7 @@ function DraftPieces({ draft }: { draft: OfflineDraft }) {
   const refresh = (saved: OfflineDraft | undefined) => {
     setAlert(null);
     queryClient.setQueryData(draftKey(draft.id), saved ?? null);
+    void queryClient.invalidateQueries({ queryKey: ['offline-drafts'] });
   };
 
   const add = useMutation({
@@ -158,6 +159,11 @@ function DraftPieces({ draft }: { draft: OfflineDraft }) {
                   size: Math.max(1, Math.round(piece.size / 1024)),
                 })}
               </span>{' '}
+              {piece.error ? (
+                <span className="subscription-error">
+                  {t('subscription.offline.pieces.refusedReason', { reason: piece.error })}
+                </span>
+              ) : null}{' '}
               <Button
                 variant="secondary"
                 aria-label={t('subscription.offline.pieces.remove', { label: label(piece.type) })}

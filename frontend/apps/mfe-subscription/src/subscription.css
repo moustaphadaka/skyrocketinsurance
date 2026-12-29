@@ -296,18 +296,21 @@
   padding-left: var(--sr-space-4);
   font-size: var(--sr-font-size-sm);
 }
-.subscription-documents {
+.subscription-documents,
+.subscription-drafts {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: var(--sr-space-3);
 }
-.subscription-documents > li + li {
+.subscription-documents > li + li,
+.subscription-drafts > li + li {
   border-top: 1px solid var(--sr-color-border);
   padding-top: var(--sr-space-3);
 }
-.subscription-document > p {
+.subscription-document > p,
+.subscription-draft > p {
   margin: 0 0 var(--sr-space-1);
 }
 .subscription-document-instruction {

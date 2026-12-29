@@ -49,7 +49,14 @@ function fieldPointer(pointer: string): string {
 }
 
 /** Erreurs d'un problème 400 : celles des champs du formulaire, et les autres messages. */
-function serverErrors(problem: Problem | undefined): { fields: Map<string, string>; others: string[] } {
+/** Erreurs gardées avec un brouillon (pointeur → message, clé vide sans champ), relues comme un problème. */
+function storedProblem(errors: Record<string, string>): Pick<Problem, 'errors'> {
+  return {
+    errors: Object.entries(errors).map(([pointer, message]) => ({ pointer, code: 'STORED', message })),
+  };
+}
+
+function serverErrors(problem: Pick<Problem, 'errors'> | undefined): { fields: Map<string, string>; others: string[] } {
   const fields = new Map<string, string>();
   const others: string[] = [];
   for (const error of problem?.errors ?? []) {
@@ -140,8 +147,12 @@ function NewQuoteForm({ resumed }: { resumed: OfflineDraft | undefined }) {
     queryFn: () => keptRead(vault, 'catalog', offline, () => api.listCatalogProducts({ limit: 200 })),
   });
   const [draft, setDraft] = useState<QuoteDraft>(() => resumed?.draft ?? emptyDraft(todayUtc()));
-  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
-  const [notice, setNotice] = useState<string | null>(null);
+  // Brouillon refusé par le serveur : ses erreurs s'affichent dès la reprise de la saisie.
+  const [initial] = useState(() => (resumed?.status === 'INVALID' ? serverErrors(storedProblem(resumed.errors)) : undefined));
+  const [errors, setErrors] = useState<ReadonlyMap<string, string>>(initial?.fields ?? new Map());
+  const [notice, setNotice] = useState<string | null>(
+    initial ? (initial.others.length > 0 ? initial.others.join(' ') : t('subscription.quote.fix')) : null,
+  );
   const field = useFieldErrors(errors);
 
   const products = (catalog.data?.items ?? []).filter((product) => product.currentVersion?.status === 'PUBLISHED');
@@ -180,6 +191,7 @@ function NewQuoteForm({ resumed }: { resumed: OfflineDraft | undefined }) {
       : newDraft(fields);
     await saveDraft(vault, kept);
     await queryClient.invalidateQueries({ queryKey: ['offline-draft'] });
+    await queryClient.invalidateQueries({ queryKey: ['offline-drafts'] });
     navigate(`/brouillons/${kept.id}`);
   };
 
