@@ -29,7 +29,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -47,6 +50,8 @@ public class Invoices {
     static final String OBJECT_TYPE = "INVOICE";
     private static final String TENANT_ADMIN = "TENANT_ADMIN";
     private static final Set<String> REFUND_METHODS = Set.of("BANK_TRANSFER", "CHEQUE", "ORANGE_MONEY");
+
+    private static final Logger LOG = LoggerFactory.getLogger(Invoices.class);
 
     private final InvoiceRepository invoices;
     private final PaymentRequestRepository requests;
@@ -143,6 +148,35 @@ public class Invoices {
         record("invoice.paid", paid, system, Map.of("payment", payment.reference(), "method", payment.method()));
         events.publishEvent(new InvoicePaid(paid.id(), paid.subjectId(), paid.number(), paid.instalment()));
         return paid;
+    }
+
+    /**
+     * Lettrage d'une échéance, dans la transaction de la confirmation de son paiement (espèces, virement ou chèque
+     * validé, notification ou interrogation Orange Money). Une quittance qui n'est plus une prime à payer (annulée par
+     * une résiliation, déjà payée) n'est pas touchée : la confirmation tardive suit la règle d'anomalie des paiements.
+     */
+    @EventListener
+    void on(PaymentConfirmed confirmed) {
+        if (!OBJECT_TYPE.equals(confirmed.subjectType())) {
+            return;
+        }
+        Optional<Invoice> current = invoices.findForUpdate(confirmed.subjectId());
+        Optional<PaymentRequest> payment = requests.find(confirmed.paymentId());
+        if (current.isEmpty() || payment.isEmpty()) {
+            LOG.warn("Paiement {} confirmé pour une quittance introuvable {}", confirmed.reference(),
+                    confirmed.subjectId());
+            return;
+        }
+        Invoice invoice = current.get();
+        if (invoice.kind() != InvoiceKind.PREMIUM || invoice.status() != InvoiceStatus.ISSUED
+                || confirmed.amount().compareTo(invoice.total()) != 0
+                || !confirmed.currency().equals(invoice.currency())) {
+            LOG.warn("Paiement {} confirmé sans lettrage : quittance {} {} de {} {}", confirmed.reference(),
+                    invoice.number(), invoice.status(), invoice.total().toPlainString(), invoice.currency());
+            return;
+        }
+        PaymentRequest paying = payment.get();
+        markPaid(paying, paying.confirmedAt() == null ? Instant.now() : paying.confirmedAt());
     }
 
     /**
@@ -324,7 +358,7 @@ public class Invoices {
         audit.record(new AuditRecord(action, OBJECT_TYPE, invoice.id(), invoice.number(), actor, details));
     }
 
-    private static BusinessException notFound() {
+    static BusinessException notFound() {
         return new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
                 LocalizedMessage.of("Quittance introuvable.", "Invoice not found."));
     }

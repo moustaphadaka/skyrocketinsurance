@@ -78,16 +78,19 @@ class ClientNotifications {
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
     void on(PaymentConfirmed event) {
-        Optional<UUID> party = quotes.partyOf(event.quoteId());
-        if (party.isEmpty()) {
-            LOG.warn("Paiement {} confirmé pour un devis introuvable {} : pas de notification", event.reference(),
-                    event.quoteId());
+        if (!event.ofQuote()) {
             return;
         }
-        notify("PAYMENT_CONFIRMED", party.get(), event.quoteId(), language -> Map.of(
+        Optional<UUID> party = quotes.partyOf(event.subjectId());
+        if (party.isEmpty()) {
+            LOG.warn("Paiement {} confirmé pour un devis introuvable {} : pas de notification", event.reference(),
+                    event.subjectId());
+            return;
+        }
+        notify("PAYMENT_CONFIRMED", party.get(), event.subjectId(), language -> Map.of(
                 "amount", MessageFormats.amount(event.amount(), language),
                 "currency", event.currency(),
-                "reference", event.quoteReference()));
+                "reference", event.subjectLabel()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
