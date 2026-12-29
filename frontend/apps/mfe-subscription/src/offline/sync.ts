@@ -51,7 +51,8 @@ function classify(error: unknown): Exclude<Outcome, 'sent'> {
   if (error.status === 401) {
     return 'unauthorized';
   }
-  if (error.status >= 500 || error.status === 429 || error.status === 408) {
+  // À réessayer : panne, limite de débit, ou même envoi encore en cours (un autre onglet, par exemple).
+  if (error.problem.retryable || error.status >= 500 || error.status === 429 || error.status === 408) {
     return 'unavailable';
   }
   return 'refused';
@@ -94,8 +95,12 @@ async function send(vault: Vault, api: ApiClient, draft: OfflineDraft, now: () =
   let current: OfflineDraft | undefined = draft;
   if (!current.quoteId) {
     try {
-      // Clé d'idempotence = identifiant du brouillon : un envoi rejoué rend le même devis.
-      const { quote } = await api.createQuote({ ...current.input, capturedOfflineAt: current.capturedAt }, current.id);
+      // Clé d'idempotence = brouillon et date de sa saisie : un envoi rejoué rend le même devis, et un brouillon corrigé
+      // part sous une nouvelle clé (le serveur garde aussi ses refus, la même clé avec une autre saisie serait refusée).
+      const { quote } = await api.createQuote(
+        { ...current.input, capturedOfflineAt: current.capturedAt },
+        `${current.id}/${current.capturedAt}`,
+      );
       current = await update(vault, draft.id, (kept) => ({
         ...kept,
         quoteId: quote.id,

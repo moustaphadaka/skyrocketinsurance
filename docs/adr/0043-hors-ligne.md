@@ -46,10 +46,12 @@ téléphone qui peut être perdu, volé ou prêté.
   plus de 5 minutes dans le futur (horloge de l'appareil) ou de plus de 30 jours, puis la garde sur le devis et dans
   l'historique. Le devis affiche « Saisi hors ligne le … ». La date n'est pas recopiée sur une révision.
 - **Synchronisation.** Au retour du réseau, puis toutes les 60 s tant qu'il reste du travail, et sur « Synchroniser
-  maintenant », les brouillons partent du plus ancien au plus récent. La clé d'idempotence est l'identifiant du
-  brouillon pour le devis et celui de la pièce pour chaque dépôt : un envoi coupé puis rejoué ne crée pas de doublon.
-  Un 401 ou une panne (réseau, 5xx, 408, 429) arrête la tournée sans rien perdre. Un autre 4xx rend le brouillon « À
-  corriger », ou la pièce « Refusée » avec le motif du serveur, et rien de refusé n'est renvoyé. Un devis créé dont des
+  maintenant », les brouillons partent du plus ancien au plus récent. La clé d'idempotence du devis est l'identifiant
+  du brouillon suivi de l'heure de sa saisie, celle d'un dépôt est l'identifiant de la pièce : un envoi coupé puis
+  rejoué ne crée pas de doublon. Le serveur garde aussi la réponse d'un refus sous sa clé ; un brouillon corrigé
+  change d'heure de saisie, donc de clé, et repart. Un 401, une panne (réseau, 5xx, 408, 429) ou une réponse « à
+  réessayer » (le même envoi encore en cours depuis un autre onglet) arrête la tournée sans rien perdre. Un autre 4xx
+  rend le brouillon « À corriger », ou la pièce « Refusée » avec le motif du serveur, et rien de refusé n'est renvoyé. Un devis créé dont des
   pièces restent à envoyer est « Envoi partiel ». Un brouillon entièrement envoyé quitte le coffre, et un lien vers
   son devis reste 7 jours sur la page « Brouillons ».
 - **Page « Brouillons ».** Elle liste les brouillons et leur état (en attente, à corriger, envoi partiel), les devis
@@ -77,6 +79,9 @@ téléphone qui peut être perdu, volé ou prêté.
   - IndexedDB ne contient ni le nom du client ni les octets du spécimen ;
   - la page rechargée hors ligne s'ouvre alors que les serveurs du shell et de la souscription sont arrêtés ;
   - le devis envoyé montre « Saisi hors ligne le … » et la pièce d'identité « Validée ».
+- Le chiffrement protège les fichiers d'IndexedDB lus hors du navigateur (copie, sauvegarde, autre profil). Il ne
+  protège pas d'une personne qui ouvre le navigateur de l'agent dans les 7 jours du profil : la clé est utilisable par
+  la page. Le verrouillage de l'appareil reste la première protection, et la déconnexion ferme la session hors ligne.
 - En production, les fichiers `/static/` des distants doivent porter `Access-Control-Allow-Origin` (comme leur
   `mf-manifest.json`, déjà lu en CORS par Module Federation). Sans cet en-tête, ils restent servis, mais pas gardés.
 - `sw.js` n'est pas empreint et le navigateur ne le réinstalle qu'à sa modification : un changement de stratégie

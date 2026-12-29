@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { API, DIALLO } from '../clients/test-support';
 import { DRAFT, piece, problem } from '../quotes/fixtures';
 import { emptyDraft } from '../quotes/quote-form-state';
-import { newDraft, saveDraft, type OfflineDraft } from './drafts';
+import { newDraft, resumeDraft, saveDraft, type OfflineDraft } from './drafts';
 import { app, drafts, goOffline, goOnline, keepDraftOffline, useOfflineEnvironment } from './offline-test-support';
 import { synchronize, type SentQuote } from './sync';
 
@@ -101,7 +101,7 @@ describe('synchronisation des brouillons', () => {
     );
     expect(seen.quotes).toEqual([
       {
-        key: kept!.id,
+        key: `${kept!.id}/${kept!.capturedAt}`,
         body: {
           partyId: DIALLO.id,
           productCode: 'AUTO-PART-GN',
@@ -180,7 +180,8 @@ describe('synchronisation des brouillons', () => {
     expect(await synchronize(vault, client())).toMatchObject({ sent: 1, waiting: 0 });
 
     // Même clé à chaque reprise : le serveur rejoue sa réponse au lieu de créer un second devis ou une seconde pièce.
-    expect(quoteKeys).toEqual([draft.id, draft.id]);
+    expect(quoteKeys).toEqual([quoteKeys[0], quoteKeys[0]]);
+    expect(quoteKeys[0]).toContain(draft.id);
     expect(pieceKeys).toEqual([draft.pieces[0]!.id, draft.pieces[0]!.id]);
     expect(await drafts()).toEqual([]);
   });
@@ -208,6 +209,56 @@ describe('synchronisation des brouillons', () => {
     expect(invalid!.pieces).toHaveLength(1);
     // À corriger : la synchronisation suivante ne le renvoie pas tel quel.
     expect(await synchronize(await openVault('agent-1'), client())).toMatchObject({ sent: 0, waiting: 0 });
+  });
+
+  it('un_brouillon_corrige_repart_sous_une_nouvelle_cle', async () => {
+    const draft = await seedDraft();
+    // Le serveur garde la réponse de chaque clé, refus compris : la même clé avec une autre saisie est refusée.
+    const kept = new Map<string, string>();
+    const keys: string[] = [];
+    server.use(
+      http.post(`${API}/api/v1/quotes`, async ({ request }) => {
+        const key = request.headers.get('Idempotency-Key') ?? '';
+        const body = await request.text();
+        keys.push(key);
+        if (kept.has(key) && kept.get(key) !== body) {
+          return problem(422, 'IDEMPOTENCY_KEY_REUSED', { detail: 'Cette clé d’idempotence a déjà servi.' });
+        }
+        kept.set(key, body);
+        return (JSON.parse(body) as QuoteInput).effectiveDate === '2027-01-15'
+          ? problem(400, 'VALIDATION_FAILED', {
+              errors: [{ pointer: '/effectiveDate', code: 'IN_THE_PAST', message: 'Date passée.' }],
+            })
+          : HttpResponse.json(DRAFT, { status: 201, headers: { ETag: '"0"' } });
+      }),
+    );
+    const vault = await openVault('agent-1');
+    await synchronize(vault, client());
+    const [invalid] = await drafts();
+
+    await saveDraft(
+      vault,
+      resumeDraft(invalid!, { input: { ...INPUT, effectiveDate: '2027-02-01' } }, new Date('2026-12-29T09:00:00Z')),
+    );
+
+    expect(await synchronize(vault, client())).toMatchObject({ sent: 1, toCorrect: 0, waiting: 0 });
+    expect(await drafts()).toEqual([]);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(keys.every((key) => key.startsWith(draft.id))).toBe(true);
+  });
+
+  it('une_requete_identique_en_cours_laisse_le_brouillon_en_attente', async () => {
+    const draft = await seedDraft();
+    // Un autre onglet envoie le même brouillon au même moment.
+    server.use(
+      http.post(`${API}/api/v1/quotes`, () => problem(409, 'IDEMPOTENCY_KEY_IN_USE', { retryable: true })),
+    );
+
+    const report = await synchronize(await openVault('agent-1'), client());
+
+    expect(report).toMatchObject({ sent: 0, toCorrect: 0, waiting: 1, stopped: 'unavailable' });
+    expect(await drafts()).toMatchObject([{ id: draft.id, status: 'PENDING', errors: {} }]);
   });
 
   it('une_piece_refusee_reste_sur_l_appareil_avec_le_motif', async () => {

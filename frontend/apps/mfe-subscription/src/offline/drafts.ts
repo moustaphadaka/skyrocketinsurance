@@ -52,6 +52,15 @@ export function newDraft(
   };
 }
 
+/** Reprise d'un brouillon : même identifiant et mêmes pièces, saisie et date mises à jour, erreurs du serveur effacées. */
+export function resumeDraft(
+  draft: OfflineDraft,
+  fields: Partial<Pick<OfflineDraft, 'partyId' | 'partyName' | 'productName' | 'draft' | 'input'>>,
+  now: Date = new Date(),
+): OfflineDraft {
+  return { ...draft, ...fields, capturedAt: now.toISOString(), status: 'PENDING', errors: {} };
+}
+
 export function saveDraft(vault: Vault, draft: OfflineDraft): Promise<void> {
   return vault.put(DRAFT_KIND, draft.id, draft);
 }

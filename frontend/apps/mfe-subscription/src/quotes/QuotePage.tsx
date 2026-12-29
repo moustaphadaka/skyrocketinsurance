@@ -13,7 +13,7 @@ import { Facts, Section } from '../sections';
 import { DeclarationPanel } from './DeclarationPanel';
 import { BindPanel } from './BindPanel';
 import { DocumentsPanel } from './DocumentsPanel';
-import { getDraft, newDraft, saveDraft, type OfflineDraft } from '../offline/drafts';
+import { getDraft, newDraft, type OfflineDraft, resumeDraft, saveDraft } from '../offline/drafts';
 import { isNetworkFailure, keptRead, NotKeptOfflineError } from '../offline/offline-cache';
 import { useOffline } from '../offline/OfflineContext';
 import { EvidencePanel } from './EvidencePanel';
@@ -185,10 +185,7 @@ function NewQuoteForm({ resumed }: { resumed: OfflineDraft | undefined }) {
       draft: shown,
       input: quoteInput(shown, partyId, offer.data).input,
     };
-    // Reprise : même brouillon et mêmes pièces, saisie et date mises à jour, erreurs du serveur effacées.
-    const kept = resumed
-      ? { ...resumed, ...fields, capturedAt: new Date().toISOString(), status: 'PENDING' as const, errors: {} }
-      : newDraft(fields);
+    const kept = resumed ? resumeDraft(resumed, fields) : newDraft(fields);
     await saveDraft(vault, kept);
     await queryClient.invalidateQueries({ queryKey: ['offline-draft'] });
     await queryClient.invalidateQueries({ queryKey: ['offline-drafts'] });
