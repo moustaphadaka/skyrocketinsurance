@@ -1,0 +1,42 @@
+# Passerelle des agents IA (§9.7, ADR-0011) : serveur MCP au-dessus des APIs du cœur.
+server:
+  port: 8081
+
+spring:
+  application:
+    name: agent-gateway
+  threads:
+    virtual:
+      enabled: true
+  ai:
+    mcp:
+      server:
+        name: skyrocket
+        version: 0.1.0
+        protocol: STREAMABLE
+        type: SYNC
+        instructions: >-
+          Serveur MCP de SkyRocket Insurance (assurance IARD, Guinée d'abord). Vous agissez pour l'utilisateur
+          connecté, avec ses droits et seulement en lecture ou en action de faible risque : chercher un produit,
+          trouver ou créer un client, préparer et tarifer un devis, comparer des formules, lister les pièces à
+          fournir, lire un contrat ou son attestation. Émettre un contrat, encaisser ou accepter un devis reste
+          réservé à un utilisateur dans l'application. Les montants sont en francs guinéens (GNF), sans
+          décimales. Quand un outil renvoie une erreur, suivez ses pistes de résolution ; une erreur marquée
+          « réessayez » peut être relancée avec la même clé d'idempotence.
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+skyrocket:
+  gateway:
+    public-url: http://localhost:8081
+    core-url: http://localhost:8080
+    issuer-uri: http://localhost:8180/realms/skyrocket
+    audience: skyrocket-agent-gateway
