@@ -5,16 +5,18 @@ import { useTranslation } from '@skyrocket/i18n/react';
 import { useLocale } from './locale';
 import { modulesFor } from './navigation';
 import { Link } from './router';
+import { useOnline } from './online';
 import { useTaskCount } from './task-count';
 
 /**
  * Cadre du back-office : marque du locataire, modules ouverts au profil (avec le nombre de tâches ouvertes),
- * langue et session.
+ * langue et session ; sans réseau, un bandeau dit que les brouillons restent sur l'appareil.
  */
 export function Layout({ apiBaseUrl, children }: { apiBaseUrl: string; children: ReactNode }) {
   const { t } = useTranslation();
   const { locale, setLocale } = useLocale();
-  const { status, user, roles, login, logout } = useAuth();
+  const { status, username, roles, login, logout } = useAuth();
+  const online = useOnline();
   const theme = useTenantTheme();
   const modules = modulesFor(roles);
   const openTasks = useTaskCount(apiBaseUrl);
@@ -46,9 +48,10 @@ export function Layout({ apiBaseUrl, children }: { apiBaseUrl: string; children:
           >
             {t('shell.switchLanguage')}
           </Button>
+          {status === 'offline' ? <span className="shell-user">{username}</span> : null}
           {status === 'authenticated' ? (
             <>
-              <span className="shell-user">{user?.profile.preferred_username}</span>
+              <span className="shell-user">{username}</span>
               <Button variant="secondary" onClick={() => void logout()}>
                 {t('common.signOut')}
               </Button>
@@ -58,6 +61,11 @@ export function Layout({ apiBaseUrl, children }: { apiBaseUrl: string; children:
           ) : null}
         </div>
       </header>
+      {status === 'offline' || !online ? (
+        <p role="status" className="shell-offline">
+          {t('shell.offline')}
+        </p>
+      ) : null}
       <main id="contenu" className="shell-main">
         {children}
       </main>

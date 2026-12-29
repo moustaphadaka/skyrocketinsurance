@@ -7,8 +7,8 @@ import { canOpen, type ShellModule } from '../navigation';
 import type { RemoteModule } from '../remotes';
 
 /**
- * Monte un microfrontend sous son chemin, pour un utilisateur connecté qui y a droit. Chaque nouvel
- * essai recrée le chargement : un composant lazy garde son échec en mémoire.
+ * Monte un microfrontend sous son chemin, pour un utilisateur connecté (ou en session hors ligne) qui y a droit.
+ * Chaque nouvel essai recrée le chargement : un composant lazy garde son échec en mémoire.
  */
 export function ModuleRoute(props: {
   module: ShellModule;
@@ -18,12 +18,21 @@ export function ModuleRoute(props: {
   const { module, load, apiBaseUrl } = props;
   const { t } = useTranslation();
   const { locale } = useLocale();
-  const { status, roles, getAccessToken } = useAuth();
+  const { status, roles, userId, getAccessToken } = useAuth();
   const [attempt, setAttempt] = useState(0);
   const Remote = useMemo(() => lazy(load), [load, attempt]);
+  const offline = status === 'offline';
   const remoteProps = useMemo<MicrofrontendProps>(
-    () => ({ apiBaseUrl, locale, getAccessToken, basePath: module.basePath, roles }),
-    [apiBaseUrl, locale, getAccessToken, module.basePath, roles],
+    () => ({
+      apiBaseUrl,
+      locale,
+      getAccessToken,
+      basePath: module.basePath,
+      roles,
+      ...(userId ? { userId } : {}),
+      offline,
+    }),
+    [apiBaseUrl, locale, getAccessToken, module.basePath, roles, userId, offline],
   );
 
   if (status === 'loading') {

@@ -283,3 +283,56 @@ describe('langue', () => {
     expect(localStorage.getItem('skyrocket.locale')).toBe('en');
   });
 });
+
+/** Souscription factice : affiche l'identité et le mode transmis par le shell. */
+function FakeOfflineSubscription(props: MicrofrontendProps) {
+  return (
+    <p>
+      souscription utilisateur={props.userId ?? '-'} horsLigne={props.offline ? 'oui' : 'non'}
+    </p>
+  );
+}
+
+describe('hors ligne', () => {
+  afterEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+  });
+
+  it('le_shell_hors_ligne_monte_la_souscription_avec_l_identite', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    localStorage.setItem(
+      'skyrocket.offline.profile',
+      JSON.stringify({ sub: 'agent-1', username: 'agent', roles: ['UNDERWRITER'], savedAt: new Date().toISOString() }),
+    );
+    const auth = createAuth({
+      authority: config.oidcAuthority,
+      clientId: config.oidcClientId,
+      redirectUri: `${config.appUrl}/auth/callback`,
+      postLogoutRedirectUri: `${config.appUrl}/`,
+    });
+    window.history.replaceState(null, '', '/souscription/brouillons');
+    render(<ShellApp auth={auth} config={config} remotes={{ ...workingRemotes, subscription: async () => ({ default: FakeOfflineSubscription }) }} />);
+
+    expect(await screen.findByText('souscription utilisateur=agent-1 horsLigne=oui')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Hors ligne : vos brouillons restent sur cet appareil et partiront au retour du réseau.',
+    );
+    expect(screen.getByText('agent')).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Modules' });
+    expect(within(nav).getByRole('link', { name: 'Souscription' })).toBeInTheDocument();
+    // Ni connexion ni déconnexion sans réseau ; aucun appel à l'API (msw refuse toute requête non prévue).
+    expect(screen.queryByRole('button', { name: 'Se connecter' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Se déconnecter' })).not.toBeInTheDocument();
+  });
+
+  it('en_ligne_la_souscription_recoit_l_identite_de_la_session', async () => {
+    await renderShell({
+      roles: ['UNDERWRITER'],
+      path: '/souscription/clients',
+      remotes: { ...workingRemotes, subscription: async () => ({ default: FakeOfflineSubscription }) },
+    });
+    expect(await screen.findByText('souscription utilisateur=u horsLigne=non')).toBeInTheDocument();
+    expect(screen.queryByText(/^Hors ligne/)).not.toBeInTheDocument();
+  });
+});

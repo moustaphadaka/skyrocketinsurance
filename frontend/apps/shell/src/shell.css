@@ -73,6 +73,15 @@ body,
   padding: var(--sr-space-6);
 }
 
+/* Bandeau hors ligne : sous l'en-tête, visible sur tous les écrans. */
+.shell-offline {
+  margin: 0;
+  padding: var(--sr-space-2) var(--sr-space-6);
+  background: var(--sr-color-surface);
+  border-bottom: 1px solid var(--sr-color-text-muted);
+  font-size: var(--sr-font-size-sm);
+}
+
 .sr-remote-error {
   border: 1px solid var(--sr-color-danger);
   background: var(--sr-color-danger-surface);
