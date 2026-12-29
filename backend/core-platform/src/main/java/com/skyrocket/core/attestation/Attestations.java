@@ -164,6 +164,30 @@ public class Attestations {
         return repository.find(id).orElseThrow();
     }
 
+    /**
+     * Annule, à compter de l'instant {@code effective} (minuit UTC de la date d'effet, éventuellement à venir), les
+     * attestations du contrat encore valides à cet instant : résiliation ou suspension du contrat (ADR-0006). La
+     * vérification publique les dit valides jusque-là, annulées ensuite. Agent souscripteur ou administrateur, dans la
+     * transaction du contrat ; journal {@code attestation.revoked}. Rend les attestations annulées.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Attestation> revokeFrom(Actor actor, UUID policyId, Instant effective, String reason) {
+        actor.requireAnyRole(ISSUERS);
+        TenantContext.require();
+        List<Attestation> revoked = new java.util.ArrayList<>();
+        for (Attestation attestation : repository.revocableFrom(policyId, effective)) {
+            repository.revokeFrom(attestation.id(), effective, actor.username(), reason);
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("policy", attestation.policyNumber());
+            details.put("reason", reason);
+            details.put("effectiveAt", effective.toString());
+            audit.record(new AuditRecord("attestation.revoked", OBJECT_TYPE, attestation.id(), attestation.number(),
+                    actor, details));
+            revoked.add(repository.find(attestation.id()).orElseThrow());
+        }
+        return revoked;
+    }
+
     /** Adresse publique de vérification portée par le QR code : {@code {api}/verify/attestations/{id}?s={signature}}. */
     public String verificationUrl(Attestation attestation) {
         return api.baseUrl() + "/verify/attestations/" + attestation.id() + "?s=" + signatures.sign(attestation.id());

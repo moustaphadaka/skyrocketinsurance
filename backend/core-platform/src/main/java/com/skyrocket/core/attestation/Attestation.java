@@ -14,17 +14,18 @@ public record Attestation(UUID id, String number, UUID policyId, String policyNu
         String product, Instant startsAt, LocalDate endsOn, String insurer, Instant issuedAt, String issuedBy,
         Instant revokedAt, String revokedBy, String revocationReason, long version) {
 
-    /** Annulée, quelle que soit la période. */
+    /** Annulation enregistrée, immédiate ou programmée (résiliation ou suspension à venir), quelle que soit la période. */
     public boolean revoked() {
         return revokedAt != null;
     }
 
     /**
-     * État à l'instant {@code now} : annulée d'abord ; sinon pas encore valide avant le début, expirée à partir de minuit
-     * UTC le lendemain du dernier jour couvert, valide entre les deux.
+     * État à l'instant {@code now} : annulée à partir de l'instant d'annulation (une annulation programmée laisse
+     * l'attestation valide jusque-là) ; sinon pas encore valide avant le début, expirée à partir de minuit UTC le
+     * lendemain du dernier jour couvert, valide entre les deux.
      */
     public AttestationStatus status(Instant now) {
-        if (revoked()) {
+        if (revoked() && !now.isBefore(revokedAt)) {
             return AttestationStatus.REVOKED;
         }
         if (now.isBefore(startsAt)) {

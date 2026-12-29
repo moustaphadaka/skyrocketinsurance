@@ -40,7 +40,9 @@ final class VerificationPage {
                 en ? "from " + from + " to " + to + " inclusive" : "du " + from + " au " + to + " inclus");
         fact(facts, en ? "Insurer" : "Assureur", attestation.insurer());
         if (attestation.revokedAt() != null) {
-            fact(facts, en ? "Cancelled on" : "Annulée le", moment(attestation.revokedAt()));
+            boolean scheduled = attestation.revokedAt().isAfter(attestation.checkedAt());
+            fact(facts, scheduled ? (en ? "Cancelled from" : "Annulée à compter du") : (en ? "Cancelled on" : "Annulée le"),
+                    moment(attestation.revokedAt()));
         }
         String body = "<p class=\"brand\">" + escape(attestation.insurer()) + "</p>\n"
                 + "<h1 class=\"" + tone + "\">" + escape(title) + "</h1>\n"

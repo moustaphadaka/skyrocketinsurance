@@ -40,6 +40,7 @@ final class PolicyDocuments {
 
     static final String SCHEDULE = "POLICY_SCHEDULE";
     static final String INVOICE = "INVOICE";
+    static final String ENDORSEMENT = "ENDORSEMENT";
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
@@ -54,6 +55,95 @@ final class PolicyDocuments {
     /** Nom du fichier de la quittance. */
     static String invoiceFileName(Invoice invoice, String language) {
         return invoice.number() + (english(language) ? "-premium-receipt.pdf" : "-quittance.pdf");
+    }
+
+    /** Nom du fichier de l'avenant, numéroté comme sa transaction. */
+    static String endorsementFileName(Policy policy, int sequence, String language) {
+        return policy.number() + (english(language) ? "-endorsement-" : "-avenant-") + sequence + ".pdf";
+    }
+
+    static String endorsementTitle(String language) {
+        return english(language) ? "Endorsement" : "Avenant";
+    }
+
+    /**
+     * Avenant d'une transaction de gestion (§5.6) : contrat, assuré, nature, date d'effet, motif et note, ristourne,
+     * terme du contrat après la transaction, enregistrement.
+     */
+    static DocumentContent endorsement(String brand, String language, Policy policy, PolicyTransaction transaction) {
+        Text t = new Text(language);
+        List<Fact> facts = new ArrayList<>();
+        facts.add(new Fact(t.of("Avenant n°", "Endorsement no."), policy.number() + "-" + transaction.sequence()));
+        facts.add(new Fact(t.of("Contrat", "Policy"), policy.number()));
+        facts.add(new Fact(t.of("Assuré", "Insured"), policy.partyName()));
+        facts.add(new Fact(t.of("Nature", "Type"), transactionType(transaction.type(), t)));
+        facts.add(new Fact(t.of("Date d'effet", "Effective date"), DAY.format(transaction.effectiveOn())
+                + t.of(" à 00:00 (UTC)", " at 00:00 (UTC)")));
+        if (transaction.reason() != null) {
+            facts.add(new Fact(t.of("Motif", "Reason"), reason(transaction.reason(), t)));
+        }
+        if (transaction.note() != null) {
+            facts.add(new Fact(t.of("Note", "Note"), transaction.note()));
+        }
+        if (transaction.refund() != null) {
+            facts.add(new Fact(t.of("Ristourne de prime nette", "Net premium refund"),
+                    money(transaction.refund(), transaction.currency())));
+        }
+        facts.add(new Fact(t.of("Dernier jour couvert", "Last day covered"), DAY.format(transaction.endsOn())));
+        facts.add(new Fact(t.of("Enregistré le", "Recorded on"), dateTime(transaction.recordedAt(), t)));
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Facts(facts));
+        String day = DAY.format(transaction.effectiveOn());
+        blocks.add(new Paragraph(switch (transaction.type()) {
+            case CANCELLATION -> t.of(
+                    "Le contrat " + policy.number() + " est résilié à compter du " + day + " : la garantie cesse ce"
+                            + " jour-là à 00:00 (UTC) et l'attestation d'assurance est annulée à cet instant.",
+                    "Policy " + policy.number() + " is cancelled from " + day + ": cover ends on that day at 00:00"
+                            + " (UTC) and the insurance certificate is cancelled at that moment.");
+            case SUSPENSION -> t.of(
+                    "La garantie du contrat " + policy.number() + " est suspendue à compter du " + day + " à 00:00"
+                            + " (UTC), jusqu'à sa remise en vigueur ; l'attestation d'assurance est annulée à cet"
+                            + " instant.",
+                    "Cover under policy " + policy.number() + " is suspended from " + day + " at 00:00 (UTC) until it"
+                            + " is reinstated; the insurance certificate is cancelled at that moment.");
+            case REINSTATEMENT -> t.of(
+                    "La garantie du contrat " + policy.number() + " reprend le " + day + " à 00:00 (UTC) ; une"
+                            + " nouvelle attestation d'assurance est délivrée jusqu'au dernier jour couvert.",
+                    "Cover under policy " + policy.number() + " resumes on " + day + " at 00:00 (UTC); a new"
+                            + " insurance certificate is issued up to the last day covered.");
+            case NEW_BUSINESS -> t.of("Émission du contrat " + policy.number() + ".",
+                    "Issue of policy " + policy.number() + ".");
+        }));
+        return new DocumentContent(language, brand, endorsementTitle(language),
+                policy.number() + "-" + transaction.sequence(), blocks);
+    }
+
+    private static String transactionType(PolicyTransactionType type, Text t) {
+        return switch (type) {
+            case NEW_BUSINESS -> t.of("Affaire nouvelle", "New business");
+            case SUSPENSION -> t.of("Suspension", "Suspension");
+            case REINSTATEMENT -> t.of("Remise en vigueur", "Reinstatement");
+            case CANCELLATION -> t.of("Résiliation", "Cancellation");
+        };
+    }
+
+    /** Libellé du motif de résiliation ou de suspension ; le code tel quel s'il est inconnu. */
+    static String reason(String code, String language) {
+        return reason(code, new Text(language));
+    }
+
+    private static String reason(String code, Text t) {
+        return switch (code) {
+            case "INSURED_REQUEST" -> t.of("Demande de l'assuré", "Insured's request");
+            case "VEHICLE_SOLD" -> t.of("Vente du véhicule", "Vehicle sold");
+            case "DEATH" -> t.of("Décès de l'assuré", "Death of the insured");
+            case "NON_PAYMENT" -> t.of("Non-paiement de la prime", "Non-payment of premium");
+            case "AFTER_CLAIM" -> t.of("Après sinistre", "After a claim");
+            case "AGGRAVATION_REFUSED" -> t.of("Aggravation du risque refusée", "Refused aggravation of risk");
+            case "VEHICLE_IMMOBILISED" -> t.of("Immobilisation du véhicule", "Vehicle off the road");
+            case "UNPAID_PREMIUM" -> t.of("Prime impayée", "Unpaid premium");
+            default -> code;
+        };
     }
 
     static String scheduleTitle(String language) {

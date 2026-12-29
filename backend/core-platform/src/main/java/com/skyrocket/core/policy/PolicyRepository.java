@@ -180,17 +180,19 @@ class PolicyRepository {
         return LocalDate.now(java.time.ZoneOffset.UTC);
     }
 
-    /** Terme du contrat reporté (remise en vigueur avec report) ; version incrémentée. Faux si la version a changé. */
-    boolean extendTerm(UUID id, long version, LocalDate endsOn) {
-        return jdbc.sql("update policy.policy set ends_on = :endsOn, version = version + 1, updated_at = now()"
-                        + " where id = :id and version = :version")
+    /** Terme du contrat reporté (remise en vigueur avec report), une fois l'en-tête verrouillé par {@link #touch}. */
+    void extendTerm(UUID id, LocalDate endsOn) {
+        jdbc.sql("update policy.policy set ends_on = :endsOn where id = :id")
                 .param("endsOn", endsOn)
                 .param("id", id)
-                .param("version", version)
-                .update() == 1;
+                .update();
     }
 
-    /** Version de l'en-tête incrémentée par une transaction de gestion. Faux si elle a changé entre-temps. */
+    /**
+     * Version de l'en-tête incrémentée par une transaction de gestion, ce qui verrouille le contrat jusqu'à la fin de
+     * la transaction : une seconde transaction concurrente attend, puis ne trouve plus la version. Faux si elle a
+     * changé entre-temps.
+     */
     boolean touch(UUID id, long version) {
         return jdbc.sql("update policy.policy set version = version + 1, updated_at = now()"
                         + " where id = :id and version = :version")
