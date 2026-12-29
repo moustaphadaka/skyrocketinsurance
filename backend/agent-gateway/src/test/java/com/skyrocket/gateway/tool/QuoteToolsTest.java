@@ -43,6 +43,21 @@ class QuoteToolsTest extends GatewayTest {
             .formatted(ID, ID, ID);
 
     @Test
+    void create_quote_dit_ou_lire_la_version_en_vente() {
+        McpSchema.Tool tool;
+        try (var mcp = mcp()) {
+            tool = mcp.listTools().tools().stream()
+                    .filter(t -> t.name().equals("create_quote"))
+                    .findFirst()
+                    .orElseThrow();
+        }
+
+        assertThat(json.valueToTree(tool.inputSchema()).path("properties").path("version").path("description").asString())
+                .contains("versionNumber")
+                .contains("get_product_details");
+    }
+
+    @Test
     void create_quote_rend_le_numero_et_les_actions() {
         CORE.on("POST", "/api/v1/quotes", 201, DRAFT, Map.of("ETag", "\"1\""));
 

@@ -75,7 +75,7 @@ public class QuoteTools {
         Map<String, Object> create = new LinkedHashMap<>();
         create.put("partyId", Schemas.uuid("Identifiant du client (find_customer ou create_customer)."));
         create.put("productCode", Schemas.string("Code du produit, par exemple AUTO-PART-GN."));
-        create.put("version", Schemas.string("Version en vente du produit, par exemple 0.1."));
+        create.put("version", Schemas.string("Version en vente du produit : le champ versionNumber de get_product_details, par exemple 0.1."));
         create.putAll(risk);
         create.put("idempotencyKey", Schemas.idempotencyKey());
         Map<String, Object> update = new LinkedHashMap<>(quoteId);
