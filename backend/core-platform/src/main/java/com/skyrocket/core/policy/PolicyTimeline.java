@@ -39,10 +39,13 @@ public final class PolicyTimeline {
     }
 
     /**
-     * État au jour {@code on} : celui de la période qui le contient ; avant la première période, en vigueur (garantie
-     * à venir) ; après la dernière, expiré.
+     * État au jour {@code on} : annulé à toute date si le contrat est annulé (nul depuis son début) ; sinon celui de la
+     * période qui le contient ; avant la première période, en vigueur (garantie à venir) ; après la dernière, expiré.
      */
     public static PolicyStatus statusOn(List<Segment> segments, LocalDate on, LocalDate endsOn) {
+        if (voided(segments)) {
+            return PolicyStatus.VOID;
+        }
         for (Segment segment : segments) {
             if (segment.contains(on)) {
                 return segment.status();
@@ -76,6 +79,9 @@ public final class PolicyTimeline {
 
     /** Résiliation à compter de {@code from} : le contrat doit y être en vigueur ou suspendu. */
     public static List<Segment> cancel(List<Segment> segments, LocalDate from) {
+        if (voided(segments)) {
+            throw refused(PolicyStatus.VOID, from, "résilier", "cancel");
+        }
         Segment at = segments.stream().filter(segment -> segment.contains(from)).findFirst().orElse(null);
         if (at == null || at.status() == PolicyStatus.CANCELLED) {
             throw refused(at == null ? PolicyStatus.EXPIRED : at.status(), from, "résilier", "cancel");
@@ -83,9 +89,34 @@ public final class PolicyTimeline {
         return replaceFrom(segments, from, new Segment(PolicyStatus.CANCELLED, from, null));
     }
 
+    /**
+     * Annulation : le contrat devient nul depuis son début {@code start}, sans fin, quelles que soient ses périodes. Un
+     * contrat déjà annulé est refusé ; l'erreur d'émission l'est aussi dès la prise d'effet ({@code today} au début ou
+     * après), puisqu'elle n'est possible qu'avant effet.
+     */
+    public static List<Segment> annul(List<Segment> segments, LocalDate start, LocalDate today,
+            AnnulmentReason reason) {
+        if (voided(segments)) {
+            throw refused(PolicyStatus.VOID, today, "annuler", "annul");
+        }
+        if (reason == AnnulmentReason.ISSUANCE_ERROR && !today.isBefore(start)) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "Impossible d'annuler le contrat pour erreur d'émission : sa garantie a pris effet le "
+                            + DAY.format(start) + ". Résiliez-le, ou faites constater la nullité.",
+                    "Cannot annul the policy for an issuance error: its cover started on " + start
+                            + ". Cancel it, or have it declared null."));
+        }
+        return List.of(new Segment(PolicyStatus.VOID, start, null));
+    }
+
+    private static boolean voided(List<Segment> segments) {
+        return segments.stream().anyMatch(segment -> segment.status() == PolicyStatus.VOID);
+    }
+
     private static void require(
             List<Segment> segments, LocalDate on, LocalDate endsOn, PolicyStatus expected, String fr, String en) {
-        PolicyStatus status = segments.stream().filter(segment -> segment.contains(on)).findFirst()
+        PolicyStatus status = voided(segments) ? PolicyStatus.VOID : segments.stream()
+                .filter(segment -> segment.contains(on)).findFirst()
                 .map(Segment::status)
                 .orElse(on.isAfter(endsOn) ? PolicyStatus.EXPIRED : null);
         if (status != expected) {
@@ -107,6 +138,7 @@ public final class PolicyTimeline {
             case SUSPENDED -> "suspendu";
             case CANCELLED -> "résilié";
             case EXPIRED -> "expiré";
+            case VOID -> "annulé";
         };
     }
 

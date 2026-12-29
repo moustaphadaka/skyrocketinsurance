@@ -5,5 +5,7 @@ public enum PolicyTransactionType {
     NEW_BUSINESS,
     SUSPENSION,
     REINSTATEMENT,
-    CANCELLATION
+    CANCELLATION,
+    ANNULMENT,
+    DUPLICATE
 }

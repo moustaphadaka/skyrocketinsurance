@@ -113,6 +113,13 @@ final class PolicyDocuments {
                             + " insurance certificate is issued up to the last day covered.");
             case NEW_BUSINESS -> t.of("Émission du contrat " + policy.number() + ".",
                     "Issue of policy " + policy.number() + ".");
+            case ANNULMENT -> t.of(
+                    "Le contrat " + policy.number() + " est annulé depuis son début, le " + day + " : il est réputé"
+                            + " n'avoir jamais produit d'effet, et l'attestation d'assurance est annulée immédiatement.",
+                    "Policy " + policy.number() + " is annulled from its start on " + day + ": it is deemed never"
+                            + " to have taken effect, and the insurance certificate is cancelled immediately.");
+            case DUPLICATE -> t.of("Duplicata délivré pour le contrat " + policy.number() + ".",
+                    "Duplicate issued for policy " + policy.number() + ".");
         }));
         return new DocumentContent(language, brand, endorsementTitle(language),
                 policy.number() + "-" + transaction.sequence(), blocks);
@@ -124,6 +131,8 @@ final class PolicyDocuments {
             case SUSPENSION -> t.of("Suspension", "Suspension");
             case REINSTATEMENT -> t.of("Remise en vigueur", "Reinstatement");
             case CANCELLATION -> t.of("Résiliation", "Cancellation");
+            case ANNULMENT -> t.of("Annulation", "Annulment");
+            case DUPLICATE -> t.of("Duplicata", "Duplicate");
         };
     }
 

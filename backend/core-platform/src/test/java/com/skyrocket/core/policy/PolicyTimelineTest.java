@@ -164,6 +164,53 @@ class PolicyTimelineTest {
         assertThat(SuspensionReason.VEHICLE_IMMOBILISED.insurerInitiated()).isFalse();
     }
 
+    @Test
+    void annuler_rend_le_contrat_nul_depuis_son_debut() {
+        List<Segment> suspended = PolicyTimeline.suspend(NEW, LocalDate.of(2027, 3, 1), ENDS_ON);
+
+        List<Segment> voided = PolicyTimeline.annul(suspended, START, LocalDate.of(2027, 5, 1),
+                AnnulmentReason.NULLITY);
+
+        assertThat(voided).containsExactly(new Segment(PolicyStatus.VOID, START, null));
+        assertThat(PolicyTimeline.statusOn(voided, LocalDate.of(2028, 6, 1), ENDS_ON)).isEqualTo(PolicyStatus.VOID);
+        assertThat(PolicyTimeline.statusOn(voided, LocalDate.of(2027, 3, 15), ENDS_ON)).isEqualTo(PolicyStatus.VOID);
+    }
+
+    @Test
+    void un_contrat_annule_se_lit_annule_avant_son_debut() {
+        List<Segment> voided = PolicyTimeline.annul(NEW, START, START.minusDays(5), AnnulmentReason.ISSUANCE_ERROR);
+
+        assertThat(PolicyTimeline.statusOn(voided, START.minusDays(5), ENDS_ON)).isEqualTo(PolicyStatus.VOID);
+    }
+
+    @Test
+    void erreur_d_emission_refusee_des_la_prise_d_effet() {
+        assertRefused(() -> PolicyTimeline.annul(NEW, START, START, AnnulmentReason.ISSUANCE_ERROR));
+        assertRefused(() -> PolicyTimeline.annul(NEW, START, START.plusDays(40), AnnulmentReason.ISSUANCE_ERROR));
+        assertThat(PolicyTimeline.annul(NEW, START, START.minusDays(1), AnnulmentReason.ISSUANCE_ERROR))
+                .containsExactly(new Segment(PolicyStatus.VOID, START, null));
+    }
+
+    @Test
+    void nullite_possible_sur_un_contrat_resilie_ou_echu() {
+        List<Segment> cancelled = PolicyTimeline.cancel(NEW, LocalDate.of(2027, 3, 1));
+
+        assertThat(PolicyTimeline.annul(cancelled, START, LocalDate.of(2027, 6, 1), AnnulmentReason.NULLITY))
+                .containsExactly(new Segment(PolicyStatus.VOID, START, null));
+        assertThat(PolicyTimeline.annul(NEW, START, ENDS_ON.plusDays(30), AnnulmentReason.NULLITY))
+                .containsExactly(new Segment(PolicyStatus.VOID, START, null));
+    }
+
+    @Test
+    void aucun_acte_sur_un_contrat_annule() {
+        List<Segment> voided = PolicyTimeline.annul(NEW, START, LocalDate.of(2027, 5, 1), AnnulmentReason.NULLITY);
+
+        assertRefused(() -> PolicyTimeline.annul(voided, START, LocalDate.of(2027, 5, 2), AnnulmentReason.NULLITY));
+        assertRefused(() -> PolicyTimeline.suspend(voided, LocalDate.of(2027, 6, 1), ENDS_ON));
+        assertRefused(() -> PolicyTimeline.reinstate(voided, LocalDate.of(2027, 6, 1), ENDS_ON, false));
+        assertRefused(() -> PolicyTimeline.cancel(voided, LocalDate.of(2027, 6, 1)));
+    }
+
     private static void assertRefused(org.assertj.core.api.ThrowableAssert.ThrowingCallable action) {
         assertThatThrownBy(action)
                 .isInstanceOfSatisfying(BusinessException.class,
