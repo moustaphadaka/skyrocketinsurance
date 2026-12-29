@@ -43,6 +43,9 @@ public enum TaskKind {
     DOCUMENT_REVIEW(72, LocalizedMessage.of(
             "valider ou refuser la pièce du dossier dans la console de revue des pièces",
             "validate or reject the dossier document in the document review console")),
+    REFUND_PAYMENT(72, LocalizedMessage.of(
+            "rembourser l'assuré puis enregistrer le remboursement de la quittance dans la souscription",
+            "refund the policyholder then record the refund of the invoice in subscription")),
     DOCUMENT_AUDIT(168, LocalizedMessage.of(
             "confirmer ou infirmer la validation automatique de la pièce dans la console de revue des pièces",
             "confirm or overturn the automatic validation of the document in the document review console")),

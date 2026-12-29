@@ -1,88 +1,331 @@
 package com.skyrocket.core.billing;
 
+import com.skyrocket.core.audit.AuditRecord;
+import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.billing.InvoiceSettlement.Lines;
+import com.skyrocket.core.billing.InvoiceSettlement.Settlement;
+import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.product.SalePrice;
 import com.skyrocket.core.product.SalePrice.SaleInstalment;
 import com.skyrocket.core.product.SalePrice.SaleInvoice;
 import com.skyrocket.core.product.SalePrice.SaleTax;
+import com.skyrocket.core.task.OpenTask;
+import com.skyrocket.core.task.TaskKind;
+import com.skyrocket.core.task.Tasks;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongConsumer;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Quittances (§5.8) : émission de la quittance de la première échéance d'un contrat, déjà payée et lettrée sur sa
- * demande de paiement confirmée, et lecture des quittances d'un objet. Le montant vient du prix figé ; il doit être celui
- * du paiement, au franc près.
+ * Quittances (§5.8) d'un contrat : l'échéancier émis à l'émission (la première échéance payée et lettrée, les
+ * suivantes émises), le lettrage d'une échéance sur son paiement confirmé, l'annulation des échéances et l'émission du
+ * remboursement par une résiliation ou une annulation, puis l'enregistrement du remboursement effectué par
+ * l'administrateur. Les montants viennent du prix figé, jamais d'une requête.
  */
 @Service
 public class Invoices {
 
-    private final InvoiceRepository invoices;
+    static final String OBJECT_TYPE = "INVOICE";
+    private static final String TENANT_ADMIN = "TENANT_ADMIN";
+    private static final Set<String> REFUND_METHODS = Set.of("BANK_TRANSFER", "CHEQUE", "ORANGE_MONEY");
 
-    Invoices(InvoiceRepository invoices) {
+    private final InvoiceRepository invoices;
+    private final PaymentRequestRepository requests;
+    private final PaymentWithdrawals withdrawals;
+    private final AuditTrail audit;
+    private final Tasks tasks;
+    private final ApplicationEventPublisher events;
+
+    Invoices(InvoiceRepository invoices, PaymentRequestRepository requests, PaymentWithdrawals withdrawals,
+            AuditTrail audit, Tasks tasks, ApplicationEventPublisher events) {
         this.invoices = invoices;
+        this.requests = requests;
+        this.withdrawals = withdrawals;
+        this.audit = audit;
+        this.tasks = tasks;
+        this.events = events;
     }
 
     /**
-     * Quittance de la première échéance (ou de toute la prime sans échéancier), payée par {@code payment}, dans la
-     * transaction de l'appelant.
+     * Échéancier de l'objet, dans la transaction de l'appelant : la première échéance (ou toute la prime sans
+     * échéancier), payée par {@code firstPayment} et lettrée, puis les échéances suivantes émises, aux montants et
+     * dates de l'échéancier, sous des numéros consécutifs.
      *
      * @throws BusinessException 409 si le paiement n'est pas confirmé, porte une autre échéance ou un autre montant
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public Invoice issueFirstPaid(String subjectType, UUID subjectId, String subjectLabel, SalePrice price,
-            LocalDate effectiveDate, PaymentRequest payment, Instant at, String by) {
+    public List<Invoice> issueSchedule(String subjectType, UUID subjectId, String subjectLabel, UUID partyId,
+            SalePrice price, LocalDate effectiveDate, PaymentRequest firstPayment, Instant at, String by) {
         TenantContext.require();
         List<SaleInstalment> schedule = price.schedule();
         SaleInvoice whole = price.invoice();
-        Invoice draft;
+        List<Invoice> drafts = new ArrayList<>();
         if (schedule.isEmpty()) {
             BigDecimal taxes = whole.taxes().stream().map(SaleTax::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
-            draft = draft(subjectType, subjectId, subjectLabel, 1, effectiveDate, price.currency(),
-                    whole.netPremium(), whole.policyFee(), taxes, whole.taxes(), whole.rounding(), whole.total(),
-                    payment, at, by);
+            drafts.add(premium(subjectType, subjectId, subjectLabel, partyId, 1, 1, effectiveDate, price.currency(),
+                    new Lines(whole.netPremium(), whole.policyFee(), taxes, whole.rounding(), whole.total()),
+                    whole.taxes(), at, by));
         } else {
-            SaleInstalment first = schedule.getFirst();
-            draft = draft(subjectType, subjectId, subjectLabel, schedule.size(), first.dueDate(), price.currency(),
-                    first.netPremium(), first.policyFee(), first.taxes(), schedule.size() == 1 ? whole.taxes() : List.of(),
-                    first.rounding(), first.amount(), payment, at, by);
+            for (SaleInstalment instalment : schedule) {
+                drafts.add(premium(subjectType, subjectId, subjectLabel, partyId, instalment.number(),
+                        schedule.size(), instalment.dueDate(), price.currency(),
+                        new Lines(instalment.netPremium(), instalment.policyFee(), instalment.taxes(),
+                                instalment.rounding(), instalment.amount()),
+                        schedule.size() == 1 ? whole.taxes() : List.of(), at, by));
+            }
         }
-        if (payment.status() != PaymentStatus.CONFIRMED || payment.instalment() != 1
-                || payment.amount().compareTo(draft.total()) != 0 || !payment.currency().equals(draft.currency())) {
+        Invoice first = drafts.getFirst();
+        if (firstPayment.status() != PaymentStatus.CONFIRMED || firstPayment.instalment() != 1
+                || firstPayment.amount().compareTo(first.total()) != 0
+                || !firstPayment.currency().equals(first.currency())) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
-                    "Le paiement " + payment.reference() + " (" + payment.amount().toPlainString() + " "
-                            + payment.currency() + ") ne règle pas la première échéance de " + subjectLabel + " ("
-                            + draft.total().toPlainString() + " " + draft.currency() + ").",
-                    "Payment " + payment.reference() + " (" + payment.amount().toPlainString() + " "
-                            + payment.currency() + ") does not settle the first instalment of " + subjectLabel + " ("
-                            + draft.total().toPlainString() + " " + draft.currency() + ")."));
+                    "Le paiement " + firstPayment.reference() + " (" + firstPayment.amount().toPlainString() + " "
+                            + firstPayment.currency() + ") ne règle pas la première échéance de " + subjectLabel + " ("
+                            + first.total().toPlainString() + " " + first.currency() + ").",
+                    "Payment " + firstPayment.reference() + " (" + firstPayment.amount().toPlainString() + " "
+                            + firstPayment.currency() + ") does not settle the first instalment of " + subjectLabel
+                            + " (" + first.total().toPlainString() + " " + first.currency() + ")."));
         }
-        return invoices.insert(draft);
+        List<Invoice> issued = new ArrayList<>();
+        for (Invoice draft : drafts) {
+            Invoice numbered = numbered(draft, at);
+            issued.add(invoices.insert(draft.instalment() == 1 ? numbered.paid(firstPayment) : numbered));
+        }
+        return List.copyOf(issued);
     }
 
-    /** Quittances d'un objet, par échéance. */
+    /**
+     * Lettre l'échéance émise que règle {@code payment} (sujet {@code INVOICE}, confirmé, du montant de l'échéance)
+     * et publie {@link InvoicePaid}, dans la transaction de l'appelant.
+     *
+     * @throws BusinessException 409 si la quittance n'est pas une prime émise ou si le paiement ne la règle pas
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Invoice markPaid(PaymentRequest payment, Instant at) {
+        TenantContext.require();
+        Invoice current = (OBJECT_TYPE.equals(payment.subjectType())
+                        ? invoices.findForUpdate(payment.subjectId())
+                        : Optional.<Invoice>empty())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Le paiement " + payment.reference() + " ne porte pas une quittance"));
+        if (current.kind() != InvoiceKind.PREMIUM || current.status() != InvoiceStatus.ISSUED
+                || payment.status() != PaymentStatus.CONFIRMED || payment.amount().compareTo(current.total()) != 0
+                || !payment.currency().equals(current.currency())) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "Le paiement " + payment.reference() + " ne règle pas la quittance " + current.number() + " ("
+                            + current.status() + ", " + CashDesk.plain(current.total()) + " " + current.currency()
+                            + ").",
+                    "Payment " + payment.reference() + " does not settle invoice " + current.number() + " ("
+                            + current.status() + ", " + CashDesk.plain(current.total()) + " " + current.currency()
+                            + ")."));
+        }
+        Invoice paid = save(current.paid(payment), current);
+        Actor system = new Actor("system:billing", "system:billing", Set.of());
+        record("invoice.paid", paid, system, Map.of("payment", payment.reference(), "method", payment.method()));
+        events.publishEvent(new InvoicePaid(paid.id(), paid.subjectId(), paid.number(), paid.instalment()));
+        return paid;
+    }
+
+    /**
+     * Applique le règlement d'une résiliation ou d'une annulation de l'objet {@code subjectId}, dans la transaction de
+     * l'appelant, qui a verrouillé ses quittances : annule les primes émises {@code toCancel} (et retire leurs demandes
+     * de paiement actives), émet la quittance de remboursement s'il y en a une et ouvre la tâche de remboursement de
+     * l'administrateur.
+     *
+     * @return la quittance de remboursement, vide s'il n'y a rien à rembourser
+     * @throws BusinessException 409 si une quittance à annuler n'est plus une prime émise
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Invoice> settle(Actor actor, UUID subjectId, Settlement settlement, RefundReason reason,
+            String cancelReason, Instant at) {
+        TenantContext.require();
+        for (Invoice target : settlement.toCancel()) {
+            Invoice current = invoices.findForUpdate(target.id()).filter(invoice -> invoice.subjectId().equals(subjectId))
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "La quittance " + target.number() + " n'est pas de l'objet " + subjectId));
+            if (current.kind() != InvoiceKind.PREMIUM || current.status() != InvoiceStatus.ISSUED) {
+                throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                        "La quittance " + current.number() + " n'est plus à payer : relisez le contrat.",
+                        "Invoice " + current.number() + " is no longer due: read the policy again."));
+            }
+            requests.active(OBJECT_TYPE, current.id()).ifPresent(active -> withdrawals.withdraw(active, actor, at));
+            Invoice cancelled = save(current.cancelled(at, actor.username(), cancelReason), current);
+            record("invoice.cancelled", cancelled, actor, Map.of("refundOf", reason.name(), "reason", cancelReason));
+        }
+        if (settlement.refund() == null) {
+            return Optional.empty();
+        }
+        Invoice model = invoices.firstOf(subjectId)
+                .orElseThrow(() -> new IllegalArgumentException("Aucune quittance pour l'objet " + subjectId));
+        Lines lines = settlement.refund();
+        Invoice refund = invoices.insert(new Invoice(null, invoices.nextNumber(year(at)), InvoiceKind.REFUND,
+                model.subjectType(), subjectId, model.subjectLabel(), model.partyId(), null, null,
+                at.atZone(ZoneOffset.UTC).toLocalDate(), model.currency(), lines.netPremium(), lines.policyFee(),
+                lines.taxes(), List.of(), lines.rounding(), lines.total(), InvoiceStatus.ISSUED, null, null, null, null,
+                null, null, null, null, reason, null, null, null, null, null, at, actor.username(), 0));
+        String amount = CashDesk.plain(refund.total()) + " " + refund.currency();
+        record("invoice.refund_issued", refund, actor, Map.of("refundOf", reason.name(), "amount", amount));
+        tasks.open(new OpenTask(
+                TaskKind.REFUND_PAYMENT,
+                LocalizedMessage.of(
+                        "Remboursement à effectuer : " + amount + ", quittance " + refund.number() + ", contrat "
+                                + refund.subjectLabel(),
+                        "Refund to make: " + amount + ", invoice " + refund.number() + ", policy "
+                                + refund.subjectLabel()),
+                OBJECT_TYPE,
+                refund.id(),
+                refund.number(),
+                "/souscription/contrats/" + subjectId,
+                TENANT_ADMIN,
+                null,
+                Set.of(),
+                Set.of(),
+                null), actor);
+        return Optional.of(refund);
+    }
+
+    /**
+     * Enregistre le remboursement effectué de la quittance {@code invoiceId} (administrateur du locataire) : par
+     * virement, chèque ou Orange Money, sous la référence de l'opération ; jamais en espèces. Ferme la tâche de
+     * remboursement et publie {@link InvoiceRefunded}.
+     *
+     * @throws BusinessException 400 (moyen, référence, note), 403, 404, 409 si la quittance n'est pas un remboursement
+     *     émis, 412 si la version ne correspond pas
+     */
+    @Transactional
+    public Invoice recordRefund(Actor actor, UUID invoiceId, LongConsumer ifMatch, String method, String reference,
+            String note, Instant at) {
+        actor.requireAnyRole(TENANT_ADMIN);
+        String operation = CashDesk.text(reference);
+        String comment = CashDesk.text(note);
+        List<FieldViolation> violations = new ArrayList<>();
+        if (method == null || !REFUND_METHODS.contains(method)) {
+            violations.add(new FieldViolation("/method", method == null ? "REQUIRED" : "NOT_ALLOWED", LocalizedMessage.of(
+                    "Virement (BANK_TRANSFER), chèque (CHEQUE) ou Orange Money (ORANGE_MONEY) : un remboursement ne se"
+                            + " fait pas en espèces.",
+                    "Bank transfer (BANK_TRANSFER), cheque (CHEQUE) or Orange Money (ORANGE_MONEY): a refund is never"
+                            + " made in cash.")));
+        }
+        if (operation == null) {
+            violations.add(new FieldViolation("/reference", "REQUIRED",
+                    LocalizedMessage.of("Champ obligatoire.", "Required field.")));
+        } else if (operation.length() > 100) {
+            violations.add(new FieldViolation("/reference", "TOO_LONG",
+                    LocalizedMessage.of("Au plus 100 caractères.", "At most 100 characters.")));
+        }
+        if (comment != null && comment.length() > 500) {
+            violations.add(new FieldViolation("/note", "TOO_LONG",
+                    LocalizedMessage.of("Au plus 500 caractères.", "At most 500 characters.")));
+        }
+        CashDesk.rejectIfAny(violations);
+        Invoice current = invoices.findForUpdate(invoiceId).orElseThrow(Invoices::notFound);
+        ifMatch.accept(current.version());
+        if (current.kind() != InvoiceKind.REFUND || current.status() != InvoiceStatus.ISSUED) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "La quittance " + current.number() + " n'est pas un remboursement à effectuer.",
+                    "Invoice " + current.number() + " is not a refund to make."));
+        }
+        Invoice refunded = save(current.refunded(method, operation, at, actor.username()), current);
+        tasks.closeFor(OBJECT_TYPE, refunded.id(), Set.of(TaskKind.REFUND_PAYMENT), "REFUNDED", actor);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("method", method);
+        details.put("reference", operation);
+        if (comment != null) {
+            details.put("note", comment);
+        }
+        record("invoice.refunded", refunded, actor, details);
+        events.publishEvent(new InvoiceRefunded(refunded.id(), refunded.subjectId(), refunded.number()));
+        return refunded;
+    }
+
+    /** Quittances d'un objet : les échéances dans l'ordre, puis les remboursements. */
     @Transactional(readOnly = true)
     public List<Invoice> forSubject(String subjectType, UUID subjectId) {
         TenantContext.require();
         return invoices.forSubject(subjectType, subjectId);
     }
 
-    private Invoice draft(String subjectType, UUID subjectId, String subjectLabel, int instalments, LocalDate dueDate,
-            String currency, BigDecimal netPremium, BigDecimal policyFee, BigDecimal taxes, List<SaleTax> taxLines,
-            BigDecimal rounding, BigDecimal total, PaymentRequest payment, Instant at, String by) {
-        String number = invoices.nextNumber(at.atZone(ZoneOffset.UTC).getYear());
-        return new Invoice(null, number, InvoiceKind.PREMIUM, subjectType, subjectId, subjectLabel, null, 1,
-                instalments, dueDate, currency, netPremium, policyFee, taxes, taxLines, rounding, total,
-                InvoiceStatus.PAID, payment.id(), payment.reference(), payment.method(), payment.transactionId(),
-                payment.confirmedAt(), null, null, null, null, null, null, null, null, null, at, by, 0);
+    /** Quittances d'un objet, verrouillées jusqu'à la fin de la transaction de l'appelant. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Invoice> forSubjectLocked(String subjectType, UUID subjectId) {
+        TenantContext.require();
+        return invoices.forSubjectLocked(subjectType, subjectId);
+    }
+
+    /**
+     * Quittance du locataire courant.
+     *
+     * @throws BusinessException 404 hors du locataire
+     */
+    @Transactional(readOnly = true)
+    public Invoice find(UUID id) {
+        TenantContext.require();
+        return invoices.find(id).orElseThrow(Invoices::notFound);
+    }
+
+    /** Rattache le PDF de la quittance, dans la transaction de l'appelant. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void attachDocument(UUID invoiceId, UUID documentId) {
+        TenantContext.require();
+        invoices.attachDocument(invoiceId, documentId);
+    }
+
+    private static Invoice premium(String subjectType, UUID subjectId, String subjectLabel, UUID partyId,
+            int instalment, int instalments, LocalDate dueDate, String currency, Lines lines, List<SaleTax> taxLines,
+            Instant at, String by) {
+        return new Invoice(null, null, InvoiceKind.PREMIUM, subjectType, subjectId, subjectLabel, partyId, instalment,
+                instalments, dueDate, currency, lines.netPremium(), lines.policyFee(), lines.taxes(), taxLines,
+                lines.rounding(), lines.total(), InvoiceStatus.ISSUED, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, at, by, 0);
+    }
+
+    private Invoice numbered(Invoice draft, Instant at) {
+        return new Invoice(null, invoices.nextNumber(year(at)), draft.kind(), draft.subjectType(), draft.subjectId(),
+                draft.subjectLabel(), draft.partyId(), draft.instalment(), draft.instalments(), draft.dueDate(),
+                draft.currency(), draft.netPremium(), draft.policyFee(), draft.taxes(), draft.taxLines(),
+                draft.rounding(), draft.total(), draft.status(), null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, draft.issuedAt(), draft.issuedBy(), 0);
+    }
+
+    private static int year(Instant at) {
+        return at.atZone(ZoneOffset.UTC).getYear();
+    }
+
+    private Invoice save(Invoice changed, Invoice current) {
+        try {
+            return invoices.update(changed, current.version());
+        } catch (OptimisticLockingFailureException concurrent) {
+            throw new BusinessException(ErrorCode.PRECONDITION_FAILED, LocalizedMessage.of(
+                    "La quittance " + current.number() + " a été modifiée entre-temps : relisez-la.",
+                    "Invoice " + current.number() + " changed in the meantime: read it again."));
+        }
+    }
+
+    private void record(String action, Invoice invoice, Actor actor, Map<String, Object> details) {
+        audit.record(new AuditRecord(action, OBJECT_TYPE, invoice.id(), invoice.number(), actor, details));
+    }
+
+    private static BusinessException notFound() {
+        return new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+                LocalizedMessage.of("Quittance introuvable.", "Invoice not found."));
     }
 }

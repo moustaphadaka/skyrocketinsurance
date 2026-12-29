@@ -140,8 +140,8 @@ public class PolicyService {
         ledger.record(policy, new PolicyTransaction(null, policy.id(), 1, PolicyTransactionType.NEW_BUSINESS, start, now,
                 actor.username(), null, null, null, policy.currency(), endsOn, null, null),
                 PolicyTimeline.issued(start, endsOn));
-        Invoice invoice = invoices.issueFirstPaid(OBJECT_TYPE, policy.id(), policy.number(), quote.price(),
-                quote.effectiveDate(), payment, now, actor.username());
+        Invoice invoice = invoices.issueSchedule(OBJECT_TYPE, policy.id(), policy.number(), policy.partyId(),
+                quote.price(), quote.effectiveDate(), payment, now, actor.username()).getFirst();
         String language = party.preferredLanguage();
         String brand = branding.current().displayName();
         Offer offer = offers.offer(quote.productCode(), quote.versionNumber());

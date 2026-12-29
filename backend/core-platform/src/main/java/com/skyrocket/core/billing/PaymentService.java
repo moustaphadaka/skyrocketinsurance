@@ -89,12 +89,13 @@ public class PaymentService {
     private final CashDesk cashDesk;
     private final Tasks tasks;
     private final ApplicationEventPublisher events;
+    private final PaymentWithdrawals withdrawals;
     private final SecureRandom random = new SecureRandom();
     private final Clock clock = Clock.systemUTC();
 
     PaymentService(PaymentRequestRepository requests, PaymentNotifications notifications, QuoteService quotes,
             PartyService parties, MobileMoneyGateway gateway, AuditTrail audit, PaymentProperties properties,
-            CashDesk cashDesk, Tasks tasks, ApplicationEventPublisher events) {
+            CashDesk cashDesk, Tasks tasks, ApplicationEventPublisher events, PaymentWithdrawals withdrawals) {
         this.requests = requests;
         this.notifications = notifications;
         this.quotes = quotes;
@@ -105,6 +106,7 @@ public class PaymentService {
         this.cashDesk = cashDesk;
         this.tasks = tasks;
         this.events = events;
+        this.withdrawals = withdrawals;
     }
 
     /** Compte crédité par un moyen : le compte marchand Orange Money, ou le compte bancaire pour les autres. */
@@ -340,21 +342,7 @@ public class PaymentService {
         if (!current.effectiveStatus(now).open()) {
             throw notOpen(current, now);
         }
-        if (current.mobile()) {
-            try {
-                gateway.cancel(current.reference());
-            } catch (PaymentGatewayException failure) {
-                // Annulation chez l'opérateur au mieux : une confirmation tardive deviendra une anomalie à traiter.
-                LOG.warn("Demande de paiement {} : annulation chez {} impossible", current.reference(),
-                        gateway.provider(), failure);
-            }
-        }
-        PaymentRequest cancelled = save(current.cancelled(now, actor.username()), current);
-        if (current.declared()) {
-            tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), "WITHDRAWN", actor);
-        }
-        record("payment.cancelled", cancelled, actor, Map.of());
-        return cancelled;
+        return withdrawals.withdraw(current, actor, now);
     }
 
     /**

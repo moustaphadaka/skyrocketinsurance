@@ -51,15 +51,18 @@ public final class BillingFixtures {
     private final MemoryMessageBox box;
     /** Réponses du questionnaire ; nul pour une version déclarée par ses variables. */
     private final Map<String, JsonNode> answers;
+    /** Variables saisies d'une version déclarée par ses variables. */
+    private final Map<String, JsonNode> inputs;
 
     private BillingFixtures(UUID tenant, UUID party, String phone, QuoteService quotes, MemoryMessageBox box,
-            Map<String, JsonNode> answers) {
+            Map<String, JsonNode> answers, Map<String, JsonNode> inputs) {
         this.tenant = tenant;
         this.party = party;
         this.phone = phone;
         this.quotes = quotes;
         this.box = box;
         this.answers = answers;
+        this.inputs = inputs;
     }
 
     /** Locataire avec le compte marchand Orange Money du distributeur et Mamadou Diallo, téléphone principal. */
@@ -78,7 +81,25 @@ public final class BillingFixtures {
 
     /** Locataire sans compte marchand. */
     static BillingFixtures withoutMerchant(QuoteService quotes, MemoryMessageBox box) {
-        return reachable(QuoteFixtures.tenant(), quotes, box, null);
+        return reachable(QuoteFixtures.tenant(), quotes, box, null, QuoteFixtures.tiersConakry());
+    }
+
+    /**
+     * Locataire dont « Auto Particulier Guinée » porte la remise, la durée et le fractionnement (annuel, semestriel,
+     * trimestriel, mensuel) ; les devis sont de 12 mois, sans remise, au fractionnement donné ; comptes Orange Money
+     * et bancaire.
+     */
+    public static BillingFixtures withInstalments(QuoteService quotes, MemoryMessageBox box, String instalments) {
+        UUID tenant = PublishedProducts.newTenant();
+        PublishedProducts.auto(tenant, "PUBLISHED", Fixtures.autoParticulierWithTerm());
+        Map<String, JsonNode> inputs = new LinkedHashMap<>(QuoteFixtures.tiersConakry());
+        inputs.put("remise", JsonNodeFactory.instance.numberNode(0));
+        inputs.put("dureeMois", JsonNodeFactory.instance.numberNode(12));
+        inputs.put("fractionnement", JsonNodeFactory.instance.stringNode(instalments));
+        BillingFixtures fixtures = reachable(tenant, quotes, box, null, Map.copyOf(inputs));
+        merchant(tenant);
+        bank(tenant);
+        return fixtures;
     }
 
     /**
@@ -105,18 +126,18 @@ public final class BillingFixtures {
         if (plate != null) {
             answers.put("immatriculation", JsonNodeFactory.instance.stringNode(plate));
         }
-        BillingFixtures fixtures = reachable(tenant, quotes, box, answers);
+        BillingFixtures fixtures = reachable(tenant, quotes, box, answers, null);
         merchant(tenant);
         bank(tenant);
         return fixtures;
     }
 
     private static BillingFixtures reachable(UUID tenant, QuoteService quotes, MemoryMessageBox box,
-            Map<String, JsonNode> answers) {
+            Map<String, JsonNode> answers, Map<String, JsonNode> inputs) {
         UUID party = QuoteFixtures.party(tenant, "Mamadou", "Diallo");
         String phone = "+22462" + String.valueOf(System.nanoTime()).substring(4, 11);
         QuoteFixtures.phone(tenant, party, phone, true, false);
-        return new BillingFixtures(tenant, party, phone, quotes, box, answers);
+        return new BillingFixtures(tenant, party, phone, quotes, box, answers, inputs);
     }
 
     static void merchant(UUID tenant) {
@@ -148,7 +169,7 @@ public final class BillingFixtures {
     public Quote accepted(LocalDate effectiveDate) {
         QuoteInput input = answers == null
                 ? new QuoteInput(party, PublishedProducts.AUTO, PublishedProducts.AUTO_VERSION, "TIERS", List.of(),
-                        QuoteFixtures.tiersConakry(), effectiveDate)
+                        inputs, effectiveDate)
                 : new QuoteInput(party, PublishedProducts.AUTO, PublishedProducts.AUTO_VERSION, "TIERS", List.of(),
                         Map.of(), answers, effectiveDate);
         Quote created = as(() -> quotes.create(AGENT, input));
@@ -171,6 +192,41 @@ public final class BillingFixtures {
         Quote ready = as(() -> quotes.finalCheck(AGENT, accepted.id(), ANY));
         DocaiFixtures.validateAll(tenant, ready);
         return ready;
+    }
+
+    /**
+     * Virement du total de la quittance (sujet {@code INVOICE}), enregistré tel quel : confirmé, de quoi lettrer une
+     * échéance sans passer par la demande de paiement ; sinon en attente de validation, donc actif.
+     */
+    public PaymentRequest transferFor(PaymentService payments, Invoice invoice, boolean confirmed) {
+        String reference = "PAI-" + java.util.stream.IntStream.range(0, 10)
+                .mapToObj(i -> String.valueOf("0123456789ABCDEFGHJKMNPQRSTVWXYZ".charAt(
+                        java.util.concurrent.ThreadLocalRandom.current().nextInt(32))))
+                .collect(java.util.stream.Collectors.joining());
+        UUID id;
+        try (java.sql.Connection owner = OwnerDatabase.connect();
+                java.sql.ResultSet rs = owner.createStatement().executeQuery(
+                        """
+                        insert into billing.payment_request (tenant_id, reference, subject_type, subject_id,
+                          subject_label, method, provider, amount, currency, instalment, instalments,
+                          merchant_holder_kind, merchant_holder_name, merchant_account_code, status, created_at,
+                          created_by, confirmed_at, transaction_id, external_reference)
+                        values ('%s', '%s', 'INVOICE', '%s', '%s', 'BANK_TRANSFER', 'bank', %s, '%s', %d, %d,
+                          'DISTRIBUTOR', 'SkyRocket Insurance', 'GN-ECOBANK-0001-000123456789', '%s', now(),
+                          'agent', %s, %s, 'VIR-%s')
+                        returning id
+                        """.formatted(tenant, reference, invoice.id(), invoice.number(),
+                                invoice.total().toPlainString(), invoice.currency(), invoice.instalment(),
+                                invoice.instalments(), confirmed ? "CONFIRMED" : "PENDING",
+                                confirmed ? "now()" : "null",
+                                confirmed ? "'VIR-" + reference.substring(4) + "'" : "null",
+                                reference.substring(4)))) {
+            rs.next();
+            id = rs.getObject(1, UUID.class);
+        } catch (java.sql.SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+        return as(() -> payments.find(ADMIN, id));
     }
 
     /** Fait passer l'échéance de la demande. */
