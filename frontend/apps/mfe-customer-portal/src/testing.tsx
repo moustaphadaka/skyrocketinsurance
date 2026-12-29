@@ -40,3 +40,11 @@ export function storedDevice(): string | null {
 export function storedSession(): string | null {
   return sessionStorage.getItem(`skyrocket.portal.${TENANT}.session`);
 }
+
+/** Session ouverte et encore valide, gardée par l'onglet. */
+export function signedIn(token = 'jeton-portail') {
+  sessionStorage.setItem(
+    `skyrocket.portal.${TENANT}.session`,
+    JSON.stringify({ accessToken: token, expiresAt: new Date(Date.now() + 30 * 60_000).toISOString() }),
+  );
+}

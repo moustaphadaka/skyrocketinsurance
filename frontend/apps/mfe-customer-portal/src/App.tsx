@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import './customer-portal.css';
 import { TenantLayout } from './brand';
+import { ContractPage } from './ContractPage';
 import { ContractsPage } from './ContractsPage';
 import { createPortalI18n, storedLocale, storeLocale } from './i18n';
 import { RequireSession } from './session-guard';
@@ -46,7 +47,7 @@ export default function CustomerPortalApp({ apiBaseUrl }: { apiBaseUrl: string }
               path="contrats/:id"
               element={
                 <RequireSession>
-                  <ContractsPage />
+                  <ContractPage />
                 </RequireSession>
               }
             />

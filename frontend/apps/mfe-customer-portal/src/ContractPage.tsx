@@ -1,0 +1,209 @@
+import { ApiProblemError, type PortalDocument, type PortalPolicyDetail } from '@skyrocket/api-client';
+import { useTranslation } from '@skyrocket/i18n/react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Link, useParams } from 'react-router';
+import { formatAmount, formatDate } from './format';
+import { usePortal } from './portal';
+
+type State = { kind: 'loading' } | { kind: 'ready'; policy: PortalPolicyDetail } | { kind: 'missing' } | { kind: 'failed' };
+
+const FILE_NAMES: Record<string, string> = {
+  POLICY_SCHEDULE: 'conditions-particulieres',
+  INVOICE: 'quittance',
+  ATTESTATION: 'attestation-assurance',
+};
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className="portal-card portal-section" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Contrat du client : résumé, attestation (numéro, état, lien vers la page publique de vérification), documents à
+ * télécharger, quittances et paiements confirmés.
+ */
+export function ContractPage() {
+  const { t, locale } = useTranslation();
+  const { tenant, client, expireOn } = usePortal();
+  const id = useParams().id ?? '';
+  const [state, setState] = useState<State>({ kind: 'loading' });
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [downloadFailed, setDownloadFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setState({ kind: 'loading' });
+    client.getPolicy(id).then(
+      (policy) => active && setState({ kind: 'ready', policy }),
+      (error: unknown) => {
+        if (!active || expireOn(error)) {
+          return;
+        }
+        setState(error instanceof ApiProblemError && error.status === 404 ? { kind: 'missing' } : { kind: 'failed' });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [client, id]);
+
+  const back = (
+    <Link to={`/${tenant}/contrats`} className="portal-back">
+      {t('contract.back')}
+    </Link>
+  );
+
+  if (state.kind === 'loading') {
+    return <p className="portal-status">{t('common.loading')}</p>;
+  }
+  if (state.kind === 'missing' || state.kind === 'failed') {
+    return (
+      <>
+        {back}
+        <p role="alert">{state.kind === 'missing' ? t('contract.notFound') : t('contracts.loadFailed')}</p>
+      </>
+    );
+  }
+
+  const { policy } = state;
+  const none = t('contract.none');
+
+  async function download(document: PortalDocument) {
+    setDownloading(document.id);
+    setDownloadFailed(false);
+    try {
+      const pdf = await client.downloadDocument(document.href);
+      const url = URL.createObjectURL(pdf);
+      const link = window.document.createElement('a');
+      link.href = url;
+      link.download = `${policy.number}-${FILE_NAMES[document.kind] ?? document.kind.toLowerCase()}.pdf`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      if (!expireOn(error)) {
+        setDownloadFailed(true);
+      }
+    } finally {
+      setDownloading(null);
+    }
+  }
+
+  return (
+    <article className="portal-contract">
+      {back}
+      <h1>{t('contract.title', { number: policy.number })}</h1>
+      <Section title={t('contract.summary')}>
+        <dl className="portal-facts">
+          <dt>{t('contract.status')}</dt>
+          <dd>{t(`contracts.statuses.${policy.status}`)}</dd>
+          <dt>{t('contract.product')}</dt>
+          <dd>{policy.product}</dd>
+          <dt>{t('contract.plan')}</dt>
+          <dd>{policy.plan}</dd>
+          <dt>{t('contract.holder')}</dt>
+          <dd>{policy.holder}</dd>
+          <dt>{t('contract.plate')}</dt>
+          <dd>{policy.plate ?? none}</dd>
+          <dt>{t('contract.period')}</dt>
+          <dd>{t('contracts.period', { start: formatDate(policy.startsAt, locale), end: formatDate(policy.endsOn, locale) })}</dd>
+          <dt>{t('contract.premium')}</dt>
+          <dd>{formatAmount(policy.totalPremium, policy.currency, locale)}</dd>
+        </dl>
+      </Section>
+      <Section title={t('contract.attestation')}>
+        {policy.attestation ? (
+          <>
+            <dl className="portal-facts">
+              <dt>{t('contract.attestationNumber')}</dt>
+              <dd>{policy.attestation.number}</dd>
+              <dt>{t('contract.attestationStatus')}</dt>
+              <dd>{t(`contract.attestationStatuses.${policy.attestation.status}`)}</dd>
+            </dl>
+            <p>
+              <a href={policy.attestation.verificationUrl} target="_blank" rel="noopener noreferrer">
+                {t('contract.verify')}
+              </a>
+            </p>
+            <p className="portal-hint">{t('contract.verifyHint')}</p>
+          </>
+        ) : (
+          <p>{t('contract.noAttestation')}</p>
+        )}
+      </Section>
+      <Section title={t('contract.documents')}>
+        {downloadFailed && (
+          <p role="alert" className="portal-error">
+            {t('contract.downloadFailed')}
+          </p>
+        )}
+        {policy.documents.length === 0 ? (
+          <p>{t('contract.noDocuments')}</p>
+        ) : (
+          <ul className="portal-documents">
+            {policy.documents.map((document) => (
+              <li key={document.id}>
+                <button
+                  type="button"
+                  className="portal-link"
+                  disabled={downloading !== null}
+                  onClick={() => void download(document)}
+                >
+                  {downloading === document.id ? t('contract.downloading') : t('contract.download', { title: document.title })}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+      <Section title={t('contract.invoices')}>
+        <table className="portal-table" aria-label={t('contract.invoices')}>
+          <thead>
+            <tr>
+              <th scope="col">{t('contract.invoiceNumber')}</th>
+              <th scope="col">{t('contract.invoiceStatus')}</th>
+              <th scope="col">{t('contract.invoiceTotal')}</th>
+              <th scope="col">{t('contract.invoicePaidAt')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {policy.invoices.map((invoice) => (
+              <tr key={invoice.number}>
+                <td>{invoice.number}</td>
+                <td>{t(`contract.invoiceStatuses.${invoice.status}`, { defaultValue: invoice.status })}</td>
+                <td>{formatAmount(invoice.total, invoice.currency, locale)}</td>
+                <td>{invoice.paidAt ? formatDate(invoice.paidAt, locale) : none}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+      <Section title={t('contract.payments')}>
+        <table className="portal-table" aria-label={t('contract.payments')}>
+          <thead>
+            <tr>
+              <th scope="col">{t('contract.paymentReference')}</th>
+              <th scope="col">{t('contract.paymentMethod')}</th>
+              <th scope="col">{t('contract.paymentAmount')}</th>
+              <th scope="col">{t('contract.paymentDate')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {policy.payments.map((payment) => (
+              <tr key={payment.reference}>
+                <td>{payment.reference}</td>
+                <td>{t(`contract.methods.${payment.method}`, { defaultValue: payment.method })}</td>
+                <td>{formatAmount(payment.amount, payment.currency, locale)}</td>
+                <td>{formatDate(payment.confirmedAt, locale)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+    </article>
+  );
+}

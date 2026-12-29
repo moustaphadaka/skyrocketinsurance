@@ -12,6 +12,11 @@ export interface Portal {
   signedIn: boolean;
   /** À appeler après avoir gardé ou effacé la session. */
   refreshSession: () => void;
+  /**
+   * Traite une erreur d'appel : un 401 (jeton expiré ou refusé) efface la session, ce qui renvoie à la connexion ;
+   * vrai si l'erreur est ainsi traitée.
+   */
+  expireOn: (error: unknown) => boolean;
 }
 
 export const PortalContext = createContext<Portal | null>(null);

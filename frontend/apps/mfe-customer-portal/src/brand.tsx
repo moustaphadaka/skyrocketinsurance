@@ -38,7 +38,12 @@ export function TenantLayout({ apiBaseUrl, locale, onLocaleChange }: LayoutProps
   const [state, setState] = useState<BrandState>(valid ? { kind: 'loading' } : { kind: 'unknown' });
   const [attempt, setAttempt] = useState(0);
   const [signedIn, setSignedIn] = useState(() => session.accessToken() !== undefined);
-  const refreshSession = useCallback(() => setSignedIn(session.accessToken() !== undefined), [session]);
+  const [hasDevice, setHasDevice] = useState(() => session.deviceToken() !== undefined);
+  const [deviceNotice, setDeviceNotice] = useState<string | null>(null);
+  const refreshSession = useCallback(() => {
+    setSignedIn(session.accessToken() !== undefined);
+    setHasDevice(session.deviceToken() !== undefined);
+  }, [session]);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -86,7 +91,40 @@ export function TenantLayout({ apiBaseUrl, locale, onLocaleChange }: LayoutProps
     );
   }
 
-  const portal: Portal = { tenant, brand: state.brand, client, session, signedIn, refreshSession };
+  const portal: Portal = {
+    tenant,
+    brand: state.brand,
+    client,
+    session,
+    signedIn,
+    refreshSession,
+    expireOn: (error) => {
+      if (error instanceof ApiProblemError && error.status === 401) {
+        session.endAccess();
+        refreshSession();
+        return true;
+      }
+      return false;
+    },
+  };
+
+  async function forgetDevice() {
+    const deviceToken = session.deviceToken();
+    if (!deviceToken) {
+      return;
+    }
+    setDeviceNotice(null);
+    try {
+      await client!.signOut(deviceToken);
+      session.forgetDevice();
+      setHasDevice(false);
+      setDeviceNotice(t('contracts.deviceForgotten'));
+    } catch (error) {
+      if (!portal.expireOn(error)) {
+        setDeviceNotice(t('contracts.deviceForgetFailed'));
+      }
+    }
+  }
 
   async function signOut() {
     const deviceToken = session.deviceToken();
@@ -115,6 +153,11 @@ export function TenantLayout({ apiBaseUrl, locale, onLocaleChange }: LayoutProps
               ))}
             </select>
           </label>
+          {signedIn && hasDevice && (
+            <button type="button" className="portal-sign-out" onClick={() => void forgetDevice()}>
+              {t('contracts.forgetDevice')}
+            </button>
+          )}
           {signedIn && (
             <button type="button" className="portal-sign-out" onClick={() => void signOut()}>
               {t('portal.signOut')}
@@ -122,6 +165,11 @@ export function TenantLayout({ apiBaseUrl, locale, onLocaleChange }: LayoutProps
           )}
         </header>
         <main className="portal-main">
+          {signedIn && deviceNotice && (
+            <p role="status" className="portal-notice">
+              {deviceNotice}
+            </p>
+          )}
           <Outlet />
         </main>
       </PortalContext>
