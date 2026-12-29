@@ -1,0 +1,109 @@
+arazzo: 1.0.1
+info:
+  title: Transmission d'un devis du courtier
+  summary: Le courtier transmet un devis accepté ; un agent de l'assureur le prend en charge.
+  description: >-
+    Circuit de transmission (§5.1 et ADR-0035) : le courtier transmet à l'assureur le devis que son client a
+    accepté, avec un commentaire ; un agent, autre que l'auteur de la transmission, le prend en charge et le
+    devis devient prêt à émettre. Les demandes de complément se font dans l'application.
+  version: 1.0.0
+sourceDescriptions:
+  - name: core
+    url: /openapi/all.json
+    type: openapi
+workflows:
+  - workflowId: transmettreDevis
+    summary: Transmettre un devis accepté à l'assureur
+    description: >-
+      Le courtier transmet le devis accepté par son client ; une tâche s'ouvre dans la corbeille des agents de
+      l'assureur.
+    x-skyrocket-actors: [BROKER]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [quoteId]
+      properties:
+        quoteId:
+          type: string
+          description: Identifiant du devis accepté.
+        comment:
+          type: string
+          description: Commentaire pour l'agent qui reprendra le dossier.
+    steps:
+      - stepId: lireDevis
+        description: Lit le devis pour obtenir sa version courante.
+        operationId: getQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: transmettre
+        description: Transmet le devis à l'assureur avec le commentaire.
+        operationId: transferQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+          - name: If-Match
+            in: header
+            value: $steps.lireDevis.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            comment: $inputs.comment
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'TRANSFERRED'
+        outputs:
+          transferredAt: $response.body#/transfer/transferredAt
+    outputs:
+      transferredAt: $steps.transmettre.outputs.transferredAt
+
+  - workflowId: prendreEnCharge
+    summary: Prendre en charge un devis transmis
+    description: >-
+      Un agent de l'assureur, autre que l'auteur de la transmission, prend en charge le devis transmis : il
+      devient prêt à émettre et la tâche de la corbeille se ferme.
+    x-skyrocket-actors: [UNDERWRITER]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [quoteId]
+      properties:
+        quoteId:
+          type: string
+          description: Identifiant du devis transmis.
+    steps:
+      - stepId: lireDevis
+        description: Lit le devis pour obtenir sa version courante.
+        operationId: getQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'TRANSFERRED'
+        outputs:
+          etag: $response.header.ETag
+      - stepId: prendre
+        description: Prend en charge le devis ; il devient prêt à émettre.
+        operationId: claimQuoteTransfer
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+          - name: If-Match
+            in: header
+            value: $steps.lireDevis.outputs.etag
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'READY_TO_BIND'
+        outputs:
+          claimedAt: $response.body#/transfer/claimedAt
+    outputs:
+      claimedAt: $steps.prendre.outputs.claimedAt

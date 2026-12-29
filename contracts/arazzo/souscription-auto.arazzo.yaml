@@ -1,0 +1,451 @@
+arazzo: 1.0.1
+info:
+  title: Souscription Auto Particulier
+  summary: Du client retrouvé au contrat émis avec son attestation.
+  description: >-
+    Parcours de souscription d'une assurance automobile (§5.1 et §9.9 du plan directeur), découpé en workflows
+    que l'on enchaîne : préparer le devis, comparer les formules, l'émettre et demander l'acceptation du client,
+    l'accepter par le code reçu, demander le paiement par virement, le valider puis émettre le contrat. Chaque
+    workflow nomme les rôles qui l'exécutent et son risque pour un agent IA : un agent IA ne fait que les workflows
+    « read » et « low », les autres reviennent à un utilisateur dans l'application.
+  version: 1.0.0
+sourceDescriptions:
+  - name: core
+    url: /openapi/all.json
+    type: openapi
+workflows:
+  - workflowId: preparerDevisAuto
+    summary: Retrouver le client, créer et tarifer un devis Auto
+    description: >-
+      Retrouve le client par son téléphone ou son nom (le meilleur résultat), crée le devis du produit avec les
+      réponses au questionnaire puis le tarifie. Un devis renvoyé à un arbitre (REFERRED) arrête le workflow :
+      la décision revient à un utilisateur.
+    x-skyrocket-actors: [UNDERWRITER, BROKER]
+    x-agent-risk: low
+    x-mcp-prompt:
+      name: souscrire_assurance_auto
+      then: [emettreEtDemanderAcceptation, accepterDevis, demanderPaiementVirement, validerVirement, emettreContrat]
+    inputs:
+      type: object
+      required: [client, productCode, versionNumber, plan, effectiveDate, answers]
+      properties:
+        client:
+          type: string
+          description: Téléphone ou nom du client, par exemple 622 12 34 56.
+        productCode:
+          type: string
+          description: Code du produit, par exemple AUTO-PART-GN.
+        versionNumber:
+          type: string
+          description: Version en vente du produit, par exemple 0.1.
+        plan:
+          type: string
+          description: Code de la formule, par exemple TIERS.
+        effectiveDate:
+          type: string
+          format: date
+          description: Date d'effet souhaitée (AAAA-MM-JJ), au plus tôt aujourd'hui.
+        answers:
+          type: object
+          description: Réponses au questionnaire du produit, par code de question.
+    steps:
+      - stepId: trouverClient
+        description: Cherche le client par son téléphone ou son nom ; le premier résultat est le plus proche.
+        operationId: searchParties
+        requestBody:
+          contentType: application/json
+          payload:
+            text: $inputs.client
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/items/0/id != null
+        outputs:
+          partyId: $response.body#/items/0/id
+          displayName: $response.body#/items/0/displayName
+      - stepId: creerDevis
+        description: Crée le brouillon de devis du client avec la formule et les réponses au questionnaire.
+        operationId: createQuote
+        requestBody:
+          contentType: application/json
+          payload:
+            partyId: $steps.trouverClient.outputs.partyId
+            productCode: $inputs.productCode
+            versionNumber: $inputs.versionNumber
+            plan: $inputs.plan
+            answers: $inputs.answers
+            effectiveDate: $inputs.effectiveDate
+        successCriteria:
+          - condition: $statusCode == 201
+        outputs:
+          quoteId: $response.body#/id
+          reference: $response.body#/reference
+          etag: $response.header.ETag
+      - stepId: tarifer
+        description: Calcule la prime du devis ; un renvoi à un arbitre arrête le workflow.
+        operationId: priceQuote
+        parameters:
+          - name: id
+            in: path
+            value: $steps.creerDevis.outputs.quoteId
+          - name: If-Match
+            in: header
+            value: $steps.creerDevis.outputs.etag
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'PRICED'
+        outputs:
+          premium: $response.body#/total/amount
+          currency: $response.body#/total/currency
+    outputs:
+      partyId: $steps.trouverClient.outputs.partyId
+      quoteId: $steps.creerDevis.outputs.quoteId
+      reference: $steps.creerDevis.outputs.reference
+      premium: $steps.tarifer.outputs.premium
+      currency: $steps.tarifer.outputs.currency
+
+  - workflowId: comparerFormules
+    summary: Comparer les formules d'un devis
+    description: >-
+      Tarifie chaque formule du produit avec les réponses du devis, sans le modifier, pour présenter au client
+      le prix de chacune avant qu'il choisisse.
+    x-skyrocket-actors: [UNDERWRITER, BROKER]
+    x-agent-risk: read
+    x-mcp-prompt:
+      name: comparer_formules
+    inputs:
+      type: object
+      required: [quoteId]
+      properties:
+        quoteId:
+          type: string
+          description: Identifiant du devis.
+    steps:
+      - stepId: comparer
+        description: Tarifie toutes les formules du produit avec les réponses du devis.
+        operationId: compareQuotePlans
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          formules: $response.body#/items
+    outputs:
+      formules: $steps.comparer.outputs.formules
+
+  - workflowId: emettreEtDemanderAcceptation
+    summary: Émettre le devis et envoyer le code d'acceptation au client
+    description: >-
+      Émet le devis tarifé (sa prime est figée) puis envoie au client, par SMS ou WhatsApp, le code qui vaut
+      acceptation. Le client le communique ensuite à l'utilisateur qui le saisit (workflow accepterDevis).
+    x-skyrocket-actors: [UNDERWRITER, BROKER]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [quoteId, channel]
+      properties:
+        quoteId:
+          type: string
+          description: Identifiant du devis tarifé.
+        channel:
+          type: string
+          enum: [SMS, WHATSAPP]
+          description: Canal d'envoi du code au client.
+    steps:
+      - stepId: lireDevis
+        description: Lit le devis pour obtenir sa version courante.
+        operationId: getQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: emettre
+        description: Émet le devis ; sa prime ne change plus.
+        operationId: issueQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+          - name: If-Match
+            in: header
+            value: $steps.lireDevis.outputs.etag
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'ISSUED'
+        outputs:
+          etag: $response.header.ETag
+      - stepId: demanderAcceptation
+        description: Envoie au client le code d'acceptation par le canal choisi.
+        operationId: requestQuoteAcceptance
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+          - name: If-Match
+            in: header
+            value: $steps.emettre.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            channel: $inputs.channel
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          recipient: $response.body#/pendingAcceptance/recipient
+          expiresAt: $response.body#/pendingAcceptance/expiresAt
+    outputs:
+      recipient: $steps.demanderAcceptation.outputs.recipient
+      expiresAt: $steps.demanderAcceptation.outputs.expiresAt
+
+  - workflowId: accepterDevis
+    summary: Saisir le code d'acceptation du client
+    description: >-
+      Saisit le code que le client a reçu : le devis devient accepté et le consentement entre au dossier de
+      preuve. Un code faux décompte un essai et arrête le workflow.
+    x-skyrocket-actors: [UNDERWRITER, BROKER]
+    x-agent-risk: critical
+    inputs:
+      type: object
+      required: [quoteId, code]
+      properties:
+        quoteId:
+          type: string
+          description: Identifiant du devis émis.
+        code:
+          type: string
+          description: Code à six chiffres reçu par le client.
+    steps:
+      - stepId: lireDevis
+        description: Lit le devis pour obtenir sa version courante.
+        operationId: getQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: accepter
+        description: Saisit le code ; le devis passe à l'état accepté.
+        operationId: acceptQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+          - name: If-Match
+            in: header
+            value: $steps.lireDevis.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            code: $inputs.code
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'ACCEPTED'
+        outputs:
+          acceptedAt: $response.body#/acceptance/acceptedAt
+    outputs:
+      acceptedAt: $steps.accepter.outputs.acceptedAt
+
+  - workflowId: demanderPaiementVirement
+    summary: Faire le contrôle final et déclarer le virement du client
+    description: >-
+      Fait le contrôle final du devis accepté (il devient prêt à émettre) puis déclare le virement bancaire du
+      client avec sa référence. Un administrateur, autre que le déclarant, le valide ensuite sur le relevé
+      (workflow validerVirement).
+    x-skyrocket-actors: [UNDERWRITER]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [quoteId, externalReference]
+      properties:
+        quoteId:
+          type: string
+          description: Identifiant du devis accepté.
+        externalReference:
+          type: string
+          description: Référence du virement donnée par le client (ordre de virement).
+        payerName:
+          type: string
+          description: Nom du titulaire du compte débité, s'il diffère du client.
+    steps:
+      - stepId: lireDevis
+        description: Lit le devis pour obtenir sa version courante.
+        operationId: getQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: controleFinal
+        description: Fait le contrôle final ; le devis devient prêt à émettre.
+        operationId: completeQuoteFinalCheck
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+          - name: If-Match
+            in: header
+            value: $steps.lireDevis.outputs.etag
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'READY_TO_BIND'
+      - stepId: declarerVirement
+        description: Déclare le virement de la première échéance, en attente de validation.
+        operationId: requestPayment
+        requestBody:
+          contentType: application/json
+          payload:
+            quoteId: $inputs.quoteId
+            method: BANK_TRANSFER
+            externalReference: $inputs.externalReference
+            payerName: $inputs.payerName
+        successCriteria:
+          - condition: $statusCode == 201
+        outputs:
+          paymentRequestId: $response.body#/id
+          paymentReference: $response.body#/reference
+          amount: $response.body#/amount
+    outputs:
+      paymentRequestId: $steps.declarerVirement.outputs.paymentRequestId
+      paymentReference: $steps.declarerVirement.outputs.paymentReference
+      amount: $steps.declarerVirement.outputs.amount
+
+  - workflowId: validerVirement
+    summary: Valider un virement déclaré sur le relevé bancaire
+    description: >-
+      Un administrateur, qui n'a pas déclaré le virement, le confirme avec la référence du relevé bancaire :
+      la première échéance est payée et le contrat peut être émis.
+    x-skyrocket-actors: [TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [paymentRequestId, statementReference]
+      properties:
+        paymentRequestId:
+          type: string
+          description: Identifiant de la demande de paiement déclarée.
+        statementReference:
+          type: string
+          description: Référence de la ligne du relevé bancaire.
+    steps:
+      - stepId: lireDemande
+        description: Lit la demande de paiement pour obtenir sa version courante.
+        operationId: getPaymentRequest
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.paymentRequestId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: confirmer
+        description: Confirme le virement avec la référence du relevé.
+        operationId: confirmPaymentRequest
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.paymentRequestId
+          - name: If-Match
+            in: header
+            value: $steps.lireDemande.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            statementReference: $inputs.statementReference
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'CONFIRMED'
+        outputs:
+          confirmedAt: $response.body#/confirmedAt
+    outputs:
+      confirmedAt: $steps.confirmer.outputs.confirmedAt
+
+  - workflowId: emettreContrat
+    summary: Émettre le contrat et lire son attestation
+    description: >-
+      Attend que les pièces obligatoires du dossier soient validées (jusqu'à une minute), émet le contrat du devis
+      payé puis lit l'attestation d'assurance, avec la plaque déclarée au questionnaire.
+    x-skyrocket-actors: [UNDERWRITER]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [quoteId]
+      properties:
+        quoteId:
+          type: string
+          description: Identifiant du devis prêt à émettre et payé.
+    steps:
+      - stepId: attendrePieces
+        description: Vérifie que toutes les pièces obligatoires sont validées ; réessaie le temps de leur lecture.
+        operationId: getQuoteDocuments
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/complete == true
+        onFailure:
+          - name: piecesEnCours
+            type: retry
+            retryAfter: 2
+            retryLimit: 30
+            criteria:
+              - condition: $statusCode == 200
+      - stepId: lireDevis
+        description: Lit le devis pour obtenir sa version courante.
+        operationId: getQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'READY_TO_BIND'
+        outputs:
+          etag: $response.header.ETag
+      - stepId: emettre
+        description: Émet le contrat ; le devis devient souscrit.
+        operationId: bindQuote
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.quoteId
+          - name: If-Match
+            in: header
+            value: $steps.lireDevis.outputs.etag
+        successCriteria:
+          - condition: $statusCode == 201
+        outputs:
+          policyId: $response.body#/id
+          policyNumber: $response.body#/number
+      - stepId: lireAttestation
+        description: Lit l'attestation d'assurance délivrée à l'émission.
+        operationId: getPolicyAttestation
+        parameters:
+          - name: id
+            in: path
+            value: $steps.emettre.outputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          attestationNumber: $response.body#/number
+          attestationStatus: $response.body#/status
+          plate: $response.body#/plate
+    outputs:
+      policyId: $steps.emettre.outputs.policyId
+      policyNumber: $steps.emettre.outputs.policyNumber
+      attestationNumber: $steps.lireAttestation.outputs.attestationNumber
+      attestationStatus: $steps.lireAttestation.outputs.attestationStatus
+      plate: $steps.lireAttestation.outputs.plate
