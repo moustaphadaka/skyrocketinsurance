@@ -1,0 +1,16 @@
+{
+  "name": "@skyrocket/arazzo",
+  "private": true,
+  "description": "Contrôle et exécution des workflows Arazzo de SkyRocket (§9.9 du plan directeur, ADR-0044)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node bin/check.mjs"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
+}

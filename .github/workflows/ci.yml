@@ -32,7 +32,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tools/spectral/package-lock.json
+          cache-dependency-path: |
+            tools/spectral/package-lock.json
+            tools/arazzo/package-lock.json
 
       - name: Installer Spectral
         working-directory: tools/spectral
@@ -41,6 +43,14 @@ jobs:
       - name: Tester les règles et contrôler les contrats
         working-directory: tools/spectral
         run: npm test
+
+      - name: Installer l'outillage Arazzo
+        working-directory: tools/arazzo
+        run: npm ci
+
+      - name: Tester l'exécuteur et contrôler les workflows Arazzo
+        working-directory: tools/arazzo
+        run: npm test && npm run -s check
 
   backend:
     name: Backend (Java 25, Maven)
