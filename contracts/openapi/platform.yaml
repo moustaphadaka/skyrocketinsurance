@@ -140,6 +140,72 @@ paths:
                 info: { title: SkyRocket — Catalogue, version: 1.0.0 }
         '404':
           $ref: '#/components/responses/NotFound'
+  /arazzo:
+    get:
+      operationId: getWorkflowCatalog
+      summary: Catalogue des workflows Arazzo
+      description: >-
+        Liste les documents Arazzo de la plateforme et leurs workflows : résumé, rôles qui les exécutent
+        (x-skyrocket-actors), risque le plus élevé de leurs étapes pour un agent IA (x-agent-risk) et prompt
+        MCP qui en dérive. Un agent IA n'exécute que les workflows read et low.
+      tags: [discovery]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      responses:
+        '200':
+          description: Documents Arazzo et leurs workflows.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowCatalog'
+              example:
+                items:
+                  - name: souscription-auto.arazzo.yaml
+                    title: Souscription Auto Particulier
+                    summary: Du client retrouvé au contrat émis avec son attestation.
+                    href: https://api.skyrocket.example/arazzo/souscription-auto.arazzo.yaml
+                    workflows:
+                      - workflowId: preparerDevisAuto
+                        summary: Retrouver le client, créer et tarifer un devis Auto
+                        actors: [UNDERWRITER, BROKER]
+                        agentRisk: low
+                        mcpPrompt: souscrire_assurance_auto
+  /arazzo/{name}:
+    get:
+      operationId: getWorkflowDocument
+      summary: Document Arazzo
+      description: >-
+        Renvoie un document Arazzo 1.0 en YAML, tel qu'il est versionné dans contracts/arazzo : ses workflows
+        désignent les opérations du contrat agrégé (/openapi/all.json) par operationId. Un nom inconnu donne
+        une erreur 404 ; la liste des noms est servie par GET /arazzo.
+      tags: [discovery]
+      security: []
+      x-agent-risk: read
+      x-idempotent: true
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: Nom du document, par exemple souscription-auto.arazzo.yaml.
+          schema:
+            type: string
+            pattern: '^[a-z0-9-]+\.arazzo\.yaml$'
+          example: souscription-auto.arazzo.yaml
+      responses:
+        '200':
+          description: Document Arazzo en YAML.
+          content:
+            application/vnd.oai.workflows+yaml:
+              schema:
+                type: string
+              example: |
+                arazzo: 1.0.1
+                info:
+                  title: Souscription Auto Particulier
+                  version: 1.0.0
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/glossary:
     get:
       operationId: listGlossaryTerms
@@ -808,6 +874,56 @@ components:
         type:
           type: string
           description: Type de média de la cible.
+    WorkflowCatalog:
+      type: object
+      description: Documents Arazzo de la plateforme et leurs workflows.
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowDocumentSummary'
+    WorkflowDocumentSummary:
+      type: object
+      description: Un document Arazzo et l'index de ses workflows.
+      required: [name, title, href, workflows]
+      properties:
+        name:
+          type: string
+          description: Nom du document, à passer à GET /arazzo/{name}.
+        title:
+          type: string
+        summary:
+          type: string
+        href:
+          type: string
+          format: uri
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowSummary'
+    WorkflowSummary:
+      type: object
+      description: Un workflow, ses acteurs, son risque pour un agent IA et le prompt MCP qui en dérive.
+      required: [workflowId, summary, actors, agentRisk]
+      properties:
+        workflowId:
+          type: string
+        summary:
+          type: string
+        actors:
+          type: array
+          description: Rôles qui exécutent le workflow.
+          items:
+            type: string
+            enum: [UNDERWRITER, BROKER, TENANT_ADMIN]
+        agentRisk:
+          type: string
+          description: Risque le plus élevé des étapes du workflow pour un agent IA.
+          enum: [read, low, high, critical]
+        mcpPrompt:
+          type: string
+          description: Nom du prompt MCP dérivé du workflow, s'il en a un.
     ProtectedResourceMetadata:
       type: object
       description: Métadonnées de ressource protégée OAuth 2.0 (RFC 9728).

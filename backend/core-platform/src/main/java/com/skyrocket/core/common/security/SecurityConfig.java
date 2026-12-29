@@ -32,7 +32,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     private static final String[] PUBLIC_GET = {
-        "/.well-known/**", "/llms.txt", "/openapi/**", "/api/v1/glossary", "/api/v1/jurisdiction-packs/*", "/api/v1/referentials", "/api/v1/referentials/**",
+        "/.well-known/**", "/llms.txt", "/openapi/**", "/arazzo", "/arazzo/*", "/api/v1/glossary", "/api/v1/jurisdiction-packs/*", "/api/v1/referentials", "/api/v1/referentials/**",
         "/actuator/health/**", "/error",
         // Boîte des messages de développement : la route n'existe qu'avec skyrocket.messaging.provider=memory.
         "/dev/messages",

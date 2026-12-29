@@ -126,6 +126,14 @@
           <include>*.yaml</include>
         </includes>
       </resource>
+      <!-- Les workflows Arazzo de contracts/arazzo sont servis tels quels (§9.9, ADR-0044). -->
+      <resource>
+        <directory>${project.basedir}/../../contracts/arazzo</directory>
+        <targetPath>arazzo</targetPath>
+        <includes>
+          <include>*.arazzo.yaml</include>
+        </includes>
+      </resource>
       <!-- Packs juridictionnels de production : configuration d'amorçage versionnée du dépôt (§11, §14). -->
       <resource>
         <directory>${project.basedir}/../../jurisdiction-packs</directory>
