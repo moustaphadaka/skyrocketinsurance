@@ -116,7 +116,10 @@ class PolicyLifecycleApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.termDays").isNumber())
                 .andExpect(jsonPath("$.attestationRevokedFrom").value(
                         effect.atStartOfDay(ZoneOffset.UTC).toInstant().toString()))
-                .andExpect(jsonPath("$.statusAfter").value("CANCELLED"));
+                .andExpect(jsonPath("$.statusAfter").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancelledInvoices").value(0))
+                .andExpect(jsonPath("$.refundDue.total.currency").value("GNF"))
+                .andExpect(jsonPath("$.refundDue.netPremium.amount").isString());
 
         mvc.perform(action(policy, "cancellations", "\"0\"",
                         "{\"effectiveOn\":\"" + effect + "\",\"reason\":\"VEHICLE_SOLD\",\"note\":\"Vendu\"}")
@@ -250,7 +253,9 @@ class PolicyLifecycleApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.refund.amount").value(total))
                 .andExpect(jsonPath("$.refund.currency").value("GNF"))
                 .andExpect(jsonPath("$.attestationRevokedAt").exists())
-                .andExpect(jsonPath("$.statusAfter").value("VOID"));
+                .andExpect(jsonPath("$.statusAfter").value("VOID"))
+                .andExpect(jsonPath("$.cancelledInvoices").value(0))
+                .andExpect(jsonPath("$.refundDue.total.amount").value(policy.total().stripTrailingZeros().toPlainString()));
         String body = "{\"reason\":\"ISSUANCE_ERROR\",\"note\":\"Mauvais véhicule\"}";
         mvc.perform(action(policy, "annulments", "\"7\"", body).with(agent()))
                 .andExpect(status().isPreconditionFailed());

@@ -353,7 +353,12 @@ paths:
                     href: /api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000c1
                 invoices:
                   - number: QUI-2027-000001
+                    kind: PREMIUM
+                    instalment: 1
+                    instalments: 1
+                    dueDate: '2027-01-15'
                     status: PAID
+                    overdue: false
                     total: '162000'
                     currency: GNF
                     paidAt: '2027-01-11T09:58:00Z'
@@ -887,7 +892,8 @@ components:
                 type: string
                 description: >-
                   POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT (avenant), POLICY_SCHEDULE_DUPLICATE ou
-                  ATTESTATION_DUPLICATE (duplicatas).
+                  ATTESTATION_DUPLICATE (duplicatas), INSTALMENT_RECEIPT (quittance d'échéance) ou REFUND_RECEIPT
+                  (quittance de remboursement).
               title:
                 type: string
                 description: Intitulé du document dans la langue de la réponse.
@@ -901,14 +907,33 @@ components:
                 description: Lien de téléchargement dans l'espace client.
         invoices:
           type: array
+          description: >-
+            Quittances du contrat : primes (échéance n/N, date, en retard si elle reste à payer après cette date) et
+            remboursements.
           items:
             type: object
-            required: [number, status, total, currency]
+            required: [number, kind, status, overdue, total, currency]
             properties:
               number:
                 type: string
+              kind:
+                type: string
+                enum: [PREMIUM, REFUND]
+              instalment:
+                type: integer
+                minimum: 1
+              instalments:
+                type: integer
+                minimum: 1
+              dueDate:
+                type: string
+                format: date
+                description: Date de l'échéance (une prime).
               status:
                 type: string
+                enum: [ISSUED, PAID, CANCELLED, REFUNDED]
+              overdue:
+                type: boolean
               total:
                 type: string
               currency:

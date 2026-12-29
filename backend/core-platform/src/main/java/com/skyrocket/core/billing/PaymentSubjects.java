@@ -27,6 +27,20 @@ class PaymentSubjects {
         return "/souscription/devis/" + request.subjectId();
     }
 
+    /**
+     * Ressource d'API du sujet : le devis, ou la quittance sous son contrat ({@code null} si la quittance n'est pas
+     * celle d'un contrat).
+     */
+    String resource(PaymentRequest request) {
+        if (PaymentService.SUBJECT_INVOICE.equals(request.subjectType())) {
+            return invoices.find(request.subjectId())
+                    .filter(invoice -> POLICY.equals(invoice.subjectType()))
+                    .map(invoice -> "/api/v1/policies/" + invoice.subjectId() + "/invoices/" + invoice.id())
+                    .orElse(null);
+        }
+        return "/api/v1/quotes/" + request.subjectId();
+    }
+
     /** Désignation du sujet dans une liste : « devis … », « quittance … ». */
     static LocalizedMessage label(PaymentRequest request) {
         return PaymentService.SUBJECT_INVOICE.equals(request.subjectType())

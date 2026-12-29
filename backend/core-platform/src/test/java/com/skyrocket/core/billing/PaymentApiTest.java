@@ -12,10 +12,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.skyrocket.core.policy.Policy;
+import com.skyrocket.core.policy.PolicyService;
 import com.skyrocket.core.messaging.internal.MemoryMessageBox;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.core.support.IntegrationTest;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +42,15 @@ class PaymentApiTest extends IntegrationTest {
 
     @Autowired
     MemoryMessageBox box;
+
+    @Autowired
+    PaymentService payments;
+
+    @Autowired
+    PolicyService policies;
+
+    @Autowired
+    CashDesk desk;
 
     BillingFixtures fixtures;
 
@@ -89,6 +103,7 @@ class PaymentApiTest extends IntegrationTest {
                 .andExpect(header().string("Location", matchesPattern("^/api/v1/payment-requests/[0-9a-f-]{36}$")))
                 .andExpect(jsonPath("$.reference").value(matchesPattern("^PAI-[0-9A-HJKMNP-TV-Z]{10}$")))
                 .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.subjectType").value("QUOTE"))
                 .andExpect(jsonPath("$.quote.id").value(ready.id().toString()))
                 .andExpect(jsonPath("$.quote.reference").value(ready.reference()))
                 .andExpect(jsonPath("$.method").value("ORANGE_MONEY"))
@@ -231,5 +246,49 @@ class PaymentApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.transactionId").value("REL-2027-01"))
                 .andExpect(jsonPath("$.confirmedBy").value("adm"))
                 .andExpect(jsonPath("$._links.confirm").doesNotExist());
+    }
+
+    @Test
+    void une_echeance_de_contrat_se_demande_par_son_identifiant() throws Exception {
+        fixtures = BillingFixtures.withInstalments(quotes, box, "TRIMESTRIEL");
+        Quote ready = fixtures.ready(LocalDate.now(ZoneOffset.UTC).plusDays(10));
+        fixtures.as(() -> desk.current(BillingFixtures.AGENT)
+                .orElseGet(() -> desk.open(BillingFixtures.AGENT, BigDecimal.ZERO)));
+        fixtures.as(() -> payments.request(BillingFixtures.AGENT, ready.id(),
+                new PaymentInput("CASH", null, null, null, "Mamadou Diallo")));
+        Policy policy = fixtures.as(() -> policies.bind(BillingFixtures.AGENT, ready.id(), BillingFixtures.ANY));
+        Invoice second = fixtures.as(() -> policies.invoices(BillingFixtures.AGENT, policy.id())).get(1);
+
+        mvc.perform(post(PAYMENTS).contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .content("{\"invoiceId\": \"%s\", \"method\": \"CASH\", \"payerName\": \"Mamadou Diallo\"}"
+                                .formatted(second.id()))
+                        .with(agent()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.subjectType").value("INVOICE"))
+                .andExpect(jsonPath("$.invoice.id").value(second.id().toString()))
+                .andExpect(jsonPath("$.invoice.number").value(second.number()))
+                .andExpect(jsonPath("$.quote").doesNotExist())
+                .andExpect(jsonPath("$.instalment").value(2))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$._links.invoice.href").value(
+                        "/api/v1/policies/" + policy.id() + "/invoices/" + second.id()))
+                .andExpect(jsonPath("$._links.quote").doesNotExist());
+
+        mvc.perform(post(PAYMENTS).contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .content("{\"quoteId\": \"%s\", \"invoiceId\": \"%s\", \"method\": \"CASH\"}"
+                                .formatted(ready.id(), second.id()))
+                        .with(agent()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/invoiceId"))
+                .andExpect(jsonPath("$.errors[0].code").value("NOT_ALLOWED"));
+        mvc.perform(post(PAYMENTS).contentType(MediaType.APPLICATION_JSON)
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .content("{\"invoiceId\": \"pas-un-uuid\", \"method\": \"CASH\"}")
+                        .with(agent()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/invoiceId"))
+                .andExpect(jsonPath("$.errors[0].code").value("INVALID_FORMAT"));
     }
 }

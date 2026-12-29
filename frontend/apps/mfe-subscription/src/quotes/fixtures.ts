@@ -362,7 +362,7 @@ export function offline(method: 'CASH' | 'BANK_TRANSFER' | 'CHEQUE', extra: Part
   return {
     ...rest,
     reference: 'PAI-9H3N2RW5VC',
-    _links: { self: { href: self }, quote: base._links.quote, cancel: { href: `${self}/cancellation` } },
+    _links: { self: { href: self }, quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` }, cancel: { href: `${self}/cancellation` } },
     ...extra,
   };
 }
@@ -375,6 +375,7 @@ export function payment(extra: Partial<PaymentRequest> = {}): PaymentRequest {
   return {
     id,
     reference: 'PAI-7K2M9QX4TB',
+    subjectType: 'QUOTE',
     quote: { id: READY_TO_BIND.id, reference: READY_TO_BIND.reference },
     method: 'ORANGE_MONEY',
     provider: 'simulator',

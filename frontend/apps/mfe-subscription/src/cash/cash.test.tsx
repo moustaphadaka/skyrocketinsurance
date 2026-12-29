@@ -37,6 +37,7 @@ function session(extra: Partial<CashSession> = {}): CashSession {
         paymentId: '0194c3d4-0000-7000-8000-0000000000e3',
         reference: 'PAI-9H3N2RW5VC',
         receiptNumber: 'REC-2027-000001',
+        subjectType: 'QUOTE',
         quote: { id: READY_TO_BIND.id, reference: 'DEV-2027-000001 R1' },
         amount: 437500,
         currency: 'GNF',
@@ -131,6 +132,26 @@ describe('caisse agence', () => {
         body: { countedAmount: 486500, justification: 'Billet de 1 000 rendu en trop.', depositReference: 'BRD-1' },
       },
     ]);
+  });
+
+  it('le_recu_d_une_echeance_porte_le_numero_de_sa_quittance', async () => {
+    const open = session();
+    const [first] = open.receipts ?? [];
+    const { quote: _quote, ...receipt } = first!;
+    const current = session({
+      receipts: [{ ...receipt, subjectType: 'INVOICE', invoice: { id: '0194e5f6-0000-7000-8000-0000000000c2', number: 'QUI-2027-000002' } }],
+    });
+    server.use(
+      http.get(SESSIONS, () => HttpResponse.json(page([current]))),
+      http.get(`${SESSIONS}/:id`, () => HttpResponse.json(current, { headers: { ETag: '"0"' } })),
+    );
+
+    renderSubscription('/souscription/caisse');
+    const mine = await screen.findByRole('region', { name: 'Ma caisse' });
+    const receipts = await within(mine).findByRole('table', { name: 'Reçus' });
+
+    expect(text(receipts)).toContain('Quittance QUI-2027-000002');
+    expect(within(receipts).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('l_administrateur_approuve_une_cloture', async () => {

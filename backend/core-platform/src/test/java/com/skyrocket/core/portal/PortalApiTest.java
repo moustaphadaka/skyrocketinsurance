@@ -196,6 +196,26 @@ class PortalApiTest extends IntegrationTest {
     }
 
     @Test
+    void les_echeances_d_un_contrat_trimestriel_portent_leur_date_et_leur_retard() throws Exception {
+        fixtures = BillingFixtures.withInstalments(quotes, box, "TRIMESTRIEL");
+        Policy quarterly = issue();
+
+        mvc.perform(as(fixtures.phone, get("/api/v1/portal/policies/{id}", quarterly.id())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoices", hasSize(4)))
+                .andExpect(jsonPath("$.invoices[0].kind").value("PREMIUM"))
+                .andExpect(jsonPath("$.invoices[0].instalment").value(1))
+                .andExpect(jsonPath("$.invoices[0].instalments").value(4))
+                .andExpect(jsonPath("$.invoices[0].status").value("PAID"))
+                .andExpect(jsonPath("$.invoices[0].overdue").value(false))
+                .andExpect(jsonPath("$.invoices[1].instalment").value(2))
+                .andExpect(jsonPath("$.invoices[1].status").value("ISSUED"))
+                .andExpect(jsonPath("$.invoices[1].dueDate").value(matchesPattern("^\\d{4}-\\d{2}-\\d{2}$")))
+                .andExpect(jsonPath("$.invoices[1].overdue").value(false))
+                .andExpect(jsonPath("$.invoices[1].paidAt").doesNotExist());
+    }
+
+    @Test
     void le_client_voit_son_contrat_annule_et_ses_duplicatas() throws Exception {
         fixtures.as(() -> lifecycle.duplicate(AGENT, policy.id(), DuplicateDocument.POLICY_SCHEDULE,
                 DuplicateReason.LOST, null));

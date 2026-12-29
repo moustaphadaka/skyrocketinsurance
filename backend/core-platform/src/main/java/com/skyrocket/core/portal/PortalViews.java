@@ -3,6 +3,7 @@ package com.skyrocket.core.portal;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyrocket.core.common.web.Link;
 import com.skyrocket.core.billing.Invoice;
+import com.skyrocket.core.billing.InvoiceKind;
 import com.skyrocket.core.billing.PaymentRequest;
 import com.skyrocket.core.document.StoredDocument;
 import java.time.Instant;
@@ -67,6 +68,8 @@ final class PortalViews {
                 case "INVOICE" -> en ? "Premium receipt" : "Quittance";
                 case "ATTESTATION" -> en ? "Insurance certificate" : "Attestation d'assurance";
                 case "ENDORSEMENT" -> en ? "Endorsement" : "Avenant";
+                case "INSTALMENT_RECEIPT" -> en ? "Instalment receipt" : "Quittance d'échéance";
+                case "REFUND_RECEIPT" -> en ? "Refund receipt" : "Quittance de remboursement";
                 case "POLICY_SCHEDULE_DUPLICATE" -> en ? "Policy schedule (duplicate)"
                         : "Conditions particulières (duplicata)";
                 case "ATTESTATION_DUPLICATE" -> en ? "Insurance certificate (duplicate)"
@@ -76,13 +79,22 @@ final class PortalViews {
         }
     }
 
-    /** Quittance : numéro, état, total et date de paiement. */
-    record InvoiceView(String number, String status, String total, String currency,
+    /**
+     * Quittance : numéro, nature (prime ou remboursement), échéance n/N et sa date (une prime), état, retard, total et
+     * date de paiement.
+     */
+    record InvoiceView(String number, String kind,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalment,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalments,
+            @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate dueDate,
+            String status, boolean overdue, String total, String currency,
             @JsonInclude(JsonInclude.Include.NON_NULL) Instant paidAt) {
 
-        static InvoiceView of(Invoice invoice) {
-            return new InvoiceView(invoice.number(), invoice.status().name(), amount(invoice.total()),
-                    invoice.currency(), invoice.paidAt());
+        static InvoiceView of(Invoice invoice, LocalDate today) {
+            boolean premium = invoice.kind() == InvoiceKind.PREMIUM;
+            return new InvoiceView(invoice.number(), invoice.kind().name(), invoice.instalment(),
+                    invoice.instalments(), premium ? invoice.dueDate() : null, invoice.status().name(),
+                    invoice.overdue(today), amount(invoice.total()), invoice.currency(), invoice.paidAt());
         }
     }
 

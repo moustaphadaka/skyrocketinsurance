@@ -238,6 +238,8 @@ export type EvidenceIntegrity = quote['schemas']['EvidenceIntegrity'];
 export type PaymentStatus = billing['schemas']['PaymentStatus'];
 export type PaymentRequest = billing['schemas']['PaymentRequest'];
 export type PaymentRequestInput = billing['schemas']['PaymentRequestInput'];
+export type PaymentInvoiceRef = billing['schemas']['PaymentInvoiceRef'];
+export type PaymentSubjectType = billing['schemas']['PaymentSubjectType'];
 export type PaymentProposal = billing['schemas']['PaymentProposal'];
 export type PaymentRequestList = billing['schemas']['PaymentRequestList'];
 export type PaymentMethod = billing['schemas']['PaymentMethod'];
@@ -265,6 +267,9 @@ export type Policy = policy['schemas']['Policy'];
 export type PolicySummary = policy['schemas']['PolicySummary'];
 export type PolicyPage = policy['schemas']['PolicyPage'];
 export type PolicyInvoice = policy['schemas']['PolicyInvoice'];
+export type PolicyInvoicePayment = policy['schemas']['PolicyInvoicePayment'];
+export type PolicyInvoiceProposal = policy['schemas']['PolicyInvoiceProposal'];
+export type PolicyRefundDue = policy['schemas']['PolicyRefundDue'];
 export type PolicyDocument = policy['schemas']['PolicyDocument'];
 export type PolicyAmount = policy['schemas']['PolicyAmount'];
 export type PolicyTemplate = policy['schemas']['PolicyTemplate'];
@@ -304,6 +309,15 @@ export interface PolicyWithEtag {
   policy: Policy;
   etag: string;
 }
+
+/** Quittance d'un contrat et son ETag, à renvoyer dans If-Match pour enregistrer son remboursement. */
+export interface PolicyInvoiceWithEtag {
+  invoice: PolicyInvoice;
+  etag: string;
+}
+
+/** Remboursement effectué d'une quittance de remboursement : moyen, référence de l'opération, note. */
+export type PolicyRefundInput = policy['schemas']['PolicyRefundRequest'];
 
 export type AttestationStatus = attestation['schemas']['AttestationStatus'];
 export type Attestation = attestation['schemas']['Attestation'];

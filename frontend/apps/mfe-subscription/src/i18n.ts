@@ -472,9 +472,10 @@ const subscriptionResources = {
         label: 'Caisse de {{cashier}} du {{date}}',
         receipts: 'Reçus',
         noReceipt: 'Aucun encaissement dans cette caisse.',
+        invoiceReceipt: 'Quittance {{number}}',
         columns: {
           receipt: 'Reçu',
-          quote: 'Devis',
+          quote: 'Devis ou quittance',
           payer: 'Payeur',
           amount: 'Montant',
           at: 'Encaissé le',
@@ -1395,9 +1396,10 @@ const subscriptionResources = {
         label: 'Cash desk of {{cashier}} on {{date}}',
         receipts: 'Receipts',
         noReceipt: 'No collection in this cash desk.',
+        invoiceReceipt: 'Receipt {{number}}',
         columns: {
           receipt: 'Receipt',
-          quote: 'Quote',
+          quote: 'Quote or receipt',
           payer: 'Payer',
           amount: 'Amount',
           at: 'Collected on',

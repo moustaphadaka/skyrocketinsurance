@@ -7,9 +7,12 @@ import com.skyrocket.core.audit.AuditEntry;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.billing.Invoice;
+import com.skyrocket.core.billing.InvoiceKind;
+import com.skyrocket.core.billing.InvoiceStatus;
 import com.skyrocket.core.billing.Invoices;
 import com.skyrocket.core.billing.PaymentRequest;
 import com.skyrocket.core.billing.PaymentService;
+import com.skyrocket.core.billing.PaymentService.Proposal;
 import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
@@ -34,9 +37,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongConsumer;
@@ -237,6 +242,54 @@ public class PolicyService {
     @Transactional(readOnly = true)
     public PolicyDocument document(Actor actor, UUID id, UUID documentId) {
         return documentOf(find(actor, id), documentId);
+    }
+
+    /**
+     * Quittance {@code invoiceId} du contrat, avec ses demandes de paiement, le paiement que l'acteur peut en demander
+     * (une échéance émise) et le remboursement qu'il peut enregistrer (administrateur, remboursement émis).
+     *
+     * @throws BusinessException 404 pour un contrat inconnu ou une quittance d'un autre contrat
+     */
+    @Transactional(readOnly = true)
+    public PolicyInvoice invoice(Actor actor, UUID id, UUID invoiceId) {
+        return described(actor, invoiceOf(find(actor, id), invoiceId));
+    }
+
+    /**
+     * Enregistre le remboursement effectué de la quittance {@code invoiceId} du contrat (administrateur du locataire),
+     * par virement, chèque ou Orange Money, sous la référence de l'opération.
+     *
+     * @throws BusinessException 400, 403, 404 (contrat inconnu, quittance d'un autre contrat), 409 si la quittance
+     *     n'est pas un remboursement émis, 412 si la version ne correspond pas
+     */
+    @Transactional
+    public PolicyInvoice recordInvoiceRefund(Actor actor, UUID id, UUID invoiceId, LongConsumer ifMatch, String method,
+            String reference, String note) {
+        Invoice invoice = invoiceOf(find(actor, id), invoiceId);
+        return described(actor, invoices.recordRefund(actor, invoice.id(), ifMatch, method, reference, note,
+                clock.instant()));
+    }
+
+    private PolicyInvoice described(Actor actor, Invoice invoice) {
+        Proposal proposal = payments.invoiceProposal(actor, invoice.id()).orElse(null);
+        Set<String> actions = new LinkedHashSet<>();
+        if (proposal != null) {
+            actions.add(PolicyInvoice.REQUEST_PAYMENT);
+        }
+        if (actor.has(TENANT_ADMIN) && invoice.kind() == InvoiceKind.REFUND
+                && invoice.status() == InvoiceStatus.ISSUED) {
+            actions.add(PolicyInvoice.RECORD_REFUND);
+        }
+        return new PolicyInvoice(invoice, payments.listForInvoice(actor, invoice.id()), proposal, actions);
+    }
+
+    private Invoice invoiceOf(Policy policy, UUID invoiceId) {
+        return invoices.forSubject(OBJECT_TYPE, policy.id()).stream()
+                .filter(invoice -> invoice.id().equals(invoiceId))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, LocalizedMessage.of(
+                        "Aucune quittance " + invoiceId + " pour le contrat " + policy.number() + ".",
+                        "No invoice " + invoiceId + " for policy " + policy.number() + ".")));
     }
 
     private PolicyDocument documentOf(Policy policy, UUID documentId) {

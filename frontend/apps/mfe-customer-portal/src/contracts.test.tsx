@@ -59,7 +59,20 @@ const DETAIL: PortalPolicyDetail = {
       href: `/api/v1/portal/policies/${ID}/documents/${DOCUMENT}`,
     },
   ],
-  invoices: [{ number: 'QUI-2027-000001', status: 'PAID', total: '162000', currency: 'GNF', paidAt: '2027-01-11T09:58:00Z' }],
+  invoices: [
+    {
+      number: 'QUI-2027-000001',
+      kind: 'PREMIUM',
+      instalment: 1,
+      instalments: 1,
+      dueDate: '2027-01-15',
+      status: 'PAID',
+      overdue: false,
+      total: '162000',
+      currency: 'GNF',
+      paidAt: '2027-01-11T09:58:00Z',
+    },
+  ],
   payments: [{ reference: 'PAI-2027-000001', method: 'CASH', amount: '162000', currency: 'GNF', confirmedAt: '2027-01-11T09:58:00Z' }],
 };
 

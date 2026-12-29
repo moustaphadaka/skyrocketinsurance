@@ -81,10 +81,12 @@ export function policy(extra: Partial<Policy> = {}): Policy {
       {
         id: '0194e5f6-0000-7000-8000-0000000000c1',
         number: 'QUI-2027-000001',
+        kind: 'PREMIUM',
         instalment: 1,
         instalments: 1,
         dueDate: '2027-01-15',
         status: 'PAID',
+        overdue: false,
         netPremium: gnf('135000'),
         policyFee: gnf('2000'),
         taxes: gnf('24660'),
@@ -94,6 +96,11 @@ export function policy(extra: Partial<Policy> = {}): Policy {
         paymentMethod: 'CASH',
         paidAt: '2027-01-11T12:40:00Z',
         issuedAt: '2027-01-11T12:45:00Z',
+        version: 1,
+        _links: {
+          self: { href: `${SELF}/invoices/0194e5f6-0000-7000-8000-0000000000c1` },
+          policy: { href: SELF },
+        },
       },
     ],
     documents: [
@@ -228,6 +235,7 @@ export const ANNULMENT_SIMULATION: PolicyAnnulmentSimulation = {
   refund: gnf('162000'),
   attestationRevokedAt: '2027-01-12T10:00:00Z',
   statusAfter: 'VOID',
+  cancelledInvoices: 0,
 };
 
 /** Page de transactions du contrat. */
@@ -244,6 +252,7 @@ export const SIMULATION: PolicyCancellationSimulation = {
   termDays: 365,
   attestationRevokedFrom: '2027-04-11T00:00:00Z',
   statusAfter: 'CANCELLED',
+  cancelledInvoices: 0,
 };
 
 /** Résumé d'un contrat dans une liste ; le n-ième contrat change de numéro et d'identifiant. */

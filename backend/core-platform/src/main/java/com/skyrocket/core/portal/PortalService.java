@@ -85,7 +85,8 @@ class PortalService {
                 policies.documentsForCustomer(scope, id).stream()
                         .map(document -> PortalViews.DocumentView.of(policy.id(), document, language))
                         .toList(),
-                policies.invoicesForCustomer(scope, id).stream().map(PortalViews.InvoiceView::of).toList(),
+                policies.invoicesForCustomer(scope, id).stream()
+                        .map(invoice -> PortalViews.InvoiceView.of(invoice, policies.today())).toList(),
                 payments.confirmedForCustomer(policy.quoteId()).stream().map(PortalViews.PaymentView::of).toList());
     }
 

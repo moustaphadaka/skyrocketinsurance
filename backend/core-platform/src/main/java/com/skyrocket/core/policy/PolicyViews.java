@@ -2,6 +2,9 @@ package com.skyrocket.core.policy;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyrocket.core.billing.Invoice;
+import com.skyrocket.core.billing.InvoiceSettlement.Lines;
+import com.skyrocket.core.billing.PaymentRequest;
+import com.skyrocket.core.billing.PaymentService.Proposal;
 import com.skyrocket.core.common.web.HalFormsTemplate;
 import com.skyrocket.core.common.web.Languages;
 import com.skyrocket.core.common.web.Link;
@@ -20,6 +23,7 @@ import tools.jackson.databind.JsonNode;
 final class PolicyViews {
 
     static final String POLICIES = "/api/v1/policies";
+    static final String PAYMENTS = "/api/v1/payment-requests";
 
     private PolicyViews() {}
 
@@ -29,6 +33,10 @@ final class PolicyViews {
 
     static String document(UUID policyId, UUID documentId) {
         return policy(policyId) + "/documents/" + documentId;
+    }
+
+    static String invoice(UUID policyId, UUID invoiceId) {
+        return policy(policyId) + "/invoices/" + invoiceId;
     }
 
     /** Montant en texte décimal sans zéros superflus (« 157000 », « 0.5 ») et sa devise. */
@@ -48,14 +56,20 @@ final class PolicyViews {
     /** Prime figée du contrat : prime nette, accessoires, taxes, arrondi et total. */
     record PremiumView(Amount netPremium, Amount policyFee, Amount taxes, Amount rounding, Amount total) {}
 
-    /** Quittance : numéro, échéance (absente pour un remboursement), montants, état et lettrage. */
+    /**
+     * Quittance : numéro, nature, échéance (absente pour un remboursement), montants, état, retard, lettrage et
+     * remboursement ; dans sa lecture seule, ses demandes de paiement, le paiement proposé et ses gabarits.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     record InvoiceView(
             UUID id,
             String number,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalment,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalments,
+            String kind,
+            Integer instalment,
+            Integer instalments,
             LocalDate dueDate,
             String status,
+            boolean overdue,
             Amount netPremium,
             Amount policyFee,
             Amount taxes,
@@ -63,19 +77,123 @@ final class PolicyViews {
             Amount total,
             String paymentReference,
             String paymentMethod,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String transactionId,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Instant paidAt,
-            Instant issuedAt) {
+            String transactionId,
+            Instant paidAt,
+            Instant cancelledAt,
+            String cancelReason,
+            String refundOf,
+            String refundMethod,
+            String refundReference,
+            Instant refundedAt,
+            String refundedBy,
+            Instant issuedAt,
+            long version,
+            List<InvoicePaymentView> payments,
+            InvoiceProposalView proposal,
+            Map<String, Link> _links,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, HalFormsTemplate> _templates) {
 
-        static InvoiceView of(Invoice invoice) {
-            String currency = invoice.currency();
-            return new InvoiceView(invoice.id(), invoice.number(), invoice.instalment(), invoice.instalments(),
-                    invoice.dueDate(), invoice.status().name(), Amount.of(invoice.netPremium(), currency),
-                    Amount.of(invoice.policyFee(), currency), Amount.of(invoice.taxes(), currency),
-                    Amount.of(invoice.rounding(), currency), Amount.of(invoice.total(), currency),
-                    invoice.paymentReference(), invoice.paymentMethod(), invoice.transactionId(), invoice.paidAt(),
-                    invoice.issuedAt());
+        /** Quittance dans la liste du contrat, sans ses demandes ni ses gabarits. */
+        static InvoiceView of(Invoice invoice, LocalDate today) {
+            return of(invoice, today, null, null, Map.of());
         }
+
+        /** Quittance lue seule, avec ses demandes de paiement, le paiement proposé et les gabarits permis. */
+        static InvoiceView of(PolicyInvoice detail, LocalDate today, Instant now, String language) {
+            Invoice invoice = detail.invoice();
+            return of(invoice, today,
+                    detail.payments().stream().map(payment -> InvoicePaymentView.of(payment, now)).toList(),
+                    detail.proposal() == null ? null : InvoiceProposalView.of(detail.proposal()),
+                    invoiceTemplates(invoice, detail.actions(), language));
+        }
+
+        private static InvoiceView of(Invoice invoice, LocalDate today, List<InvoicePaymentView> payments,
+                InvoiceProposalView proposal, Map<String, HalFormsTemplate> templates) {
+            String currency = invoice.currency();
+            UUID policyId = invoice.subjectId();
+            Map<String, Link> links = new LinkedHashMap<>();
+            links.put("self", new Link(invoice(policyId, invoice.id())));
+            links.put("policy", new Link(policy(policyId)));
+            if (invoice.documentId() != null) {
+                links.put("document", new Link(document(policyId, invoice.documentId())));
+            }
+            return new InvoiceView(invoice.id(), invoice.number(), invoice.kind().name(), invoice.instalment(),
+                    invoice.instalments(), invoice.dueDate(), invoice.status().name(), invoice.overdue(today),
+                    Amount.of(invoice.netPremium(), currency), Amount.of(invoice.policyFee(), currency),
+                    Amount.of(invoice.taxes(), currency), Amount.of(invoice.rounding(), currency),
+                    Amount.of(invoice.total(), currency), invoice.paymentReference(), invoice.paymentMethod(),
+                    invoice.transactionId(), invoice.paidAt(), invoice.cancelledAt(), invoice.cancelReason(),
+                    invoice.refundOf() == null ? null : invoice.refundOf().name(), invoice.refundMethod(),
+                    invoice.refundReference(), invoice.refundedAt(), invoice.refundedBy(), invoice.issuedAt(),
+                    invoice.version(), payments, proposal, links, templates);
+        }
+    }
+
+    /** Demande de paiement d'une échéance : moyen, état du moment, montant et lien vers la demande. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record InvoicePaymentView(
+            UUID id,
+            String reference,
+            String method,
+            String status,
+            Amount amount,
+            String receiptNumber,
+            Instant createdAt,
+            String createdBy,
+            Instant confirmedAt,
+            Map<String, Link> _links) {
+
+        static InvoicePaymentView of(PaymentRequest payment, Instant now) {
+            return new InvoicePaymentView(payment.id(), payment.reference(), payment.method(),
+                    payment.effectiveStatus(now).name(), Amount.of(payment.amount(), payment.currency()),
+                    payment.details().receiptNumber(), payment.createdAt(), payment.createdBy(),
+                    payment.confirmedAt(), Map.of("self", new Link(PAYMENTS + "/" + payment.id())));
+        }
+    }
+
+    /** Compte crédité par un moyen offert. */
+    record MerchantView(String holderKind, String holderName, String accountCode) {}
+
+    /** Moyen offert et compte crédité. */
+    record MethodOfferView(String method, MerchantView merchant) {}
+
+    /** Paiement que l'acteur peut demander pour l'échéance. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record InvoiceProposalView(
+            Amount amount, int instalment, int instalments, String payerPhone, List<MethodOfferView> methods) {
+
+        static InvoiceProposalView of(Proposal proposal) {
+            return new InvoiceProposalView(Amount.of(proposal.amount(), proposal.currency()), proposal.instalment(),
+                    proposal.instalments(), proposal.payerPhone(), proposal.methods().stream()
+                            .map(offer -> new MethodOfferView(offer.method(), new MerchantView(
+                                    offer.merchant().holderKind(), offer.merchant().holderName(),
+                                    offer.merchant().accountCode())))
+                            .toList());
+        }
+    }
+
+    /**
+     * Gabarits HAL-FORMS permis sur une quittance : requestPayment (demande de paiement de l'échéance, à envoyer avec
+     * son invoiceId) et recordInvoiceRefund (remboursement effectué), titrés dans la langue de la réponse.
+     */
+    static Map<String, HalFormsTemplate> invoiceTemplates(Invoice invoice, Set<String> actions, String language) {
+        boolean en = Languages.ENGLISH.equals(language);
+        Map<String, HalFormsTemplate> all = new LinkedHashMap<>();
+        all.put(PolicyInvoice.REQUEST_PAYMENT, new HalFormsTemplate("POST", PAYMENTS,
+                en ? "Request the instalment payment" : "Demander le paiement de l'échéance", List.of(
+                        new HalFormsTemplate.Property("method", true, "text", null),
+                        new HalFormsTemplate.Property("payerPhone", false, "tel", 30),
+                        new HalFormsTemplate.Property("externalReference", false, "text", 100),
+                        new HalFormsTemplate.Property("bankName", false, "text", 100),
+                        new HalFormsTemplate.Property("payerName", false, "text", 200))));
+        all.put(PolicyInvoice.RECORD_REFUND, new HalFormsTemplate("POST",
+                invoice(invoice.subjectId(), invoice.id()) + "/refund",
+                en ? "Record the refund" : "Enregistrer le remboursement", List.of(
+                        new HalFormsTemplate.Property("method", true, "text", null),
+                        new HalFormsTemplate.Property("reference", true, "text", 100),
+                        new HalFormsTemplate.Property("note", false, "textarea", 500))));
+        all.keySet().retainAll(actions);
+        return all;
     }
 
     /** Document du contrat, sans ses octets, avec son lien de téléchargement. */
@@ -115,7 +233,7 @@ final class PolicyViews {
             @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, HalFormsTemplate> _templates) {
 
         static PolicyView of(Policy policy, PolicyStatus status, String productName, List<Invoice> invoices,
-                List<StoredDocument> documents, Set<String> actions, String language) {
+                List<StoredDocument> documents, Set<String> actions, String language, LocalDate today) {
             String currency = policy.currency();
             var invoice = policy.price().invoice();
             BigDecimal taxes = invoice.taxes().stream()
@@ -136,7 +254,7 @@ final class PolicyViews {
                     new PremiumView(Amount.of(invoice.netPremium(), currency), Amount.of(invoice.policyFee(), currency),
                             Amount.of(taxes, currency), Amount.of(invoice.rounding(), currency),
                             Amount.of(invoice.total(), currency)),
-                    policy.issuedAt(), policy.issuedBy(), invoices.stream().map(InvoiceView::of).toList(),
+                    policy.issuedAt(), policy.issuedBy(), invoices.stream().map(item -> InvoiceView.of(item, today)).toList(),
                     documents.stream().map(document -> DocumentView.of(policy.id(), document)).toList(),
                     policy.version(), links, templates(policy.id(), actions, language));
         }
@@ -174,7 +292,17 @@ final class PolicyViews {
         return all;
     }
 
-    /** Résiliation simulée. */
+    /** Quittance de remboursement à émettre : prime nette, accessoires, taxes, arrondi et total. */
+    record RefundDueView(Amount netPremium, Amount policyFee, Amount taxes, Amount rounding, Amount total) {
+
+        static RefundDueView of(Lines lines, String currency) {
+            return lines == null ? null : new RefundDueView(Amount.of(lines.netPremium(), currency),
+                    Amount.of(lines.policyFee(), currency), Amount.of(lines.taxes(), currency),
+                    Amount.of(lines.rounding(), currency), Amount.of(lines.total(), currency));
+        }
+    }
+
+    /** Résiliation simulée, avec le remboursement à émettre et le nombre d'échéances annulées. */
     record CancellationSimulationView(
             LocalDate effectiveOn,
             String reason,
@@ -182,23 +310,33 @@ final class PolicyViews {
             long unexpiredDays,
             long termDays,
             Instant attestationRevokedFrom,
-            String statusAfter) {
+            String statusAfter,
+            @JsonInclude(JsonInclude.Include.NON_NULL) RefundDueView refundDue,
+            int cancelledInvoices) {
 
         static CancellationSimulationView of(CancellationSimulation simulation) {
             Refund refund = simulation.refund();
             return new CancellationSimulationView(simulation.effectiveOn(), simulation.reason().name(),
                     Amount.of(refund.amount(), refund.currency()), refund.unexpiredDays(), refund.termDays(),
-                    simulation.attestationRevokedFrom(), simulation.statusAfter().name());
+                    simulation.attestationRevokedFrom(), simulation.statusAfter().name(),
+                    RefundDueView.of(simulation.refundDue(), refund.currency()), simulation.cancelledInvoices());
         }
     }
 
-    /** Annulation simulée. */
-    record AnnulmentSimulationView(String reason, Amount refund, Instant attestationRevokedAt, String statusAfter) {
+    /** Annulation simulée, avec le remboursement à émettre et le nombre d'échéances annulées. */
+    record AnnulmentSimulationView(
+            String reason,
+            Amount refund,
+            Instant attestationRevokedAt,
+            String statusAfter,
+            @JsonInclude(JsonInclude.Include.NON_NULL) RefundDueView refundDue,
+            int cancelledInvoices) {
 
         static AnnulmentSimulationView of(AnnulmentSimulation simulation) {
             return new AnnulmentSimulationView(simulation.reason().name(),
                     Amount.of(simulation.refund(), simulation.currency()), simulation.attestationRevokedAt(),
-                    simulation.statusAfter().name());
+                    simulation.statusAfter().name(), RefundDueView.of(simulation.refundDue(), simulation.currency()),
+                    simulation.cancelledInvoices());
         }
     }
 

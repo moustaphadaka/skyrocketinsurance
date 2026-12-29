@@ -213,7 +213,11 @@ function Receipts({ session }: { session: CashSession }) {
           <tr key={receipt.paymentId}>
             <td>{receipt.receiptNumber}</td>
             <td>
-              <Link to={`/devis/${receipt.quote.id}`}>{receipt.quote.reference}</Link>
+              {receipt.quote ? (
+                <Link to={`/devis/${receipt.quote.id}`}>{receipt.quote.reference}</Link>
+              ) : (
+                t('subscription.cash.invoiceReceipt', { number: receipt.invoice?.number ?? '' })
+              )}
             </td>
             <td>{receipt.payerName ?? ''}</td>
             <td>{money(receipt.amount, receipt.currency, locale)}</td>

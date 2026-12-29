@@ -65,7 +65,9 @@ final class CashViews {
             UUID paymentId,
             String reference,
             String receiptNumber,
+            String subjectType,
             PaymentViews.QuoteRef quote,
+            PaymentViews.InvoiceRef invoice,
             BigDecimal amount,
             String currency,
             String payerName,
@@ -73,8 +75,12 @@ final class CashViews {
             Map<String, Link> _links) {
 
         static CashReceiptView of(CashReceipt receipt) {
+            boolean invoice = PaymentService.SUBJECT_INVOICE.equals(receipt.subjectType());
             return new CashReceiptView(receipt.paymentId(), receipt.reference(), receipt.receiptNumber(),
-                    new PaymentViews.QuoteRef(receipt.quoteId(), receipt.quoteReference()), receipt.amount(),
+                    invoice ? PaymentViews.INVOICE : PaymentViews.QUOTE,
+                    invoice ? null : new PaymentViews.QuoteRef(receipt.quoteId(), receipt.quoteReference()),
+                    invoice ? new PaymentViews.InvoiceRef(receipt.quoteId(), receipt.quoteReference()) : null,
+                    receipt.amount(),
                     receipt.currency(), receipt.payerName(), receipt.confirmedAt(),
                     Map.of("payment", new Link(PaymentViews.payment(receipt.paymentId()))));
         }

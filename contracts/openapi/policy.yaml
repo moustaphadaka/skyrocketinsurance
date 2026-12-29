@@ -351,6 +351,13 @@ paths:
                 termDays: 365
                 attestationRevokedFrom: '2027-04-11T00:00:00Z'
                 statusAfter: CANCELLED
+                refundDue:
+                  netPremium: { amount: '84375', currency: GNF }
+                  policyFee: { amount: '0', currency: GNF }
+                  taxes: { amount: '15188', currency: GNF }
+                  rounding: { amount: '37', currency: GNF }
+                  total: { amount: '99600', currency: GNF }
+                cancelledInvoices: 0
         '400':
           $ref: '#/components/responses/PolicyBadRequest'
         '401':
@@ -561,6 +568,13 @@ paths:
                 refund: { amount: '142000', currency: GNF }
                 attestationRevokedAt: '2027-01-02T09:14:00Z'
                 statusAfter: VOID
+                refundDue:
+                  netPremium: { amount: '118000', currency: GNF }
+                  policyFee: { amount: '2000', currency: GNF }
+                  taxes: { amount: '21780', currency: GNF }
+                  rounding: { amount: '220', currency: GNF }
+                  total: { amount: '142000', currency: GNF }
+                cancelledInvoices: 0
         '400':
           $ref: '#/components/responses/PolicyBadRequest'
         '401':
@@ -688,6 +702,160 @@ paths:
           $ref: '#/components/responses/PolicyNotFound'
         '409':
           $ref: '#/components/responses/PolicyConflict'
+  /api/v1/policies/{id}/invoices/{invoiceId}:
+    get:
+      operationId: getPolicyInvoice
+      summary: Lire une quittance du contrat
+      description: >-
+        Quittance du contrat : une prime (échéance n/N, sa date, en retard si elle reste émise après cette date) ou un
+        remboursement (ristourne d'une résiliation, prime d'un contrat annulé), son état (ISSUED, PAID, CANCELLED,
+        REFUNDED), son lettrage ou son remboursement, ses demandes de paiement (les plus récentes d'abord) et le
+        paiement que l'appelant peut en demander (proposal, avec les moyens offerts). Le gabarit requestPayment
+        (corps de POST /api/v1/payment-requests, avec l'invoiceId de la quittance) suit la proposition ; le gabarit
+        recordInvoiceRefund n'est offert qu'à un administrateur, sur un remboursement émis. ETag de la quittance.
+        Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat inconnu ou une quittance d'un autre contrat.
+      tags: [policies]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/PolicyInvoiceId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Quittance, ses demandes de paiement, le paiement proposé et les actions permises.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyInvoice'
+              example:
+                id: 0194e5f6-0000-7000-8000-0000000000c2
+                number: QUI-2027-000002
+                kind: PREMIUM
+                instalment: 2
+                instalments: 4
+                dueDate: '2027-04-15'
+                status: ISSUED
+                overdue: false
+                netPremium: { amount: '33750', currency: GNF }
+                policyFee: { amount: '0', currency: GNF }
+                taxes: { amount: '6075', currency: GNF }
+                rounding: { amount: '175', currency: GNF }
+                total: { amount: '40000', currency: GNF }
+                issuedAt: '2027-01-11T10:00:00Z'
+                version: 0
+                payments: []
+                proposal:
+                  amount: { amount: '40000', currency: GNF }
+                  instalment: 2
+                  instalments: 4
+                  payerPhone: '+224622123456'
+                  methods:
+                    - method: CASH
+                      merchant: { holderKind: DISTRIBUTOR, holderName: SkyRocket Insurance, accountCode: GN-ECOBANK-0001 }
+                _links:
+                  self:
+                    href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c2
+                  policy: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+                _templates:
+                  requestPayment:
+                    method: POST
+                    target: /api/v1/payment-requests
+                    title: Demander le paiement de l'échéance
+                    properties:
+                      - { name: method, required: true, type: text }
+                      - { name: payerPhone, required: false, type: tel, maxLength: 30 }
+                      - { name: externalReference, required: false, type: text, maxLength: 100 }
+                      - { name: bankName, required: false, type: text, maxLength: 100 }
+                      - { name: payerName, required: false, type: text, maxLength: 200 }
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
+  /api/v1/policies/{id}/invoices/{invoiceId}/refund:
+    post:
+      operationId: recordInvoiceRefund
+      summary: Enregistrer le remboursement effectué
+      description: >-
+        Enregistre le remboursement effectué d'une quittance de remboursement émise : par virement (BANK_TRANSFER),
+        chèque (CHEQUE) ou Orange Money (ORANGE_MONEY), jamais en espèces, sous la référence de l'opération (au plus
+        100 caractères) et avec une note facultative (au plus 500). La quittance passe à REFUNDED, la tâche
+        REFUND_PAYMENT se ferme et la quittance de remboursement PDF rejoint les documents du contrat. Rôle
+        TENANT_ADMIN (les autres : 403) ; If-Match porte l'ETag de la quittance (428 sans, 412 périmé) ; 400 sous le
+        champ fautif ; 404 pour une quittance d'un autre contrat ; 409 INVALID_STATE_TRANSITION si la quittance n'est
+        pas un remboursement émis. Journalisé (invoice.refunded).
+      tags: [policies]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/PolicyInvoiceId'
+        - $ref: '#/components/parameters/PolicyInvoiceIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PolicyRefundRequest'
+            example:
+              method: BANK_TRANSFER
+              reference: VIR-REMB-0042
+              note: Virement Ecobank du 20 janvier.
+      responses:
+        '200':
+          description: Remboursement enregistré ; la quittance remboursée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyInvoice'
+              example:
+                id: 0194e5f6-0000-7000-8000-0000000000c5
+                number: QUI-2027-000005
+                kind: REFUND
+                dueDate: '2027-01-18'
+                status: REFUNDED
+                overdue: false
+                netPremium: { amount: '135000', currency: GNF }
+                policyFee: { amount: '2000', currency: GNF }
+                taxes: { amount: '24660', currency: GNF }
+                rounding: { amount: '340', currency: GNF }
+                total: { amount: '162000', currency: GNF }
+                refundOf: ANNULMENT
+                refundMethod: BANK_TRANSFER
+                refundReference: VIR-REMB-0042
+                refundedAt: '2027-01-20T11:02:00Z'
+                refundedBy: adm
+                issuedAt: '2027-01-18T15:30:00Z'
+                version: 1
+                payments: []
+                _links:
+                  self:
+                    href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c5
+                  policy: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+                  document:
+                    href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000d7
+        '400':
+          $ref: '#/components/responses/PolicyBadRequest'
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
+        '409':
+          $ref: '#/components/responses/PolicyConflict'
+        '412':
+          $ref: '#/components/responses/PolicyPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PolicyPreconditionRequired'
 components:
   securitySchemes:
     bearerAuth:
@@ -767,6 +935,23 @@ components:
         type: string
         format: uuid
       example: 0194e5f6-0000-7000-8000-0000000000a1
+    PolicyInvoiceId:
+      name: invoiceId
+      in: path
+      required: true
+      description: Identifiant de la quittance du contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-0000000000c2
+    PolicyInvoiceIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la version lue de la quittance ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+      schema:
+        type: string
+      example: '"0"'
     PolicyDocumentId:
       name: documentId
       in: path
@@ -852,10 +1037,12 @@ components:
         invoices:
           - id: 0194e5f6-0000-7000-8000-0000000000c1
             number: QUI-2027-000001
+            kind: PREMIUM
             instalment: 1
             instalments: 1
             dueDate: '2027-01-15'
             status: PAID
+            overdue: false
             netPremium: { amount: '135000', currency: GNF }
             policyFee: { amount: '2000', currency: GNF }
             taxes: { amount: '24660', currency: GNF }
@@ -865,6 +1052,11 @@ components:
             paymentMethod: CASH
             paidAt: '2027-01-11T09:50:00Z'
             issuedAt: '2027-01-11T10:00:00Z'
+            version: 1
+            _links:
+              self:
+                href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c1
+              policy: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1 }
         documents:
           - id: 0194e5f6-0000-7000-8000-0000000000b1
             kind: POLICY_SCHEDULE
@@ -1126,10 +1318,14 @@ components:
     PolicyInvoice:
       type: object
       description: >-
-        Quittance d'une échéance : numéro QUI-année-n, échéance n/N, montants, état (PAID au P0) et lettrage sur la
-        demande de paiement confirmée.
-      required: [id, number, instalment, instalments, dueDate, status, netPremium, policyFee, taxes, rounding, total,
-                 paymentReference, paymentMethod, issuedAt]
+        Quittance du contrat : une prime (échéance n/N et sa date) ou un remboursement (ristourne d'une résiliation,
+        prime d'un contrat annulé), numéro QUI-année-n, montants, état — ISSUED (émise, à payer ou à rembourser), PAID
+        (lettrée sur la demande de paiement confirmée), CANCELLED (échéance annulée par une résiliation ou une
+        annulation), REFUNDED (remboursement effectué) — et overdue, vrai pour une prime émise dont la date est passée
+        (une condition, pas un état). Dans la lecture de la quittance seule (getPolicyInvoice), payments, proposal et
+        _templates s'ajoutent ; ils sont absents des quittances du contrat.
+      required: [id, number, kind, dueDate, status, overdue, netPremium, policyFee, taxes, rounding, total, issuedAt,
+                 version, _links]
       properties:
         id:
           type: string
@@ -1137,18 +1333,27 @@ components:
         number:
           type: string
           pattern: '^QUI-\d{4}-\d{6}$'
+        kind:
+          type: string
+          enum: [PREMIUM, REFUND]
         instalment:
           type: integer
           minimum: 1
+          description: Rang de l'échéance (une prime).
         instalments:
           type: integer
           minimum: 1
+          description: Nombre d'échéances du terme (une prime).
         dueDate:
           type: string
           format: date
+          description: Date de l'échéance ; jour d'émission pour un remboursement.
         status:
           type: string
-          enum: [PAID]
+          enum: [ISSUED, PAID, CANCELLED, REFUNDED]
+        overdue:
+          type: boolean
+          description: Prime émise dont la date d'échéance est passée.
         netPremium:
           $ref: '#/components/schemas/PolicyAmount'
         policyFee:
@@ -1161,6 +1366,7 @@ components:
           $ref: '#/components/schemas/PolicyAmount'
         paymentReference:
           type: string
+          description: Demande de paiement lettrée (une prime payée).
           pattern: '^PAI-[0-9A-HJKMNP-TV-Z]{10}$'
         paymentMethod:
           type: string
@@ -1171,9 +1377,168 @@ components:
         paidAt:
           type: string
           format: date-time
+        cancelledAt:
+          type: string
+          format: date-time
+        cancelReason:
+          type: string
+          description: Motif de l'annulation de l'échéance (celui de la résiliation ou de l'annulation).
+        refundOf:
+          type: string
+          enum: [CANCELLATION, ANNULMENT]
+          description: Origine du remboursement (un remboursement).
+        refundMethod:
+          type: string
+          enum: [BANK_TRANSFER, CHEQUE, ORANGE_MONEY]
+        refundReference:
+          type: string
+          description: Référence de l'opération de remboursement.
+        refundedAt:
+          type: string
+          format: date-time
+        refundedBy:
+          type: string
         issuedAt:
           type: string
           format: date-time
+        version:
+          type: integer
+          format: int64
+        payments:
+          type: array
+          description: Demandes de paiement de l'échéance, les plus récentes d'abord (lecture seule de la quittance).
+          items:
+            $ref: '#/components/schemas/PolicyInvoicePayment'
+        proposal:
+          $ref: '#/components/schemas/PolicyInvoiceProposal'
+        _links:
+          type: object
+          description: Lien de la quittance, de son contrat et de son PDF une fois rendu.
+          required: [self, policy]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            policy:
+              $ref: '#/components/schemas/Link'
+            document:
+              $ref: '#/components/schemas/Link'
+        _templates:
+          type: object
+          description: >-
+            Actions permises maintenant (lecture seule de la quittance) : requestPayment (corps de POST
+            /api/v1/payment-requests, avec l'invoiceId de la quittance) et recordInvoiceRefund.
+          additionalProperties:
+            $ref: '#/components/schemas/PolicyTemplate'
+    PolicyInvoicePayment:
+      type: object
+      description: Demande de paiement d'une échéance, avec son état du moment.
+      required: [id, reference, method, status, amount, createdAt, createdBy, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          pattern: '^PAI-[0-9A-HJKMNP-TV-Z]{10}$'
+        method:
+          type: string
+          enum: [ORANGE_MONEY, CASH, BANK_TRANSFER, CHEQUE]
+        status:
+          type: string
+          enum: [CREATED, PENDING, CONFIRMED, FAILED, EXPIRED, CANCELLED]
+        amount:
+          $ref: '#/components/schemas/PolicyAmount'
+        receiptNumber:
+          type: string
+          description: Reçu de caisse d'un encaissement en espèces.
+          pattern: '^REC-[0-9]{4}-[0-9]{6}$'
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        confirmedAt:
+          type: string
+          format: date-time
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    PolicyInvoiceProposal:
+      type: object
+      description: >-
+        Paiement que l'appelant peut demander pour l'échéance : montant, échéance n/N, téléphone principal du client et
+        moyens offerts selon les comptes du locataire, chacun avec son compte. Absent pour le courtier, pour une
+        quittance qui n'est pas une prime émise, ou si une demande est active ou confirmée.
+      required: [amount, instalment, instalments, methods]
+      properties:
+        amount:
+          $ref: '#/components/schemas/PolicyAmount'
+        instalment:
+          type: integer
+          minimum: 1
+        instalments:
+          type: integer
+          minimum: 1
+        payerPhone:
+          type: string
+        methods:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PolicyMethodOffer'
+    PolicyMethodOffer:
+      type: object
+      description: Moyen offert et compte crédité.
+      required: [method, merchant]
+      properties:
+        method:
+          type: string
+          enum: [ORANGE_MONEY, CASH, BANK_TRANSFER, CHEQUE]
+        merchant:
+          type: object
+          required: [holderKind, holderName, accountCode]
+          properties:
+            holderKind:
+              type: string
+              enum: [DISTRIBUTOR, INSURER]
+            holderName:
+              type: string
+            accountCode:
+              type: string
+    PolicyRefundRequest:
+      type: object
+      description: Remboursement effectué d'une quittance de remboursement.
+      required: [method, reference]
+      properties:
+        method:
+          type: string
+          enum: [BANK_TRANSFER, CHEQUE, ORANGE_MONEY]
+        reference:
+          type: string
+          description: Référence du virement, numéro du chèque ou transaction Orange Money.
+          minLength: 1
+          maxLength: 100
+        note:
+          type: string
+          maxLength: 500
+    PolicyRefundDue:
+      type: object
+      description: Quittance de remboursement qu'émettrait l'opération.
+      required: [netPremium, policyFee, taxes, rounding, total]
+      properties:
+        netPremium:
+          $ref: '#/components/schemas/PolicyAmount'
+        policyFee:
+          $ref: '#/components/schemas/PolicyAmount'
+        taxes:
+          $ref: '#/components/schemas/PolicyAmount'
+        rounding:
+          $ref: '#/components/schemas/PolicyAmount'
+        total:
+          $ref: '#/components/schemas/PolicyAmount'
     PolicyDocument:
       type: object
       description: >-
@@ -1187,7 +1552,8 @@ components:
           format: uuid
         kind:
           type: string
-          enum: [POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT, POLICY_SCHEDULE_DUPLICATE, ATTESTATION_DUPLICATE]
+          enum: [POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT, POLICY_SCHEDULE_DUPLICATE, ATTESTATION_DUPLICATE,
+                 INSTALMENT_RECEIPT, REFUND_RECEIPT]
         fileName:
           type: string
         mediaType:
@@ -1413,9 +1779,17 @@ components:
           description: Note facultative, gardée dans l'historique.
     PolicyAnnulmentSimulation:
       type: object
-      description: Annulation simulée, rien n'est enregistré.
-      required: [reason, refund, attestationRevokedAt, statusAfter]
+      description: >-
+        Annulation simulée, rien n'est enregistré ; refundDue (absent s'il n'y a rien à rembourser) et
+        cancelledInvoices décrivent le règlement des quittances.
+      required: [reason, refund, attestationRevokedAt, statusAfter, cancelledInvoices]
       properties:
+        refundDue:
+          $ref: '#/components/schemas/PolicyRefundDue'
+        cancelledInvoices:
+          type: integer
+          minimum: 0
+          description: Échéances émises que l'opération annulerait.
         reason:
           $ref: '#/components/schemas/PolicyAnnulmentReason'
         refund:
@@ -1482,9 +1856,18 @@ components:
           description: Reporter le terme d'autant de jours que la suspension a duré.
     PolicyCancellationSimulation:
       type: object
-      description: Résiliation simulée, rien n'est enregistré.
-      required: [effectiveOn, reason, refund, unexpiredDays, termDays, attestationRevokedFrom, statusAfter]
+      description: >-
+        Résiliation simulée, rien n'est enregistré ; refundDue (la ristourne diminuée des échéances annulées, absent
+        s'il n'y a rien à rembourser) et cancelledInvoices décrivent le règlement des quittances.
+      required: [effectiveOn, reason, refund, unexpiredDays, termDays, attestationRevokedFrom, statusAfter,
+                 cancelledInvoices]
       properties:
+        refundDue:
+          $ref: '#/components/schemas/PolicyRefundDue'
+        cancelledInvoices:
+          type: integer
+          minimum: 0
+          description: Échéances émises que l'opération annulerait.
         effectiveOn:
           type: string
           format: date
@@ -1639,7 +2022,7 @@ components:
                 type: boolean
               type:
                 type: string
-                description: date, text, textarea ou checkbox.
+                description: date, text, tel, textarea ou checkbox.
               maxLength:
                 type: integer
     Problem:

@@ -13,6 +13,8 @@ import java.util.UUID;
 final class PaymentViews {
 
     static final String PAYMENTS = "/api/v1/payment-requests";
+    static final String QUOTE = "QUOTE";
+    static final String INVOICE = "INVOICE";
     private static final Map<String, String> ACTION_PATHS = Map.of("cancel", "/cancellation", "check", "/status-check",
             "confirm", "/confirmation", "reject", "/rejection");
 
@@ -24,6 +26,9 @@ final class PaymentViews {
 
     record QuoteRef(UUID id, String reference) {}
 
+    /** Quittance réglée : son identifiant et son numéro. */
+    record InvoiceRef(UUID id, String number) {}
+
     record MerchantView(String holderKind, String holderName, String accountCode) {
         static MerchantView of(MerchantAccount merchant) {
             return new MerchantView(merchant.holderKind(), merchant.holderName(), merchant.accountCode());
@@ -34,7 +39,9 @@ final class PaymentViews {
     record PaymentView(
             UUID id,
             String reference,
+            String subjectType,
             QuoteRef quote,
+            InvoiceRef invoice,
             String method,
             String provider,
             BigDecimal amount,
@@ -66,15 +73,25 @@ final class PaymentViews {
             long version,
             Map<String, Link> _links) {
 
-        static PaymentView of(PaymentRequest request, PaymentStatus status, List<String> actions) {
+        /**
+         * Demande et liens permis ; {@code subjectHref} est la ressource du sujet : le devis (lien {@code quote}) ou
+         * la quittance du contrat (lien {@code invoice}, absent si elle n'est plus lisible).
+         */
+        static PaymentView of(PaymentRequest request, PaymentStatus status, List<String> actions,
+                String subjectHref) {
+            boolean invoice = PaymentService.SUBJECT_INVOICE.equals(request.subjectType());
             Map<String, Link> links = new LinkedHashMap<>();
             links.put("self", new Link(payment(request.id())));
-            links.put("quote", new Link("/api/v1/quotes/" + request.subjectId()));
+            if (subjectHref != null) {
+                links.put(invoice ? "invoice" : "quote", new Link(subjectHref));
+            }
             for (String action : actions) {
                 links.put(action, new Link(payment(request.id()) + ACTION_PATHS.get(action)));
             }
-            return new PaymentView(request.id(), request.reference(),
-                    new QuoteRef(request.subjectId(), request.subjectLabel()), request.method(), request.provider(),
+            return new PaymentView(request.id(), request.reference(), invoice ? INVOICE : QUOTE,
+                    invoice ? null : new QuoteRef(request.subjectId(), request.subjectLabel()),
+                    invoice ? new InvoiceRef(request.subjectId(), request.subjectLabel()) : null,
+                    request.method(), request.provider(),
                     request.amount(), request.currency(), request.instalment(), request.instalments(),
                     request.payerPhone(), MerchantView.of(request.merchant()), request.details().payerName(),
                     request.details().externalReference(), request.details().bankName(),

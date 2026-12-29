@@ -62,6 +62,9 @@ class PolicyController {
     /** Duplicata à délivrer. */
     record DuplicateInput(String document, String reason, String note) {}
 
+    /** Remboursement effectué à enregistrer. */
+    record RefundInput(String method, String reference, String note) {}
+
     @PostMapping(path = "/api/v1/quotes/{id}/bind", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PolicyViews.PolicyView> bindQuote(@PathVariable UUID id, HttpServletRequest request) {
         Actor actor = Actor.current();
@@ -208,6 +211,30 @@ class PolicyController {
                 .body(PolicyViews.TransactionView.of(transaction));
     }
 
+    @GetMapping(path = PolicyViews.POLICIES + "/{id}/invoices/{invoiceId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.InvoiceView> getPolicyInvoice(
+            @PathVariable UUID id, @PathVariable UUID invoiceId, HttpServletRequest request) {
+        return invoice(service.invoice(Actor.current(), id, invoiceId), request);
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/invoices/{invoiceId}/refund",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.InvoiceView> recordInvoiceRefund(
+            @PathVariable UUID id, @PathVariable UUID invoiceId, @RequestBody RefundInput input,
+            HttpServletRequest request) {
+        PolicyInvoice refunded = service.recordInvoiceRefund(Actor.current(), id, invoiceId,
+                current -> EntityTags.requireMatch(request, current, PolicyViews.invoice(id, invoiceId)),
+                input.method(), input.reference(), input.note());
+        return invoice(refunded, request);
+    }
+
+    private ResponseEntity<PolicyViews.InvoiceView> invoice(PolicyInvoice invoice, HttpServletRequest request) {
+        return ResponseEntity.ok()
+                .eTag(EntityTags.of(invoice.invoice().version()))
+                .body(PolicyViews.InvoiceView.of(invoice, service.today(), Instant.now(),
+                        Languages.resolve(request)));
+    }
+
     private static LongConsumer ifMatch(HttpServletRequest request, UUID id) {
         return current -> EntityTags.requireMatch(request, current, PolicyViews.policy(id));
     }
@@ -247,7 +274,7 @@ class PolicyController {
         return PolicyViews.PolicyView.of(policy, policy.effectiveStatus(service.today()),
                 productName(policy.productCode(), policy.versionNumber(), language, new HashMap<>()),
                 service.invoices(actor, policy.id()), service.documents(actor, policy.id()),
-                lifecycle.allowedActions(actor, policy), language);
+                lifecycle.allowedActions(actor, policy), language, service.today());
     }
 
     /** Nom du produit dans la langue de la réponse, lu une fois par version ; le code à défaut. */
