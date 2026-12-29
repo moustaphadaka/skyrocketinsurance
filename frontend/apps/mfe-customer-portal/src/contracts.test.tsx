@@ -98,6 +98,30 @@ describe('contrats du client', () => {
     expect(authorizations).toEqual(['Bearer jeton-portail']);
   });
 
+  it('un_contrat_resilie_ou_suspendu_le_dit', async () => {
+    signedIn();
+    const first = PAGE.items[0]!;
+    server.use(
+      brandHandler,
+      http.get(`${PORTAL}/policies`, () =>
+        HttpResponse.json({
+          ...PAGE,
+          items: [
+            { ...first, status: 'CANCELLED' },
+            { ...first, id: DOCUMENT, number: 'POL-2027-000002', status: 'SUSPENDED' },
+          ],
+        }),
+      ),
+    );
+
+    renderAt(`/${TENANT}/contrats`);
+
+    const cancelled = (await screen.findByRole('link', { name: /POL-2027-000001/ })).closest('li') as HTMLElement;
+    const suspended = screen.getByRole('link', { name: /POL-2027-000002/ }).closest('li') as HTMLElement;
+    expect(text(cancelled)).toContain('Résilié');
+    expect(text(suspended)).toContain('Suspendu');
+  });
+
   it('sans_contrat_la_page_le_dit', async () => {
     signedIn();
     server.use(brandHandler, http.get(`${PORTAL}/policies`, () => HttpResponse.json({ ...PAGE, items: [] })));

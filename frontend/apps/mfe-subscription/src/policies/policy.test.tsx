@@ -2,6 +2,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
+import type { Policy } from '@skyrocket/api-client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { API, DIALLO, renderSubscription } from '../clients/test-support';
 import {
@@ -18,12 +19,18 @@ import {
   attestation,
   BINDABLE,
   BOUND,
+  CANCELLATION,
   CONFIRMED_CASH,
+  ENDORSEMENT_ID,
+  NEW_BUSINESS,
   POLICY_ID,
   policy,
   policyPage,
   policySummary,
   SCHEDULE_ID,
+  SIMULATION,
+  templates,
+  transactions,
 } from './policy-fixtures';
 
 const server = setupServer();
@@ -51,12 +58,30 @@ function serveQuoteReads() {
   );
 }
 
-function servePolicy() {
+function servePolicy(read: Policy = policy(), history = transactions(NEW_BUSINESS)) {
   server.use(
     http.get(`${API}/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer`, () => HttpResponse.json(OFFER)),
-    http.get(POLICY, () => HttpResponse.json(policy(), { headers: { ETag: '"0"' } })),
+    http.get(POLICY, () => HttpResponse.json(read, { headers: { ETag: `"${read.version}"` } })),
     http.get(`${POLICY}/attestation`, () => HttpResponse.json(attestation(), { headers: { ETag: '"0"' } })),
+    http.get(`${POLICY}/transactions`, () => HttpResponse.json(history)),
   );
+}
+
+/** Appel de gestion reçu par le serveur : chemin, If-Match, présence de la clé d'idempotence et corps. */
+interface ManagementCall {
+  path: string;
+  ifMatch: string | null;
+  key: boolean;
+  body: unknown;
+}
+
+async function managementCall(request: Request): Promise<ManagementCall> {
+  return {
+    path: new URL(request.url).pathname.replace(`/api/v1/policies/${POLICY_ID}`, ''),
+    ifMatch: request.headers.get('If-Match'),
+    key: request.headers.get('Idempotency-Key') !== null,
+    body: await request.json(),
+  };
 }
 
 describe('émission du contrat', () => {
@@ -166,6 +191,194 @@ describe('page Contrat', () => {
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(accept).toBe('application/pdf');
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:contrat');
+    click.mockRestore();
+  });
+});
+
+describe('gestion du contrat', () => {
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:avenant');
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  it('la_simulation_affiche_la_ristourne_sans_rien_changer', async () => {
+    const calls: ManagementCall[] = [];
+    servePolicy(policy({ _templates: templates('simulateCancellation', 'cancel', 'suspend') }));
+    server.use(
+      http.post(`${POLICY}/cancellation-simulations`, async ({ request }) => {
+        calls.push(await managementCall(request));
+        return HttpResponse.json(SIMULATION);
+      }),
+    );
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    const panel = await screen.findByRole('region', { name: 'Gestion du contrat' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Résilier' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Simuler la résiliation' }));
+    expect(text(panel)).toContain('Indiquez la date d’effet.');
+    expect(text(panel)).toContain('Choisissez le motif.');
+    expect(calls).toHaveLength(0);
+
+    await userEvent.type(within(panel).getByLabelText('Date d’effet'), '2027-04-11');
+    await userEvent.selectOptions(within(panel).getByLabelText('Motif'), 'Vente du véhicule');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Simuler la résiliation' }));
+
+    const result = await within(panel).findByRole('region', { name: 'Résiliation simulée' });
+    expect(text(result)).toContain('100 635 FG');
+    expect(text(result)).toContain('279 jours non courus sur 365');
+    expect(text(result)).toContain('Attestation annulée à compter du 11 avril 2027 à 0 h (UTC)');
+    expect(text(result)).toContain('Résilié');
+    expect(calls).toEqual([
+      { path: '/cancellation-simulations', ifMatch: null, key: true, body: { effectiveOn: '2027-04-11', reason: 'VEHICLE_SOLD' } },
+    ]);
+    expect(screen.getByText('En vigueur', { selector: '.subscription-policy-status *' })).toBeTruthy();
+  });
+
+  it('confirmer_la_resiliation_envoie_if_match_et_cle_puis_affiche_la_date', async () => {
+    const calls: ManagementCall[] = [];
+    let cancelled = false;
+    servePolicy(policy({ _templates: templates('simulateCancellation', 'cancel', 'suspend') }));
+    server.use(
+      http.post(`${POLICY}/cancellation-simulations`, () => HttpResponse.json(SIMULATION)),
+      http.post(`${POLICY}/cancellations`, async ({ request }) => {
+        calls.push(await managementCall(request));
+        cancelled = true;
+        return HttpResponse.json(policy({ version: 1 }), { headers: { ETag: '"1"' } });
+      }),
+      http.get(POLICY, () =>
+        cancelled
+          ? HttpResponse.json(policy({ version: 1 }), { headers: { ETag: '"1"' } })
+          : HttpResponse.json(policy({ _templates: templates('simulateCancellation', 'cancel', 'suspend') }), { headers: { ETag: '"0"' } }),
+      ),
+      http.get(`${POLICY}/transactions`, () =>
+        HttpResponse.json(cancelled ? transactions(NEW_BUSINESS, CANCELLATION) : transactions(NEW_BUSINESS)),
+      ),
+    );
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    const panel = await screen.findByRole('region', { name: 'Gestion du contrat' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Résilier' }));
+    expect(within(panel).queryByRole('button', { name: 'Confirmer la résiliation' })).toBeNull();
+    await userEvent.type(within(panel).getByLabelText('Date d’effet'), '2027-04-11');
+    await userEvent.selectOptions(within(panel).getByLabelText('Motif'), 'Vente du véhicule');
+    await userEvent.type(within(panel).getByLabelText('Note (facultative)'), 'Vendu le 1er avril');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Simuler la résiliation' }));
+    await userEvent.click(await within(panel).findByRole('button', { name: 'Confirmer la résiliation' }));
+
+    expect(await screen.findByText('Résilié à compter du 11 avril 2027')).toBeTruthy();
+    expect(screen.getByText('Résiliation enregistrée.')).toBeTruthy();
+    expect(calls).toEqual([
+      {
+        path: '/cancellations',
+        ifMatch: '"0"',
+        key: true,
+        body: { effectiveOn: '2027-04-11', reason: 'VEHICLE_SOLD', note: 'Vendu le 1er avril' },
+      },
+    ]);
+    expect(screen.queryByRole('region', { name: 'Gestion du contrat' })).toBeNull();
+  });
+
+  it('les_actions_suivent_les_gabarits_du_contrat', async () => {
+    servePolicy();
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+    await screen.findByRole('region', { name: 'Historique du contrat' });
+    expect(screen.queryByRole('region', { name: 'Gestion du contrat' })).toBeNull();
+    cleanup();
+
+    servePolicy(policy({ _templates: templates('suspend') }));
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+    const panel = await screen.findByRole('region', { name: 'Gestion du contrat' });
+    expect(within(panel).getByRole('button', { name: 'Suspendre' })).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: 'Résilier' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Remettre en vigueur' })).toBeNull();
+  });
+
+  it('suspendre_puis_remettre_en_vigueur_avec_report_du_terme', async () => {
+    const calls: ManagementCall[] = [];
+    let current = policy({ _templates: templates('simulateCancellation', 'cancel', 'suspend') });
+    const reply = () => HttpResponse.json(current, { headers: { ETag: `"${current.version}"` } });
+    servePolicy(current);
+    server.use(
+      http.get(POLICY, reply),
+      http.post(`${POLICY}/suspensions`, async ({ request }) => {
+        calls.push(await managementCall(request));
+        current = policy({ status: 'SUSPENDED', version: 1, _templates: templates('simulateCancellation', 'cancel', 'reinstate') });
+        return reply();
+      }),
+      http.post(`${POLICY}/reinstatements`, async ({ request }) => {
+        calls.push(await managementCall(request));
+        current = policy({ version: 2, endsOn: '2028-02-03', _templates: templates('simulateCancellation', 'cancel', 'suspend') });
+        return reply();
+      }),
+    );
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    let panel = await screen.findByRole('region', { name: 'Gestion du contrat' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Suspendre' }));
+    await userEvent.type(within(panel).getByLabelText('Date d’effet'), '2027-03-01');
+    await userEvent.selectOptions(within(panel).getByLabelText('Motif'), 'Immobilisation du véhicule');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Confirmer la suspension' }));
+
+    expect(await screen.findByText('Suspendu', { selector: '.subscription-policy-status *' })).toBeTruthy();
+    panel = screen.getByRole('region', { name: 'Gestion du contrat' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Remettre en vigueur' }));
+    await userEvent.type(within(panel).getByLabelText('Date d’effet'), '2027-03-21');
+    await userEvent.click(within(panel).getByLabelText('Reporter le terme d’autant de jours que la suspension'));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Confirmer la remise en vigueur' }));
+
+    expect(await screen.findByText('En vigueur', { selector: '.subscription-policy-status *' })).toBeTruthy();
+    expect(text(screen.getByRole('region', { name: 'Période' }))).toContain('3 février 2028');
+    expect(calls).toEqual([
+      { path: '/suspensions', ifMatch: '"0"', key: true, body: { effectiveOn: '2027-03-01', reason: 'VEHICLE_IMMOBILISED' } },
+      { path: '/reinstatements', ifMatch: '"1"', key: true, body: { effectiveOn: '2027-03-21', extendTerm: true } },
+    ]);
+  });
+
+  it('le_refus_du_serveur_est_affiche', async () => {
+    servePolicy(policy({ _templates: templates('suspend') }));
+    server.use(
+      http.post(`${POLICY}/suspensions`, () =>
+        HttpResponse.json(
+          { type: 'about:blank', title: 'Données invalides', status: 400, detail: 'Date d’effet hors de la période du contrat.' },
+          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    const panel = await screen.findByRole('region', { name: 'Gestion du contrat' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Suspendre' }));
+    await userEvent.type(within(panel).getByLabelText('Date d’effet'), '2020-01-01');
+    await userEvent.selectOptions(within(panel).getByLabelText('Motif'), 'Immobilisation du véhicule');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Confirmer la suspension' }));
+
+    expect(text(await within(panel).findByRole('alert'))).toContain('Date d’effet hors de la période du contrat.');
+  });
+
+  it('l_historique_liste_les_transactions_et_leurs_avenants', async () => {
+    let accept: string | null = null;
+    servePolicy(policy(), transactions(NEW_BUSINESS, CANCELLATION));
+    server.use(
+      http.get(`${POLICY}/documents/${ENDORSEMENT_ID}`, ({ request }) => {
+        accept = request.headers.get('accept');
+        return new HttpResponse(new Uint8Array([37, 80, 68, 70]), { headers: { 'Content-Type': 'application/pdf' } });
+      }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    const history = await screen.findByRole('table', { name: 'Historique du contrat' });
+    await within(history).findByText('Résiliation');
+    expect(text(history)).toContain('Affaire nouvelle');
+    expect(text(history)).toContain('Vente du véhicule');
+    expect(text(history)).toContain('Vendu le 1er avril');
+    expect(text(history)).toContain('100 635 FG');
+    expect(text(history)).toContain('11 avril 2027');
+    expect(screen.getByText('Résilié à compter du 11 avril 2027')).toBeTruthy();
+    await userEvent.click(within(history).getByRole('button', { name: 'Télécharger l’avenant n° 2' }));
+
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(accept).toBe('application/pdf');
     click.mockRestore();
   });
 });

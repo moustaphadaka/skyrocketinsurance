@@ -175,6 +175,16 @@ a:focus-visible {
   color: var(--sr-color-text-muted);
 }
 
+.portal-badge-warning {
+  background: var(--sr-color-warning-surface);
+  color: var(--sr-color-warning);
+}
+
+.portal-badge-danger {
+  background: var(--sr-color-danger-surface);
+  color: var(--sr-color-danger);
+}
+
 .portal-contract {
   display: flex;
   flex-direction: column;

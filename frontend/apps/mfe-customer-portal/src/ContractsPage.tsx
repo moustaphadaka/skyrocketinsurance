@@ -1,9 +1,17 @@
-import type { PortalPolicy } from '@skyrocket/api-client';
+import type { PortalPolicy, PortalPolicyStatus } from '@skyrocket/api-client';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from './format';
 import { usePortal } from './portal';
+
+/** Teinte de la pastille d'état d'un contrat. */
+const BADGES: Record<PortalPolicyStatus, string> = {
+  IN_FORCE: 'success',
+  SUSPENDED: 'warning',
+  CANCELLED: 'danger',
+  EXPIRED: 'muted',
+};
 
 type State = { kind: 'loading' } | { kind: 'ready'; items: PortalPolicy[]; next: string | null } | { kind: 'failed' };
 
@@ -65,7 +73,7 @@ export function ContractsPage() {
               <Link to={`/${tenant}/contrats/${policy.id}`} className="portal-policy-number">
                 {policy.number}
               </Link>
-              <span className={`portal-badge portal-badge-${policy.status === 'IN_FORCE' ? 'success' : 'muted'}`}>
+              <span className={`portal-badge portal-badge-${BADGES[policy.status]}`}>
                 {t(`contracts.statuses.${policy.status}`)}
               </span>
               <p className="portal-policy-product">
