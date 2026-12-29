@@ -68,6 +68,13 @@ skyrocket:
       - http://localhost:3006
   security:
     issuer-uri: http://localhost:8180/realms/skyrocket
+  # Agents IA (§9.7, ADR-0011) : client OAuth (azp du jeton), arrêt d'urgence (enabled) et risque maximal des
+  # opérations, lu dans le x-agent-risk des contrats. Au P0 : read et low seulement.
+  agents:
+    clients:
+      skyrocket-mcp:
+        enabled: true
+        max-risk: low
   # Annuaire des identités (ADR-0028) : compte de service Keycloak qui gère les utilisateurs du domaine.
   identity:
     client-id: skyrocket-admin-api

@@ -3,6 +3,9 @@ package com.skyrocket.core.common.security;
 import static org.springframework.security.config.Customizer.withDefaults;
 
 import com.skyrocket.core.common.ApiProperties;
+import com.skyrocket.core.common.security.agent.AgentAccessFilter;
+import com.skyrocket.core.common.security.agent.AgentProperties;
+import com.skyrocket.core.common.security.agent.OperationRiskCatalog;
 import com.skyrocket.core.common.tenancy.TenantResolutionFilter;
 import com.skyrocket.core.common.web.ProblemFactory;
 import com.skyrocket.core.common.web.idempotency.IdempotencyFilter;
@@ -59,6 +62,7 @@ public class SecurityConfig {
             ApiProperties api,
             SecurityProperties security,
             IdempotencyStore idempotencyStore,
+            AgentProperties agents,
             ProblemFactory problems)
             throws Exception {
         http.csrf(csrf -> csrf.disable())
@@ -91,9 +95,13 @@ public class SecurityConfig {
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler))
                 .addFilterAfter(new TenantResolutionFilter(), BearerTokenAuthenticationFilter.class)
-                // Les clés d'idempotence sont propres au locataire : après sa résolution. Les filtres sont
-                // créés ici, sans être des beans, pour ne pas être aussi enregistrés comme filtres de servlet.
-                .addFilterAfter(new IdempotencyFilter(idempotencyStore, problems), TenantResolutionFilter.class);
+                // Les filtres sont créés ici, sans être des beans, pour ne pas être aussi enregistrés comme filtres de
+                // servlet. Un appel d'agent refusé l'est avant l'idempotence : sa réponse n'est pas gardée sous la clé.
+                .addFilterAfter(
+                        new AgentAccessFilter(agents, OperationRiskCatalog.fromClasspath(), problems),
+                        TenantResolutionFilter.class)
+                // Les clés d'idempotence sont propres au locataire : après sa résolution.
+                .addFilterAfter(new IdempotencyFilter(idempotencyStore, problems), AgentAccessFilter.class);
         return http.build();
     }
 
@@ -110,7 +118,8 @@ public class SecurityConfig {
                 "Idempotency-Key",
                 "If-Match",
                 "traceparent",
-                "X-Agent-Intent"));
+                "X-Agent-Intent",
+                "X-Agent-Tool"));
         cors.setExposedHeaders(List.of("Content-Language", "ETag", "Location", "Retry-After"));
         cors.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

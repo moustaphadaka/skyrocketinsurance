@@ -78,6 +78,9 @@ public abstract class IntegrationTest {
         // Clé de signature des adresses de vérification des attestations, générée pour les tests.
         registry.add("skyrocket.attestation.verification-key", () -> "kq3Vw1yJ2bT6N8a0cR4eU7iO9pL5sD3fG1hJ6kM2nQ8=");
         // Paiements mobile money par le simulateur signé (secret de test).
+        // Agent IA arrêté (arrêt d'urgence) : ses jetons sont refusés, même en lecture.
+        registry.add("skyrocket.agents.clients.skyrocket-mcp-arrete.enabled", () -> "false");
+        registry.add("skyrocket.agents.clients.skyrocket-mcp-arrete.max-risk", () -> "low");
         registry.add("skyrocket.payments.provider", () -> "simulator");
         registry.add("skyrocket.payments.simulator.webhook-secret", () -> "secret-de-test-des-notifications-0123456789");
     }
