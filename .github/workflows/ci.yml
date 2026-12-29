@@ -185,6 +185,11 @@ jobs:
         working-directory: frontend
         run: pnpm e2e:subscription
 
+      # Après la souscription (Mamadou DIALLO existe) : devis et pièce saisis hors ligne, envoyés au retour du réseau.
+      - name: agent saisit un devis hors ligne, recharge sans réseau, puis le brouillon part au retour du réseau
+        working-directory: frontend
+        run: pnpm e2e:offline
+
       - name: Journal du backend
         if: failure()
         run: tail -n 300 "${RUNNER_TEMP}/backend.log"

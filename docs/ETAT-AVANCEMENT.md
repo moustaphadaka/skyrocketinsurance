@@ -1,8 +1,8 @@
 # État d'avancement de l'implémentation
 
 - **Date** : 29 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.27, feuille de route du §15.2
-- **Dernier incrément** : 2N (espace client : connexion par code, contrats, attestation et documents), sur la
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.28, feuille de route du §15.2
+- **Dernier incrément** : 2O (parcours mobile hors ligne : coffre chiffré, brouillons, synchronisation), sur la
   branche `claude/suite-plan-directeur` ; les incréments jusqu'au 2M (tâches 1 à 6) sont fusionnés dans `main`
   (pull request #10), la suite est proposée dans la pull request #11
 
@@ -28,7 +28,7 @@
     classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
   - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
     référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
-- **Phase 2, souscription** : commencée, environ 79 %.
+- **Phase 2, souscription** : commencée, environ 86 %.
   - « Clients et KYC » est livré (2A) : recherche tolérante aux fautes et à la phonétique, alerte de doublon
     avant création, consentements tracés, niveau de KYC calculé, dans un nouveau microfrontend de souscription.
   - « Devis et révisions » est livré (2B) : devis établi depuis la fiche du client sur un produit publié,
@@ -81,11 +81,16 @@
     saisir de code. Il retrouve ses contrats, l'état de son attestation avec son lien de vérification, ses
     conditions particulières et quittances en PDF, et ses paiements. Le jeton du client est isolé de celui des
     collaborateurs : aucun des deux n'ouvre les routes de l'autre.
+  - « Parcours mobile hors ligne » est livré (2O) : une fois le back-office ouvert en ligne, l'agent le rouvre sans
+    réseau, saisit un devis pour un client récent et photographie ses pièces ; brouillons et pièces restent sur
+    l'appareil dans un coffre chiffré par utilisateur, illisible hors de l'application. Au retour du réseau, le devis
+    et ses pièces partent seuls, sans doublon ; un refus du serveur rend le brouillon « À corriger ». La page
+    « Brouillons » montre ce qui reste à partir et ce qui est parti.
 - **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **47 % du lot 1** du P0 ;
-  - environ **36 % du P0 complet** (lots 1 et 2) ;
-  - environ **21 %** du programme jusqu'à la phase 6.
+  - environ **49 % du lot 1** du P0 ;
+  - environ **37 % du P0 complet** (lots 1 et 2) ;
+  - environ **22 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -121,6 +126,7 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2M — SMS et WhatsApp | branche `claude/suite-plan-directeur` | File d'envoi persistante (`messaging.message`, RLS) enfilée dans la transaction de l'appelant, premier envoi après la validation, répartiteur planifié (bail conditionnel, 5 essais exponentiels, disjoncteur par fournisseur) ; bascule SMS d'un WhatsApp en échec ; modèles versionnés bilingues (`templates.json`, code d'acceptation expurgé après l'envoi) ; adaptateurs API SMS d'Orange et WhatsApp Business Cloud, accusés signés (`/webhooks/messaging/...`) ; module `notification` : devis émis, pièce refusée, paiement confirmé, contrat émis, selon le canal préféré du client (`preferredChannel`) ; historique `listPartyMessages` (numéro masqué) ; souscription : canal préféré et « Messages envoyés » ; ADR-0041 | Tâches 1 à 6 fusionnées (#10) ; parcours et documentation poussés |
 | 2L — console de revue des pièces et audit par échantillonnage | branche `claude/suite-plan-directeur` | Zones des champs lus en pixels de l'image normalisée (schéma d'extraction 2026.2) ; image de revue servie en JPEG normalisé (`no-store`, `nosniff`, lecture journalisée) ; file `listDocumentReviews` (à vérifier, audit) triée par échéance, délai de revue par produit (`reviewDelay`, 72 h par défaut) ; corrections vérifiées sans effet (`checkQuoteDocument`) puis portées par la décision motivée, contrôles rejoués et table `docai.correction` ; audit par échantillonnage déterministe (`auditRate`), tâche `DOCUMENT_AUDIT` et `auditQuoteDocument` (infirmation avant émission = refus, après émission = tracée) ; microfrontend `mfe-docai-review` (`/revue-pieces`) : file à deux onglets, image et calque des zones, champs corrigeables, contrôles rejoués, décision et audit motivés, 412 signalé ; ADR-0040 | Poussée, à fusionner |
 | 2N — espace client | branche `claude/suite-plan-directeur` | Annuaire public des locataires et marque (`getPortalBrand`) ; connexion par code à usage unique envoyé au téléphone de la fiche (réponse identique pour un numéro inconnu, envoi en arrière-plan, limites par numéro et par adresse, code et adresse gardés en HMAC) ; jeton du client HS256 sur une chaîne de sécurité propre à `/api/v1/portal/**`, refusé par le back-office (RS256 seul) ; appareil de confiance (90 jours, révocable) ; exemption Spectral `x-authentication-step` ; lectures `listPortalPolicies`, `getPortalPolicy`, `downloadPortalPolicyDocument` limitées aux fiches du téléphone ; application autonome `mfe-customer-portal` (marque du locataire, français et anglais, 106 Ko) ; ADR-0042 | Poussé, pull request #11 ouverte |
+| 2O — parcours mobile hors ligne | branche `claude/suite-plan-directeur` | Coffre chiffré `@skyrocket/offline` (AES-GCM 256 non exportable par utilisateur, données associées) ; session hors ligne du shell (profil sans jeton, 7 jours) ; catalogue, offre et fiche client gardés ; brouillon de devis et pièces photographiées (JPEG 1600 px, PDF tel quel) ; `capturedOfflineAt` (5 min dans le futur, 30 jours au plus) ; synchronisation idempotente au retour du réseau (« À corriger », « Envoi partiel ») ; page « Brouillons » ; service worker du shell (page gardée, `/static/` cache d'abord, manifestes des distants réseau d'abord, `/api/` jamais gardé) ; parcours `e2e:offline` ; ADR-0043 | Poussé, pull request #11 ouverte |
 
 Chaque incrément est vérifié par :
 
@@ -198,7 +204,7 @@ Critères de sortie de la phase 1 :
 
 ### Phase 2 — Souscription de bout en bout
 
-🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J, 2K, 2L, 2M, 2N). Elle réutilise directement :
+🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J, 2K, 2L, 2M, 2N, 2O). Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
@@ -218,14 +224,14 @@ Critères de sortie de la phase 1 :
 | SMS et WhatsApp, notifications au client | ✅ Livré (2M) | Enrôlement chez Orange (accusés) et Meta (modèles approuvés) et recette avec de vrais comptes ; courriel et notifications push ; second fournisseur SMS ; notification « paiement demandé » et relances d'échéance ; validation des modèles par la Direction Juridique ; langues nationales ; préférences par type de notification et désinscription ; agent conversationnel WhatsApp (P1) ; liens vers l'espace client |
 | Pièces, IA documentaire v1 et console de revue | ✅ Livré (2K, 2L) | Processus `docai-worker` séparé ; photos du véhicule ; classification par un modèle distinct ; authenticité et fraude (empreinte perceptuelle, réutilisation, retouches) ; antivirus, HEIC et PDF multipages ; stockage objet ; jeu d'évaluation `docai-evals` (≥ 60 % de décisions automatiques, < 1 % de faux acceptés), mesures en intégration continue et recalibration des seuils ; export des corrections pour l'annotation ; cellule centrale de revue inter-agences ; suite donnée à une infirmation d'audit après l'émission (phase 3) ; arrêt d'urgence par type de pièce ; politique de production validée par la souscription ; pièces dans l'espace client |
 | Espace client | ✅ Livré (2N) | Déclaration de sinistre et paiement d'échéance (phases suivantes) ; acceptation du devis depuis l'espace client ; rotation du jeton d'appareil et liste des appareils de confiance ; nom de domaine par assureur ; pièces et messages dans l'espace client ; langues nationales |
+| Parcours mobile hors ligne | ✅ Livré (2O) | Création d'un client hors ligne (dédoublonnage à la synchronisation) ; tarification indicative hors ligne ; Background Sync, onglet fermé ; verrou par code local ; effacement à distance d'un appareil perdu ; application native (P2) |
 
 Livrables suivants :
 
-- parcours mobile hors-ligne ;
 - serveur MCP (outils `read` et `low`) ;
 - workflows Arazzo.
 
-Ordre de grandeur : 2 incréments restants.
+Ordre de grandeur : 1 à 2 incréments restants.
 
 ### Phase 3 — Gestion des contrats et sinistres
 
@@ -267,15 +273,15 @@ Elle se termine par la **mise en production du lot 1**.
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
-| 2 — Souscription | 14 semaines | ≈ 79 % | 11,0 semaines |
+| 2 — Souscription | 14 semaines | ≈ 86 % | 12,0 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 47 %** | **23,4 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 49 %** | **24,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 36 %** | **23,4 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 37 %** | **24,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 21 %** | **23,4 semaines** |
+| **Programme** | **109 semaines** | **≈ 22 %** | **24,4 semaines** |
 
 **Méthode et limites**
 
@@ -285,7 +291,7 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 15 à 20 pour les phases 2 et 3.
+  produits réels attend l'actuariat. Il en reste 14 à 19 pour les phases 2 et 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
 
