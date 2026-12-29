@@ -63,6 +63,12 @@ class StudioProductOffers implements ProductOffers {
         return price(studio.priceable(code, version), request);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public String renewalVersion(String code, String version) {
+        return studio.renewalVersion(code, version);
+    }
+
     private Offer offer(ProductStudioService.SaleVersion sale) {
         ProductDefinition definition = sale.definition();
         Map<String, Coverage> coverages =

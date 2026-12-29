@@ -87,6 +87,23 @@ class StudioRepository {
         return statement.query((rs, row) -> versionRow(rs)).list();
     }
 
+    /** Numéro de la version publiée la plus récemment publiée du produit (à égalité, le plus grand numéro). */
+    Optional<String> latestPublished(UUID tenant, String code) {
+        return jdbc.sql(
+                        """
+                        select v.number
+                        from product.product_version v
+                        join product.product p on p.id = v.product_id
+                        where p.tenant_id = :tenant and p.code = :code and v.status = 'PUBLISHED'
+                        order by v.published_at desc, string_to_array(v.number, '.')::int[] desc
+                        limit 1
+                        """)
+                .param("tenant", tenant)
+                .param("code", code)
+                .query(String.class)
+                .optional();
+    }
+
     Optional<UUID> productId(UUID tenant, String code) {
         return jdbc.sql("select id from product.product where tenant_id = :tenant and code = :code")
                 .param("tenant", tenant)

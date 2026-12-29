@@ -208,6 +208,23 @@ class ProductStudioService {
         return loaded(code, number, PRICEABLE);
     }
 
+    /**
+     * Version de renouvellement (§5.7) : {@code number} si elle est publiée, sinon la version publiée du produit la
+     * plus récemment publiée. 404 si la version est inconnue, 409 {@code PRODUCT_NOT_SELLABLE} si aucune n'est en vente.
+     */
+    String renewalVersion(String code, String number) {
+        UUID tenant = TenantContext.require();
+        VersionRow row = find(tenant, code, number);
+        if (SELLABLE.contains(row.status())) {
+            return row.number();
+        }
+        return repository.latestPublished(tenant, code).orElseThrow(() -> new BusinessException(
+                ErrorCode.PRODUCT_NOT_SELLABLE,
+                LocalizedMessage.of(
+                        "Aucune version du produit " + code + " n'est en vente : le contrat ne se renouvelle pas.",
+                        "No version of product " + code + " is for sale: the policy cannot be renewed.")));
+    }
+
     private static final Set<VersionStatus> SELLABLE = EnumSet.of(VersionStatus.PUBLISHED);
     private static final Set<VersionStatus> PRICEABLE =
             EnumSet.of(VersionStatus.PUBLISHED, VersionStatus.SUSPENDED, VersionStatus.RETIRED);
