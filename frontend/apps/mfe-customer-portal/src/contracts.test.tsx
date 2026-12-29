@@ -249,6 +249,47 @@ describe('contrats du client', () => {
     expect(text(payments)).toContain('11 janv. 2027');
   });
 
+  it('les_echeances_d_un_contrat_trimestriel_disent_quoi_payer_et_quand', async () => {
+    signedIn();
+    const instalment = (n: number, extra: Record<string, unknown> = {}) => ({
+      number: `QUI-2027-00000${n}`,
+      kind: 'PREMIUM',
+      instalment: n,
+      instalments: 4,
+      dueDate: ['2027-01-15', '2027-04-15', '2027-07-15', '2027-10-15'][n - 1],
+      status: 'ISSUED',
+      overdue: false,
+      total: '40500',
+      currency: 'GNF',
+      ...extra,
+    });
+    const quarterly = {
+      ...DETAIL,
+      invoices: [
+        instalment(1, { status: 'PAID', paidAt: '2027-01-11T09:58:00Z' }),
+        instalment(2),
+        instalment(3, { overdue: true }),
+        instalment(4, { status: 'CANCELLED' }),
+        { number: 'QUI-2027-000005', kind: 'REFUND', dueDate: '2027-01-18', status: 'ISSUED', overdue: false, total: '19600', currency: 'GNF' },
+      ],
+    };
+    server.use(brandHandler, http.get(`${PORTAL}/policies/${ID}`, () => HttpResponse.json(quarterly)));
+
+    renderAt(`/${TENANT}/contrats/${ID}`);
+
+    const invoices = await screen.findByRole('table', { name: 'Quittances' });
+    const row = (number: string) => text(within(invoices).getByText(number).closest('tr') as HTMLElement);
+    expect(row('QUI-2027-000001')).toContain('Échéance 1/4');
+    expect(row('QUI-2027-000001')).toContain('Payée');
+    expect(row('QUI-2027-000002')).toContain('Échéance 2/4 à payer avant le 15 avr. 2027');
+    expect(row('QUI-2027-000003')).toContain('Échéance 3/4');
+    expect(row('QUI-2027-000003')).toContain('En retard');
+    expect(row('QUI-2027-000004')).toContain('Annulée');
+    expect(row('QUI-2027-000005')).toContain('Remboursement');
+    expect(row('QUI-2027-000005')).toContain('À rembourser');
+    expect(row('QUI-2027-000005')).toMatch(/19\s600/);
+  });
+
   it('la_session_expiree_revient_a_la_connexion', async () => {
     signedIn();
     server.use(brandHandler, http.get(`${PORTAL}/policies`, () => problem(401, 'AUTHENTICATION_REQUIRED')));

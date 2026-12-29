@@ -359,6 +359,15 @@ function ActionForm({
                 t('subscription.policy.manage.revokedFrom', { date: day(simulation.attestationRevokedFrom.slice(0, 10), locale) }),
               ],
               [t('subscription.policy.manage.statusAfter'), t(`subscription.policy.statuses.${simulation.statusAfter}`)],
+              [
+                t('subscription.policy.manage.refundDue'),
+                simulation.refundDue ? (
+                  <MoneyText money={simulation.refundDue.total} locale={locale} />
+                ) : (
+                  t('subscription.policy.manage.noRefund')
+                ),
+              ],
+              [t('subscription.policy.manage.cancelledInvoices'), String(simulation.cancelledInvoices)],
             ]}
           />
         </section>

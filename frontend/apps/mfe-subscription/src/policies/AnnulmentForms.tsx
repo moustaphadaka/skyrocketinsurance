@@ -99,6 +99,15 @@ export function AnnulForm({ policy, etag, onClose, onRecorded }: FormProps) {
               [t('subscription.policy.manage.annulRefund'), <MoneyText money={simulation.refund} locale={locale} />],
               [t('subscription.policy.manage.attestation'), t('subscription.policy.manage.revokedNow')],
               [t('subscription.policy.manage.statusAfter'), t(`subscription.policy.statuses.${simulation.statusAfter}`)],
+              [
+                t('subscription.policy.manage.refundDue'),
+                simulation.refundDue ? (
+                  <MoneyText money={simulation.refundDue.total} locale={locale} />
+                ) : (
+                  t('subscription.policy.manage.noRefund')
+                ),
+              ],
+              [t('subscription.policy.manage.cancelledInvoices'), String(simulation.cancelledInvoices)],
             ]}
           />
         </section>

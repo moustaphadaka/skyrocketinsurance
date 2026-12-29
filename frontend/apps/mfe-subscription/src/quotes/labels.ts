@@ -1,4 +1,4 @@
-import type { PolicyStatus, ProductOffer, QuoteStatus } from '@skyrocket/api-client';
+import type { PolicyInvoice, PolicyStatus, ProductOffer, QuoteStatus } from '@skyrocket/api-client';
 import type { StatusTone } from '@skyrocket/design-system';
 
 /** Couleur de l'état d'un devis. */
@@ -66,5 +66,18 @@ export function policyTone(status: PolicyStatus): StatusTone {
       return 'danger';
     default:
       return 'neutral';
+  }
+}
+
+/** Couleur d'une quittance : réglée, annulée, en retard, ou à payer ou à rembourser. */
+export function invoiceTone(invoice: Pick<PolicyInvoice, 'status' | 'overdue'>): StatusTone {
+  switch (invoice.status) {
+    case 'PAID':
+    case 'REFUNDED':
+      return 'success';
+    case 'CANCELLED':
+      return 'neutral';
+    default:
+      return invoice.overdue ? 'danger' : 'warning';
   }
 }

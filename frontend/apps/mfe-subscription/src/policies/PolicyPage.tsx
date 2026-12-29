@@ -9,6 +9,8 @@ import { dateTime, day, messageOf } from '../format';
 import { Facts, Section } from '../sections';
 import { coverageName, planName, policyTone } from '../quotes/labels';
 import { AttestationPanel } from './AttestationPanel';
+import { savePdf } from './download';
+import { InvoicesSection } from './InvoicesSection';
 import { annulmentOf, cancellationOf, PolicyHistory, PolicyManagement, usePolicyTransactions } from './PolicyManagement';
 
 /**
@@ -23,9 +25,11 @@ const DOCUMENT_KINDS: readonly PolicyDocument['kind'][] = [
   'ENDORSEMENT',
   'POLICY_SCHEDULE_DUPLICATE',
   'ATTESTATION_DUPLICATE',
+  'INSTALMENT_RECEIPT',
+  'REFUND_RECEIPT',
 ];
 
-export function PolicyPage() {
+export function PolicyPage({ roles = [] }: { roles?: readonly string[] }) {
   const { id = '' } = useParams();
   const { t } = useTranslation();
   const api = useApi();
@@ -40,10 +44,10 @@ export function PolicyPage() {
       </p>
     );
   }
-  return <PolicyView policy={loaded.data.policy} etag={loaded.data.etag} />;
+  return <PolicyView policy={loaded.data.policy} etag={loaded.data.etag} roles={roles} />;
 }
 
-function PolicyView({ policy, etag }: { policy: Policy; etag: string }) {
+function PolicyView({ policy, etag, roles }: { policy: Policy; etag: string; roles: readonly string[] }) {
   const { t, locale } = useTranslation();
   const api = useApi();
   const offer = useQuery({
@@ -121,54 +125,9 @@ function PolicyView({ policy, etag }: { policy: Policy; etag: string }) {
           ]}
         />
       </Section>
-      <Invoices policy={policy} />
+      <InvoicesSection policy={policy} roles={roles} onRecorded={setNotice} />
       <Documents policy={policy} />
     </>
-  );
-}
-
-function Invoices({ policy }: { policy: Policy }) {
-  const { t, locale } = useTranslation();
-  return (
-    <Section title={t('subscription.policy.invoices')}>
-      <table className="subscription-table" aria-label={t('subscription.policy.invoices')}>
-        <thead>
-          <tr>
-            <th scope="col">{t('subscription.policy.invoice.number')}</th>
-            <th scope="col">{t('subscription.policy.invoice.instalment')}</th>
-            <th scope="col">{t('subscription.policy.invoice.dueDate')}</th>
-            <th scope="col">{t('subscription.policy.invoice.total')}</th>
-            <th scope="col">{t('subscription.policy.invoice.status')}</th>
-            <th scope="col">{t('subscription.policy.invoice.method')}</th>
-            <th scope="col">{t('subscription.policy.invoice.payment')}</th>
-            <th scope="col">{t('subscription.policy.invoice.paidAt')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {policy.invoices.map((invoice) => (
-            <tr key={invoice.id}>
-              <th scope="row">{invoice.number}</th>
-              <td>
-                {t('subscription.policy.invoice.instalmentOf', {
-                  instalment: invoice.instalment,
-                  instalments: invoice.instalments,
-                })}
-              </td>
-              <td>{day(invoice.dueDate, locale)}</td>
-              <td>
-                <MoneyText money={invoice.total} locale={locale} />
-              </td>
-              <td>
-                <StatusBadge tone="success">{t(`subscription.policy.invoice.statuses.${invoice.status}`)}</StatusBadge>
-              </td>
-              <td>{invoice.paymentMethod ? t(`subscription.quote.payment.methods.${invoice.paymentMethod}`) : t('subscription.none')}</td>
-              <td>{invoice.paymentReference ?? t('subscription.none')}</td>
-              <td>{invoice.paidAt ? dateTime(invoice.paidAt, locale) : t('subscription.none')}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Section>
   );
 }
 
@@ -184,13 +143,7 @@ function Documents({ policy }: { policy: Policy }) {
     setBusy(document.id);
     setFailed(false);
     try {
-      const pdf = await api.policyDocument(policy.id, document.id);
-      const url = URL.createObjectURL(pdf);
-      const link = window.document.createElement('a');
-      link.href = url;
-      link.download = document.fileName;
-      link.click();
-      URL.revokeObjectURL(url);
+      savePdf(await api.policyDocument(policy.id, document.id), document.fileName);
     } catch {
       setFailed(true);
     } finally {
