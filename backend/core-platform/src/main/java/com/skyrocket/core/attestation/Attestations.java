@@ -92,6 +92,43 @@ public class Attestations {
         return new Issued(attestation, document);
     }
 
+    /**
+     * Duplicata de l'attestation la plus récente du contrat (§5.6), dans la transaction du contrat : agent souscripteur
+     * ou administrateur ; même numéro et même QR code de vérification, PDF de type {@code ATTESTATION_DUPLICATE} rangé
+     * parmi les documents du contrat, journal {@code attestation.duplicated}. 409 {@code INVALID_STATE_TRANSITION} sans
+     * attestation, ou pour une attestation annulée ou échue à cet instant : un duplicata ne la fait pas revivre.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Issued duplicate(Actor actor, UUID policyId, String language, String reason, Instant now) {
+        actor.requireAnyRole(ISSUERS);
+        signatures.requireAvailable();
+        TenantContext.require();
+        Attestation attestation = repository.latestForPolicy(policyId).orElseThrow(() -> new BusinessException(
+                ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                        "Ce contrat n'a pas d'attestation dont délivrer un duplicata.",
+                        "This policy has no certificate to duplicate.")));
+        AttestationStatus status = attestation.status(now);
+        if (status == AttestationStatus.REVOKED || status == AttestationStatus.EXPIRED) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "L'attestation " + attestation.number() + " est "
+                            + (status == AttestationStatus.REVOKED ? "annulée" : "échue")
+                            + " : aucun duplicata n'en est délivré.",
+                    "Certificate " + attestation.number() + " is " + status.name()
+                            + ": no duplicate can be issued."));
+        }
+        StoredDocument document = documents.generate(SUBJECT_TYPE, policyId, AttestationDocuments.DUPLICATE_KIND,
+                AttestationDocuments.duplicateFileName(attestation.number(), language),
+                AttestationDocuments.duplicate(language, attestation, verificationUrl(attestation), now, reason), now,
+                actor.username());
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("policy", attestation.policyNumber());
+        details.put("reason", reason);
+        details.put("document", document.sha256());
+        audit.record(new AuditRecord("attestation.duplicated", OBJECT_TYPE, attestation.id(), attestation.number(),
+                actor, details));
+        return new Issued(attestation, document);
+    }
+
     /** Liens d'action de l'attestation pour l'acteur : {@code revoke} pour l'administrateur tant qu'elle est valide. */
     public boolean canRevoke(Actor actor, Attestation attestation) {
         return actor.has(TENANT_ADMIN) && !attestation.revoked();
@@ -162,6 +199,30 @@ public class Attestations {
         details.put("reason", motive);
         audit.record(new AuditRecord("attestation.revoked", OBJECT_TYPE, id, current.number(), actor, details));
         return repository.find(id).orElseThrow();
+    }
+
+    /**
+     * Annule, à compter de l'instant {@code effective} (minuit UTC de la date d'effet, éventuellement à venir), les
+     * attestations du contrat encore valides à cet instant : résiliation ou suspension du contrat (ADR-0006). La
+     * vérification publique les dit valides jusque-là, annulées ensuite. Agent souscripteur ou administrateur, dans la
+     * transaction du contrat ; journal {@code attestation.revoked}. Rend les attestations annulées.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Attestation> revokeFrom(Actor actor, UUID policyId, Instant effective, String reason) {
+        actor.requireAnyRole(ISSUERS);
+        TenantContext.require();
+        List<Attestation> revoked = new java.util.ArrayList<>();
+        for (Attestation attestation : repository.revocableFrom(policyId, effective)) {
+            repository.revokeFrom(attestation.id(), effective, actor.username(), reason);
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("policy", attestation.policyNumber());
+            details.put("reason", reason);
+            details.put("effectiveAt", effective.toString());
+            audit.record(new AuditRecord("attestation.revoked", OBJECT_TYPE, attestation.id(), attestation.number(),
+                    actor, details));
+            revoked.add(repository.find(attestation.id()).orElseThrow());
+        }
+        return revoked;
     }
 
     /** Adresse publique de vérification portée par le QR code : {@code {api}/verify/attestations/{id}?s={signature}}. */

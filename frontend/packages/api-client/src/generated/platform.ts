@@ -84,6 +84,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/arazzo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Catalogue des workflows Arazzo
+         * @description Liste les documents Arazzo de la plateforme et leurs workflows : résumé, rôles qui les exécutent (x-skyrocket-actors), risque le plus élevé de leurs étapes pour un agent IA (x-agent-risk) et prompt MCP qui en dérive. Un agent IA n'exécute que les workflows read et low.
+         */
+        get: operations["getWorkflowCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/arazzo/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Document Arazzo
+         * @description Renvoie un document Arazzo 1.0 en YAML, tel qu'il est versionné dans contracts/arazzo : ses workflows désignent les opérations du contrat agrégé (/openapi/all.json) par operationId. Un nom inconnu donne une erreur 404 ; la liste des noms est servie par GET /arazzo.
+         */
+        get: operations["getWorkflowDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/glossary": {
         parameters: {
             query?: never;
@@ -231,6 +271,34 @@ export interface components {
             href: string;
             /** @description Type de média de la cible. */
             type: string;
+        };
+        /** @description Documents Arazzo de la plateforme et leurs workflows. */
+        WorkflowCatalog: {
+            items: components["schemas"]["WorkflowDocumentSummary"][];
+        };
+        /** @description Un document Arazzo et l'index de ses workflows. */
+        WorkflowDocumentSummary: {
+            /** @description Nom du document, à passer à GET /arazzo/{name}. */
+            name: string;
+            title: string;
+            summary?: string;
+            /** Format: uri */
+            href: string;
+            workflows: components["schemas"]["WorkflowSummary"][];
+        };
+        /** @description Un workflow, ses acteurs, son risque pour un agent IA et le prompt MCP qui en dérive. */
+        WorkflowSummary: {
+            workflowId: string;
+            summary: string;
+            /** @description Rôles qui exécutent le workflow. */
+            actors: ("UNDERWRITER" | "BROKER" | "TENANT_ADMIN")[];
+            /**
+             * @description Risque le plus élevé des étapes du workflow pour un agent IA.
+             * @enum {string}
+             */
+            agentRisk: "read" | "low" | "high" | "critical";
+            /** @description Nom du prompt MCP dérivé du workflow, s'il en a un. */
+            mcpPrompt?: string;
         };
         /** @description Métadonnées de ressource protégée OAuth 2.0 (RFC 9728). */
         ProtectedResourceMetadata: {
@@ -800,6 +868,83 @@ export interface operations {
                      *     }
                      */
                     "application/vnd.oai.openapi+json": Record<string, never>;
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getWorkflowCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Documents Arazzo et leurs workflows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "name": "souscription-auto.arazzo.yaml",
+                     *           "title": "Souscription Auto Particulier",
+                     *           "summary": "Du client retrouvé au contrat émis avec son attestation.",
+                     *           "href": "https://api.skyrocket.example/arazzo/souscription-auto.arazzo.yaml",
+                     *           "workflows": [
+                     *             {
+                     *               "workflowId": "preparerDevisAuto",
+                     *               "summary": "Retrouver le client, créer et tarifer un devis Auto",
+                     *               "actors": [
+                     *                 "UNDERWRITER",
+                     *                 "BROKER"
+                     *               ],
+                     *               "agentRisk": "low",
+                     *               "mcpPrompt": "souscrire_assurance_auto"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WorkflowCatalog"];
+                };
+            };
+        };
+    };
+    getWorkflowDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Nom du document, par exemple souscription-auto.arazzo.yaml.
+                 * @example souscription-auto.arazzo.yaml
+                 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document Arazzo en YAML. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example arazzo: 1.0.1
+                     *     info:
+                     *       title: Souscription Auto Particulier
+                     *       version: 1.0.0
+                     */
+                    "application/vnd.oai.workflows+yaml": string;
                 };
             };
             404: components["responses"]["NotFound"];

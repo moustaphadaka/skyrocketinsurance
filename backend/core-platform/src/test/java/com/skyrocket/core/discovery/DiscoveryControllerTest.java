@@ -2,6 +2,7 @@ package com.skyrocket.core.discovery;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -29,6 +30,66 @@ class DiscoveryControllerTest extends IntegrationTest {
     }
 
     @Test
+    void le_catalogue_des_apis_annonce_les_workflows_arazzo() throws Exception {
+        mvc.perform(get("/.well-known/api-catalog"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.linkset[0].service-desc[?(@.href == 'http://localhost:8080/arazzo/souscription-auto.arazzo.yaml')].type")
+                        .value("application/vnd.oai.workflows+yaml"))
+                .andExpect(jsonPath("$.linkset[0].service-desc[?(@.href == 'http://localhost:8080/arazzo/transmission-courtier.arazzo.yaml')]")
+                        .isNotEmpty())
+                .andExpect(jsonPath("$.linkset[0].service-desc[?(@.href == 'http://localhost:8080/arazzo/gestion-contrat.arazzo.yaml')]")
+                        .isNotEmpty());
+    }
+
+    @Test
+    void sert_le_catalogue_des_workflows() throws Exception {
+        mvc.perform(get("/arazzo"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/json"))
+                .andExpect(jsonPath("$.items[0].name").value("gestion-contrat.arazzo.yaml"))
+                .andExpect(jsonPath("$.items[0].title").value("Gestion d'un contrat émis"))
+                .andExpect(jsonPath("$.items[0].workflows[0].workflowId").value("suspendreContrat"))
+                .andExpect(jsonPath("$.items[0].workflows[0].agentRisk").value("high"))
+                .andExpect(jsonPath("$.items[0].workflows[0].actors[1]").value("TENANT_ADMIN"))
+                .andExpect(jsonPath("$.items[0].workflows[2].workflowId").value("resilierContrat"))
+                .andExpect(jsonPath("$.items[0].workflows[3].workflowId").value("annulerContrat"))
+                .andExpect(jsonPath("$.items[0].workflows[3].agentRisk").value("high"))
+                .andExpect(jsonPath("$.items[0].workflows[4].workflowId").value("delivrerDuplicata"))
+                .andExpect(jsonPath("$.items[0].workflows[4].agentRisk").value("low"))
+                .andExpect(jsonPath("$.items[1].name").value("souscription-auto.arazzo.yaml"))
+                .andExpect(jsonPath("$.items[1].title").value("Souscription Auto Particulier"))
+                .andExpect(jsonPath("$.items[1].href").value("http://localhost:8080/arazzo/souscription-auto.arazzo.yaml"))
+                .andExpect(jsonPath("$.items[1].workflows[0].workflowId").value("preparerDevisAuto"))
+                .andExpect(jsonPath("$.items[1].workflows[0].agentRisk").value("low"))
+                .andExpect(jsonPath("$.items[1].workflows[0].actors[1]").value("BROKER"))
+                .andExpect(jsonPath("$.items[1].workflows[0].mcpPrompt").value("souscrire_assurance_auto"))
+                .andExpect(jsonPath("$.items[1].workflows[3].agentRisk").value("critical"))
+                .andExpect(jsonPath("$.items[2].name").value("transmission-courtier.arazzo.yaml"));
+    }
+
+    @Test
+    void sert_un_document_arazzo() throws Exception {
+        mvc.perform(get("/arazzo/souscription-auto.arazzo.yaml"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/vnd.oai.workflows+yaml"))
+                .andExpect(content().string(containsString("arazzo: 1.0.1")))
+                .andExpect(content().string(containsString("workflowId: preparerDevisAuto")));
+    }
+
+    @Test
+    void refuse_un_nom_hors_du_dossier_des_workflows() throws Exception {
+        for (String name : new String[] {"inconnu.arazzo.yaml", "souscription-auto.yaml", "SOUSCRIPTION-AUTO.arazzo.yaml"}) {
+            mvc.perform(get("/arazzo/" + name))
+                    .andExpect(status().isNotFound())
+                    .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                    .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        }
+        mvc.perform(get("/arazzo/..%2Fopenapi%2Fparty.yaml"))
+                .andExpect(status().is4xxClientError())
+                .andExpect(content().string(not(containsString("openapi: 3.1.0"))));
+    }
+
+    @Test
     void indique_ou_obtenir_un_jeton() throws Exception {
         mvc.perform(get("/.well-known/oauth-protected-resource"))
                 .andExpect(status().isOk())
@@ -43,7 +104,9 @@ class DiscoveryControllerTest extends IntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/markdown"))
                 .andExpect(content().string(containsString("/api/v1/catalog/products")))
-                .andExpect(content().string(containsString("http://localhost:8080/openapi/all.json")));
+                .andExpect(content().string(containsString("http://localhost:8080/openapi/all.json")))
+                .andExpect(content().string(containsString("Serveur MCP : http://localhost:8081/mcp")))
+                .andExpect(content().string(containsString("http://localhost:8080/arazzo/souscription-auto.arazzo.yaml")));
     }
 
     @Test

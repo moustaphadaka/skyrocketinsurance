@@ -16,6 +16,7 @@ import java.util.List;
 final class AttestationDocuments {
 
     static final String KIND = "ATTESTATION";
+    static final String DUPLICATE_KIND = "ATTESTATION_DUPLICATE";
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -24,6 +25,29 @@ final class AttestationDocuments {
 
     static String fileName(String number, String language) {
         return number + (english(language) ? "-insurance-certificate.pdf" : "-attestation-assurance.pdf");
+    }
+
+    /** Nom du fichier d'un duplicata de l'attestation. */
+    static String duplicateFileName(String number, String language) {
+        return number + (english(language) ? "-insurance-certificate-duplicate.pdf"
+                : "-attestation-assurance-duplicata.pdf");
+    }
+
+    /**
+     * Duplicata de l'attestation (§5.6) : même numéro, même adresse de vérification et même QR code, titre et mention
+     * « Duplicata délivré le … » avec son motif.
+     */
+    static DocumentContent duplicate(String language, Attestation attestation, String verificationUrl,
+            Instant issuedAt, String reason) {
+        boolean en = english(language);
+        DocumentContent original = content(language, attestation, verificationUrl);
+        java.util.List<DocumentBlock> blocks = new java.util.ArrayList<>();
+        blocks.add(new Facts(List.of(
+                new Fact(en ? "Duplicate issued on" : "Duplicata délivré le", day(issuedAt)),
+                new Fact(en ? "Reason" : "Motif", reason))));
+        blocks.addAll(original.blocks());
+        return new DocumentContent(original.language(), original.brand(),
+                original.title() + (en ? " — Duplicate" : " — Duplicata"), original.reference(), blocks);
     }
 
     static DocumentContent content(String language, Attestation attestation, String verificationUrl) {

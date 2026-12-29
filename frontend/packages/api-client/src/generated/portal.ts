@@ -279,10 +279,10 @@ export interface components {
          */
         PortalAttestationStatus: "VALID" | "NOT_YET_VALID" | "EXPIRED" | "REVOKED";
         /**
-         * @description État du contrat à la date du jour (EXPIRED après son dernier jour couvert).
+         * @description État du contrat à la date du jour : IN_FORCE (en vigueur), SUSPENDED (garantie suspendue), CANCELLED (résilié à partir de la date d'effet de la résiliation), EXPIRED (après son dernier jour couvert), VOID (annulé depuis son début).
          * @enum {string}
          */
-        PortalPolicyStatus: "IN_FORCE" | "EXPIRED";
+        PortalPolicyStatus: "IN_FORCE" | "SUSPENDED" | "CANCELLED" | "EXPIRED" | "VOID";
         /** @description Contrat du client dans une liste. */
         PortalPolicy: {
             /** Format: uuid */
@@ -349,7 +349,7 @@ export interface components {
             documents: {
                 /** Format: uuid */
                 id: string;
-                /** @description POLICY_SCHEDULE, INVOICE ou ATTESTATION. */
+                /** @description POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT (avenant), POLICY_SCHEDULE_DUPLICATE ou ATTESTATION_DUPLICATE (duplicatas). */
                 kind: string;
                 /** @description Intitulé du document dans la langue de la réponse. */
                 title: string;

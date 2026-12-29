@@ -28,6 +28,8 @@ public enum ErrorCode {
     RESOURCE_IN_USE(409, false, "Ressource encore utilisée", "Resource still in use"),
     PRODUCT_CHECKS_FAILED(422, false, "Contrôles du produit non satisfaits", "Product checks not satisfied"),
     SEPARATION_OF_DUTIES(403, false, "Séparation des tâches", "Separation of duties"),
+    AGENT_ACTION_NOT_ALLOWED(403, false, "Action interdite à un agent IA", "Action not allowed for an AI agent"),
+    AGENT_DISABLED(403, false, "Agent IA arrêté", "AI agent stopped"),
     DELEGATION_EXCEEDED(403, false, "Au-delà de la délégation", "Beyond delegation"),
     PRICING_FAILED(422, false, "Tarification impossible", "Pricing failed"),
     APPROVAL_FINGERPRINT_MISMATCH(

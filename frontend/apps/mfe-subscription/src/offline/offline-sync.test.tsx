@@ -93,8 +93,10 @@ describe('synchronisation des brouillons', () => {
     act(() => window.dispatchEvent(new Event('online')));
 
     await vi.waitFor(async () => expect(await drafts()).toEqual([]));
-    // La page du brouillon, restée ouverte, mène au devis créé.
-    expect(await screen.findByRole('status')).toHaveTextContent('Envoyé : le devis DEV-2027-000001 est créé.');
+    // La page du brouillon, restée ouverte, relit le coffre (« Chargement… ») puis mène au devis créé.
+    await vi.waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('Envoyé : le devis DEV-2027-000001 est créé.'),
+    );
     expect(screen.getByRole('link', { name: 'Voir le devis DEV-2027-000001' })).toHaveAttribute(
       'href',
       `/souscription/devis/${DRAFT.id}`,

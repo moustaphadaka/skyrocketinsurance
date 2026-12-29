@@ -1,0 +1,62 @@
+# Règles des workflows Arazzo de SkyRocket (§9.9 du plan directeur, ADR-0044). Bloquantes en intégration continue.
+# Le jeu spectral:arazzo vérifie le schéma Arazzo 1.0 et les expressions ; les règles maison exigent ce dont les
+# prompts MCP et l'exécuteur de tools/arazzo ont besoin : qui exécute chaque workflow, son risque pour un agent IA
+# et des descriptions lisibles. Le contrôle des operationId face aux contrats est fait par tools/arazzo (bin/check.mjs).
+extends:
+  - [spectral:arazzo, all]
+
+aliases:
+  Workflows:
+    - "$.workflows[*]"
+
+rules:
+  skyrocket-arazzo-actors:
+    description: Chaque workflow nomme les rôles qui l'exécutent (UNDERWRITER, BROKER, TENANT_ADMIN).
+    message: "x-skyrocket-actors : liste non vide de rôles UNDERWRITER, BROKER ou TENANT_ADMIN attendue."
+    severity: error
+    given: "#Workflows"
+    then:
+      field: x-skyrocket-actors
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            enum: [UNDERWRITER, BROKER, TENANT_ADMIN]
+
+  skyrocket-arazzo-agent-risk-required:
+    description: Chaque workflow déclare le risque le plus élevé de ses étapes pour un agent IA.
+    message: "x-agent-risk est obligatoire sur chaque workflow."
+    severity: error
+    given: "#Workflows"
+    then:
+      field: x-agent-risk
+      function: truthy
+
+  skyrocket-arazzo-agent-risk-values:
+    description: Le risque d'un workflow prend l'une des valeurs du catalogue des contrats.
+    message: "x-agent-risk « {{value}} » : read, low, high ou critical attendu."
+    severity: error
+    given: "#Workflows"
+    then:
+      field: x-agent-risk
+      function: enumeration
+      functionOptions:
+        values: [read, low, high, critical]
+
+  skyrocket-arazzo-description:
+    description: Le document et chaque workflow ont une description en français, base des prompts MCP.
+    message: "Description d'au moins 40 caractères attendue."
+    severity: error
+    given:
+      - "$.info"
+      - "#Workflows"
+    then:
+      - field: description
+        function: truthy
+      - field: description
+        function: length
+        functionOptions:
+          min: 40

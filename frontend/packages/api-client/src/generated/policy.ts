@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * Lister les contrats
-         * @description Contrats du locataire, les plus récents d'abord, paginés par curseur ; partyId filtre par client et quoteId par devis d'origine. Chaque contrat porte son état du jour (IN_FORCE, ou EXPIRED après son dernier jour couvert), sa période et sa prime TTC, sans quittances ni documents. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
+         * @description Contrats du locataire, les plus récents d'abord, paginés par curseur ; partyId filtre par client et quoteId par devis d'origine. Chaque contrat porte son état du jour (IN_FORCE, SUSPENDED, CANCELLED, ou EXPIRED après son dernier jour couvert), sa période et sa prime TTC, sans quittances ni documents. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
          */
         get: operations["listPolicies"];
         put?: never;
@@ -53,7 +53,7 @@ export interface paths {
         };
         /**
          * Lire un contrat
-         * @description Contrat complet avec son ETag : état du jour, devis d'origine, client, produit, formule, options et saisie figées, période de garantie, prime détaillée, quittances (payées et lettrées) et documents PDF avec leur empreinte et leur lien de téléchargement. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat d'un autre locataire.
+         * @description Contrat complet avec son ETag : état du jour, devis d'origine, client, produit, formule, options et saisie figées, période de garantie, prime détaillée, quittances (payées et lettrées) et documents PDF avec leur empreinte et leur lien de téléchargement ; liens transactions et coverage, et gabarits HAL-FORMS des actions de gestion permises à l'appelant maintenant (simulateCancellation, cancel, suspend, reinstate, simulateAnnulment, annul, issueDuplicate). Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat d'un autre locataire.
          */
         get: operations["getPolicy"];
         put?: never;
@@ -73,11 +73,191 @@ export interface paths {
         };
         /**
          * Télécharger un document du contrat
-         * @description Octets PDF d'un document du contrat (conditions particulières ou quittance), en pièce jointe sous son nom de fichier ; leur empreinte SHA-256 est celle du document lu dans le contrat et du dossier de preuve du devis. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un document inconnu ou d'un autre contrat.
+         * @description Octets PDF d'un document du contrat (conditions particulières, quittance, attestation ou avenant), en pièce jointe sous son nom de fichier ; leur empreinte SHA-256 est celle du document lu dans le contrat et du dossier de preuve du devis. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un document inconnu ou d'un autre contrat.
          */
         get: operations["getPolicyDocument"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister les transactions d'un contrat
+         * @description Historique immuable du contrat (ADR-0006), dans l'ordre : affaire nouvelle, suspensions, remises en vigueur et résiliation, chacune avec sa date d'effet, son enregistrement (instant et auteur), son motif et sa note, sa ristourne éventuelle, le dernier jour couvert qu'elle laisse et le lien de son avenant PDF. Paginé par curseur (numéro d'ordre). Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat d'un autre locataire.
+         */
+        get: operations["listPolicyTransactions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire la couverture d'un contrat à une date
+         * @description État de la garantie au jour on (aujourd'hui par défaut) et frise des périodes (en vigueur, suspendu, résilié), telles que connues à l'instant asOf (maintenant par défaut) : lecture bi-temporelle, « ce qui était couvert à la date X, tel que connu à la date Y » (ADR-0006). Hors des périodes : EXPIRED après le dernier jour couvert, IN_FORCE avant le début ; un contrat annulé est VOID à toute date. 400 pour un instant asOf antérieur à l'émission. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
+         */
+        get: operations["getPolicyCoverage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/cancellation-simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simuler la résiliation d'un contrat
+         * @description Calcule, sans rien enregistrer, ce que donnerait la résiliation à la date d'effet pour le motif choisi : ristourne de prime nette au prorata des jours non courus (nulle pour le non-paiement, ni taxes ni accessoires), instant d'annulation de l'attestation (minuit UTC de la date d'effet) et état du contrat après. La date d'effet va d'aujourd'hui (ou du début de la garantie) au dernier jour couvert (400 sinon). Rôles UNDERWRITER ou TENANT_ADMIN ; 409 INVALID_STATE_TRANSITION pour un contrat déjà résilié à cette date.
+         */
+        post: operations["simulatePolicyCancellation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Résilier un contrat
+         * @description Résilie le contrat, sous If-Match, à la date d'effet (d'aujourd'hui ou du début de la garantie au dernier jour couvert ; 400 sinon) : transaction CANCELLATION avec la ristourne de la simulation, versions bi-temporelles, avenant PDF dans la langue du client, attestations annulées à minuit UTC de la date d'effet (la vérification publique les dit valides jusque-là). Le contrat se lit CANCELLED à partir de cette date. Rôles UNDERWRITER ou TENANT_ADMIN ; un motif de l'assureur (NON_PAYMENT, AFTER_CLAIM, AGGRAVATION_REFUSED) demande en outre le pouvoir de résilier de la délégation (403 DELEGATION_EXCEEDED). 409 INVALID_STATE_TRANSITION pour un contrat déjà résilié ; de deux résiliations simultanées, la seconde reçoit 412. Journalisé (policy.cancelled, attestation.revoked).
+         */
+        post: operations["cancelPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/suspensions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspendre la garantie d'un contrat
+         * @description Suspend la garantie, sous If-Match, à la date d'effet et jusqu'à la remise en vigueur : transaction SUSPENSION, versions, avenant PDF, attestations annulées à minuit UTC de la date d'effet. Motifs VEHICLE_IMMOBILISED (assuré) ou UNPAID_PREMIUM (assureur : pouvoir de résilier requis, 403 DELEGATION_EXCEEDED sinon). Rôles UNDERWRITER ou TENANT_ADMIN ; 409 INVALID_STATE_TRANSITION pour un contrat déjà suspendu ou résilié à cette date. Journalisé (policy.suspended, attestation.revoked).
+         */
+        post: operations["suspendPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/reinstatements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remettre en vigueur un contrat suspendu
+         * @description Remet en vigueur, sous If-Match, la garantie d'un contrat suspendu à la date d'effet ; avec extendTerm, le terme est reporté d'autant de jours que la suspension a duré. Transaction REINSTATEMENT, versions, avenant PDF et nouvelle attestation d'assurance de la date d'effet au dernier jour couvert. Rôles UNDERWRITER ou TENANT_ADMIN ; 409 INVALID_STATE_TRANSITION pour un contrat qui n'est pas suspendu à cette date. Journalisé (policy.reinstated, attestation.issued).
+         */
+        post: operations["reinstatePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/annulment-simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simuler l'annulation d'un contrat
+         * @description Calcule, sans rien enregistrer, ce que donnerait l'annulation du contrat depuis son début pour le motif choisi : remboursement de la prime (toute la prime TTC pour une erreur d'émission, rien pour la nullité), instant d'annulation de l'attestation (maintenant) et état du contrat après (VOID). Rôles UNDERWRITER ou TENANT_ADMIN ; 409 INVALID_STATE_TRANSITION pour un contrat déjà annulé, ou pour une erreur d'émission une fois la garantie commencée.
+         */
+        post: operations["simulatePolicyAnnulment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/annulments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Annuler un contrat depuis son début
+         * @description Annule le contrat, sous If-Match : il est réputé n'avoir jamais produit d'effet. ISSUANCE_ERROR (erreur d'émission) avant la prise d'effet seulement, toute la prime TTC remboursée ; NULLITY (fausse déclaration intentionnelle) à tout moment, même résilié ou échu, prime acquise à l'assureur et pouvoir de résilier de la délégation exigé (403 DELEGATION_EXCEEDED). Transaction ANNULMENT datée du début de la garantie, versions nulles, avenant PDF dans la langue du client, attestations annulées sur-le-champ (même si une résiliation à date future les annulait plus tard). Le contrat se lit VOID à toute date. Rôles UNDERWRITER ou TENANT_ADMIN ; 409 INVALID_STATE_TRANSITION pour un contrat déjà annulé ou une erreur d'émission passé le début ; d'une annulation et d'une autre transaction simultanées, la seconde reçoit 412. Journalisé (policy.annulled, attestation.revoked).
+         */
+        post: operations["annulPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Délivrer un duplicata
+         * @description Délivre sans frais le duplicata d'un document perdu, volé ou détérioré : ATTESTATION (même numéro, même QR code de vérification, mention « Duplicata délivré le … ») ou POLICY_SCHEDULE (conditions particulières rendues de nouveau). Transaction DUPLICATE datée du jour, sans effet sur la garantie, dont le document est le duplicata ; la version du contrat change (son ETag suit) mais If-Match n'est pas demandé. Location désigne le PDF du duplicata. Rôles UNDERWRITER ou TENANT_ADMIN ; 409 INVALID_STATE_TRANSITION pour un contrat annulé, ou une attestation annulée ou échue. Journalisé (policy.duplicate_issued, attestation.duplicated).
+         */
+        post: operations["issuePolicyDuplicate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -94,10 +274,10 @@ export interface components {
             href: string;
         };
         /**
-         * @description État du jour : IN_FORCE (en vigueur, de l'émission à la fin du dernier jour couvert, même si la garantie ne commence qu'à la date d'effet), EXPIRED (dernier jour couvert passé).
+         * @description État du jour, lu dans les versions du contrat : IN_FORCE (en vigueur, de l'émission à la fin du dernier jour couvert, même si la garantie ne commence qu'à la date d'effet), SUSPENDED (garantie suspendue), CANCELLED (résilié à partir de la date d'effet), EXPIRED (dernier jour couvert passé), VOID (annulé depuis son début, à toute date).
          * @enum {string}
          */
-        PolicyStatus: "IN_FORCE" | "EXPIRED";
+        PolicyStatus: "IN_FORCE" | "SUSPENDED" | "CANCELLED" | "EXPIRED" | "VOID";
         /** @description Montant en texte décimal (sans zéros superflus) et sa devise. */
         PolicyAmount: {
             amount: string;
@@ -155,12 +335,12 @@ export interface components {
             /** Format: date-time */
             issuedAt: string;
         };
-        /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION attestation d'assurance à QR code), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
+        /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION attestation d'assurance à QR code, ENDORSEMENT avenant d'une transaction de gestion, POLICY_SCHEDULE_DUPLICATE et ATTESTATION_DUPLICATE duplicatas), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
         PolicyDocument: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION";
+            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION" | "ENDORSEMENT" | "POLICY_SCHEDULE_DUPLICATE" | "ATTESTATION_DUPLICATE";
             fileName: string;
             /** @enum {string} */
             mediaType: "application/pdf";
@@ -206,11 +386,17 @@ export interface components {
             invoices: components["schemas"]["PolicyInvoice"][];
             documents: components["schemas"]["PolicyDocument"][];
             version: number;
-            /** @description self, quote (devis d'origine) et party (client). */
+            /** @description self, quote (devis d'origine), party (client), transactions (historique) et coverage (couverture). */
             _links: {
                 self: components["schemas"]["Link"];
                 quote: components["schemas"]["Link"];
                 party: components["schemas"]["Link"];
+                transactions?: components["schemas"]["Link"];
+                coverage?: components["schemas"]["Link"];
+            };
+            /** @description Actions de gestion permises à l'appelant maintenant, par nom (simulateCancellation, cancel, suspend, reinstate, simulateAnnulment, annul, issueDuplicate) ; absente = non permise. Absent pour le courtier et pour un contrat annulé. */
+            _templates?: {
+                [key: string]: components["schemas"]["PolicyTemplate"];
             };
         };
         /** @description Contrat dans une liste, sans quittances ni documents. */
@@ -244,6 +430,202 @@ export interface components {
                 self: components["schemas"]["Link"];
                 next?: components["schemas"]["Link"];
             };
+        };
+        /**
+         * @description Motif de résiliation. De l'assuré : INSURED_REQUEST (demande), VEHICLE_SOLD (vente du véhicule), DEATH (décès). De l'assureur, avec le pouvoir de résilier : NON_PAYMENT (non-paiement, sans ristourne), AFTER_CLAIM (après sinistre), AGGRAVATION_REFUSED (aggravation du risque refusée).
+         * @enum {string}
+         */
+        PolicyCancellationReason: "INSURED_REQUEST" | "VEHICLE_SOLD" | "DEATH" | "NON_PAYMENT" | "AFTER_CLAIM" | "AGGRAVATION_REFUSED";
+        /**
+         * @description Motif de suspension : VEHICLE_IMMOBILISED (immobilisation du véhicule, à la demande de l'assuré) ou UNPAID_PREMIUM (prime impayée, de l'assureur, avec le pouvoir de résilier).
+         * @enum {string}
+         */
+        PolicySuspensionReason: "VEHICLE_IMMOBILISED" | "UNPAID_PREMIUM";
+        /**
+         * @description Motif d'annulation : ISSUANCE_ERROR (erreur d'émission, avant la prise d'effet, prime TTC remboursée) ou NULLITY (nullité pour fausse déclaration intentionnelle, de l'assureur, avec le pouvoir de résilier, prime acquise).
+         * @enum {string}
+         */
+        PolicyAnnulmentReason: "ISSUANCE_ERROR" | "NULLITY";
+        /**
+         * @description Document dont délivrer un duplicata, ATTESTATION ou POLICY_SCHEDULE (conditions particulières).
+         * @enum {string}
+         */
+        PolicyDuplicateDocument: "ATTESTATION" | "POLICY_SCHEDULE";
+        /**
+         * @description Motif du duplicata, LOST (perdu), STOLEN (volé) ou DAMAGED (détérioré).
+         * @enum {string}
+         */
+        PolicyDuplicateReason: "LOST" | "STOLEN" | "DAMAGED";
+        /** @description Annulation à simuler. */
+        PolicyAnnulmentSimulationRequest: {
+            reason: components["schemas"]["PolicyAnnulmentReason"];
+        };
+        /** @description Annulation à enregistrer. */
+        PolicyAnnulmentRequest: {
+            reason: components["schemas"]["PolicyAnnulmentReason"];
+            /** @description Note facultative, reprise dans l'avenant. */
+            note?: string;
+        };
+        /** @description Duplicata à délivrer. */
+        PolicyDuplicateRequest: {
+            document: components["schemas"]["PolicyDuplicateDocument"];
+            reason: components["schemas"]["PolicyDuplicateReason"];
+            /** @description Note facultative, gardée dans l'historique. */
+            note?: string;
+        };
+        /** @description Annulation simulée, rien n'est enregistré. */
+        PolicyAnnulmentSimulation: {
+            reason: components["schemas"]["PolicyAnnulmentReason"];
+            refund: components["schemas"]["PolicyAmount"];
+            /**
+             * Format: date-time
+             * @description Instant d'annulation des attestations, celui de la simulation.
+             */
+            attestationRevokedAt: string;
+            statusAfter: components["schemas"]["PolicyStatus"];
+        };
+        /** @description Résiliation à simuler. */
+        PolicyCancellationSimulationRequest: {
+            /**
+             * Format: date
+             * @description Date d'effet, d'aujourd'hui (ou du début de la garantie) au dernier jour couvert.
+             */
+            effectiveOn: string;
+            reason: components["schemas"]["PolicyCancellationReason"];
+        };
+        /** @description Résiliation à enregistrer. */
+        PolicyCancellationRequest: {
+            /**
+             * Format: date
+             * @description Date d'effet, d'aujourd'hui (ou du début de la garantie) au dernier jour couvert.
+             */
+            effectiveOn: string;
+            reason: components["schemas"]["PolicyCancellationReason"];
+            /** @description Note facultative, reprise dans l'avenant. */
+            note?: string;
+        };
+        /** @description Suspension à enregistrer. */
+        PolicySuspensionRequest: {
+            /**
+             * Format: date
+             * @description Date d'effet, d'aujourd'hui (ou du début de la garantie) au dernier jour couvert.
+             */
+            effectiveOn: string;
+            reason: components["schemas"]["PolicySuspensionReason"];
+            /** @description Note facultative, reprise dans l'avenant. */
+            note?: string;
+        };
+        /** @description Remise en vigueur à enregistrer. */
+        PolicyReinstatementRequest: {
+            /**
+             * Format: date
+             * @description Date de reprise de la garantie, un jour où le contrat est suspendu.
+             */
+            effectiveOn: string;
+            /**
+             * @description Reporter le terme d'autant de jours que la suspension a duré.
+             * @default false
+             */
+            extendTerm: boolean;
+        };
+        /** @description Résiliation simulée, rien n'est enregistré. */
+        PolicyCancellationSimulation: {
+            /** Format: date */
+            effectiveOn: string;
+            reason: components["schemas"]["PolicyCancellationReason"];
+            refund: components["schemas"]["PolicyAmount"];
+            /** @description Jours non courus, de la date d'effet au dernier jour couvert inclus. */
+            unexpiredDays: number;
+            /** @description Jours du terme, du début de la garantie au dernier jour couvert inclus. */
+            termDays: number;
+            /**
+             * Format: date-time
+             * @description Instant d'annulation des attestations, minuit UTC de la date d'effet.
+             */
+            attestationRevokedFrom: string;
+            statusAfter: components["schemas"]["PolicyStatus"];
+        };
+        /** @description Transaction immuable du contrat. */
+        PolicyTransaction: {
+            /** Format: uuid */
+            id: string;
+            /** @description Numéro d'ordre dans le contrat, 1 pour l'affaire nouvelle. */
+            sequence: number;
+            /** @enum {string} */
+            type: "NEW_BUSINESS" | "SUSPENSION" | "REINSTATEMENT" | "CANCELLATION" | "ANNULMENT" | "DUPLICATE";
+            /** Format: date */
+            effectiveOn: string;
+            /** Format: date-time */
+            recordedAt: string;
+            recordedBy: string;
+            /** @description Motif de résiliation, de suspension, d'annulation ou du duplicata (absent sinon). */
+            reason?: string;
+            note?: string;
+            refund?: components["schemas"]["PolicyAmount"];
+            duplicateOf?: components["schemas"]["PolicyDuplicateDocument"];
+            /**
+             * Format: date
+             * @description Dernier jour couvert après la transaction.
+             */
+            endsOn: string;
+            /** @description endorsement, le PDF de l'avenant (absent pour l'affaire nouvelle) ; document, le PDF du duplicata. */
+            _links: {
+                endorsement?: components["schemas"]["Link"];
+                document?: components["schemas"]["Link"];
+            };
+        };
+        /** @description Page de transactions du contrat. */
+        PolicyTransactionPage: {
+            items: components["schemas"]["PolicyTransaction"][];
+            nextCursor?: string | null;
+            /** @description Lien self ; next quand une page suit. */
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
+            };
+        };
+        /** @description Période de la frise du contrat, du premier au dernier jour inclus. */
+        PolicyPeriod: {
+            /** @enum {string} */
+            status: "IN_FORCE" | "SUSPENDED" | "CANCELLED" | "VOID";
+            /** Format: date */
+            from: string;
+            /**
+             * Format: date
+             * @description Dernier jour de la période ; null pour une résiliation ou une annulation, sans fin.
+             */
+            through?: string | null;
+        };
+        /** @description Couverture du contrat au jour on, telle que connue à l'instant asOf. */
+        PolicyCoverage: {
+            /** Format: date */
+            on: string;
+            /** Format: date-time */
+            asOf: string;
+            status: components["schemas"]["PolicyStatus"];
+            /**
+             * Format: date
+             * @description Dernier jour couvert, tel que connu à l'instant asOf.
+             */
+            endsOn: string;
+            periods: components["schemas"]["PolicyPeriod"][];
+            _links: {
+                self: components["schemas"]["Link"];
+            };
+        };
+        /** @description Action HAL-FORMS que l'appelant peut entreprendre maintenant sur le contrat : méthode, cible et champs du corps. */
+        PolicyTemplate: {
+            /** @enum {string} */
+            method: "POST";
+            target: string;
+            title: string;
+            properties: {
+                name: string;
+                required: boolean;
+                /** @description date, text, textarea ou checkbox. */
+                type: string;
+                maxLength?: number;
+            }[];
         };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
         Problem: {
@@ -337,7 +719,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; émission UNDERWRITER ou TENANT_ADMIN. Ou locataire absent du jeton. */
+        /** @description Rôle insuffisant : lecture UNDERWRITER, BROKER ou TENANT_ADMIN ; émission et gestion UNDERWRITER ou TENANT_ADMIN (ACCESS_DENIED) ; motif de l'assureur sans le pouvoir de résilier de la délégation (DELEGATION_EXCEEDED). Ou locataire absent du jeton. */
         PolicyForbidden: {
             headers: {
                 [name: string]: unknown;
@@ -383,7 +765,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Conflit : première échéance non payée (PAYMENT_REQUIRED) ; devis pas prêt à émettre ou déjà converti en contrat (INVALID_STATE_TRANSITION) ; version du produit plus commercialisée (PRODUCT_NOT_SELLABLE) ; même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter). */
+        /** @description Conflit : première échéance non payée (PAYMENT_REQUIRED) ; devis pas prêt à émettre ou déjà converti en contrat, ou transition impossible du contrat à la date d'effet — déjà résilié, déjà suspendu, pas suspendu (INVALID_STATE_TRANSITION) ; version du produit plus commercialisée (PRODUCT_NOT_SELLABLE) ; même clé d'idempotence encore en cours (IDEMPOTENCY_KEY_IN_USE, à retenter). */
         PolicyConflict: {
             headers: {
                 [name: string]: unknown;
@@ -429,7 +811,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Le devis a changé depuis la lecture (If-Match périmé) ; relire le devis. */
+        /** @description Le devis ou le contrat a changé depuis la lecture (If-Match périmé, ou gestion concurrente) ; le relire. */
         PolicyPreconditionFailed: {
             headers: {
                 [name: string]: unknown;
@@ -498,6 +880,21 @@ export interface components {
          */
         PolicyQuoteIfMatch: string;
         /**
+         * @description ETag de la version lue du contrat ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+         * @example "0"
+         */
+        PolicyIfMatch: string;
+        /**
+         * @description Jour dont on lit l'état (aujourd'hui par défaut).
+         * @example 2027-05-01
+         */
+        PolicyCoverageOn: string;
+        /**
+         * @description Instant de connaissance de la lecture bi-temporelle (maintenant par défaut).
+         * @example 2027-04-02T09:00:00Z
+         */
+        PolicyCoverageAsOf: string;
+        /**
          * @description Identifiant du contrat.
          * @example 0194e5f6-0000-7000-8000-0000000000a1
          */
@@ -537,6 +934,11 @@ export interface components {
          * @example /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1
          */
         PolicyLocation: string;
+        /**
+         * @description Adresse du PDF du duplicata.
+         * @example /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000d3
+         */
+        PolicyDocumentLocation: string;
     };
     pathItems: never;
 }
@@ -758,6 +1160,601 @@ export interface operations {
             401: components["responses"]["PolicyUnauthorized"];
             403: components["responses"]["PolicyForbidden"];
             404: components["responses"]["PolicyNotFound"];
+        };
+    };
+    listPolicyTransactions: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+                 */
+                cursor?: components["parameters"]["PolicyCursor"];
+                /** @description Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut). */
+                limit?: components["parameters"]["PolicyLimit"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page de transactions du contrat. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000e1",
+                     *           "sequence": 1,
+                     *           "type": "NEW_BUSINESS",
+                     *           "effectiveOn": "2027-01-15",
+                     *           "recordedAt": "2027-01-11T10:00:00Z",
+                     *           "recordedBy": "agent",
+                     *           "endsOn": "2028-01-14",
+                     *           "_links": {}
+                     *         },
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000e2",
+                     *           "sequence": 2,
+                     *           "type": "CANCELLATION",
+                     *           "effectiveOn": "2027-04-11",
+                     *           "recordedAt": "2027-04-02T09:30:00Z",
+                     *           "recordedBy": "agent",
+                     *           "reason": "VEHICLE_SOLD",
+                     *           "note": "Véhicule vendu le 1er avril.",
+                     *           "refund": {
+                     *             "amount": "100635",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "endsOn": "2028-01-14",
+                     *           "_links": {
+                     *             "endorsement": {
+                     *               "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000b4"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/transactions"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyTransactionPage"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+        };
+    };
+    getPolicyCoverage: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Jour dont on lit l'état (aujourd'hui par défaut).
+                 * @example 2027-05-01
+                 */
+                on?: components["parameters"]["PolicyCoverageOn"];
+                /**
+                 * @description Instant de connaissance de la lecture bi-temporelle (maintenant par défaut).
+                 * @example 2027-04-02T09:00:00Z
+                 */
+                asOf?: components["parameters"]["PolicyCoverageAsOf"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Couverture du contrat. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "on": "2027-05-01",
+                     *       "asOf": "2027-04-02T09:00:00Z",
+                     *       "status": "IN_FORCE",
+                     *       "endsOn": "2028-01-14",
+                     *       "periods": [
+                     *         {
+                     *           "status": "IN_FORCE",
+                     *           "from": "2027-01-15",
+                     *           "through": "2028-01-14"
+                     *         }
+                     *       ],
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/coverage?on=2027-05-01&asOf=2027-04-02T09:00:00Z"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyCoverage"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+        };
+    };
+    simulatePolicyCancellation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "effectiveOn": "2027-04-11",
+                 *       "reason": "VEHICLE_SOLD"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyCancellationSimulationRequest"];
+            };
+        };
+        responses: {
+            /** @description Résiliation simulée. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "effectiveOn": "2027-04-11",
+                     *       "reason": "VEHICLE_SOLD",
+                     *       "refund": {
+                     *         "amount": "100635",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "unexpiredDays": 279,
+                     *       "termDays": 365,
+                     *       "attestationRevokedFrom": "2027-04-11T00:00:00Z",
+                     *       "statusAfter": "CANCELLED"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyCancellationSimulation"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+        };
+    };
+    cancelPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du contrat ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["PolicyIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "effectiveOn": "2027-04-11",
+                 *       "reason": "VEHICLE_SOLD",
+                 *       "note": "Véhicule vendu le 1er avril."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyCancellationRequest"];
+            };
+        };
+        responses: {
+            /** @description Contrat résilié à la date d'effet, relu avec son nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Policy"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+            412: components["responses"]["PolicyPreconditionFailed"];
+            428: components["responses"]["PolicyPreconditionRequired"];
+        };
+    };
+    suspendPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du contrat ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["PolicyIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "effectiveOn": "2027-03-01",
+                 *       "reason": "VEHICLE_IMMOBILISED",
+                 *       "note": "Véhicule au garage après un accident."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicySuspensionRequest"];
+            };
+        };
+        responses: {
+            /** @description Contrat suspendu à la date d'effet, relu avec son nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Policy"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+            412: components["responses"]["PolicyPreconditionFailed"];
+            428: components["responses"]["PolicyPreconditionRequired"];
+        };
+    };
+    reinstatePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du contrat ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["PolicyIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "effectiveOn": "2027-03-21",
+                 *       "extendTerm": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyReinstatementRequest"];
+            };
+        };
+        responses: {
+            /** @description Contrat remis en vigueur, relu avec son nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Policy"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+            412: components["responses"]["PolicyPreconditionFailed"];
+            428: components["responses"]["PolicyPreconditionRequired"];
+        };
+    };
+    simulatePolicyAnnulment: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "ISSUANCE_ERROR"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyAnnulmentSimulationRequest"];
+            };
+        };
+        responses: {
+            /** @description Annulation simulée. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "reason": "ISSUANCE_ERROR",
+                     *       "refund": {
+                     *         "amount": "142000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "attestationRevokedAt": "2027-01-02T09:14:00Z",
+                     *       "statusAfter": "VOID"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyAnnulmentSimulation"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+        };
+    };
+    annulPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du contrat ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["PolicyIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "ISSUANCE_ERROR",
+                 *       "note": "Contrat émis sur le mauvais véhicule."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyAnnulmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Contrat annulé, relu avec son nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Policy"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+            412: components["responses"]["PolicyPreconditionFailed"];
+            428: components["responses"]["PolicyPreconditionRequired"];
+        };
+    };
+    issuePolicyDuplicate: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "document": "ATTESTATION",
+                 *       "reason": "LOST",
+                 *       "note": "Perdue lors d'un contrôle routier."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyDuplicateRequest"];
+            };
+        };
+        responses: {
+            /** @description Duplicata délivré ; la transaction DUPLICATE et le lien de son PDF. */
+            201: {
+                headers: {
+                    Location: components["headers"]["PolicyDocumentLocation"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0194e5f6-0000-7000-8000-0000000000d2",
+                     *       "sequence": 2,
+                     *       "type": "DUPLICATE",
+                     *       "effectiveOn": "2027-01-02",
+                     *       "recordedAt": "2027-01-02T09:14:00Z",
+                     *       "recordedBy": "agent",
+                     *       "reason": "LOST",
+                     *       "duplicateOf": "ATTESTATION",
+                     *       "endsOn": "2027-12-31",
+                     *       "_links": {
+                     *         "document": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000d3"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyTransaction"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
         };
     };
 }

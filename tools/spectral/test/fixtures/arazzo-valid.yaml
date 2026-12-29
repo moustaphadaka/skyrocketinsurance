@@ -1,0 +1,36 @@
+arazzo: 1.0.1
+info:
+  title: Fixture conforme
+  summary: Document Arazzo conforme aux règles maison.
+  description: Un workflow d'un seul pas, avec ses acteurs, son risque et ses descriptions en français.
+  version: 1.0.0
+sourceDescriptions:
+  - name: core
+    url: /openapi/all.json
+    type: openapi
+workflows:
+  - workflowId: lireProduit
+    summary: Lire un produit du catalogue
+    description: L'agent lit la fiche d'un produit avant de proposer un devis au client.
+    x-skyrocket-actors: [UNDERWRITER, BROKER]
+    x-agent-risk: read
+    inputs:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+    steps:
+      - stepId: lireFiche
+        description: Lit la fiche du produit demandé.
+        operationId: getProduct
+        parameters:
+          - name: code
+            in: path
+            value: $inputs.code
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          nom: $response.body#/name
+    outputs:
+      nom: $steps.lireFiche.outputs.nom

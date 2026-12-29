@@ -1,6 +1,7 @@
 # Intégration continue : contrats d'API, backend (Maven) et frontend (pnpm, Nx).
 # Les trois premiers jobs sont indépendants ; chacun rejoue les commandes à lancer en local (README).
-# Le job e2e rejoue ensuite le circuit produit complet sur la pile locale (Docker Compose).
+# Le job e2e rejoue ensuite le circuit produit complet sur la pile locale (Docker Compose),
+# puis le parcours d'un agent IA par le serveur MCP de la passerelle agent-gateway.
 
 name: Intégration continue
 
@@ -31,7 +32,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: tools/spectral/package-lock.json
+          cache-dependency-path: |
+            tools/spectral/package-lock.json
+            tools/arazzo/package-lock.json
 
       - name: Installer Spectral
         working-directory: tools/spectral
@@ -40,6 +43,14 @@ jobs:
       - name: Tester les règles et contrôler les contrats
         working-directory: tools/spectral
         run: npm test
+
+      - name: Installer l'outillage Arazzo
+        working-directory: tools/arazzo
+        run: npm ci
+
+      - name: Tester l'exécuteur et contrôler les workflows Arazzo
+        working-directory: tools/arazzo
+        run: npm test && npm run -s check
 
   backend:
     name: Backend (Java 25, Maven)
@@ -149,12 +160,29 @@ jobs:
           echo "Le backend n'a pas démarré en 3 minutes." >&2
           exit 1
 
+      # Passerelle MCP des agents IA (ADR-0011) : sans droits propres, elle relaie le jeton de l'appelant au cœur.
+      - name: Démarrer la passerelle MCP
+        working-directory: backend
+        run: |
+          nohup ./mvnw -B -pl agent-gateway spring-boot:run > "${RUNNER_TEMP}/gateway.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl -fsS -o /dev/null http://localhost:8081/actuator/health && exit 0
+            sleep 2
+          done
+          echo "La passerelle MCP n'a pas démarré en 2 minutes." >&2
+          exit 1
+
       - name: Test de fumée (jetons Keycloak, catalogue, atelier)
         run: bash infra/docker-compose/smoke-test.sh
 
       - name: Installer les dépendances du frontend
         working-directory: frontend
         run: pnpm install --frozen-lockfile
+
+      # L'exécuteur des workflows Arazzo du parcours e2e:arazzo (tools/arazzo, ADR-0044).
+      - name: Installer l'exécuteur des workflows Arazzo
+        working-directory: tools/arazzo
+        run: npm ci
 
       # Le script sert lui-même ces builds : shell sur le port 3000, usine à produits sur le port 3001,
       # administration sur le port 3002, corbeille de tâches sur le port 3003, souscription sur le port 3004, revue des pièces sur le port 3005,
@@ -190,6 +218,22 @@ jobs:
         working-directory: frontend
         run: pnpm e2e:offline
 
+      # Après la souscription (Mamadou DIALLO existe) : connexion OAuth par PKCE du client skyrocket-mcp, outils read
+      # et low enchaînés par le client MCP TypeScript, émission directe au cœur refusée.
+      - name: un agent IA connecté pour agent prépare un devis par MCP, sans pouvoir l'émettre
+        working-directory: frontend
+        run: pnpm e2e:mcp
+
+      # Les workflows Arazzo servis par le cœur (GET /arazzo), exécutés tels quels : agent, adm et courtier, du devis
+      # au contrat émis avec son attestation, puis la transmission du courtier prise en charge par l'agent.
+      - name: les workflows Arazzo mènent du devis au contrat, puis à la transmission du courtier
+        working-directory: frontend
+        run: pnpm e2e:arazzo
+
       - name: Journal du backend
         if: failure()
         run: tail -n 300 "${RUNNER_TEMP}/backend.log"
+
+      - name: Journal de la passerelle MCP
+        if: failure()
+        run: tail -n 200 "${RUNNER_TEMP}/gateway.log"

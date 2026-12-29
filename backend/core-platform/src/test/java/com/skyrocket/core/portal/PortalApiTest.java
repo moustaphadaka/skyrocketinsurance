@@ -19,7 +19,11 @@ import com.skyrocket.core.billing.CashDesk;
 import com.skyrocket.core.billing.PaymentInput;
 import com.skyrocket.core.billing.PaymentService;
 import com.skyrocket.core.messaging.internal.MemoryMessageBox;
+import com.skyrocket.core.policy.AnnulmentReason;
+import com.skyrocket.core.policy.DuplicateDocument;
+import com.skyrocket.core.policy.DuplicateReason;
 import com.skyrocket.core.policy.Policy;
+import com.skyrocket.core.policy.PolicyLifecycle;
 import com.skyrocket.core.policy.PolicyService;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteFixtures;
@@ -65,6 +69,9 @@ class PortalApiTest extends IntegrationTest {
 
     @Autowired
     PortalTokens tokens;
+
+    @Autowired
+    PolicyLifecycle lifecycle;
 
     BillingFixtures fixtures;
     Policy policy;
@@ -186,6 +193,22 @@ class PortalApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.payments[0].method").value("CASH"))
                 .andExpect(jsonPath("$.payments[0].amount").value(policy.total().toPlainString()))
                 .andExpect(jsonPath("$.payments[0].confirmedAt").exists());
+    }
+
+    @Test
+    void le_client_voit_son_contrat_annule_et_ses_duplicatas() throws Exception {
+        fixtures.as(() -> lifecycle.duplicate(AGENT, policy.id(), DuplicateDocument.POLICY_SCHEDULE,
+                DuplicateReason.LOST, null));
+        fixtures.as(() -> lifecycle.annul(AGENT, policy.id(), ANY, AnnulmentReason.ISSUANCE_ERROR, null));
+
+        mvc.perform(as(fixtures.phone, get("/api/v1/portal/policies/{id}", policy.id())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("VOID"))
+                .andExpect(jsonPath("$.attestation.status").value("REVOKED"))
+                .andExpect(jsonPath("$.documents[3].kind").value("POLICY_SCHEDULE_DUPLICATE"))
+                .andExpect(jsonPath("$.documents[3].title").value("Conditions particulières (duplicata)"))
+                .andExpect(jsonPath("$.documents[4].kind").value("ENDORSEMENT"))
+                .andExpect(jsonPath("$.documents[4].title").value("Avenant"));
     }
 
     @Test

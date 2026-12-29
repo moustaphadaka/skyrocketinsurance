@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -90,6 +91,30 @@ class AttestationRepository {
                 .param("policy", policyId)
                 .query(AttestationRepository::attestation)
                 .optional();
+    }
+
+    /**
+     * Attestations du contrat encore valides à l'instant {@code at} (sans annulation, ou annulées plus tard),
+     * verrouillées pour être annulées à cet instant.
+     */
+    List<Attestation> revocableFrom(UUID policyId, Instant at) {
+        return jdbc.sql("select " + COLUMNS + " from attestation.attestation where policy_id = :policy"
+                        + " and (revoked_at is null or revoked_at > :at) order by id for update")
+                .param("policy", policyId)
+                .param("at", Timestamp.from(at))
+                .query(AttestationRepository::attestation)
+                .list();
+    }
+
+    /** Annulation à compter de l'instant {@code at}, éventuellement à venir ; version incrémentée. */
+    void revokeFrom(UUID id, Instant at, String by, String reason) {
+        jdbc.sql("update attestation.attestation set revoked_at = :at, revoked_by = :by, revocation_reason = :reason,"
+                        + " version = version + 1 where id = :id")
+                .param("at", Timestamp.from(at))
+                .param("by", by)
+                .param("reason", reason)
+                .param("id", id)
+                .update();
     }
 
     /** Annule l'attestation encore valide de version {@code version} ; faux si elle a changé entre-temps. */

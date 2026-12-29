@@ -99,6 +99,33 @@ paths:
             application/json:
               schema: { type: object }
               example: { id: 0193f6d2-7c4e-7a1b-9e43-5c2d8f0a9b11, status: ACTIVE }
+  /api/v1/policies/{id}/reinstatements:
+    post:
+      operationId: reinstatePolicy
+      summary: Remettre en vigueur un contrat suspendu
+      description: >-
+        Remet en vigueur, à une date d'effet, la garantie d'un contrat suspendu, avec ou sans report du
+        terme. Exige l'ETag du contrat lu dans If-Match.
+      tags: [quotes]
+      x-agent-risk: high
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identifiant du contrat.
+          schema: { type: string }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Clé d'idempotence de la requête.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Contrat remis en vigueur.
+          content:
+            application/json:
+              schema: { type: object }
+              example: { id: 0194e5f6-0000-7000-8000-0000000000a1, status: IN_FORCE }
   /api/v1/portal/{tenant}/sign-in:
     post:
       operationId: requestPortalSignInCode

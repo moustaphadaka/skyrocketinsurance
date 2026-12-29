@@ -5,12 +5,20 @@ import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.web.EntityTags;
 import com.skyrocket.core.common.web.Languages;
 import com.skyrocket.core.product.ProductOffers;
+import com.skyrocket.kernel.error.BusinessException;
+import com.skyrocket.kernel.error.ErrorCode;
+import com.skyrocket.kernel.error.FieldViolation;
+import com.skyrocket.kernel.error.LocalizedMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.LongConsumer;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -18,6 +26,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -29,12 +38,29 @@ class PolicyController {
     static final int MAX_LIMIT = 200;
 
     private final PolicyService service;
+    private final PolicyLifecycle lifecycle;
     private final ProductOffers offers;
 
-    PolicyController(PolicyService service, ProductOffers offers) {
+    PolicyController(PolicyService service, PolicyLifecycle lifecycle, ProductOffers offers) {
         this.service = service;
+        this.lifecycle = lifecycle;
         this.offers = offers;
     }
+
+    /** Résiliation à simuler. */
+    record SimulationInput(LocalDate effectiveOn, String reason) {}
+
+    /** Résiliation ou suspension à enregistrer. */
+    record ActionInput(LocalDate effectiveOn, String reason, String note) {}
+
+    /** Remise en vigueur à enregistrer. */
+    record ReinstatementInput(LocalDate effectiveOn, Boolean extendTerm) {}
+
+    /** Annulation à simuler ou à enregistrer. */
+    record AnnulmentInput(String reason, String note) {}
+
+    /** Duplicata à délivrer. */
+    record DuplicateInput(String document, String reason, String note) {}
 
     @PostMapping(path = "/api/v1/quotes/{id}/bind", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PolicyViews.PolicyView> bindQuote(@PathVariable UUID id, HttpServletRequest request) {
@@ -89,10 +115,139 @@ class PolicyController {
                 .body(document.content());
     }
 
+    @GetMapping(path = PolicyViews.POLICIES + "/{id}/transactions", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<CursorPage<PolicyViews.TransactionView>> listPolicyTransactions(
+            @PathVariable UUID id,
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit,
+            HttpServletRequest request) {
+        CursorPage.Request page = CursorPage.Request.of(cursor, limit, DEFAULT_LIMIT, MAX_LIMIT);
+        Integer after = page.afterAs(Integer::valueOf);
+        List<PolicyTransaction> rows = lifecycle.transactions(Actor.current(), id, after, page.fetchSize());
+        CursorPage<PolicyTransaction> transactions = CursorPage.of(rows, page,
+                transaction -> String.valueOf(transaction.sequence()), request);
+        return ResponseEntity.ok(new CursorPage<>(
+                transactions.items().stream().map(PolicyViews.TransactionView::of).toList(),
+                transactions.nextCursor(),
+                transactions._links()));
+    }
+
+    @GetMapping(path = PolicyViews.POLICIES + "/{id}/coverage", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.CoverageView> getPolicyCoverage(
+            @PathVariable UUID id,
+            @RequestParam(required = false) LocalDate on,
+            @RequestParam(required = false) Instant asOf,
+            HttpServletRequest request) {
+        PolicyCoverage coverage = lifecycle.coverage(Actor.current(), id, on, asOf);
+        String query = request.getQueryString();
+        return ResponseEntity.ok(PolicyViews.CoverageView.of(coverage,
+                request.getRequestURI() + (query == null ? "" : "?" + query)));
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/cancellation-simulations",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.CancellationSimulationView> simulatePolicyCancellation(
+            @PathVariable UUID id, @RequestBody SimulationInput input) {
+        CancellationSimulation simulation = lifecycle.simulateCancellation(Actor.current(), id, input.effectiveOn(),
+                reason(CancellationReason.class, input.reason()));
+        return ResponseEntity.ok(PolicyViews.CancellationSimulationView.of(simulation));
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/cancellations", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.PolicyView> cancelPolicy(
+            @PathVariable UUID id, @RequestBody ActionInput input, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Policy policy = lifecycle.cancel(actor, id, ifMatch(request, id), input.effectiveOn(),
+                reason(CancellationReason.class, input.reason()), input.note());
+        return managed(actor, policy, request);
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/suspensions", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.PolicyView> suspendPolicy(
+            @PathVariable UUID id, @RequestBody ActionInput input, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Policy policy = lifecycle.suspend(actor, id, ifMatch(request, id), input.effectiveOn(),
+                reason(SuspensionReason.class, input.reason()), input.note());
+        return managed(actor, policy, request);
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/reinstatements", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.PolicyView> reinstatePolicy(
+            @PathVariable UUID id, @RequestBody ReinstatementInput input, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Policy policy = lifecycle.reinstate(actor, id, ifMatch(request, id), input.effectiveOn(),
+                Boolean.TRUE.equals(input.extendTerm()));
+        return managed(actor, policy, request);
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/annulment-simulations",
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.AnnulmentSimulationView> simulatePolicyAnnulment(
+            @PathVariable UUID id, @RequestBody AnnulmentInput input) {
+        AnnulmentSimulation simulation = lifecycle.simulateAnnulment(Actor.current(), id,
+                reason(AnnulmentReason.class, input.reason()));
+        return ResponseEntity.ok(PolicyViews.AnnulmentSimulationView.of(simulation));
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/annulments", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.PolicyView> annulPolicy(
+            @PathVariable UUID id, @RequestBody AnnulmentInput input, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Policy policy = lifecycle.annul(actor, id, ifMatch(request, id), reason(AnnulmentReason.class, input.reason()),
+                input.note());
+        return managed(actor, policy, request);
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/duplicates", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.TransactionView> issuePolicyDuplicate(
+            @PathVariable UUID id, @RequestBody DuplicateInput input) {
+        PolicyTransaction transaction = lifecycle.duplicate(Actor.current(), id,
+                value(DuplicateDocument.class, input.document(), "/document", "Document", "Document"),
+                reason(DuplicateReason.class, input.reason()), input.note());
+        return ResponseEntity.created(URI.create(PolicyViews.document(id, transaction.documentId())))
+                .body(PolicyViews.TransactionView.of(transaction));
+    }
+
+    private static LongConsumer ifMatch(HttpServletRequest request, UUID id) {
+        return current -> EntityTags.requireMatch(request, current, PolicyViews.policy(id));
+    }
+
+    private ResponseEntity<PolicyViews.PolicyView> managed(Actor actor, Policy policy, HttpServletRequest request) {
+        return ResponseEntity.ok()
+                .eTag(EntityTags.of(policy.version()))
+                .body(view(actor, policy, Languages.resolve(request)));
+    }
+
+    /** Motif lu par son code ; nul s'il est absent, 400 {@code UNKNOWN_VALUE} s'il est inconnu. */
+    private static <E extends Enum<E>> E reason(Class<E> type, String code) {
+        return value(type, code, "/reason", "Motif", "Reason");
+    }
+
+    /** Valeur lue par son code ; nulle si elle est absente, 400 {@code UNKNOWN_VALUE} sur le pointeur si inconnue. */
+    private static <E extends Enum<E>> E value(Class<E> type, String code, String pointer, String fr, String en) {
+        if (code == null) {
+            return null;
+        }
+        try {
+            return Enum.valueOf(type, code);
+        } catch (IllegalArgumentException unknown) {
+            String known = String.join(", ", Arrays.stream(type.getEnumConstants()).map(Enum::name).toList());
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of(fr + " inconnu : " + code + ".", "Unknown " + en.toLowerCase(java.util.Locale.ROOT)
+                            + ": " + code + "."),
+                    List.of(new FieldViolation(pointer, "UNKNOWN_VALUE", LocalizedMessage.of(
+                            fr + " inconnu : " + code + " (attendu : " + known + ").",
+                            "Unknown " + en.toLowerCase(java.util.Locale.ROOT) + ": " + code + " (expected: " + known
+                                    + ")."))),
+                    List.of());
+        }
+    }
+
     private PolicyViews.PolicyView view(Actor actor, Policy policy, String language) {
         return PolicyViews.PolicyView.of(policy, policy.effectiveStatus(service.today()),
                 productName(policy.productCode(), policy.versionNumber(), language, new HashMap<>()),
-                service.invoices(actor, policy.id()), service.documents(actor, policy.id()));
+                service.invoices(actor, policy.id()), service.documents(actor, policy.id()),
+                lifecycle.allowedActions(actor, policy), language);
     }
 
     /** Nom du produit dans la langue de la réponse, lu une fois par version ; le code à défaut. */

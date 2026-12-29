@@ -10,6 +10,19 @@
 - [Où obtenir un jeton (RFC 9728)]({{baseUrl}}/.well-known/oauth-protected-resource)
 - [Glossaire français-anglais]({{baseUrl}}/api/v1/glossary)
 
+## Workflows (Arazzo)
+
+Les parcours multi-étapes sont décrits au format Arazzo 1.0 ([catalogue]({{baseUrl}}/arazzo)) : chaque workflow nomme les rôles qui l'exécutent et son risque pour un agent IA ; un agent IA n'exécute que les workflows `read` et `low`, les autres reviennent à un utilisateur dans l'application.
+
+{{workflows}}
+
+## Serveur MCP (agents IA)
+
+- Serveur MCP : {{mcpUrl}} (transport HTTP « streamable »). Il expose des outils de lecture et d'action sans engagement : chercher un produit, retrouver ou créer un client, établir, compléter, tarifer et comparer un devis, lire les pièces exigées, le contrat et l'attestation ; et les ressources `catalog://products/{code}`, `glossary://terms` et `jurisdiction://{country}/rules`.
+- Connexion : OAuth 2.1 avec PKCE (client public `skyrocket-mcp`) ; le serveur d'autorisation est annoncé par le 401 de la passerelle (`resource_metadata`, RFC 9728). Vous agissez avec les droits de l'utilisateur connecté, jamais plus.
+- Émettre un devis, le faire accepter, encaisser ou émettre un contrat reste fait par un utilisateur dans l'application : la plateforme refuse ces opérations à un agent IA (`AGENT_ACTION_NOT_ALLOWED`, piste `ASK_A_HUMAN`).
+- Indiquez votre intention dans `_meta` (`com.skyrocket/intent`) ou l'en-tête `X-Agent-Intent` : elle est journalisée avec chaque appel.
+
 ## APIs disponibles
 
 - `GET /api/v1/catalog/products` : produits publiés du locataire de l'appelant (jeton requis), paginés par curseur.
@@ -33,6 +46,7 @@
 - Écritures : `Idempotency-Key` obligatoire sur tout `POST` (même clé et même requête → même réponse rejouée) ; `If-Match` (valeur de l'en-tête `ETag` lu) obligatoire pour modifier une version.
 - Erreurs : format RFC 9457 (`application/problem+json`) avec un `code` stable (`VALIDATION_FAILED`, `AUTHENTICATION_REQUIRED`, `TENANT_CONTEXT_MISSING`, `RESOURCE_NOT_FOUND`, `PRICING_FAILED`…), les champs en cause (`errors`) et des pistes de résolution (`remediation`).
 - Règle métier clé : un contrat ne prend effet qu'après le paiement de la prime ; aucune attestation n'est délivrée avant.
+- Un contrat émis se suspend, se remet en vigueur, se résilie ou s'annule par une transaction datée, jamais en réécrivant son passé : `GET /api/v1/policies/{id}/coverage?on=…&asOf=…` dit s'il couvrait un jour donné, tel qu'on le savait à un instant donné. Un contrat annulé est `VOID` à toute date. Ces actes reviennent à un agent ou un administrateur dans l'application ; le duplicata d'un document perdu, volé ou détérioré (`issuePolicyDuplicate`) est gratuit et ne change pas la garantie.
 
 ## Vocabulaire
 
@@ -41,4 +55,4 @@
 
 ## À venir
 
-Devis, pièces justificatives, paiements, contrats et sinistres, workflows Arazzo et serveur MCP.
+Quittancement ; avenants tarifés ; renouvellements ; sinistres ; workflows des produits Moto et Multirisque habitation.

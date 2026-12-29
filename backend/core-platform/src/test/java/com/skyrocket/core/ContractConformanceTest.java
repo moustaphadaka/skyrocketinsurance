@@ -26,7 +26,7 @@ class ContractConformanceTest extends IntegrationTest {
 
     /** Routes publiées sous ces préfixes : elles doivent toutes être décrites par un contrat. */
     static final List<String> PUBLISHED_PREFIXES = List.of("/api/", "/.well-known/", "/openapi/", "/llms.txt",
-            "/verify/");
+            "/verify/", "/arazzo");
 
     /** Opérations servies par un filtre de Spring Security plutôt que par un contrôleur. */
     static final Map<String, String> FILTER_SERVED =

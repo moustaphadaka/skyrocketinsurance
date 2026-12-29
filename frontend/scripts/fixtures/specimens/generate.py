@@ -90,6 +90,24 @@ SPECIMENS = {
             "mrz": [],
         },
     ),
+    # Carte grise conforme au devis du parcours e2e:arazzo : plaque, puissance et propriétaire déclarés.
+    "carte-grise-valide.png": (
+        "CERTIFICAT D'IMMATRICULATION — SPÉCIMEN",
+        {
+            "type": "VEHICLE_REGISTRATION",
+            "fields": {
+                "plate": field("RC-7310-GN"),
+                "vin": field("VF1RFB00X56123456"),
+                "fiscalPower": field("7"),
+                "ownerName": field("MAMADOU DIALLO"),
+                "make": field("RENAULT"),
+                "model": field("CLIO"),
+                "energy": field("ESSENCE"),
+                "firstRegistrationDate": field("2019-04-02"),
+            },
+            "mrz": [],
+        },
+    ),
 }
 
 

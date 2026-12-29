@@ -53,15 +53,17 @@ public class PaymentNotifications {
     private final Tasks tasks;
     private final TransactionTemplate transactions;
     private final ApplicationEventPublisher events;
+    private final PaymentSubjects subjects;
 
     PaymentNotifications(PaymentRequestRepository requests, MobileMoneyGateway gateway, AuditTrail audit, Tasks tasks,
-            PlatformTransactionManager transactionManager, ApplicationEventPublisher events) {
+            PlatformTransactionManager transactionManager, ApplicationEventPublisher events, PaymentSubjects subjects) {
         this.requests = requests;
         this.gateway = gateway;
         this.audit = audit;
         this.tasks = tasks;
         this.transactions = new TransactionTemplate(transactionManager);
         this.events = events;
+        this.subjects = subjects;
     }
 
     /** Notification reçue sur {@code /webhooks/payments/{provider}} : signature vérifiée par la passerelle. */
@@ -184,14 +186,14 @@ public class PaymentNotifications {
         tasks.open(new OpenTask(
                 TaskKind.PAYMENT_ANOMALY,
                 LocalizedMessage.of(
-                        "Anomalie de paiement (" + label.fr() + ") : " + request.reference() + ", devis "
-                                + request.subjectLabel(),
-                        "Payment anomaly (" + label.en() + "): " + request.reference() + ", quote "
-                                + request.subjectLabel()),
+                        "Anomalie de paiement (" + label.fr() + ") : " + request.reference() + ", "
+                                + PaymentSubjects.label(request).fr(),
+                        "Payment anomaly (" + label.en() + "): " + request.reference() + ", "
+                                + PaymentSubjects.label(request).en()),
                 PaymentService.OBJECT_TYPE,
                 request.id(),
                 request.reference(),
-                "/souscription/devis/" + request.subjectId(),
+                subjects.link(request),
                 "TENANT_ADMIN",
                 null,
                 Set.of(),

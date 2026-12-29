@@ -40,6 +40,10 @@ final class PolicyDocuments {
 
     static final String SCHEDULE = "POLICY_SCHEDULE";
     static final String INVOICE = "INVOICE";
+    static final String ENDORSEMENT = "ENDORSEMENT";
+    static final String SCHEDULE_DUPLICATE = "POLICY_SCHEDULE_DUPLICATE";
+    static final String INSTALMENT_RECEIPT = "INSTALMENT_RECEIPT";
+    static final String REFUND_RECEIPT = "REFUND_RECEIPT";
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
@@ -51,9 +55,125 @@ final class PolicyDocuments {
         return policy.number() + (english(language) ? "-policy-schedule.pdf" : "-conditions-particulieres.pdf");
     }
 
+    /** Nom du fichier d'un duplicata des conditions particulières. */
+    static String scheduleDuplicateFileName(Policy policy, String language) {
+        return policy.number() + (english(language) ? "-policy-schedule-duplicate.pdf"
+                : "-conditions-particulieres-duplicata.pdf");
+    }
+
     /** Nom du fichier de la quittance. */
     static String invoiceFileName(Invoice invoice, String language) {
         return invoice.number() + (english(language) ? "-premium-receipt.pdf" : "-quittance.pdf");
+    }
+
+    static String refundFileName(Invoice invoice, String language) {
+        return invoice.number() + (english(language) ? "-refund-receipt.pdf" : "-quittance-remboursement.pdf");
+    }
+
+    /** Nom du fichier de l'avenant, numéroté comme sa transaction. */
+    static String endorsementFileName(Policy policy, int sequence, String language) {
+        return policy.number() + (english(language) ? "-endorsement-" : "-avenant-") + sequence + ".pdf";
+    }
+
+    static String endorsementTitle(String language) {
+        return english(language) ? "Endorsement" : "Avenant";
+    }
+
+    /**
+     * Avenant d'une transaction de gestion (§5.6) : contrat, assuré, nature, date d'effet, motif et note, ristourne,
+     * terme du contrat après la transaction, enregistrement.
+     */
+    static DocumentContent endorsement(String brand, String language, Policy policy, PolicyTransaction transaction) {
+        Text t = new Text(language);
+        List<Fact> facts = new ArrayList<>();
+        facts.add(new Fact(t.of("Avenant n°", "Endorsement no."), policy.number() + "-" + transaction.sequence()));
+        facts.add(new Fact(t.of("Contrat", "Policy"), policy.number()));
+        facts.add(new Fact(t.of("Assuré", "Insured"), policy.partyName()));
+        facts.add(new Fact(t.of("Nature", "Type"), transactionType(transaction.type(), t)));
+        facts.add(new Fact(t.of("Date d'effet", "Effective date"), DAY.format(transaction.effectiveOn())
+                + t.of(" à 00:00 (UTC)", " at 00:00 (UTC)")));
+        if (transaction.reason() != null) {
+            facts.add(new Fact(t.of("Motif", "Reason"), reason(transaction.reason(), t)));
+        }
+        if (transaction.note() != null) {
+            facts.add(new Fact(t.of("Note", "Note"), transaction.note()));
+        }
+        if (transaction.refund() != null) {
+            facts.add(new Fact(transaction.type() == PolicyTransactionType.ANNULMENT
+                            ? t.of("Remboursement de la prime", "Premium refund")
+                            : t.of("Ristourne de prime nette", "Net premium refund"),
+                    money(transaction.refund(), transaction.currency())));
+        }
+        facts.add(new Fact(t.of("Dernier jour couvert", "Last day covered"), DAY.format(transaction.endsOn())));
+        facts.add(new Fact(t.of("Enregistré le", "Recorded on"), dateTime(transaction.recordedAt(), t)));
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Facts(facts));
+        String day = DAY.format(transaction.effectiveOn());
+        blocks.add(new Paragraph(switch (transaction.type()) {
+            case CANCELLATION -> t.of(
+                    "Le contrat " + policy.number() + " est résilié à compter du " + day + " : la garantie cesse ce"
+                            + " jour-là à 00:00 (UTC) et l'attestation d'assurance est annulée à cet instant.",
+                    "Policy " + policy.number() + " is cancelled from " + day + ": cover ends on that day at 00:00"
+                            + " (UTC) and the insurance certificate is cancelled at that moment.");
+            case SUSPENSION -> t.of(
+                    "La garantie du contrat " + policy.number() + " est suspendue à compter du " + day + " à 00:00"
+                            + " (UTC), jusqu'à sa remise en vigueur ; l'attestation d'assurance est annulée à cet"
+                            + " instant.",
+                    "Cover under policy " + policy.number() + " is suspended from " + day + " at 00:00 (UTC) until it"
+                            + " is reinstated; the insurance certificate is cancelled at that moment.");
+            case REINSTATEMENT -> t.of(
+                    "La garantie du contrat " + policy.number() + " reprend le " + day + " à 00:00 (UTC) ; une"
+                            + " nouvelle attestation d'assurance est délivrée jusqu'au dernier jour couvert.",
+                    "Cover under policy " + policy.number() + " resumes on " + day + " at 00:00 (UTC); a new"
+                            + " insurance certificate is issued up to the last day covered.");
+            case NEW_BUSINESS -> t.of("Émission du contrat " + policy.number() + ".",
+                    "Issue of policy " + policy.number() + ".");
+            case ANNULMENT -> t.of(
+                    "Le contrat " + policy.number() + " est annulé depuis son début, le " + day + " : il est réputé"
+                            + " n'avoir jamais produit d'effet, et l'attestation d'assurance est annulée immédiatement.",
+                    "Policy " + policy.number() + " is annulled from its start on " + day + ": it is deemed never"
+                            + " to have taken effect, and the insurance certificate is cancelled immediately.");
+            case DUPLICATE -> t.of("Duplicata délivré pour le contrat " + policy.number() + ".",
+                    "Duplicate issued for policy " + policy.number() + ".");
+        }));
+        return new DocumentContent(language, brand, endorsementTitle(language),
+                policy.number() + "-" + transaction.sequence(), blocks);
+    }
+
+    private static String transactionType(PolicyTransactionType type, Text t) {
+        return switch (type) {
+            case NEW_BUSINESS -> t.of("Affaire nouvelle", "New business");
+            case SUSPENSION -> t.of("Suspension", "Suspension");
+            case REINSTATEMENT -> t.of("Remise en vigueur", "Reinstatement");
+            case CANCELLATION -> t.of("Résiliation", "Cancellation");
+            case ANNULMENT -> t.of("Annulation", "Annulment");
+            case DUPLICATE -> t.of("Duplicata", "Duplicate");
+        };
+    }
+
+    /** Libellé du motif de résiliation ou de suspension ; le code tel quel s'il est inconnu. */
+    static String reason(String code, String language) {
+        return reason(code, new Text(language));
+    }
+
+    private static String reason(String code, Text t) {
+        return switch (code) {
+            case "INSURED_REQUEST" -> t.of("Demande de l'assuré", "Insured's request");
+            case "VEHICLE_SOLD" -> t.of("Vente du véhicule", "Vehicle sold");
+            case "DEATH" -> t.of("Décès de l'assuré", "Death of the insured");
+            case "NON_PAYMENT" -> t.of("Non-paiement de la prime", "Non-payment of premium");
+            case "AFTER_CLAIM" -> t.of("Après sinistre", "After a claim");
+            case "AGGRAVATION_REFUSED" -> t.of("Aggravation du risque refusée", "Refused aggravation of risk");
+            case "VEHICLE_IMMOBILISED" -> t.of("Immobilisation du véhicule", "Vehicle off the road");
+            case "UNPAID_PREMIUM" -> t.of("Prime impayée", "Unpaid premium");
+            case "ISSUANCE_ERROR" -> t.of("Erreur d'émission", "Issuance error");
+            case "NULLITY" -> t.of("Nullité (fausse déclaration intentionnelle)",
+                    "Nullity (intentional misrepresentation)");
+            case "LOST" -> t.of("Document perdu", "Document lost");
+            case "STOLEN" -> t.of("Document volé", "Document stolen");
+            case "DAMAGED" -> t.of("Document détérioré", "Document damaged");
+            default -> code;
+        };
     }
 
     static String scheduleTitle(String language) {
@@ -157,6 +277,24 @@ final class PolicyDocuments {
         return new DocumentContent(language, brand, scheduleTitle(language), policy.number(), blocks);
     }
 
+    /**
+     * Duplicata des conditions particulières (§5.6) : les termes figés du contrat rendus de nouveau, sous le titre et la
+     * mention « Duplicata délivré le … » avec son motif.
+     */
+    static DocumentContent scheduleDuplicate(String brand, String language, Policy policy, Party party, Quote quote,
+            Offer offer, Instant issuedAt, String reasonCode) {
+        Text t = new Text(language);
+        DocumentContent original = schedule(brand, language, policy, party, quote, offer);
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Duplicata délivré le", "Duplicate issued on"),
+                        DAY.format(issuedAt.atZone(ZoneOffset.UTC).toLocalDate())),
+                new Fact(t.of("Motif", "Reason"), reason(reasonCode, t)))));
+        blocks.addAll(original.blocks());
+        return new DocumentContent(original.language(), original.brand(),
+                original.title() + t.of(" — Duplicata", " — Duplicate"), original.reference(), blocks);
+    }
+
     static DocumentContent invoice(String brand, String language, Invoice invoice, Policy policy) {
         Text t = new Text(language);
         String currency = invoice.currency();
@@ -201,6 +339,53 @@ final class PolicyDocuments {
                 "Receipt issued for the premium of the stated instalment of policy " + policy.number()
                         + ", settled by payment " + invoice.paymentReference() + ".")));
         return new DocumentContent(language, brand, invoiceTitle(language), invoice.number(), blocks);
+    }
+
+    /** Quittance d'une échéance payée après l'émission : « Quittance d'échéance n/N ». */
+    static DocumentContent instalmentReceipt(String brand, String language, Invoice invoice, Policy policy) {
+        DocumentContent receipt = invoice(brand, language, invoice, policy);
+        String title = (english(language) ? "Instalment receipt " : "Quittance d'échéance ") + invoice.instalment() + "/"
+                + invoice.instalments();
+        return new DocumentContent(receipt.language(), receipt.brand(), title, receipt.reference(), receipt.blocks());
+    }
+
+    /** Quittance de remboursement effectué d'une résiliation ou d'une annulation. */
+    static DocumentContent refundReceipt(String brand, String language, Invoice invoice, Policy policy) {
+        Text t = new Text(language);
+        String currency = invoice.currency();
+        String origin = invoice.refundOf() == com.skyrocket.core.billing.RefundReason.ANNULMENT
+                ? t.of("Annulation du contrat", "Policy annulment")
+                : t.of("Résiliation du contrat", "Policy cancellation");
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Quittance n°", "Receipt no."), invoice.number()),
+                new Fact(t.of("Contrat", "Policy"), policy.number()),
+                new Fact(t.of("Assuré", "Insured"), policy.partyName()),
+                new Fact(t.of("Origine", "Origin"), origin),
+                new Fact(t.of("Émise le", "Issued on"), dateTime(invoice.issuedAt(), t)))));
+        blocks.add(new Heading(t.of("Détail du remboursement", "Refund breakdown")));
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Prime nette", "Net premium"), money(invoice.netPremium(), currency)),
+                new Fact(t.of("Accessoires (coût de police)", "Policy fee"), money(invoice.policyFee(), currency)),
+                new Fact(t.of("Taxes", "Taxes"), money(invoice.taxes(), currency)),
+                new Fact(t.of("Arrondi", "Rounding"), money(invoice.rounding(), currency)),
+                new Fact(t.of("Total remboursé", "Total refunded"), money(invoice.total(), currency)))));
+        blocks.add(new Heading(t.of("Remboursement", "Refund")));
+        List<Fact> refund = new ArrayList<>();
+        refund.add(new Fact(t.of("Statut", "Status"), t.of("Remboursée", "Refunded")));
+        refund.add(new Fact(t.of("Moyen", "Method"), method(invoice.refundMethod(), t)));
+        refund.add(new Fact(t.of("Référence", "Reference"), invoice.refundReference()));
+        if (invoice.refundedAt() != null) {
+            refund.add(new Fact(t.of("Remboursée le", "Refunded on"), dateTime(invoice.refundedAt(), t)));
+        }
+        blocks.add(new Facts(refund));
+        blocks.add(new Paragraph(t.of(
+                "Quittance délivrée pour le remboursement de " + money(invoice.total(), currency) + " au titre du contrat "
+                        + policy.number() + ", effectué sous la référence " + invoice.refundReference() + ".",
+                "Receipt issued for the refund of " + money(invoice.total(), currency) + " under policy "
+                        + policy.number() + ", made under reference " + invoice.refundReference() + ".")));
+        return new DocumentContent(language, brand, t.of("Quittance de remboursement", "Refund receipt"),
+                invoice.number(), blocks);
     }
 
     /** « 1 234 567 GNF » : milliers séparés par une espace, décimales seulement si le montant en porte. */

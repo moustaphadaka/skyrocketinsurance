@@ -19,12 +19,12 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | ADR-0003 | Produit configuré comme une donnée versionnée et immuable | Décidée au plan, à rédiger |
 | [ADR-0004](0004-cel-et-tables-de-decision.md) | CEL pour les expressions et tables de décision inspirées de DMN | Acceptée |
 | [ADR-0005](0005-packs-juridictionnels-dates.md) | Packs juridictionnels datés | Acceptée |
-| ADR-0006 | Contrats bi-temporels et transactions immuables | Décidée au plan, à rédiger |
+| [ADR-0006](0006-contrats-bi-temporels.md) | Contrats bi-temporels et transactions immuables | Acceptée |
 | [ADR-0007](0007-multi-locataire-rls.md) | Multi-locataire par colonne et sécurité au niveau des lignes de PostgreSQL | Acceptée |
 | [ADR-0008](0008-keycloak.md) | Keycloak pour l'identité, OAuth 2.1, échange de jetons et CIBA | Acceptée |
 | [ADR-0009](0009-hal-forms-et-rfc-9457.md) | HAL-FORMS pour les actions possibles et RFC 9457 pour les erreurs | Acceptée |
 | [ADR-0010](0010-idempotence-etag-operations-longues.md) | Idempotence, ETag et opérations longues | Acceptée |
-| ADR-0011 | Serveur MCP dans une passerelle dédiée, sans droits propres | Décidée au plan, à rédiger |
+| [ADR-0011](0011-serveur-mcp.md) | Serveur MCP dans une passerelle dédiée, sans droits propres | Acceptée |
 | [ADR-0012](0012-chaine-ia-documentaire.md) | Chaîne d'IA documentaire : « le modèle lit, les règles décident » | Acceptée |
 | [ADR-0013](0013-fournisseur-de-modeles.md) | Abstraction du fournisseur de modèles et politique de données | Acceptée |
 | [ADR-0014](0014-microfrontends.md) | Microfrontends avec Module Federation 2 et design system partagé | Acceptée |
@@ -57,6 +57,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0041](0041-sms-whatsapp.md) | SMS et WhatsApp : file d'envoi, fournisseurs et notifications au client | Acceptée |
 | [ADR-0042](0042-espace-client.md) | Espace client : connexion par code, jeton du client et appareil de confiance | Acceptée |
 | [ADR-0043](0043-hors-ligne.md) | Parcours mobile hors ligne : coffre chiffré, brouillons, synchronisation et service worker | Acceptée |
+| [ADR-0044](0044-workflows-arazzo.md) | Workflows Arazzo : documentation exécutable, contrôlée et source des prompts MCP | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.

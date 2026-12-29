@@ -105,6 +105,13 @@ public class JurisdictionPacks {
         return Optional.ofNullable(found);
     }
 
+    /** Pack de la juridiction à la version donnée (celle d'un prix figé), vide s'il n'est plus chargé. */
+    public Optional<JurisdictionPack> find(String jurisdiction, String version) {
+        return packs.stream()
+                .filter(pack -> pack.jurisdiction().equals(jurisdiction) && pack.version().equals(version))
+                .findFirst();
+    }
+
     /** Tous les packs, par juridiction puis date d'effet. */
     public List<JurisdictionPack> all() {
         return packs;

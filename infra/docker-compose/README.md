@@ -83,6 +83,7 @@ Générer des clés : `openssl rand -base64 32` pour le code et pour chaque clé
 |---|---|
 | `skyrocket-backoffice` | Shell du back-office : client public, code d'autorisation avec PKCE (S256), `http://localhost:3000/*` |
 | `skyrocket-dev-cli` | Scripts et tests de développement : mot de passe (direct grant). **Jamais en dehors du poste local.** |
+| `skyrocket-mcp` | Clients MCP des agents IA (ADR-0011) : client public, code d'autorisation avec PKCE (S256) seulement, retours `http://localhost:*` et `http://127.0.0.1:*` ; ajoute au jeton l'audience `skyrocket-agent-gateway` et le locataire. |
 | `skyrocket-admin-api` | Compte de service du backend pour l'annuaire des identités (ADR-0028) : client confidentiel, rôles `realm-management` view-users, query-users, manage-users et view-realm, portée `kc-admin-api` (audience de l'API d'administration, exigée par Keycloak 26.8). Secret de développement `skyrocket-admin-api-dev` ; en production, `SKYROCKET_IDENTITY_CLIENT_SECRET`. |
 
 Utilisateurs (mot de passe `skyrocket`), tous rattachés au locataire de développement par l'attribut
@@ -108,6 +109,33 @@ Obtenir un jeton à la main :
 ```bash
 curl -s http://localhost:8180/realms/skyrocket/protocol/openid-connect/token -d grant_type=password -d client_id=skyrocket-dev-cli -d username=agent -d password=skyrocket | jq -r .access_token
 ```
+
+## Serveur MCP (agents IA)
+
+La passerelle `agent-gateway` (ADR-0011) sert le serveur MCP sur `http://localhost:8081/mcp`. Elle n'a ni base ni
+secret : elle relaie au cœur le jeton de l'utilisateur connecté. La démarrer après le cœur :
+
+```bash
+cd backend && ./mvnw -pl agent-gateway spring-boot:run
+```
+
+Un client MCP (Claude Code, Claude Desktop, MCP Inspector…) s'y connecte en HTTP « streamable ». Il découvre Keycloak
+depuis le 401 de la passerelle, puis ouvre la page de connexion avec le client `skyrocket-mcp` (PKCE). Par exemple :
+
+```bash
+claude mcp add --transport http --client-id skyrocket-mcp skyrocket http://localhost:8081/mcp
+```
+
+L'identifiant de client est à donner au client MCP : le realm n'accepte pas l'enregistrement dynamique des clients.
+Se connecter ensuite avec `agent` / `skyrocket`. L'agent a les droits
+d'`agent`, limités aux opérations `read` et `low` : émettre un devis, encaisser ou émettre un contrat lui sont refusés
+(`AGENT_ACTION_NOT_ALLOWED`).
+
+Le parcours complet (découverte, connexion PKCE, outils, refus d'émission, glossaire) se rejoue avec
+`cd frontend && pnpm e2e:mcp`, après `pnpm e2e:subscription` sur la même pile.
+
+Le realm est importé au premier démarrage seulement : sur un volume Keycloak plus ancien que le client
+`skyrocket-mcp`, repartir de zéro (ci-dessous) pour l'ajouter.
 
 ## Repartir de zéro
 

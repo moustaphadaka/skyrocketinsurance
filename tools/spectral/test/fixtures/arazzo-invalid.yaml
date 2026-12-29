@@ -1,0 +1,42 @@
+arazzo: 1.0.1
+info:
+  title: Fixture non conforme
+  summary: Document Arazzo qui enfreint chaque règle maison.
+  version: 1.0.0
+sourceDescriptions:
+  - name: core
+    url: /openapi/all.json
+    type: openapi
+workflows:
+  - workflowId: lireProduit
+    summary: Lire un produit du catalogue
+    x-agent-risk: medium
+    inputs:
+      type: object
+      properties:
+        code:
+          type: string
+    steps:
+      - stepId: lireFiche
+        description: Lit la fiche du produit demandé.
+        operationId: getProduct
+        parameters:
+          - name: code
+            in: path
+            value: $inputs.code
+        successCriteria:
+          - condition: $statusCode == 200
+  - workflowId: lireProduitSansRisque
+    summary: Lire un produit sans risque déclaré
+    description: Workflow sans x-agent-risk, que la règle skyrocket-arazzo-agent-risk-required refuse.
+    x-skyrocket-actors: [UNDERWRITER]
+    steps:
+      - stepId: lireFiche
+        description: Lit la fiche du produit demandé.
+        operationId: getProduct
+        parameters:
+          - name: code
+            in: path
+            value: ABC
+        successCriteria:
+          - condition: $statusCode == 200

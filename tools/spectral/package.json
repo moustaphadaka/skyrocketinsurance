@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "lint": "spectral lint ../../contracts/openapi/*.yaml --ruleset .spectral.yaml --fail-severity=warn",
+    "lint:arazzo": "spectral lint ../../contracts/arazzo/*.arazzo.yaml --ruleset .spectral-arazzo.yaml --fail-severity=warn",
     "test": "node test/run-tests.mjs"
   },
   "devDependencies": {

@@ -74,11 +74,13 @@ public class PolicyService {
     private final Attestations attestations;
     private final DocumentPieces pieces;
     private final ApplicationEventPublisher events;
+    private final PolicyLedger ledger;
     private final Clock clock = Clock.systemUTC();
 
     PolicyService(PolicyRepository policies, QuoteService quotes, PaymentService payments, Invoices invoices,
             PartyService parties, AuditTrail audit, Documents documents, EvidenceFiles evidence, Branding branding,
-            ProductOffers offers, Attestations attestations, DocumentPieces pieces, ApplicationEventPublisher events) {
+            ProductOffers offers, Attestations attestations, DocumentPieces pieces, ApplicationEventPublisher events,
+            PolicyLedger ledger) {
         this.policies = policies;
         this.quotes = quotes;
         this.payments = payments;
@@ -92,6 +94,7 @@ public class PolicyService {
         this.attestations = attestations;
         this.pieces = pieces;
         this.events = events;
+        this.ledger = ledger;
     }
 
     /**
@@ -134,8 +137,11 @@ public class PolicyService {
                 quote.id(), quote.reference(), quote.partyId(), partyName, quote.productCode(), quote.versionNumber(),
                 quote.plan(), quote.options(), quote.inputs(), quote.price(), startsAt, endsOn, PolicyStatus.IN_FORCE,
                 now, actor.username(), payment.id(), 0));
-        Invoice invoice = invoices.issueFirstPaid(OBJECT_TYPE, policy.id(), policy.number(), quote.price(),
-                quote.effectiveDate(), payment, now, actor.username());
+        ledger.record(policy, new PolicyTransaction(null, policy.id(), 1, PolicyTransactionType.NEW_BUSINESS, start, now,
+                actor.username(), null, null, null, policy.currency(), endsOn, null, null),
+                PolicyTimeline.issued(start, endsOn));
+        Invoice invoice = invoices.issueSchedule(OBJECT_TYPE, policy.id(), policy.number(), policy.partyId(),
+                quote.price(), quote.effectiveDate(), payment, now, actor.username()).getFirst();
         String language = party.preferredLanguage();
         String brand = branding.current().displayName();
         Offer offer = offers.offer(quote.productCode(), quote.versionNumber());
@@ -178,6 +184,7 @@ public class PolicyService {
         StoredDocument receipt = documents.generate(OBJECT_TYPE, policy.id(), PolicyDocuments.INVOICE,
                 PolicyDocuments.invoiceFileName(invoice, language),
                 PolicyDocuments.invoice(brand, language, invoice, policy), at, actor.username());
+        invoices.attachDocument(invoice.id(), receipt.id());
         return List.of(schedule, receipt);
     }
 

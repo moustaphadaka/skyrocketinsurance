@@ -6,7 +6,6 @@ import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.party.PhoneNumbers;
-import com.skyrocket.core.product.SalePrice;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.core.quote.QuoteStatus;
@@ -64,6 +63,7 @@ public class PaymentService {
 
     static final String OBJECT_TYPE = "PAYMENT_REQUEST";
     static final String SUBJECT_QUOTE = "QUOTE";
+    static final String SUBJECT_INVOICE = "INVOICE";
     static final String ORANGE_MONEY = "ORANGE_MONEY";
     static final String CASH = "CASH";
     static final String BANK_TRANSFER = "BANK_TRANSFER";
@@ -89,12 +89,15 @@ public class PaymentService {
     private final CashDesk cashDesk;
     private final Tasks tasks;
     private final ApplicationEventPublisher events;
+    private final PaymentWithdrawals withdrawals;
+    private final InvoiceRepository invoices;
     private final SecureRandom random = new SecureRandom();
     private final Clock clock = Clock.systemUTC();
 
     PaymentService(PaymentRequestRepository requests, PaymentNotifications notifications, QuoteService quotes,
             PartyService parties, MobileMoneyGateway gateway, AuditTrail audit, PaymentProperties properties,
-            CashDesk cashDesk, Tasks tasks, ApplicationEventPublisher events) {
+            CashDesk cashDesk, Tasks tasks, ApplicationEventPublisher events, PaymentWithdrawals withdrawals,
+            InvoiceRepository invoices) {
         this.requests = requests;
         this.notifications = notifications;
         this.quotes = quotes;
@@ -105,6 +108,8 @@ public class PaymentService {
         this.cashDesk = cashDesk;
         this.tasks = tasks;
         this.events = events;
+        this.withdrawals = withdrawals;
+        this.invoices = invoices;
     }
 
     /** Compte crédité par un moyen : le compte marchand Orange Money, ou le compte bancaire pour les autres. */
@@ -123,8 +128,28 @@ public class PaymentService {
         if (!requests(actor) || quote.effectiveStatus(today()) != QuoteStatus.READY_TO_BIND) {
             return Optional.empty();
         }
+        return offer(actor, Payable.of(quote));
+    }
+
+    /**
+     * Ce que l'acteur peut demander pour l'échéance {@code invoiceId} : vide s'il ne demande pas de paiement, si la
+     * quittance n'est pas une prime émise (payée, annulée, remboursement), si elle a une demande active ou confirmée,
+     * ou si le locataire n'a ni compte marchand ni compte bancaire. 404 si la quittance n'existe pas.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Proposal> invoiceProposal(Actor actor, UUID invoiceId) {
+        actor.requireAnyRole(READERS);
+        Invoice invoice = invoices.find(invoiceId).orElseThrow(Invoices::notFound);
+        if (!requests(actor) || invoice.kind() != InvoiceKind.PREMIUM || invoice.status() != InvoiceStatus.ISSUED) {
+            return Optional.empty();
+        }
+        return offer(actor, Payable.of(invoice));
+    }
+
+    /** Proposition pour un sujet payable sans demande active ni confirmée, selon les comptes du locataire. */
+    private Optional<Proposal> offer(Actor actor, Payable payable) {
         Instant now = now();
-        List<PaymentRequest> history = requests.listBySubject(SUBJECT_QUOTE, quote.id());
+        List<PaymentRequest> history = requests.listBySubject(payable.type(), payable.id());
         if (history.stream().anyMatch(request -> request.effectiveStatus(now).open()
                 || request.status() == PaymentStatus.CONFIRMED)) {
             return Optional.empty();
@@ -136,9 +161,8 @@ public class PaymentService {
         if (offers.isEmpty()) {
             return Optional.empty();
         }
-        Due due = due(quote);
-        return Optional.of(new Proposal(due.amount(), due.currency(), 1, due.instalments(),
-                parties.find(actor, quote.partyId()).primaryPhone(), List.copyOf(offers)));
+        return Optional.of(new Proposal(payable.amount(), payable.currency(), payable.instalment(),
+                payable.instalments(), parties.find(actor, payable.partyId()).primaryPhone(), List.copyOf(offers)));
     }
 
     /**
@@ -151,8 +175,45 @@ public class PaymentService {
      */
     @Transactional(noRollbackFor = BusinessException.class)
     public PaymentRequest request(Actor actor, UUID quoteId, PaymentInput input) {
+        return request(actor, input.forQuote(quoteId));
+    }
+
+    /**
+     * Demande le paiement du sujet de la saisie — la première échéance du devis {@code quoteId} prêt à émettre, ou
+     * l'échéance émise {@code invoiceId} du contrat, exactement l'un des deux (400 sinon) — par le moyen saisi, comme
+     * {@link #request(Actor, UUID, PaymentInput)}. 409 si la quittance est déjà payée, annulée ou est un remboursement.
+     */
+    @Transactional(noRollbackFor = BusinessException.class)
+    public PaymentRequest request(Actor actor, PaymentInput input) {
         actor.requireAnyRole(REQUESTERS);
         Validated valid = validated(input);
+        Payable payable = valid.invoiceId() == null ? quoteDue(actor, valid.quoteId()) : invoiceDue(valid.invoiceId());
+        requests.lockSubject(payable.id());
+        Instant now = now();
+        Optional<PaymentRequest> active = requests.active(payable.type(), payable.id());
+        if (active.isPresent()) {
+            if (active.get().effectiveStatus(now) != PaymentStatus.EXPIRED) {
+                throw activeExists(payable, active.get());
+            }
+            notifications.expireLocked(active.get(), now);
+        }
+        if (requests.listBySubject(payable.type(), payable.id()).stream()
+                .anyMatch(request -> request.status() == PaymentStatus.CONFIRMED)) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    payable.subject().fr() + " est déjà payé" + (SUBJECT_INVOICE.equals(payable.type()) ? "e." : "."),
+                    payable.subject().en() + " is already paid."));
+        }
+        MerchantAccount merchant = requests.merchant(accountFor(valid.method()))
+                .orElseThrow(() -> merchantMissing(valid.method()));
+        return switch (valid.method()) {
+            case CASH -> cash(actor, payable, valid, merchant, now);
+            case BANK_TRANSFER, CHEQUE -> declare(actor, payable, valid, merchant, now);
+            default -> mobile(actor, payable, valid.phone(), merchant, now);
+        };
+    }
+
+    /** Première échéance du devis, s'il est prêt à émettre (409 sinon). */
+    private Payable quoteDue(Actor actor, UUID quoteId) {
         Quote quote = quotes.find(actor, quoteId);
         if (quote.effectiveStatus(today()) != QuoteStatus.READY_TO_BIND) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
@@ -161,47 +222,47 @@ public class PaymentService {
                     "Quote " + quote.reference() + " is not ready to bind: payment is requested after the final check"
                             + " or once the file is claimed."));
         }
-        requests.lockSubject(quote.id());
-        Instant now = now();
-        Optional<PaymentRequest> active = requests.active(SUBJECT_QUOTE, quote.id());
-        if (active.isPresent()) {
-            if (active.get().effectiveStatus(now) != PaymentStatus.EXPIRED) {
-                throw activeExists(quote, active.get());
-            }
-            notifications.expireLocked(active.get(), now);
-        }
-        if (requests.listBySubject(SUBJECT_QUOTE, quote.id()).stream()
-                .anyMatch(request -> request.status() == PaymentStatus.CONFIRMED)) {
-            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
-                    "Le devis " + quote.reference() + " est déjà payé.",
-                    "Quote " + quote.reference() + " is already paid."));
-        }
-        MerchantAccount merchant = requests.merchant(accountFor(valid.method()))
-                .orElseThrow(() -> merchantMissing(valid.method()));
-        Due due = due(quote);
-        return switch (valid.method()) {
-            case CASH -> cash(actor, quote, valid, merchant, due, now);
-            case BANK_TRANSFER, CHEQUE -> declare(actor, quote, valid, merchant, due, now);
-            default -> mobile(actor, quote, valid.phone(), merchant, due, now);
-        };
+        return Payable.of(quote);
     }
 
-    private PaymentRequest mobile(Actor actor, Quote quote, String phone, MerchantAccount merchant, Due due,
+    /**
+     * Échéance émise, verrouillée contre une résiliation concurrente : 404 si elle n'existe pas, 409 si elle est payée,
+     * annulée ou est un remboursement.
+     */
+    private Payable invoiceDue(UUID invoiceId) {
+        Invoice invoice = invoices.findForUpdate(invoiceId).orElseThrow(Invoices::notFound);
+        if (invoice.kind() == InvoiceKind.REFUND) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "La quittance " + invoice.number() + " est un remboursement : elle ne se paie pas, elle se"
+                            + " rembourse.",
+                    "Receipt " + invoice.number() + " is a refund: it is not paid, it is refunded."));
+        }
+        if (invoice.status() != InvoiceStatus.ISSUED) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, invoice.status() == InvoiceStatus.PAID
+                    ? LocalizedMessage.of("La quittance " + invoice.number() + " est déjà payée.",
+                            "Receipt " + invoice.number() + " is already paid.")
+                    : LocalizedMessage.of("La quittance " + invoice.number() + " est annulée : elle ne se paie plus.",
+                            "Receipt " + invoice.number() + " is cancelled: it is no longer paid."));
+        }
+        return Payable.of(invoice);
+    }
+
+    private PaymentRequest mobile(Actor actor, Payable payable, String phone, MerchantAccount merchant,
             Instant now) {
         PaymentRequest created;
         try {
-            created = requests.insert(new PaymentRequest(null, reference(), SUBJECT_QUOTE, quote.id(),
-                    quote.reference(), ORANGE_MONEY, gateway.provider(), due.amount(), due.currency(), 1,
-                    due.instalments(), phone, merchant, PaymentDetails.NONE, PaymentStatus.CREATED, now,
-                    actor.username(), now.plus(properties.expiry()), null, null, null, null, null, null, null, null,
-                    null, null, null, 0), now.plus(properties.poller().after()));
+            created = requests.insert(new PaymentRequest(null, reference(), payable.type(), payable.id(),
+                    payable.reference(), ORANGE_MONEY, gateway.provider(), payable.amount(), payable.currency(),
+                    payable.instalment(), payable.instalments(), phone, merchant, PaymentDetails.NONE,
+                    PaymentStatus.CREATED, now, actor.username(), now.plus(properties.expiry()), null, null, null,
+                    null, null, null, null, null, null, null, null, 0), now.plus(properties.poller().after()));
         } catch (DuplicateKeyException concurrent) {
-            throw activeExists(quote, null);
+            throw activeExists(payable, null);
         }
         record("payment.requested", created, actor, requestDetails(created));
         try {
             gateway.request(new GatewayRequest(created.reference(), created.amount(), created.currency(), phone,
-                    merchant, "Assurance " + quote.reference(), created.expiresAt()));
+                    merchant, payable.description(), created.expiresAt()));
         } catch (PaymentGatewayException failure) {
             LOG.warn("Demande de paiement {} : passerelle {} en échec", created.reference(), gateway.provider(),
                     failure);
@@ -217,21 +278,20 @@ public class PaymentService {
     }
 
     /** Espèces dans la caisse ouverte de l'acteur, verrouillée : plafond, reçu, demande confirmée aussitôt. */
-    private PaymentRequest cash(Actor actor, Quote quote, Validated valid, MerchantAccount bank, Due due,
-            Instant now) {
+    private PaymentRequest cash(Actor actor, Payable payable, Validated valid, MerchantAccount bank, Instant now) {
         CashSession session = cashDesk.lockOpen(actor).orElseThrow(() -> new BusinessException(
                 ErrorCode.CASH_SESSION_REQUIRED, LocalizedMessage.of(
                         "Ouvrez votre caisse avant d'encaisser des espèces.",
                         "Open your cash desk before taking cash.")));
-        if (!session.currency().equals(due.currency())) {
+        if (!session.currency().equals(payable.currency())) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
-                    "La caisse est tenue en " + session.currency() + " et le devis en " + due.currency()
-                            + " : encaissez-le par un autre moyen.",
-                    "The cash desk holds " + session.currency() + " and the quote is in " + due.currency()
-                            + ": use another payment method."));
+                    "La caisse est tenue en " + session.currency() + " et " + payable.the().fr() + " en "
+                            + payable.currency() + " : encaissez-le par un autre moyen.",
+                    "The cash desk holds " + session.currency() + " and " + payable.the().en() + " is in "
+                            + payable.currency() + ": use another payment method."));
         }
         BigDecimal ceiling = properties.cash().ceiling();
-        if (session.cashTotal().add(due.amount()).compareTo(ceiling) > 0) {
+        if (session.cashTotal().add(payable.amount()).compareTo(ceiling) > 0) {
             throw new BusinessException(ErrorCode.CASH_CEILING_EXCEEDED, LocalizedMessage.of(
                     "Le plafond de la caisse (" + CashDesk.plain(ceiling) + " " + session.currency() + ") serait dépassé"
                             + " : clôturez-la et déposez les espèces avant d'encaisser à nouveau.",
@@ -239,8 +299,9 @@ public class PaymentService {
                             + " exceeded: close it and deposit the cash before taking more."));
         }
         String receipt = cashDesk.nextReceipt(now);
-        PaymentRequest created = requests.insert(new PaymentRequest(null, reference(), SUBJECT_QUOTE, quote.id(),
-                quote.reference(), CASH, CASH_PROVIDER, due.amount(), due.currency(), 1, due.instalments(), null, bank,
+        PaymentRequest created = requests.insert(new PaymentRequest(null, reference(), payable.type(), payable.id(),
+                payable.reference(), CASH, CASH_PROVIDER, payable.amount(), payable.currency(), payable.instalment(),
+                payable.instalments(), null, bank,
                 new PaymentDetails(valid.payerName(), null, null, receipt, session.id(), actor.username()),
                 PaymentStatus.CONFIRMED, now, actor.username(), null, null, now, receipt, null, null, null, null, null,
                 null, null, null, 0), null);
@@ -252,17 +313,18 @@ public class PaymentService {
     }
 
     /** Virement ou chèque déclaré : en attente, sans échéance, avec une tâche pour un second valideur. */
-    private PaymentRequest declare(Actor actor, Quote quote, Validated valid, MerchantAccount bank, Due due,
+    private PaymentRequest declare(Actor actor, Payable payable, Validated valid, MerchantAccount bank,
             Instant now) {
         PaymentRequest created;
         try {
-            created = requests.insert(new PaymentRequest(null, reference(), SUBJECT_QUOTE, quote.id(),
-                    quote.reference(), valid.method(), BANK_PROVIDER, due.amount(), due.currency(), 1,
-                    due.instalments(), null, bank, new PaymentDetails(valid.payerName(), valid.externalReference(),
-                            valid.bankName(), null, null, null), PaymentStatus.PENDING, now, actor.username(), null,
-                    null, null, null, null, null, null, null, null, null, null, null, 0), null);
+            created = requests.insert(new PaymentRequest(null, reference(), payable.type(), payable.id(),
+                    payable.reference(), valid.method(), BANK_PROVIDER, payable.amount(), payable.currency(),
+                    payable.instalment(), payable.instalments(), null, bank, new PaymentDetails(valid.payerName(),
+                            valid.externalReference(), valid.bankName(), null, null, null), PaymentStatus.PENDING, now,
+                    actor.username(), null, null, null, null, null, null, null, null, null, null, null, null, 0),
+                    null);
         } catch (DuplicateKeyException concurrent) {
-            throw activeExists(quote, null);
+            throw activeExists(payable, null);
         }
         Map<String, Object> details = requestDetails(created);
         details.put("externalReference", valid.externalReference());
@@ -279,12 +341,12 @@ public class PaymentService {
         tasks.open(new OpenTask(
                 TaskKind.PAYMENT_VALIDATION,
                 LocalizedMessage.of(
-                        "Paiement à valider : " + what.fr() + ", devis " + quote.reference() + ", " + amount,
-                        "Payment to validate: " + what.en() + ", quote " + quote.reference() + ", " + amount),
+                        "Paiement à valider : " + what.fr() + ", " + payable.label().fr() + ", " + amount,
+                        "Payment to validate: " + what.en() + ", " + payable.label().en() + ", " + amount),
                 OBJECT_TYPE,
                 created.id(),
                 created.reference(),
-                "/souscription/devis/" + quote.id(),
+                payable.link(),
                 TENANT_ADMIN,
                 null,
                 Set.of(),
@@ -298,6 +360,14 @@ public class PaymentService {
         actor.requireAnyRole(READERS);
         Quote quote = quotes.find(actor, quoteId);
         return requests.listBySubject(SUBJECT_QUOTE, quote.id());
+    }
+
+    /** Demandes de paiement de l'échéance, les plus récentes d'abord ; 404 si la quittance n'existe pas. */
+    @Transactional(readOnly = true)
+    public List<PaymentRequest> listForInvoice(Actor actor, UUID invoiceId) {
+        actor.requireAnyRole(READERS);
+        Invoice invoice = invoices.find(invoiceId).orElseThrow(Invoices::notFound);
+        return requests.listBySubject(SUBJECT_INVOICE, invoice.id());
     }
 
     /**
@@ -340,21 +410,7 @@ public class PaymentService {
         if (!current.effectiveStatus(now).open()) {
             throw notOpen(current, now);
         }
-        if (current.mobile()) {
-            try {
-                gateway.cancel(current.reference());
-            } catch (PaymentGatewayException failure) {
-                // Annulation chez l'opérateur au mieux : une confirmation tardive deviendra une anomalie à traiter.
-                LOG.warn("Demande de paiement {} : annulation chez {} impossible", current.reference(),
-                        gateway.provider(), failure);
-            }
-        }
-        PaymentRequest cancelled = save(current.cancelled(now, actor.username()), current);
-        if (current.declared()) {
-            tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), "WITHDRAWN", actor);
-        }
-        record("payment.cancelled", cancelled, actor, Map.of());
-        return cancelled;
+        return withdrawals.withdraw(current, actor, now);
     }
 
     /**
@@ -373,11 +429,11 @@ public class PaymentService {
         CashDesk.rejectIfAny(violations);
         if (requests.listBySubject(current.subjectType(), current.subjectId()).stream()
                 .anyMatch(other -> !other.id().equals(id) && other.status() == PaymentStatus.CONFIRMED)) {
+            LocalizedMessage subject = PaymentSubjects.subject(current);
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
-                    "Le devis " + current.subjectLabel() + " est déjà payé par une autre demande : rejetez celle-ci et"
-                            + " restituez les fonds.",
-                    "Quote " + current.subjectLabel() + " is already paid by another request: reject this one and"
-                            + " return the funds."));
+                    subject.fr() + " est déjà réglé" + (SUBJECT_INVOICE.equals(current.subjectType()) ? "e" : "")
+                            + " par une autre demande : rejetez celle-ci et restituez les fonds.",
+                    subject.en() + " is already paid by another request: reject this one and return the funds."));
         }
         String transaction = statement == null ? current.details().externalReference() : statement;
         PaymentRequest confirmed = save(current.confirmedBy(now(), transaction, actor.username()), current);
@@ -514,7 +570,7 @@ public class PaymentService {
 
     private static Map<String, Object> requestDetails(PaymentRequest request) {
         Map<String, Object> details = new LinkedHashMap<>();
-        details.put("quote", request.subjectLabel());
+        details.put(SUBJECT_INVOICE.equals(request.subjectType()) ? "invoice" : "quote", request.subjectLabel());
         details.put("amount", request.amount().toPlainString());
         details.put("currency", request.currency());
         details.put("method", request.method());
@@ -523,10 +579,18 @@ public class PaymentService {
     }
 
     private record Validated(String method, String phone, String externalReference, String bankName,
-            String payerName) {}
+            String payerName, UUID quoteId, UUID invoiceId) {}
 
     private static Validated validated(PaymentInput input) {
         List<FieldViolation> violations = new ArrayList<>();
+        if (input.quoteId() != null && input.invoiceId() != null) {
+            violations.add(new FieldViolation("/invoiceId", "NOT_ALLOWED", LocalizedMessage.of(
+                    "Indiquez le devis ou la quittance à payer, pas les deux.",
+                    "Give the quote or the receipt to pay, not both.")));
+        } else if (input.quoteId() == null && input.invoiceId() == null) {
+            violations.add(new FieldViolation("/quoteId", "REQUIRED", LocalizedMessage.of(
+                    "Indiquez le devis ou la quittance à payer.", "Give the quote or the receipt to pay.")));
+        }
         String method = CashDesk.text(input.method());
         if (method == null) {
             violations.add(new FieldViolation("/method", "REQUIRED",
@@ -566,7 +630,7 @@ public class PaymentService {
                     LocalizedMessage.of("Au plus 200 caractères.", "At most 200 characters.")));
         }
         CashDesk.rejectIfAny(violations);
-        return new Validated(method, phone, reference, bank, payer);
+        return new Validated(method, phone, reference, bank, payer, input.quoteId(), input.invoiceId());
     }
 
     private static void required(String pointer, String value, int max, List<FieldViolation> violations) {
@@ -593,12 +657,12 @@ public class PaymentService {
                                 + " cash, a transfer or a cheque."));
     }
 
-    private static BusinessException activeExists(Quote quote, PaymentRequest active) {
+    private static BusinessException activeExists(Payable payable, PaymentRequest active) {
         String which = active == null ? "" : " (" + active.reference() + ")";
         return new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
-                "Le devis " + quote.reference() + " a déjà une demande de paiement en attente" + which
+                payable.subject().fr() + " a déjà une demande de paiement en attente" + which
                         + " : annulez-la ou attendez son échéance.",
-                "Quote " + quote.reference() + " already has a pending payment request" + which
+                payable.subject().en() + " already has a pending payment request" + which
                         + ": cancel it or wait until it expires."));
     }
 
@@ -607,15 +671,6 @@ public class PaymentService {
                 "La demande " + request.reference() + " n'est plus en attente (" + request.effectiveStatus(now)
                         + ").",
                 "Request " + request.reference() + " is no longer pending (" + request.effectiveStatus(now) + ")."));
-    }
-
-    private record Due(BigDecimal amount, String currency, int instalments) {}
-
-    private static Due due(Quote quote) {
-        SalePrice price = quote.price();
-        List<SalePrice.SaleInstalment> schedule = price.schedule();
-        BigDecimal amount = schedule.isEmpty() ? quote.total() : schedule.getFirst().amount();
-        return new Due(amount, price.currency(), Math.max(1, schedule.size()));
     }
 
     private String reference() {

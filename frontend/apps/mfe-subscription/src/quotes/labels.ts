@@ -56,5 +56,15 @@ export function quoteIdOf(href: string): string {
 
 /** Couleur de l'état d'un contrat : en vigueur, ou expiré passé son dernier jour couvert. */
 export function policyTone(status: PolicyStatus): StatusTone {
-  return status === 'IN_FORCE' ? 'success' : 'neutral';
+  switch (status) {
+    case 'IN_FORCE':
+      return 'success';
+    case 'SUSPENDED':
+      return 'warning';
+    case 'CANCELLED':
+    case 'VOID':
+      return 'danger';
+    default:
+      return 'neutral';
+  }
 }

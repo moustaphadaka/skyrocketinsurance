@@ -97,6 +97,19 @@ import type {
   PolicyPage,
   PolicyQuery,
   PolicyWithEtag,
+  PolicyAnnulmentInput,
+  PolicyAnnulmentSimulation,
+  PolicyAnnulmentSimulationInput,
+  PolicyCancellationInput,
+  PolicyCancellationSimulation,
+  PolicyCancellationSimulationInput,
+  PolicyDuplicateInput,
+  PolicyCoverage,
+  PolicyCoverageQuery,
+  PolicyReinstatementInput,
+  PolicySuspensionInput,
+  PolicyTransaction,
+  PolicyTransactionPage,
   QuoteWithEtag,
 } from './types';
 
@@ -297,10 +310,36 @@ export interface ApiClient {
   listPolicies(query?: PolicyQuery, page?: PageRequest): Promise<PolicyPage>;
   /** Contrat, ses quittances et ses documents. */
   getPolicy(id: string): Promise<PolicyWithEtag>;
-  /** Octets PDF d'un document du contrat (conditions particulières, quittance, attestation). */
+  /** Octets PDF d'un document du contrat (conditions particulières, quittance, attestation, avenant). */
   policyDocument(policyId: string, documentId: string): Promise<Blob>;
   /** Attestation d'assurance la plus récente du contrat, son état et son adresse de vérification. */
   getPolicyAttestation(policyId: string): Promise<AttestationWithEtag>;
+  /** Historique immuable du contrat : affaire nouvelle, suspensions, remises en vigueur, résiliation. */
+  listPolicyTransactions(policyId: string, page?: PageRequest): Promise<PolicyTransactionPage>;
+  /** Couverture au jour lu, telle que connue à l'instant donné, et frise des périodes. */
+  getPolicyCoverage(policyId: string, query?: PolicyCoverageQuery): Promise<PolicyCoverage>;
+  /** Simule la résiliation (ristourne, annulation de l'attestation, état après) sans rien enregistrer. */
+  simulatePolicyCancellation(
+    policyId: string,
+    input: PolicyCancellationSimulationInput,
+    idempotencyKey?: string,
+  ): Promise<PolicyCancellationSimulation>;
+  /** Résilie le contrat sous If-Match à la date d'effet (agent, administrateur). */
+  cancelPolicy(policyId: string, etag: string, input: PolicyCancellationInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Suspend la garantie sous If-Match à la date d'effet (agent, administrateur). */
+  suspendPolicy(policyId: string, etag: string, input: PolicySuspensionInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Remet en vigueur sous If-Match un contrat suspendu, avec ou sans report du terme. */
+  reinstatePolicy(policyId: string, etag: string, input: PolicyReinstatementInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Simule l'annulation depuis le début (remboursement, annulation de l'attestation, état après) sans rien enregistrer. */
+  simulatePolicyAnnulment(
+    policyId: string,
+    input: PolicyAnnulmentSimulationInput,
+    idempotencyKey?: string,
+  ): Promise<PolicyAnnulmentSimulation>;
+  /** Annule le contrat depuis son début sous If-Match : erreur d'émission ou nullité (agent, administrateur). */
+  annulPolicy(policyId: string, etag: string, input: PolicyAnnulmentInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Délivre sans frais le duplicata de l'attestation ou des conditions particulières ; rend la transaction DUPLICATE. */
+  issuePolicyDuplicate(policyId: string, input: PolicyDuplicateInput, idempotencyKey?: string): Promise<PolicyTransaction>;
   /** Attestation d'assurance par son identifiant. */
   getAttestation(id: string): Promise<AttestationWithEtag>;
   /** Annule, sous If-Match, une attestation émise par erreur, avec un motif (administrateur). */
@@ -850,6 +889,32 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     policyDocument: async (policyId, documentId) =>
       (await send(`${policyPath(policyId)}/documents/${encodeURIComponent(documentId)}`, { accept: 'application/pdf' })).blob(),
     getPolicyAttestation: async (policyId) => attestationOf(await send(`${policyPath(policyId)}/attestation`, {})),
+    listPolicyTransactions: (policyId, page = {}) =>
+      get<PolicyTransactionPage>(`${policyPath(policyId)}/transactions`, { cursor: page.cursor, limit: page.limit }),
+    getPolicyCoverage: (policyId, query = {}) =>
+      get<PolicyCoverage>(`${policyPath(policyId)}/coverage`, { on: query.on, asOf: query.asOf }),
+    simulatePolicyCancellation: (policyId, input, idempotencyKey) =>
+      post<PolicyCancellationSimulation>(`${policyPath(policyId)}/cancellation-simulations`, input, idempotencyKey),
+    cancelPolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`${policyPath(policyId)}/cancellations`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
+      ),
+    suspendPolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`${policyPath(policyId)}/suspensions`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
+      ),
+    reinstatePolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`${policyPath(policyId)}/reinstatements`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
+      ),
+    simulatePolicyAnnulment: (policyId, input, idempotencyKey) =>
+      post<PolicyAnnulmentSimulation>(`${policyPath(policyId)}/annulment-simulations`, input, idempotencyKey),
+    annulPolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`${policyPath(policyId)}/annulments`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
+      ),
+    issuePolicyDuplicate: (policyId, input, idempotencyKey) =>
+      post<PolicyTransaction>(`${policyPath(policyId)}/duplicates`, input, idempotencyKey),
     getAttestation: async (id) => attestationOf(await send(attestationPath(id), {})),
     revokeAttestation: async (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
       attestationOf(
