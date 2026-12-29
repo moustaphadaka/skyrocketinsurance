@@ -53,7 +53,7 @@ l'incrément suivant (2J).
 - Le devis converti est figé ; toute modification du contrat passera par un avenant (phase 3).
 - Reportés :
   - attestation à QR code et vérification publique (2J) ;
-  - quittancement des échéances suivantes et relances (phase 3) ;
+  - quittancement des échéances suivantes (fait en phase 3, voir [ADR-0045](0045-quittancement.md)) et relances ;
   - avenants, résiliation, renouvellement (phase 3) ;
   - envoi des documents au client par SMS, WhatsApp ou courriel ;
   - PDF/A et police embarquée (caractères hors WinAnsi) ;

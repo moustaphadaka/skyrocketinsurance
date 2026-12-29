@@ -193,7 +193,7 @@ async function yesNo(page, question, value) {
 /**
  * Répond au questionnaire d'Auto Particulier : usage privé, sans souhait de couverture vol ; plaque `plate` si
  * donnée ; 7 CV, essence, 5 000 000 GNF, antivol selon `antivol` ; Conakry, sans transport rémunéré ; remise
- * `discount`.
+ * `discount` ; paiement annuel.
  */
 async function answerQuestionnaire(page, { antivol = false, discount = '0', plate } = {}) {
   await page.getByLabel('Usage du véhicule').selectOption('PRIVE');
@@ -208,6 +208,7 @@ async function answerQuestionnaire(page, { antivol = false, discount = '0', plat
   await page.getByLabel('Zone de circulation').selectOption('CONAKRY');
   await yesNo(page, 'Le véhicule transporte-t-il des personnes contre rémunération ?', false);
   await page.getByLabel(DISCOUNT).fill(discount);
+  await page.getByLabel('Fractionnement').selectOption('ANNUEL');
 }
 
 /** Texte des éléments qui décrivent un champ (aide, bornes, erreur), par son aria-describedby. */

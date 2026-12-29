@@ -10,7 +10,11 @@
 // dès aujourd'hui pour vente du véhicule après simulation ; la vérification publique de l'attestation dit REVOKED
 // et la couverture du jour, telle que connue avant la résiliation, reste IN_FORCE ; un duplicata des conditions
 // particulières est délivré. Un second contrat, qui prend effet à J+5, est annulé pour erreur d'émission : la prime
-// TTC est remboursée, l'attestation est REVOKED et la couverture VOID à sa date d'effet. Le courtier prépare, fait
+// TTC est remboursée, l'attestation est REVOKED et la couverture VOID à sa date d'effet. Un troisième contrat, payé
+// en quatre échéances trimestrielles (ADR-0045), voit sa première payée par virement validé ; l'agent encaisse la
+// deuxième par virement, validé par un administrateur (quittance PAID et son PDF), puis le résilie dès aujourd'hui :
+// les échéances 3 et 4 sont annulées et une quittance de remboursement est émise au montant simulé, que
+// l'administrateur solde avec la référence de son virement. Le courtier prépare, fait
 // accepter puis transmet son devis ; l'agent le prend en charge. Enfin, un workflow rejoué sur un devis déjà accepté
 // s'arrête à l'étape fautive avec le statut HTTP et le détail RFC 9457 du cœur.
 //
@@ -48,6 +52,7 @@ const ANSWERS = {
   zone: 'CONAKRY',
   transportRemunere: false,
   remise: 0,
+  fractionnement: 'ANNUEL',
   immatriculation: PLATE,
 };
 
@@ -154,12 +159,48 @@ async function read(path, user = 'agent') {
   check(response.ok, `${path} : HTTP ${response.status} ${JSON.stringify(body)}`);
   return body;
 }
+
+/** Écriture JSON authentifiée (POST) d'une ressource du cœur, avec une clé d'idempotence. */
+async function post(path, payload, user = 'agent') {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokens[user]}`, 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() },
+    body: JSON.stringify(payload),
+  });
+  const body = await response.json();
+  check(response.ok, `${path} : HTTP ${response.status} ${JSON.stringify(body)}`);
+  return body;
+}
+
+/** Relit `path` jusqu'à ce que `ready` soit vrai (lettrage et PDF suivent la confirmation du paiement). */
+async function until(path, ready, what, user = 'agent') {
+  const deadline = Date.now() + TIMEOUT;
+  for (;;) {
+    const body = await read(path, user);
+    if (ready(body)) {
+      return body;
+    }
+    check(Date.now() < deadline, `${what} : ${JSON.stringify(body)}`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+/** États des quittances d'un contrat, dans l'ordre : « 1/4 PAID », « REFUND ISSUED »… */
+const invoiceStates = (policy) =>
+  policy.invoices
+    .map((invoice) => (invoice.kind === 'REFUND' ? `REFUND ${invoice.status}` : `${invoice.instalment}/${invoice.instalments} ${invoice.status}`))
+    .join(', ');
 const journey = {};
 
 await step('Le cœur sert le catalogue des workflows ; chaque document est cohérent avec /openapi/all.json', async () => {
   const catalog = await (await fetch(`${API_URL}/arazzo`)).json();
   const names = catalog.items.map((item) => item.name);
-  for (const expected of ['gestion-contrat.arazzo.yaml', 'souscription-auto.arazzo.yaml', 'transmission-courtier.arazzo.yaml']) {
+  for (const expected of [
+    'gestion-contrat.arazzo.yaml',
+    'quittancement.arazzo.yaml',
+    'souscription-auto.arazzo.yaml',
+    'transmission-courtier.arazzo.yaml',
+  ]) {
     check(names.includes(expected), `${expected} absent du catalogue : ${names.join(', ')}`);
   }
   openapi = await (await fetch(`${API_URL}/openapi/all.json`)).json();
@@ -184,6 +225,7 @@ await step('Le cœur sert le catalogue des workflows ; chaque document est cohé
 const souscription = 'souscription-auto.arazzo.yaml';
 const transmission = 'transmission-courtier.arazzo.yaml';
 const gestion = 'gestion-contrat.arazzo.yaml';
+const quittancement = 'quittancement.arazzo.yaml';
 const preparation = () => ({
   client: PHONE,
   productCode: PRODUCT,
@@ -368,6 +410,102 @@ await step('agent : annulerContrat pour erreur d’émission avant la prise d’
   const body = await response.json();
   check(response.ok && body.status === 'REVOKED', `vérification ${attestation.number} : HTTP ${response.status} ${JSON.stringify(body)}`);
   console.log(`    remboursement ${outputs.refund} ${outputs.currency}`);
+});
+
+await step('agent : troisième contrat TRIMESTRIEL, première échéance payée par virement validé ; quatre quittances', async () => {
+  const prepared = await run(souscription, 'preparerDevisAuto', 'agent', {
+    ...preparation(),
+    answers: { ...ANSWERS, fractionnement: 'TRIMESTRIEL' },
+  });
+  const quoteId = prepared.outputs.quoteId;
+  const before = await latestMessage('+224622123456');
+  const requested = await run(souscription, 'emettreEtDemanderAcceptation', 'agent', { quoteId, channel: 'SMS' });
+  const code = await nextCode(requested.outputs.recipient, before);
+  await run(souscription, 'accepterDevis', 'agent', { quoteId, code });
+  for (const [type, file] of PIECES) {
+    await upload(quoteId, type, file);
+  }
+  const payment = await run(souscription, 'demanderPaiementVirement', 'agent', {
+    quoteId,
+    externalReference: `VIR-E2E-${Date.now()}`,
+    payerName: CLIENT,
+  });
+  await run(souscription, 'validerVirement', 'adm', {
+    paymentRequestId: payment.outputs.paymentRequestId,
+    statementReference: `RELEVE-${Date.now()}`,
+  });
+  const { outputs } = await run(souscription, 'emettreContrat', 'agent', { quoteId });
+  const policy = await read(`/api/v1/policies/${outputs.policyId}`);
+  const states = invoiceStates(policy);
+  check(states === '1/4 PAID, 2/4 ISSUED, 3/4 ISSUED, 4/4 ISSUED', `quittances : ${states}`);
+  const first = policy.invoices.find((invoice) => invoice.instalment === 1);
+  check(Number(payment.outputs.amount) === Number(first.total.amount), `virement ${payment.outputs.amount} ; échéance 1 : ${first.total.amount}`);
+  journey.quarterly = outputs.policyId;
+  journey.instalment2 = policy.invoices.find((invoice) => invoice.instalment === 2);
+  console.log(`    contrat ${outputs.policyNumber} : ${policy.invoices.map((invoice) => `${invoice.number} ${invoice.total.amount}`).join(', ')}`);
+});
+
+await step('agent : encaisserEcheance 2/4 par virement ; adm le valide ; quittance PAID avec son PDF', async () => {
+  const second = journey.instalment2;
+  const { outputs } = await run(quittancement, 'encaisserEcheance', 'agent', {
+    policyId: journey.quarterly,
+    invoiceId: second.id,
+    method: 'BANK_TRANSFER',
+    externalReference: `VIR-E2E-${Date.now()}`,
+    payerName: CLIENT,
+  });
+  check(outputs.invoiceNumber === second.number, `quittance : ${outputs.invoiceNumber}`);
+  check(Number(outputs.amount) === Number(second.total.amount), `montant : ${outputs.amount} (échéance : ${second.total.amount})`);
+  await run(souscription, 'validerVirement', 'adm', {
+    paymentRequestId: outputs.paymentRequestId,
+    statementReference: `RELEVE-${Date.now()}`,
+  });
+  const paid = await until(
+    `/api/v1/policies/${journey.quarterly}/invoices/${second.id}`,
+    (invoice) => invoice.status === 'PAID' && invoice._links.document,
+    'échéance 2 non soldée',
+  );
+  check(paid.paymentReference === outputs.paymentReference, `paiement lettré : ${paid.paymentReference}`);
+  const pdf = await fetch(new URL(paid._links.document.href, API_URL), {
+    headers: { Authorization: `Bearer ${tokens.agent}`, Accept: 'application/pdf' },
+  });
+  check(pdf.ok && (pdf.headers.get('content-type') ?? '').startsWith('application/pdf'), `PDF de la quittance : HTTP ${pdf.status}`);
+});
+
+await step('agent : resilierContrat dès aujourd’hui ; échéances 3 et 4 annulées, remboursement au montant simulé', async () => {
+  const path = `/api/v1/policies/${journey.quarterly}`;
+  const simulation = await post(`${path}/cancellation-simulations`, { effectiveOn: today, reason: 'VEHICLE_SOLD' });
+  check(simulation.cancelledInvoices === 2, `échéances annulées à la simulation : ${simulation.cancelledInvoices}`);
+  check(Number(simulation.refundDue?.total?.amount) > 0, `remboursement simulé : ${JSON.stringify(simulation.refundDue)}`);
+  await run(gestion, 'resilierContrat', 'agent', {
+    policyId: journey.quarterly,
+    effectiveOn: today,
+    reason: 'VEHICLE_SOLD',
+    note: 'Véhicule vendu.',
+  });
+  const policy = await until(path, (read) => read.invoices.some((invoice) => invoice.kind === 'REFUND'), 'aucune quittance de remboursement');
+  const states = invoiceStates(policy);
+  check(states === '1/4 PAID, 2/4 PAID, 3/4 CANCELLED, 4/4 CANCELLED, REFUND ISSUED', `quittances : ${states}`);
+  journey.refund = policy.invoices.find((invoice) => invoice.kind === 'REFUND');
+  check(
+    journey.refund.total.amount === simulation.refundDue.total.amount && journey.refund.total.currency === simulation.refundDue.total.currency,
+    `remboursement ${journey.refund.total.amount} ; simulé : ${simulation.refundDue.total.amount}`,
+  );
+  console.log(`    remboursement ${journey.refund.number} : ${journey.refund.total.amount} ${journey.refund.total.currency}`);
+});
+
+await step('adm : rembourserAssure avec la référence de son virement ; quittance REFUNDED', async () => {
+  const reference = `VIR-REMB-${Date.now()}`;
+  const { outputs } = await run(quittancement, 'rembourserAssure', 'adm', {
+    policyId: journey.quarterly,
+    invoiceId: journey.refund.id,
+    method: 'BANK_TRANSFER',
+    reference,
+  });
+  check(outputs.status === 'REFUNDED', `état : ${outputs.status}`);
+  check(outputs.total === journey.refund.total.amount, `montant : ${outputs.total}`);
+  const refunded = await read(`/api/v1/policies/${journey.quarterly}/invoices/${journey.refund.id}`);
+  check(refunded.refundReference === reference && refunded.refundMethod === 'BANK_TRANSFER', `remboursement : ${JSON.stringify(refunded)}`);
 });
 
 await step('courtier : preparerDevisAuto, emettreEtDemanderAcceptation, accepterDevis puis transmettreDevis', async () => {
