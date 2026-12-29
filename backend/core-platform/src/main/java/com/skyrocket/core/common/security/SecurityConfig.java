@@ -36,6 +36,8 @@ public class SecurityConfig {
         "/dev/payments",
         // Vérification publique des attestations (QR code) : protégée par la signature de l'adresse, pas par un jeton.
         "/verify/attestations/*",
+        // Marque de l'espace client, lue avant la connexion par le code du locataire.
+        "/api/v1/portal/*/brand",
         // Vérification de l'adresse des accusés WhatsApp par Meta : protégée par le jeton de vérification.
         "/webhooks/messaging/whatsapp"
     };

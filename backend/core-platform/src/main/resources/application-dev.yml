@@ -17,6 +17,7 @@ spring:
       - classpath:db/migration/attestation
       - classpath:db/migration/docai
       - classpath:db/migration/messaging
+      - classpath:db/migration/portal
       - classpath:db/dev-seed
 
 logging:

@@ -1,0 +1,173 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Espace client
+  version: 1.0.0
+  summary: >-
+    Espace client aux couleurs du locataire : marque publique, connexion par code à usage unique et consultation des
+    contrats du client.
+  description: >-
+    Espace client (§5.12 du plan directeur, décision n°13, ADR-0042). L'adresse porte le code public du locataire
+    (/api/v1/portal/{tenant}/…) tant que le client n'est pas connecté : la marque se lit sans jeton. Les réponses de
+    l'espace client ne sont jamais mises en cache (Cache-Control no-store).
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security: []
+tags:
+  - name: customer-portal
+    description: Espace client — marque, connexion et contrats du client (§5.12, ADR-0042).
+paths:
+  /api/v1/portal/{tenant}/brand:
+    get:
+      operationId: getPortalBrand
+      summary: Lire la marque de l'espace client
+      description: >-
+        Marque publique du locataire, lue sans jeton à l'ouverture de l'espace client : code, nom affiché et couleur
+        principale (ceux du locataire tant que l'administrateur n'a pas défini de marque). 404 pour un code inconnu
+        ou mal formé ; jamais mise en cache.
+      tags: [customer-portal]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PortalTenant'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Marque du locataire.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalBrand'
+              example:
+                code: SKYROCKET
+                name: SkyRocket Insurance
+                primaryColor: '#0B3D91'
+        '404':
+          $ref: '#/components/responses/PortalNotFound'
+components:
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    PortalTenant:
+      name: tenant
+      in: path
+      required: true
+      description: Code public du locataire (lettres majuscules, chiffres et tirets), porté par l'adresse de l'espace client.
+      schema:
+        type: string
+        pattern: '^[A-Z0-9][A-Z0-9-]{1,31}$'
+      example: SKYROCKET
+  headers:
+    NoStore:
+      description: Réponse jamais mise en cache.
+      schema:
+        type: string
+      example: no-store
+  responses:
+    PortalNotFound:
+      description: Espace client inconnu (code de locataire inconnu ou mal formé).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucun espace client « ASSUREUR-X ».
+            instance: /api/v1/portal/ASSUREUR-X/brand
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    PortalBrand:
+      type: object
+      description: Marque publique d'un locataire, pour l'espace client.
+      required: [code, name, primaryColor]
+      properties:
+        code:
+          type: string
+          description: Code public du locataire.
+        name:
+          type: string
+          description: Nom affiché.
+        primaryColor:
+          type: string
+          pattern: '^#[0-9A-F]{6}$'
+          description: Couleur principale des écrans, en hexadécimal.
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête
+            Retry-After).
