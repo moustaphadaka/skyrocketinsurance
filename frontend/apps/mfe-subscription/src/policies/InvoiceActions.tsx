@@ -68,11 +68,15 @@ export function InvoicePayment({ policyId, item, onClose }: { policyId: string; 
   const refresh = useRefresh(policyId, item.id);
   return (
     <Section
-      title={t('subscription.policy.invoice.paymentTitle', {
-        instalment: item.instalment,
-        instalments: item.instalments,
-        number: item.number,
-      })}
+      title={
+        item.endorsement !== undefined
+          ? t('subscription.policy.invoice.paymentEndorsementTitle', { endorsement: item.endorsement, number: item.number })
+          : t('subscription.policy.invoice.paymentTitle', {
+              instalment: item.instalment,
+              instalments: item.instalments,
+              number: item.number,
+            })
+      }
     >
       {loaded.isLoading ? <p role="status">{t('subscription.loading')}</p> : null}
       {loaded.isError ? (

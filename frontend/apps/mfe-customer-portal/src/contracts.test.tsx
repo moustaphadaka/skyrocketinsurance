@@ -290,6 +290,37 @@ describe('contrats du client', () => {
     expect(row('QUI-2027-000005')).toMatch(/19\s600/);
   });
 
+  it('la_prime_complementaire_d_un_avenant_dit_quoi_payer', async () => {
+    signedIn();
+    const endorsed = {
+      ...DETAIL,
+      invoices: [
+        ...DETAIL.invoices,
+        {
+          number: 'QUI-2027-000002',
+          kind: 'PREMIUM',
+          endorsement: 2,
+          dueDate: '2027-04-15',
+          status: 'ISSUED',
+          overdue: false,
+          total: '20500',
+          currency: 'GNF',
+        },
+        { number: 'QUI-2027-000003', kind: 'REFUND', endorsement: 3, status: 'ISSUED', overdue: false, total: '8000', currency: 'GNF' },
+      ],
+    };
+    server.use(brandHandler, http.get(`${PORTAL}/policies/${ID}`, () => HttpResponse.json(endorsed)));
+
+    renderAt(`/${TENANT}/contrats/${ID}`);
+
+    const invoices = await screen.findByRole('table', { name: 'Quittances' });
+    const row = (number: string) => text(within(invoices).getByText(number).closest('tr') as HTMLElement);
+    expect(row('QUI-2027-000002')).toContain('Prime complémentaire — avenant n°2, à payer avant le 15 avr. 2027');
+    expect(row('QUI-2027-000002')).toMatch(/20\s500/);
+    expect(row('QUI-2027-000003')).toContain('Ristourne — avenant n°3');
+    expect(row('QUI-2027-000003')).toContain('À rembourser');
+  });
+
   it('la_session_expiree_revient_a_la_connexion', async () => {
     signedIn();
     server.use(brandHandler, http.get(`${PORTAL}/policies`, () => problem(401, 'AUTHENTICATION_REQUIRED')));

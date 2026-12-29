@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useApi } from '../api';
 import { CASHIER_ROLES } from '../cash/CashPage';
 import { dateTime, day } from '../format';
-import { invoiceTone } from '../quotes/labels';
+import { invoiceSubject, invoiceTone } from '../quotes/labels';
 import { Section } from '../sections';
 import { savePdf } from './download';
 import { InvoicePayment, InvoiceRefund } from './InvoiceActions';
@@ -106,17 +106,11 @@ export function InvoicesSection({
             const settledAt = refund ? invoice.refundedAt : invoice.paidAt;
             const documentId = documentIdOf(invoice);
             const open = invoice.status === 'ISSUED';
+            const subject = invoiceSubject(invoice);
             return (
               <tr key={invoice.id}>
                 <th scope="row">{invoice.number}</th>
-                <td>
-                  {refund
-                    ? t('subscription.policy.invoice.refundKind')
-                    : t('subscription.policy.invoice.instalmentOf', {
-                        instalment: invoice.instalment,
-                        instalments: invoice.instalments,
-                      })}
-                </td>
+                <td>{t(`subscription.policy.invoice.${subject[0]}`, subject[1])}</td>
                 <td>{day(invoice.dueDate, locale)}</td>
                 <td>
                   <MoneyText money={invoice.total} locale={locale} />
@@ -130,10 +124,12 @@ export function InvoicesSection({
                 <td>
                   {open && !refund && cashier ? (
                     <Button variant="secondary" onClick={() => setOpened({ action: 'pay', id: invoice.id })}>
-                      {t('subscription.policy.invoice.collect', {
-                        instalment: invoice.instalment,
-                        instalments: invoice.instalments,
-                      })}
+                      {invoice.endorsement !== undefined
+                        ? t('subscription.policy.invoice.collectEndorsement', { endorsement: invoice.endorsement })
+                        : t('subscription.policy.invoice.collect', {
+                            instalment: invoice.instalment,
+                            instalments: invoice.instalments,
+                          })}
                     </Button>
                   ) : null}
                   {open && refund && admin ? (

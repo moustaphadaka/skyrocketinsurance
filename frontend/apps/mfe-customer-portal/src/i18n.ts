@@ -86,6 +86,9 @@ const portalResources = {
       invoicePremiumDue: 'Prime à payer avant le {{date}}',
       instalment: 'Échéance {{instalment}}/{{instalments}}',
       instalmentDue: 'Échéance {{instalment}}/{{instalments}} à payer avant le {{date}}',
+      invoiceEndorsementPremium: 'Prime complémentaire — avenant n°{{endorsement}}',
+      invoiceEndorsementPremiumDue: 'Prime complémentaire — avenant n°{{endorsement}}, à payer avant le {{date}}',
+      invoiceEndorsementRefund: 'Ristourne — avenant n°{{endorsement}}',
       invoiceStatuses: {
         PAID: 'Payée',
         ISSUED: 'À payer',
@@ -188,6 +191,9 @@ const portalResources = {
       invoicePremiumDue: 'Premium due by {{date}}',
       instalment: 'Instalment {{instalment}}/{{instalments}}',
       instalmentDue: 'Instalment {{instalment}}/{{instalments}} due by {{date}}',
+      invoiceEndorsementPremium: 'Additional premium — endorsement no. {{endorsement}}',
+      invoiceEndorsementPremiumDue: 'Additional premium — endorsement no. {{endorsement}}, due by {{date}}',
+      invoiceEndorsementRefund: 'Return premium — endorsement no. {{endorsement}}',
       invoiceStatuses: {
         PAID: 'Paid',
         ISSUED: 'Due',

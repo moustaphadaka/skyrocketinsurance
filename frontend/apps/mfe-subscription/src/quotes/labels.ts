@@ -81,3 +81,20 @@ export function invoiceTone(invoice: Pick<PolicyInvoice, 'status' | 'overdue'>):
       return invoice.overdue ? 'danger' : 'warning';
   }
 }
+
+/**
+ * Objet d'une quittance, en clé sous « subscription.policy.invoice » et ses paramètres : prime complémentaire ou
+ * ristourne d'un avenant (par son numéro), remboursement, sinon échéance « k sur n ».
+ */
+export function invoiceSubject(
+  invoice: Pick<PolicyInvoice, 'kind' | 'endorsement' | 'instalment' | 'instalments'>,
+): [key: string, params: Record<string, number | undefined>] {
+  const refund = invoice.kind === 'REFUND';
+  if (invoice.endorsement !== undefined) {
+    return [refund ? 'endorsementRefund' : 'endorsementPremium', { endorsement: invoice.endorsement }];
+  }
+  if (refund) {
+    return ['refundKind', {}];
+  }
+  return ['instalmentOf', { instalment: invoice.instalment, instalments: invoice.instalments }];
+}

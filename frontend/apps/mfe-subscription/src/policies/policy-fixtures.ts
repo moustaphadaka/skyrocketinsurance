@@ -1,6 +1,8 @@
 import type {
   Attestation,
   Policy,
+  PolicyEndorsement,
+  PolicyEndorsementSimulation,
   PolicyInvoice,
   PolicyAnnulmentSimulation,
   PolicyCancellationSimulation,
@@ -146,12 +148,27 @@ export const ENDORSEMENT_ID = '0194e5f6-0000-7000-8000-0000000000b4';
 
 /** Gabarits HAL-FORMS des actions de gestion nommées, tels que le serveur les donne à l'agent. */
 export function templates(
-  ...names: ('simulateCancellation' | 'cancel' | 'suspend' | 'reinstate' | 'simulateAnnulment' | 'annul' | 'issueDuplicate')[]
+  ...names: (
+    | 'endorsePolicy'
+    | 'simulateCancellation'
+    | 'cancel'
+    | 'suspend'
+    | 'reinstate'
+    | 'simulateAnnulment'
+    | 'annul'
+    | 'issueDuplicate'
+  )[]
 ): NonNullable<Policy['_templates']> {
   const date = { name: 'effectiveOn', required: true, type: 'date' };
   const reason = { name: 'reason', required: true, type: 'text' };
   const note = { name: 'note', required: false, type: 'textarea', maxLength: 500 };
   const all: NonNullable<Policy['_templates']> = {
+    endorsePolicy: {
+      method: 'POST',
+      target: `${SELF}/endorsements`,
+      title: 'Modifier le contrat',
+      properties: [date, reason, { name: 'plan', required: false, type: 'text' }, note],
+    },
     simulateCancellation: { method: 'POST', target: `${SELF}/cancellation-simulations`, title: 'Simuler la résiliation', properties: [date, reason] },
     cancel: { method: 'POST', target: `${SELF}/cancellations`, title: 'Résilier le contrat', properties: [date, reason, note] },
     suspend: { method: 'POST', target: `${SELF}/suspensions`, title: 'Suspendre la garantie', properties: [date, reason, note] },
@@ -412,3 +429,105 @@ export const INSTALMENT_2_PROPOSAL: NonNullable<PolicyInvoice['proposal']> = {
   payerPhone: '+224622123456',
   methods: [{ method: 'CASH', merchant: { holderKind: 'DISTRIBUTOR', holderName: 'SkyRocket Insurance', accountCode: 'GN-ECOBANK-0001' } }],
 };
+
+/** Prime complémentaire d'un passage de 7 à 9 CV au 15 avril 2027 : 189 000 FG par an au lieu de 162 000. */
+export const ENDORSEMENT_SIMULATION: PolicyEndorsementSimulation = {
+  effectiveOn: '2027-04-15',
+  reason: 'RISK_CHANGE',
+  changes: [{ question: 'puissanceFiscale', label: 'Puissance fiscale (CV)', before: 7, after: 9 }],
+  planBefore: 'TIERS',
+  planAfter: 'TIERS',
+  optionsBefore: [],
+  optionsAfter: [],
+  annualPremiumBefore: gnf('162000'),
+  annualPremiumAfter: gnf('189000'),
+  premiumChange: {
+    netPremium: gnf('17150'),
+    policyFee: gnf('0'),
+    taxes: gnf('3087'),
+    rounding: gnf('13'),
+    total: gnf('20250'),
+  },
+  warnings: [],
+  newAttestation: false,
+};
+
+/** Ristourne d'un passage de Tiers Plus à Tiers au 15 avril 2027 : 142 000 FG par an au lieu de 162 000. */
+export const DOWNGRADE_SIMULATION: PolicyEndorsementSimulation = {
+  ...ENDORSEMENT_SIMULATION,
+  reason: 'PLAN_CHANGE',
+  changes: [],
+  planBefore: 'TIERS_PLUS',
+  planAfter: 'TIERS',
+  annualPremiumAfter: gnf('142000'),
+  premiumChange: {
+    netPremium: gnf('-12700'),
+    policyFee: gnf('0'),
+    taxes: gnf('-2286'),
+    rounding: gnf('-14'),
+    total: gnf('-15000'),
+  },
+};
+
+export const ENDORSEMENT_INVOICE_ID = '0194e5f6-0000-7000-8000-0000000000c6';
+
+/** Avenant n°2 enregistré : la puissance passe de 7 à 9 CV, avec sa prime complémentaire. */
+export const ENDORSEMENT_DETAIL: PolicyEndorsement = {
+  reason: 'RISK_CHANGE',
+  changes: ENDORSEMENT_SIMULATION.changes,
+  planBefore: 'TIERS',
+  planAfter: 'TIERS',
+  optionsBefore: [],
+  optionsAfter: [],
+  annualPremiumBefore: gnf('162000'),
+  annualPremiumAfter: gnf('189000'),
+  premiumChange: ENDORSEMENT_SIMULATION.premiumChange,
+  invoice: { href: `${SELF}/invoices/${ENDORSEMENT_INVOICE_ID}` },
+};
+
+/** Transaction de l'avenant n°2, avec son PDF. */
+export const ENDORSEMENT: PolicyTransaction = {
+  id: '0194e5f6-0000-7000-8000-0000000000e5',
+  sequence: 2,
+  type: 'ENDORSEMENT',
+  effectiveOn: '2027-04-15',
+  recordedAt: '2027-04-10T10:00:00Z',
+  recordedBy: 'agent',
+  reason: 'RISK_CHANGE',
+  note: 'Nouveau moteur',
+  endorsement: ENDORSEMENT_DETAIL,
+  endsOn: '2028-01-14',
+  _links: { endorsement: { href: `${SELF}/documents/${ENDORSEMENT_ID}` } },
+};
+
+/** Prime complémentaire de l'avenant n°2, à payer. */
+export const ENDORSEMENT_INVOICE: PolicyInvoice = (() => {
+  const { instalment: _instalment, instalments: _instalments, ...base } = invoice(1);
+  return {
+    ...base,
+    id: ENDORSEMENT_INVOICE_ID,
+    number: 'QUI-2027-000006',
+    endorsement: 2,
+    dueDate: '2027-04-15',
+    netPremium: gnf('17150'),
+    policyFee: gnf('0'),
+    taxes: gnf('3087'),
+    rounding: gnf('13'),
+    total: gnf('20250'),
+    _links: { self: { href: `${SELF}/invoices/${ENDORSEMENT_INVOICE_ID}` }, policy: { href: SELF } },
+  };
+})();
+
+/** Ristourne d'un avenant n°3, à rembourser. */
+export const ENDORSEMENT_REFUND: PolicyInvoice = (() => {
+  const { instalment: _instalment, instalments: _instalments, ...base } = invoice(5);
+  return {
+    ...base,
+    number: 'QUI-2027-000007',
+    kind: 'REFUND',
+    endorsement: 3,
+    dueDate: '2027-05-02',
+    refundOf: 'ENDORSEMENT',
+    total: gnf('8000'),
+  };
+})();

@@ -113,7 +113,7 @@ function PolicyView({ policy, etag, roles }: { policy: Policy; etag: string; rol
       </Section>
       <AttestationPanel policyId={policy.id} />
       <PolicyManagement policy={policy} etag={etag} onRecorded={setNotice} />
-      <PolicyHistory policyId={policy.id} />
+      <PolicyHistory policyId={policy.id} offer={offer.data} />
       <Section title={t('subscription.policy.premium')}>
         <Facts
           facts={[

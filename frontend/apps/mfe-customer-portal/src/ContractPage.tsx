@@ -73,10 +73,19 @@ export function ContractPage() {
   const { policy } = state;
   const none = t('contract.none');
   type Invoice = PortalPolicyDetail['invoices'][number];
-  // Ce qu'une quittance règle : une échéance (à payer avant sa date tant qu'elle est due) ou un remboursement.
+  // Ce qu'une quittance règle : une échéance ou la prime complémentaire d'un avenant (à payer avant sa date tant
+  // qu'elle est due), un remboursement ou la ristourne d'un avenant.
   const invoiceSubject = (invoice: Invoice): string => {
-    if (invoice.kind === 'REFUND') return t('contract.invoiceRefund');
+    const endorsement = invoice.endorsement;
+    if (invoice.kind === 'REFUND') {
+      return endorsement !== undefined ? t('contract.invoiceEndorsementRefund', { endorsement }) : t('contract.invoiceRefund');
+    }
     const date = invoice.status === 'ISSUED' && !invoice.overdue && invoice.dueDate ? formatDate(invoice.dueDate, locale) : null;
+    if (endorsement !== undefined) {
+      return date
+        ? t('contract.invoiceEndorsementPremiumDue', { endorsement, date })
+        : t('contract.invoiceEndorsementPremium', { endorsement });
+    }
     if ((invoice.instalments ?? 1) <= 1) {
       return date ? t('contract.invoicePremiumDue', { date }) : t('contract.invoicePremium');
     }
