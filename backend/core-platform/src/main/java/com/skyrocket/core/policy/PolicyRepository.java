@@ -92,6 +92,21 @@ class PolicyRepository {
                 .optional();
     }
 
+    /** Contrats de ces clients, les plus récents d'abord, après le contrat {@code after} (curseur). */
+    List<PolicySummary> listForParties(java.util.Set<UUID> parties, int limit, String after) {
+        if (parties.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("select " + SUMMARY + " from policy.policy where party_id in (:parties)"
+                        + "   and (cast(:after as uuid) is null or id < cast(:after as uuid))"
+                        + " order by id desc limit :limit")
+                .param("parties", parties)
+                .param("after", after)
+                .param("limit", limit)
+                .query(PolicyRepository::summary)
+                .list();
+    }
+
     /** Contrats du filtre, les plus récents d'abord, après le contrat {@code after} (curseur). */
     List<PolicySummary> list(PolicyFilter filter, int limit, String after) {
         return jdbc.sql("select " + SUMMARY + " from policy.policy"

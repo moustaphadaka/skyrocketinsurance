@@ -110,6 +110,16 @@ public class Attestations {
         return repository.latestForPolicy(policyId);
     }
 
+    /**
+     * Attestation la plus récente du contrat, dans le locataire courant, sans rôle : pour l'espace client, une fois
+     * établi par le module policy que le contrat est celui du client connecté.
+     */
+    @Transactional(readOnly = true)
+    public Optional<Attestation> forCustomerPolicy(UUID policyId) {
+        TenantContext.require();
+        return repository.latestForPolicy(policyId);
+    }
+
     /** Attestation du locataire courant ; 404 si elle est inconnue. */
     @Transactional(readOnly = true)
     public Attestation find(Actor actor, UUID id) {

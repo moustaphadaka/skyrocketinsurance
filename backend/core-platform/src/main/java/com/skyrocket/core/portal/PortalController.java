@@ -2,25 +2,34 @@ package com.skyrocket.core.portal;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyrocket.core.common.tenancy.TenantContext;
+import com.skyrocket.core.common.web.CursorPage;
+import com.skyrocket.core.common.web.Languages;
 import com.skyrocket.core.org.PublicBrand;
 import com.skyrocket.core.org.TenantDirectory;
 import com.skyrocket.core.party.PartyService;
+import com.skyrocket.core.policy.PolicyDocument;
+import com.skyrocket.core.policy.PolicySummary;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.LocalizedMessage;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** API de l'espace client (contrat {@code portal.yaml}) ; réponses jamais mises en cache. */
@@ -31,15 +40,20 @@ class PortalController {
     private final SignInService signIn;
     private final PortalTokens tokens;
     private final TrustedDevices devices;
+    static final int DEFAULT_LIMIT = 50;
+    static final int MAX_LIMIT = 200;
+
     private final PartyService parties;
+    private final PortalService portal;
 
     PortalController(TenantDirectory directory, SignInService signIn, PortalTokens tokens, TrustedDevices devices,
-            PartyService parties) {
+            PartyService parties, PortalService portal) {
         this.directory = directory;
         this.signIn = signIn;
         this.tokens = tokens;
         this.devices = devices;
         this.parties = parties;
+        this.portal = portal;
     }
 
     @GetMapping("/api/v1/portal/{tenant}/brand")
@@ -98,6 +112,41 @@ class PortalController {
                 .toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new MeView(
                 directory.code(session.tenantId()).orElse(null), masked(session.phone()), owned));
+    }
+
+    @GetMapping(path = PortalViews.POLICIES, produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<CursorPage<PortalViews.PortalPolicy>> listPortalPolicies(
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit,
+            HttpServletRequest request) {
+        CursorPage.Request page = CursorPage.Request.of(cursor, limit, DEFAULT_LIMIT, MAX_LIMIT);
+        String after = page.afterAs(value -> UUID.fromString(value).toString());
+        List<PolicySummary> rows = portal.policies(PortalSession.current(), page.fetchSize(), after);
+        CursorPage<PolicySummary> policies = CursorPage.of(rows, page, policy -> policy.id().toString(), request);
+        String language = Languages.resolve(request);
+        Map<String, String> names = new HashMap<>();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new CursorPage<>(
+                policies.items().stream().map(policy -> portal.view(policy, language, names)).toList(),
+                policies.nextCursor(),
+                policies._links()));
+    }
+
+    @GetMapping(path = PortalViews.POLICIES + "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PortalViews.PortalPolicyDetail> getPortalPolicy(@PathVariable UUID id,
+            HttpServletRequest request) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(portal.policy(PortalSession.current(), id, Languages.resolve(request)));
+    }
+
+    @GetMapping(path = PortalViews.POLICIES + "/{id}/documents/{documentId}",
+            produces = MediaType.APPLICATION_PDF_VALUE)
+    ResponseEntity<byte[]> downloadPortalPolicyDocument(@PathVariable UUID id, @PathVariable UUID documentId) {
+        PolicyDocument document = portal.document(PortalSession.current(), id, documentId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(document.document().mediaType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(document.document().fileName()).build().toString())
+                .body(document.content());
     }
 
     private UUID tenantId(String code) {

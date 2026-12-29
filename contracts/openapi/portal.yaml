@@ -253,6 +253,160 @@ paths:
           $ref: '#/components/responses/PortalUnauthorized'
         '403':
           $ref: '#/components/responses/PortalForbidden'
+  /api/v1/portal/policies:
+    get:
+      operationId: listPortalPolicies
+      summary: Lister les contrats du client
+      description: >-
+        Contrats du client connecté, les plus récents d'abord, paginés par curseur : ceux des fiches dont son téléphone
+        vérifié est le téléphone principal, dans le locataire du jeton. Chaque contrat porte son état du jour, son
+        assuré, sa plaque, sa période, sa prime TTC et son attestation. Aucun rôle du back-office n'est demandé.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PortalCursor'
+        - $ref: '#/components/parameters/PortalLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de contrats du client.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalPolicyPage'
+              example:
+                items:
+                  - id: 0194e5f6-0000-7000-8000-0000000000a1
+                    number: POL-2027-000001
+                    product: Auto Particulier Guinée
+                    status: IN_FORCE
+                    holder: Fatoumata CAMARA
+                    plate: RC-4521-AB
+                    startsAt: '2027-01-15T00:00:00Z'
+                    endsOn: '2028-01-14'
+                    totalPremium: '162000'
+                    currency: GNF
+                    attestation: { number: ATT-2027-000001, status: VALID }
+                    _links:
+                      self: { href: /api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/portal/policies }
+        '400':
+          $ref: '#/components/responses/PortalBadRequest'
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+        '403':
+          $ref: '#/components/responses/PortalForbidden'
+  /api/v1/portal/policies/{id}:
+    get:
+      operationId: getPortalPolicy
+      summary: Lire un contrat du client
+      description: >-
+        Contrat du client connecté avec son attestation (numéro, état du jour, adresse publique de vérification),
+        ses documents téléchargeables, ses quittances et ses paiements confirmés. 404 pour un contrat inconnu, d'un
+        autre client ou d'un autre locataire, sans les distinguer.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PortalPolicyId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Contrat du client.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalPolicyDetail'
+              example:
+                id: 0194e5f6-0000-7000-8000-0000000000a1
+                number: POL-2027-000001
+                product: Auto Particulier Guinée
+                plan: TIERS
+                status: IN_FORCE
+                holder: Fatoumata CAMARA
+                plate: RC-4521-AB
+                startsAt: '2027-01-15T00:00:00Z'
+                endsOn: '2028-01-14'
+                totalPremium: '162000'
+                currency: GNF
+                attestation:
+                  number: ATT-2027-000001
+                  status: VALID
+                  verificationUrl: https://api.skyrocket.example/verify/attestations/0194e5f6-0000-7000-8000-0000000000b1?s=k3Jd9Qw
+                documents:
+                  - id: 0194e5f6-0000-7000-8000-0000000000c1
+                    kind: POLICY_SCHEDULE
+                    title: Conditions particulières
+                    mediaType: application/pdf
+                    size: 48211
+                    href: /api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000c1
+                invoices:
+                  - number: QUI-2027-000001
+                    status: PAID
+                    total: '162000'
+                    currency: GNF
+                    paidAt: '2027-01-11T09:58:00Z'
+                payments:
+                  - reference: PAI-2027-000001
+                    method: ORANGE_MONEY
+                    amount: '162000'
+                    currency: GNF
+                    confirmedAt: '2027-01-11T09:58:00Z'
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+        '403':
+          $ref: '#/components/responses/PortalForbidden'
+        '404':
+          $ref: '#/components/responses/PortalPolicyNotFound'
+  /api/v1/portal/policies/{id}/documents/{documentId}:
+    get:
+      operationId: downloadPortalPolicyDocument
+      summary: Télécharger un document d'un contrat du client
+      description: >-
+        Octets PDF d'un document d'un contrat du client connecté (conditions particulières, quittance ou attestation),
+        en pièce jointe sous son nom de fichier. 404 pour un document inconnu, d'un autre contrat ou d'un contrat qui
+        n'est pas le sien.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PortalPolicyId'
+        - $ref: '#/components/parameters/PortalDocumentId'
+      responses:
+        '200':
+          description: Document PDF (pièce jointe).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Content-Disposition:
+              description: Pièce jointe et nom du fichier proposé.
+              schema:
+                type: string
+              example: attachment; filename="POL-2027-000001-conditions-particulieres.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+              example: (conditions particulières du contrat POL-2027-000001)
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+        '403':
+          $ref: '#/components/responses/PortalForbidden'
+        '404':
+          $ref: '#/components/responses/PortalPolicyNotFound'
 components:
   parameters:
     AcceptLanguage:
@@ -271,6 +425,40 @@ components:
         type: string
         pattern: '^[A-Z0-9][A-Z0-9-]{1,31}$'
       example: SKYROCKET
+    PortalCursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+    PortalLimit:
+      name: limit
+      in: query
+      description: Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    PortalPolicyId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-0000000000a1
+    PortalDocumentId:
+      name: documentId
+      in: path
+      required: true
+      description: Identifiant du document du contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-0000000000c1
   securitySchemes:
     portalToken:
       type: http
@@ -428,6 +616,23 @@ components:
             errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalPolicyNotFound:
+      description: Contrat ou document inconnu, d'un autre client ou d'un autre locataire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucun contrat 0194e5f6-0000-7000-8000-0000000000a1 dans votre espace client.
+            instance: /api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
   schemas:
     PortalBrand:
       type: object
@@ -533,6 +738,197 @@ components:
                 format: uuid
               displayName:
                 type: string
+    PortalLink:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API.
+    PortalAttestationRef:
+      type: object
+      description: Attestation du contrat dans une liste.
+      required: [number, status]
+      properties:
+        number:
+          type: string
+          description: Numéro de l'attestation (ATT-année-n).
+        status:
+          $ref: '#/components/schemas/PortalAttestationStatus'
+    PortalAttestationStatus:
+      type: string
+      description: État de l'attestation à cet instant.
+      enum: [VALID, NOT_YET_VALID, EXPIRED, REVOKED]
+    PortalPolicyStatus:
+      type: string
+      description: État du contrat à la date du jour (EXPIRED après son dernier jour couvert).
+      enum: [IN_FORCE, EXPIRED]
+    PortalPolicy:
+      type: object
+      description: Contrat du client dans une liste.
+      required: [id, number, product, status, holder, startsAt, endsOn, totalPremium, currency, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          description: Numéro du contrat (POL-année-n).
+        product:
+          type: string
+          description: Nom du produit dans la langue de la réponse.
+        status:
+          $ref: '#/components/schemas/PortalPolicyStatus'
+        holder:
+          type: string
+          description: Assuré.
+        plate:
+          type: string
+          description: Immatriculation portée par l'attestation ; absente si le devis n'en porte pas.
+        startsAt:
+          type: string
+          format: date-time
+        endsOn:
+          type: string
+          format: date
+          description: Dernier jour couvert, inclus.
+        totalPremium:
+          type: string
+          description: Prime TTC en texte décimal, sans zéros superflus.
+        currency:
+          type: string
+          description: Devise ISO 4217.
+        attestation:
+          $ref: '#/components/schemas/PortalAttestationRef'
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/PortalLink'
+    PortalPolicyPage:
+      type: object
+      description: Page de contrats du client.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortalPolicy'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/PortalLink'
+            next:
+              $ref: '#/components/schemas/PortalLink'
+    PortalPolicyDetail:
+      type: object
+      description: Contrat complet du client.
+      required: [id, number, product, plan, status, holder, startsAt, endsOn, totalPremium, currency, documents,
+        invoices, payments]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        product:
+          type: string
+        plan:
+          type: string
+          description: Formule souscrite.
+        status:
+          $ref: '#/components/schemas/PortalPolicyStatus'
+        holder:
+          type: string
+        plate:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsOn:
+          type: string
+          format: date
+        totalPremium:
+          type: string
+        currency:
+          type: string
+        attestation:
+          type: object
+          description: Attestation la plus récente du contrat.
+          required: [number, status, verificationUrl]
+          properties:
+            number:
+              type: string
+            status:
+              $ref: '#/components/schemas/PortalAttestationStatus'
+            verificationUrl:
+              type: string
+              description: Adresse publique de vérification, celle du QR code.
+        documents:
+          type: array
+          items:
+            type: object
+            required: [id, kind, title, mediaType, size, href]
+            properties:
+              id:
+                type: string
+                format: uuid
+              kind:
+                type: string
+                description: POLICY_SCHEDULE, INVOICE ou ATTESTATION.
+              title:
+                type: string
+                description: Intitulé du document dans la langue de la réponse.
+              mediaType:
+                type: string
+              size:
+                type: integer
+                description: Taille en octets.
+              href:
+                type: string
+                description: Lien de téléchargement dans l'espace client.
+        invoices:
+          type: array
+          items:
+            type: object
+            required: [number, status, total, currency]
+            properties:
+              number:
+                type: string
+              status:
+                type: string
+              total:
+                type: string
+              currency:
+                type: string
+              paidAt:
+                type: string
+                format: date-time
+        payments:
+          type: array
+          description: Paiements confirmés du devis d'origine.
+          items:
+            type: object
+            required: [reference, method, amount, currency, confirmedAt]
+            properties:
+              reference:
+                type: string
+              method:
+                type: string
+              amount:
+                type: string
+              currency:
+                type: string
+              confirmedAt:
+                type: string
+                format: date-time
     Problem:
       type: object
       description: >-

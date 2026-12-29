@@ -229,13 +229,58 @@ public class PolicyService {
     /** Un document du contrat avec ses octets ; 404 pour un document inconnu ou d'un autre contrat. */
     @Transactional(readOnly = true)
     public PolicyDocument document(Actor actor, UUID id, UUID documentId) {
-        Policy policy = find(actor, id);
+        return documentOf(find(actor, id), documentId);
+    }
+
+    private PolicyDocument documentOf(Policy policy, UUID documentId) {
         StoredDocument document = documents.find(documentId)
                 .filter(found -> OBJECT_TYPE.equals(found.subjectType()) && policy.id().equals(found.subjectId()))
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, LocalizedMessage.of(
                         "Aucun document " + documentId + " pour le contrat " + policy.number() + ".",
                         "No document " + documentId + " for policy " + policy.number() + ".")));
         return new PolicyDocument(document, documents.content(document.id()).orElseThrow());
+    }
+
+    /** Contrats du client de l'espace client, les plus récents d'abord ; sans rôle du back-office. */
+    @Transactional(readOnly = true)
+    public List<PolicySummary> listForCustomer(CustomerScope scope, int limit, String after) {
+        TenantContext.require();
+        return policies.listForParties(scope.partyIds(), limit, after);
+    }
+
+    /** Contrat du client de l'espace client ; vide s'il est inconnu ou d'un autre client. */
+    @Transactional(readOnly = true)
+    public Optional<Policy> findForCustomer(CustomerScope scope, UUID id) {
+        TenantContext.require();
+        return policies.find(id).filter(policy -> scope.partyIds().contains(policy.partyId()));
+    }
+
+    /** Quittances d'un contrat du client ; 404 pour le contrat d'un autre client. */
+    @Transactional(readOnly = true)
+    public List<Invoice> invoicesForCustomer(CustomerScope scope, UUID id) {
+        return invoices.forSubject(OBJECT_TYPE, owned(scope, id).id());
+    }
+
+    /** Documents d'un contrat du client ; 404 pour le contrat d'un autre client. */
+    @Transactional(readOnly = true)
+    public List<StoredDocument> documentsForCustomer(CustomerScope scope, UUID id) {
+        return documents.list(OBJECT_TYPE, owned(scope, id).id());
+    }
+
+    /** Un document d'un contrat du client avec ses octets ; 404 pour un autre contrat ou un autre client. */
+    @Transactional(readOnly = true)
+    public PolicyDocument documentForCustomer(CustomerScope scope, UUID id, UUID documentId) {
+        return documentOf(owned(scope, id), documentId);
+    }
+
+    /** Attestation la plus récente d'un contrat du client ; 404 pour le contrat d'un autre client. */
+    @Transactional(readOnly = true)
+    public Optional<Attestation> attestationForCustomer(CustomerScope scope, UUID id) {
+        return attestations.forCustomerPolicy(owned(scope, id).id());
+    }
+
+    private Policy owned(CustomerScope scope, UUID id) {
+        return findForCustomer(scope, id).orElseThrow(() -> unknown(id));
     }
 
     /** Journal du contrat, du plus récent au plus ancien. */
@@ -251,8 +296,12 @@ public class PolicyService {
 
     private Policy existing(UUID id) {
         TenantContext.require();
-        return policies.find(id).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
+        return policies.find(id).orElseThrow(() -> unknown(id));
+    }
+
+    private static BusinessException unknown(UUID id) {
+        return new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
                 LocalizedMessage.of("Aucun contrat " + id + " dans votre locataire.",
-                        "No policy " + id + " in your tenant.")));
+                        "No policy " + id + " in your tenant."));
     }
 }

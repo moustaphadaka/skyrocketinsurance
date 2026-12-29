@@ -124,6 +124,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/portal/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister les contrats du client
+         * @description Contrats du client connecté, les plus récents d'abord, paginés par curseur : ceux des fiches dont son téléphone vérifié est le téléphone principal, dans le locataire du jeton. Chaque contrat porte son état du jour, son assuré, sa plaque, sa période, sa prime TTC et son attestation. Aucun rôle du back-office n'est demandé.
+         */
+        get: operations["listPortalPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/policies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire un contrat du client
+         * @description Contrat du client connecté avec son attestation (numéro, état du jour, adresse publique de vérification), ses documents téléchargeables, ses quittances et ses paiements confirmés. 404 pour un contrat inconnu, d'un autre client ou d'un autre locataire, sans les distinguer.
+         */
+        get: operations["getPortalPolicy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/portal/policies/{id}/documents/{documentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Télécharger un document d'un contrat du client
+         * @description Octets PDF d'un document d'un contrat du client connecté (conditions particulières, quittance ou attestation), en pièce jointe sous son nom de fichier. 404 pour un document inconnu, d'un autre contrat ou d'un contrat qui n'est pas le sien.
+         */
+        get: operations["downloadPortalPolicyDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -200,6 +260,121 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 displayName: string;
+            }[];
+        };
+        /** @description Lien hypermédia (HAL). */
+        PortalLink: {
+            /** @description Cible du lien, relative à la racine de l'API. */
+            href: string;
+        };
+        /** @description Attestation du contrat dans une liste. */
+        PortalAttestationRef: {
+            /** @description Numéro de l'attestation (ATT-année-n). */
+            number: string;
+            status: components["schemas"]["PortalAttestationStatus"];
+        };
+        /**
+         * @description État de l'attestation à cet instant.
+         * @enum {string}
+         */
+        PortalAttestationStatus: "VALID" | "NOT_YET_VALID" | "EXPIRED" | "REVOKED";
+        /**
+         * @description État du contrat à la date du jour (EXPIRED après son dernier jour couvert).
+         * @enum {string}
+         */
+        PortalPolicyStatus: "IN_FORCE" | "EXPIRED";
+        /** @description Contrat du client dans une liste. */
+        PortalPolicy: {
+            /** Format: uuid */
+            id: string;
+            /** @description Numéro du contrat (POL-année-n). */
+            number: string;
+            /** @description Nom du produit dans la langue de la réponse. */
+            product: string;
+            status: components["schemas"]["PortalPolicyStatus"];
+            /** @description Assuré. */
+            holder: string;
+            /** @description Immatriculation portée par l'attestation ; absente si le devis n'en porte pas. */
+            plate?: string;
+            /** Format: date-time */
+            startsAt: string;
+            /**
+             * Format: date
+             * @description Dernier jour couvert, inclus.
+             */
+            endsOn: string;
+            /** @description Prime TTC en texte décimal, sans zéros superflus. */
+            totalPremium: string;
+            /** @description Devise ISO 4217. */
+            currency: string;
+            attestation?: components["schemas"]["PortalAttestationRef"];
+            _links: {
+                self: components["schemas"]["PortalLink"];
+            };
+        };
+        /** @description Page de contrats du client. */
+        PortalPolicyPage: {
+            items: components["schemas"]["PortalPolicy"][];
+            nextCursor?: string | null;
+            /** @description Lien self ; next quand une page suit. */
+            _links: {
+                self: components["schemas"]["PortalLink"];
+                next?: components["schemas"]["PortalLink"];
+            };
+        };
+        /** @description Contrat complet du client. */
+        PortalPolicyDetail: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            product: string;
+            /** @description Formule souscrite. */
+            plan: string;
+            status: components["schemas"]["PortalPolicyStatus"];
+            holder: string;
+            plate?: string;
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: date */
+            endsOn: string;
+            totalPremium: string;
+            currency: string;
+            /** @description Attestation la plus récente du contrat. */
+            attestation?: {
+                number: string;
+                status: components["schemas"]["PortalAttestationStatus"];
+                /** @description Adresse publique de vérification, celle du QR code. */
+                verificationUrl: string;
+            };
+            documents: {
+                /** Format: uuid */
+                id: string;
+                /** @description POLICY_SCHEDULE, INVOICE ou ATTESTATION. */
+                kind: string;
+                /** @description Intitulé du document dans la langue de la réponse. */
+                title: string;
+                mediaType: string;
+                /** @description Taille en octets. */
+                size: number;
+                /** @description Lien de téléchargement dans l'espace client. */
+                href: string;
+            }[];
+            invoices: {
+                number: string;
+                status: string;
+                total: string;
+                currency: string;
+                /** Format: date-time */
+                paidAt?: string;
+            }[];
+            /** @description Paiements confirmés du devis d'origine. */
+            payments: {
+                reference: string;
+                method: string;
+                amount: string;
+                currency: string;
+                /** Format: date-time */
+                confirmedAt: string;
             }[];
         };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
@@ -424,6 +599,29 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Contrat ou document inconnu, d'un autre client ou d'un autre locataire. */
+        PortalPolicyNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/resource-not-found",
+                 *       "title": "Ressource introuvable",
+                 *       "status": 404,
+                 *       "detail": "Aucun contrat 0194e5f6-0000-7000-8000-0000000000a1 dans votre espace client.",
+                 *       "instance": "/api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1",
+                 *       "code": "RESOURCE_NOT_FOUND",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
     };
     parameters: {
         /**
@@ -436,6 +634,23 @@ export interface components {
          * @example SKYROCKET
          */
         PortalTenant: string;
+        /**
+         * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+         * @example MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+         */
+        PortalCursor: string;
+        /** @description Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut). */
+        PortalLimit: number;
+        /**
+         * @description Identifiant du contrat.
+         * @example 0194e5f6-0000-7000-8000-0000000000a1
+         */
+        PortalPolicyId: string;
+        /**
+         * @description Identifiant du document du contrat.
+         * @example 0194e5f6-0000-7000-8000-0000000000c1
+         */
+        PortalDocumentId: string;
     };
     requestBodies: never;
     headers: {
@@ -728,6 +943,202 @@ export interface operations {
             };
             401: components["responses"]["PortalUnauthorized"];
             403: components["responses"]["PortalForbidden"];
+        };
+    };
+    listPortalPolicies: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+                 */
+                cursor?: components["parameters"]["PortalCursor"];
+                /** @description Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut). */
+                limit?: components["parameters"]["PortalLimit"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page de contrats du client. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *           "number": "POL-2027-000001",
+                     *           "product": "Auto Particulier Guinée",
+                     *           "status": "IN_FORCE",
+                     *           "holder": "Fatoumata CAMARA",
+                     *           "plate": "RC-4521-AB",
+                     *           "startsAt": "2027-01-15T00:00:00Z",
+                     *           "endsOn": "2028-01-14",
+                     *           "totalPremium": "162000",
+                     *           "currency": "GNF",
+                     *           "attestation": {
+                     *             "number": "ATT-2027-000001",
+                     *             "status": "VALID"
+                     *           },
+                     *           "_links": {
+                     *             "self": {
+                     *               "href": "/api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/portal/policies"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PortalPolicyPage"];
+                };
+            };
+            400: components["responses"]["PortalBadRequest"];
+            401: components["responses"]["PortalUnauthorized"];
+            403: components["responses"]["PortalForbidden"];
+        };
+    };
+    getPortalPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PortalPolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contrat du client. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *       "number": "POL-2027-000001",
+                     *       "product": "Auto Particulier Guinée",
+                     *       "plan": "TIERS",
+                     *       "status": "IN_FORCE",
+                     *       "holder": "Fatoumata CAMARA",
+                     *       "plate": "RC-4521-AB",
+                     *       "startsAt": "2027-01-15T00:00:00Z",
+                     *       "endsOn": "2028-01-14",
+                     *       "totalPremium": "162000",
+                     *       "currency": "GNF",
+                     *       "attestation": {
+                     *         "number": "ATT-2027-000001",
+                     *         "status": "VALID",
+                     *         "verificationUrl": "https://api.skyrocket.example/verify/attestations/0194e5f6-0000-7000-8000-0000000000b1?s=k3Jd9Qw"
+                     *       },
+                     *       "documents": [
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000c1",
+                     *           "kind": "POLICY_SCHEDULE",
+                     *           "title": "Conditions particulières",
+                     *           "mediaType": "application/pdf",
+                     *           "size": 48211,
+                     *           "href": "/api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000c1"
+                     *         }
+                     *       ],
+                     *       "invoices": [
+                     *         {
+                     *           "number": "QUI-2027-000001",
+                     *           "status": "PAID",
+                     *           "total": "162000",
+                     *           "currency": "GNF",
+                     *           "paidAt": "2027-01-11T09:58:00Z"
+                     *         }
+                     *       ],
+                     *       "payments": [
+                     *         {
+                     *           "reference": "PAI-2027-000001",
+                     *           "method": "ORANGE_MONEY",
+                     *           "amount": "162000",
+                     *           "currency": "GNF",
+                     *           "confirmedAt": "2027-01-11T09:58:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PortalPolicyDetail"];
+                };
+            };
+            401: components["responses"]["PortalUnauthorized"];
+            403: components["responses"]["PortalForbidden"];
+            404: components["responses"]["PortalPolicyNotFound"];
+        };
+    };
+    downloadPortalPolicyDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PortalPolicyId"];
+                /**
+                 * @description Identifiant du document du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000c1
+                 */
+                documentId: components["parameters"]["PortalDocumentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document PDF (pièce jointe). */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    /**
+                     * @description Pièce jointe et nom du fichier proposé.
+                     * @example attachment; filename="POL-2027-000001-conditions-particulieres.pdf"
+                     */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    /** @example (conditions particulières du contrat POL-2027-000001) */
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["PortalUnauthorized"];
+            403: components["responses"]["PortalForbidden"];
+            404: components["responses"]["PortalPolicyNotFound"];
         };
     };
 }
