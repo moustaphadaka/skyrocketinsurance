@@ -14,6 +14,7 @@
 //
 // Sortie : une ligne ✔ ou ✘ par étape ; code de sortie non nul au premier échec.
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { chromium } from 'playwright';
@@ -156,27 +157,45 @@ await step('agent se connecte par code d’autorisation et PKCE S256 ; le jeton 
   const browser = await chromium.launch(
     process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {},
   );
+  // Serveur de retour sur l'adresse de bouclage, comme un client MCP de bureau : la redirection de Keycloak y arrive
+  // pour de vrai (une interception du navigateur ne voit pas toujours la requête qui suit une redirection).
+  const callbackUrl = new URL(REDIRECT_URI);
+  const callback = createServer();
+  const returned = new Promise((resolve) => {
+    callback.on('request', (request, response) => {
+      const url = new URL(request.url, callbackUrl);
+      if (url.pathname !== callbackUrl.pathname) {
+        response.writeHead(404).end();
+        return;
+      }
+      response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Connexion terminée.');
+      resolve(url);
+    });
+  });
+  await new Promise((resolve, reject) => {
+    callback.once('error', reject);
+    callback.listen(Number(callbackUrl.port), callbackUrl.hostname, resolve);
+  });
   let redirect;
   try {
     const context = await browser.newContext({ locale: 'fr-FR' });
     context.setDefaultTimeout(TIMEOUT);
     const page = await context.newPage();
-    const returned = new Promise((resolve) => {
-      page.route(`${REDIRECT_URI}**`, async (route) => {
-        resolve(new URL(route.request().url()));
-        await route.fulfill({ status: 200, contentType: 'text/plain', body: 'Connexion terminée.' });
-      });
-    });
     await page.goto(authorize.toString());
     await page.locator('#username').fill('agent');
     await page.locator('#password').fill(PASSWORD);
     await page.locator('#kc-login').click();
     redirect = await Promise.race([
       returned,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('pas de retour vers le client MCP')), TIMEOUT)),
+      new Promise((resolve) => setTimeout(() => resolve(null), TIMEOUT)),
     ]);
+    if (!redirect) {
+      const text = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300);
+      throw new Error(`pas de retour vers le client MCP ; page ${page.url().split('?')[0]} : ${text}`);
+    }
   } finally {
     await browser.close();
+    callback.close();
   }
   check(redirect.searchParams.get('state') === state, 'state différent au retour');
   const code = redirect.searchParams.get('code');
