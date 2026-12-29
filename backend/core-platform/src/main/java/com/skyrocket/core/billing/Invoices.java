@@ -80,8 +80,9 @@ public class Invoices {
             String currency, BigDecimal netPremium, BigDecimal policyFee, BigDecimal taxes, List<SaleTax> taxLines,
             BigDecimal rounding, BigDecimal total, PaymentRequest payment, Instant at, String by) {
         String number = invoices.nextNumber(at.atZone(ZoneOffset.UTC).getYear());
-        return new Invoice(null, number, subjectType, subjectId, subjectLabel, 1, instalments, dueDate, currency,
-                netPremium, policyFee, taxes, taxLines, rounding, total, InvoiceStatus.PAID, payment.id(),
-                payment.reference(), payment.method(), payment.transactionId(), payment.confirmedAt(), at, by, 0);
+        return new Invoice(null, number, InvoiceKind.PREMIUM, subjectType, subjectId, subjectLabel, null, 1,
+                instalments, dueDate, currency, netPremium, policyFee, taxes, taxLines, rounding, total,
+                InvoiceStatus.PAID, payment.id(), payment.reference(), payment.method(), payment.transactionId(),
+                payment.confirmedAt(), null, null, null, null, null, null, null, null, null, at, by, 0);
     }
 }
