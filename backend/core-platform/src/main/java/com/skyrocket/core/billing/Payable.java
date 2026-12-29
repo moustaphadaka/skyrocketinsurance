@@ -39,8 +39,23 @@ record Payable(
                 LocalizedMessage.of("le devis " + quote.reference(), "quote " + quote.reference()));
     }
 
-    /** Quittance émise d'une échéance du contrat {@code invoice.subjectLabel()}. */
+    /**
+     * Quittance émise d'une échéance du contrat {@code invoice.subjectLabel()}, ou de la prime complémentaire d'un de
+     * ses avenants, payée en une fois (1/1).
+     */
     static Payable of(Invoice invoice) {
+        if (invoice.endorsement() != null) {
+            String endorsement = "avenant n°" + invoice.endorsement();
+            return new Payable(PaymentService.SUBJECT_INVOICE, invoice.id(), invoice.number(), invoice.total(),
+                    invoice.currency(), 1, 1, invoice.partyId(), PaymentSubjects.policyLink(invoice),
+                    "Assurance " + invoice.subjectLabel() + ", " + endorsement,
+                    LocalizedMessage.of(
+                            "quittance " + invoice.number() + " (prime complémentaire de l'" + endorsement
+                                    + " du contrat " + invoice.subjectLabel() + ")",
+                            "receipt " + invoice.number() + " (additional premium of endorsement no. "
+                                    + invoice.endorsement() + " of policy " + invoice.subjectLabel() + ")"),
+                    LocalizedMessage.of("la quittance " + invoice.number(), "receipt " + invoice.number()));
+        }
         String instalment = invoice.instalment() + "/" + invoice.instalments();
         return new Payable(PaymentService.SUBJECT_INVOICE, invoice.id(), invoice.number(), invoice.total(),
                 invoice.currency(), invoice.instalment(), invoice.instalments(), invoice.partyId(),

@@ -23,6 +23,7 @@ public record Invoice(
         UUID partyId,
         Integer instalment,
         Integer instalments,
+        Integer endorsement,
         LocalDate dueDate,
         String currency,
         BigDecimal netPremium,
@@ -57,7 +58,7 @@ public record Invoice(
     /** Prime émise, lettrée sur la demande de paiement confirmée {@code payment}. */
     Invoice paid(PaymentRequest payment) {
         return new Invoice(id, number, kind, subjectType, subjectId, subjectLabel, partyId, instalment, instalments,
-                dueDate, currency, netPremium, policyFee, taxes, taxLines, rounding, total, InvoiceStatus.PAID,
+                endorsement, dueDate, currency, netPremium, policyFee, taxes, taxLines, rounding, total, InvoiceStatus.PAID,
                 payment.id(), payment.reference(), payment.method(), payment.transactionId(), payment.confirmedAt(),
                 cancelledAt, cancelledBy, cancelReason, refundOf, refundMethod, refundReference, refundedAt, refundedBy,
                 documentId, issuedAt, issuedBy, version);
@@ -66,7 +67,7 @@ public record Invoice(
     /** Prime émise annulée par {@code by} pour {@code reason}. */
     Invoice cancelled(Instant at, String by, String reason) {
         return new Invoice(id, number, kind, subjectType, subjectId, subjectLabel, partyId, instalment, instalments,
-                dueDate, currency, netPremium, policyFee, taxes, taxLines, rounding, total, InvoiceStatus.CANCELLED,
+                endorsement, dueDate, currency, netPremium, policyFee, taxes, taxLines, rounding, total, InvoiceStatus.CANCELLED,
                 paymentRequestId, paymentReference, paymentMethod, transactionId, paidAt, at, by, reason, refundOf,
                 refundMethod, refundReference, refundedAt, refundedBy, documentId, issuedAt, issuedBy, version);
     }
@@ -74,7 +75,7 @@ public record Invoice(
     /** Remboursement émis, effectué par {@code method} sous la référence {@code reference}. */
     Invoice refunded(String method, String reference, Instant at, String by) {
         return new Invoice(id, number, kind, subjectType, subjectId, subjectLabel, partyId, instalment, instalments,
-                dueDate, currency, netPremium, policyFee, taxes, taxLines, rounding, total, InvoiceStatus.REFUNDED,
+                endorsement, dueDate, currency, netPremium, policyFee, taxes, taxLines, rounding, total, InvoiceStatus.REFUNDED,
                 paymentRequestId, paymentReference, paymentMethod, transactionId, paidAt, cancelledAt, cancelledBy,
                 cancelReason, refundOf, method, reference, at, by, documentId, issuedAt, issuedBy, version);
     }

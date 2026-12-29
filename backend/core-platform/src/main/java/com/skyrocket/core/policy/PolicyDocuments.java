@@ -135,6 +135,11 @@ final class PolicyDocuments {
                             + " to have taken effect, and the insurance certificate is cancelled immediately.");
             case DUPLICATE -> t.of("Duplicata délivré pour le contrat " + policy.number() + ".",
                     "Duplicate issued for policy " + policy.number() + ".");
+            case ENDORSEMENT -> t.of(
+                    "Le contrat " + policy.number() + " est modifié par avenant à compter du " + day + " à 00:00"
+                            + " (UTC) ; ses autres conditions sont inchangées.",
+                    "Policy " + policy.number() + " is amended by endorsement from " + day + " at 00:00 (UTC); its"
+                            + " other terms are unchanged.");
         }));
         return new DocumentContent(language, brand, endorsementTitle(language),
                 policy.number() + "-" + transaction.sequence(), blocks);
@@ -148,6 +153,7 @@ final class PolicyDocuments {
             case CANCELLATION -> t.of("Résiliation", "Cancellation");
             case ANNULMENT -> t.of("Annulation", "Annulment");
             case DUPLICATE -> t.of("Duplicata", "Duplicate");
+            case ENDORSEMENT -> t.of("Avenant", "Endorsement");
         };
     }
 

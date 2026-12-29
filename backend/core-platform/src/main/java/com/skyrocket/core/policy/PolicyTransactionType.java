@@ -7,5 +7,6 @@ public enum PolicyTransactionType {
     REINSTATEMENT,
     CANCELLATION,
     ANNULMENT,
-    DUPLICATE
+    DUPLICATE,
+    ENDORSEMENT
 }

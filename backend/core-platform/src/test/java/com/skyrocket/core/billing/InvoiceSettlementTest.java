@@ -152,7 +152,7 @@ class InvoiceSettlementTest {
             String net, String fee, String taxes, String rounding, String total) {
         boolean paid = status == InvoiceStatus.PAID;
         return new Invoice(UUID.randomUUID(), "QUI-2027-00000" + instalment, InvoiceKind.PREMIUM, "POLICY", POLICY,
-                "POL-2027-000001", UUID.randomUUID(), instalment, instalments, dueDate, "GNF", new BigDecimal(net),
+                "POL-2027-000001", UUID.randomUUID(), instalment, instalments, null, dueDate, "GNF", new BigDecimal(net),
                 new BigDecimal(fee), new BigDecimal(taxes), List.of(), new BigDecimal(rounding), new BigDecimal(total),
                 status, paid ? UUID.randomUUID() : null, paid ? "PAI-0000000001" : null, paid ? "CASH" : null,
                 paid ? "REC-1" : null, paid ? Instant.parse("2027-01-01T08:00:00Z") : null, null, null, null, null,
@@ -161,7 +161,7 @@ class InvoiceSettlementTest {
 
     private static Invoice refund(InvoiceStatus status, String total) {
         return new Invoice(UUID.randomUUID(), "QUI-2027-000099", InvoiceKind.REFUND, "POLICY", POLICY,
-                "POL-2027-000001", UUID.randomUUID(), null, null, START, "GNF", new BigDecimal(total), BigDecimal.ZERO,
+                "POL-2027-000001", UUID.randomUUID(), null, null, null, START, "GNF", new BigDecimal(total), BigDecimal.ZERO,
                 BigDecimal.ZERO, List.of(), BigDecimal.ZERO, new BigDecimal(total), status, null, null, null, null,
                 null, null, null, null, RefundReason.CANCELLATION, null, null, null, null, null,
                 Instant.parse("2027-01-01T08:00:00Z"), "agent", 0);
