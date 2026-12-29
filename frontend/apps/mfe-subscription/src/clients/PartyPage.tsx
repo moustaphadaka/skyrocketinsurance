@@ -14,6 +14,8 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, phone, problemOf } from '../format';
+import { keptRead } from '../offline/offline-cache';
+import { useOffline } from '../offline/OfflineContext';
 import { PartyPolicies } from '../policies/PolicyListPage';
 import { PartyQuotes } from '../quotes/QuoteListPage';
 import { Facts, Section } from '../sections';
@@ -252,11 +254,16 @@ function lastEvent(message: PartyMessage): string {
   return message.readAt ?? message.deliveredAt ?? message.failedAt ?? message.sentAt ?? message.createdAt;
 }
 
-/** SMS et WhatsApp envoyés au client, du plus récent au plus ancien (50 derniers). */
+/** SMS et WhatsApp envoyés au client, du plus récent au plus ancien (50 derniers), relus à chaque ouverture. */
 function PartyMessages({ partyId }: { partyId: string }) {
   const { t, locale } = useTranslation();
   const api = useApi();
-  const loaded = useQuery({ queryKey: ['party-messages', partyId], queryFn: () => api.listPartyMessages(partyId, { limit: 50 }) });
+  // Les messages partent et changent d'état sans que l'écran agisse : relus à chaque ouverture de la fiche.
+  const loaded = useQuery({
+    queryKey: ['party-messages', partyId],
+    queryFn: () => api.listPartyMessages(partyId, { limit: 50 }),
+    staleTime: 0,
+  });
   const items = loaded.data?.items ?? [];
   return (
     <Section title={t('subscription.messages.title')}>
@@ -317,7 +324,12 @@ export function PartyPage() {
   const { t, locale } = useTranslation();
   const api = useApi();
   const { id = '' } = useParams();
-  const loaded = useQuery({ queryKey: ['party', id], queryFn: () => api.getParty(id) });
+  const { vault, offline } = useOffline();
+  // Gardée sur l'appareil : un devis pourra être saisi hors ligne pour ce client.
+  const loaded = useQuery({
+    queryKey: ['party', id],
+    queryFn: () => keptRead(vault, `party:${id}`, offline, () => api.getParty(id)),
+  });
 
   if (loaded.isLoading) {
     return <p role="status">{t('subscription.loading')}</p>;

@@ -17,6 +17,7 @@ spring:
       - classpath:db/migration/attestation
       - classpath:db/migration/docai
       - classpath:db/migration/messaging
+      - classpath:db/migration/portal
       - classpath:db/dev-seed
 
 logging:
@@ -37,6 +38,10 @@ skyrocket:
   # Clé de développement des condensats de code d'acceptation (jamais en production).
   acceptance:
     code-key: Uz/JFmTrkNYtNIYeNap3Wkrvf+J4eDSIMiFurGJwCVA=
+  # Clés de développement de l'espace client (codes de connexion et jetons du client ; jamais en production).
+  portal:
+    code-key: 0q/d/rva3VyYDT2fv1vO69HaaOG9liPyKF55hIIsG2Y=
+    token-key: B4IvpyCTtWZB2RMg4Vbz9iDDXT4S329sSajsPsZzBrY=
   # Clé de développement de la signature des adresses de vérification des attestations (jamais en production).
   attestation:
     verification-key: 3q0sD7m3cUuJ0tq7oTq0Hk2v8iVq3n1mYkC5b0P4xHs=

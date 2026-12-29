@@ -47,7 +47,8 @@ public record Quote(
         Declaration declaration,
         Acceptance acceptance,
         Transfer transfer,
-        Binding binding) {
+        Binding binding,
+        Instant capturedOfflineAt) {
 
     public Quote {
         options = List.copyOf(options);
@@ -170,7 +171,7 @@ public record Quote(
             String createdBy) {
         return new Quote(null, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, QuoteStatus.DRAFT, null, null, null, null, null, null, createdBy, null, null, 0, null,
-                null, null, null, null);
+                null, null, null, null, null);
     }
 
     /** Brouillon neuf saisi par variables, sans réponses. */
@@ -187,6 +188,13 @@ public record Quote(
             String createdBy) {
         return draft(number, revision, partyId, productCode, versionNumber, plan, options, inputs, Map.of(),
                 effectiveDate, createdBy);
+    }
+
+    /** Le même brouillon, saisi hors ligne à l'heure donnée sur l'appareil (null : saisi en ligne). */
+    public Quote capturedOffline(Instant at) {
+        return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
+                effectiveDate, status, price, validUntil, issuedAt, issuedBy, supersededBy, createdAt, createdBy,
+                updatedAt, updatedBy, version, referral, declaration, acceptance, transfer, binding, at);
     }
 
     /** « DEV-2027-000001 R1 ». */
@@ -232,7 +240,7 @@ public record Quote(
             Map<String, JsonNode> newAnswers, LocalDate newEffect, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, newPlan, newOptions, newInputs,
                 newAnswers, newEffect, QuoteStatus.DRAFT, null, null, null, null, null, createdAt, createdBy, null, by,
-                version, null, null, null, null, binding);
+                version, null, null, null, null, binding, capturedOfflineAt);
     }
 
     /** Nouvelle saisie du risque par variables, sans réponses. */
@@ -246,7 +254,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.PRICED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version, referral,
-                declaration, acceptance, transfer, binding);
+                declaration, acceptance, transfer, binding, capturedOfflineAt);
     }
 
     /** Prix figé en attente d'arbitrage au niveau {@code level} : {@code REFERRED}. */
@@ -254,7 +262,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.REFERRED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version,
-                new Referral(level, null, null, null), null, acceptance, null, binding);
+                new Referral(level, null, null, null), null, acceptance, null, binding, capturedOfflineAt);
     }
 
     /** Prix figé refusé par une règle d'exclusion : {@code DECLINED}, sans renvoi. */
@@ -262,7 +270,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.DECLINED, newPrice, null, null, null, null, createdAt, createdBy, null, by, version, null,
-                declaration, acceptance, transfer, binding);
+                declaration, acceptance, transfer, binding, capturedOfflineAt);
     }
 
     /** Renvoi accordé par {@code arbitrator} : {@code PRICED}, émettable. */
@@ -270,7 +278,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.PRICED, price, null, null, null, null, createdAt, createdBy, null, arbitrator, version,
-                new Referral(referral.level(), arbitrator, at, comment), declaration, acceptance, transfer, binding);
+                new Referral(referral.level(), arbitrator, at, comment), declaration, acceptance, transfer, binding, capturedOfflineAt);
     }
 
     /** Renvoi refusé par {@code arbitrator} avec son motif : {@code DECLINED}, définitif. */
@@ -278,28 +286,28 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.DECLINED, price, null, null, null, null, createdAt, createdBy, null, arbitrator, version,
-                new Referral(referral.level(), arbitrator, at, comment), declaration, acceptance, transfer, binding);
+                new Referral(referral.level(), arbitrator, at, comment), declaration, acceptance, transfer, binding, capturedOfflineAt);
     }
 
     /** Émis jusqu'à la date de validité incluse, avec la déclaration archivée. */
     public Quote issued(LocalDate until, Instant at, String by, Declaration newDeclaration) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, QuoteStatus.ISSUED, price, until, at, by, null, createdAt, createdBy, null, by, version,
-                referral, newDeclaration, acceptance, transfer, binding);
+                referral, newDeclaration, acceptance, transfer, binding, capturedOfflineAt);
     }
 
     /** Touché par {@code by} sans autre changement : la nouvelle version signale un fait nouveau (code envoyé). */
     public Quote touched(String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, status, price, validUntil, issuedAt, issuedBy, supersededBy, createdAt, createdBy, null,
-                by, version, referral, declaration, acceptance, transfer, binding);
+                by, version, referral, declaration, acceptance, transfer, binding, capturedOfflineAt);
     }
 
     /** Accepté par le client, avec la trace de l'acceptation ; la validité reste celle de l'émission. */
     public Quote accepted(Acceptance newAcceptance, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, QuoteStatus.ACCEPTED, price, validUntil, issuedAt, issuedBy, null, createdAt, createdBy,
-                null, by, version, referral, declaration, newAcceptance, transfer, binding);
+                null, by, version, referral, declaration, newAcceptance, transfer, binding, capturedOfflineAt);
     }
 
     /** Transmis à l'agent ({@code TRANSFERRED}), ou toujours transmis avec un échange de plus. */
@@ -325,14 +333,14 @@ public record Quote(
     private Quote withTransfer(QuoteStatus newStatus, Transfer newTransfer, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, newStatus, price, validUntil, issuedAt, issuedBy, null, createdAt, createdBy, null, by,
-                version, referral, declaration, acceptance, newTransfer, binding);
+                version, referral, declaration, acceptance, newTransfer, binding, capturedOfflineAt);
     }
 
     /** Converti en contrat ({@code BOUND}), définitif. */
     public Quote bound(Binding newBinding, String by) {
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate, QuoteStatus.BOUND, price, validUntil, issuedAt, issuedBy, null, createdAt, createdBy,
-                null, by, version, referral, declaration, acceptance, transfer, newBinding);
+                null, by, version, referral, declaration, acceptance, transfer, newBinding, capturedOfflineAt);
     }
 
     /** Remplacé par la révision {@code next}. */
@@ -340,7 +348,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.SUPERSEDED, price, validUntil, issuedAt, issuedBy, next, createdAt, createdBy, null, by,
-                version, referral, declaration, acceptance, transfer, binding);
+                version, referral, declaration, acceptance, transfer, binding, capturedOfflineAt);
     }
 
     /** Abandonné. */
@@ -348,7 +356,7 @@ public record Quote(
         return new Quote(id, number, revision, partyId, productCode, versionNumber, plan, options, inputs, answers,
                 effectiveDate,
                 QuoteStatus.CANCELLED, price, validUntil, issuedAt, issuedBy, supersededBy, createdAt, createdBy, null,
-                by, version, referral, declaration, acceptance, transfer, binding);
+                by, version, referral, declaration, acceptance, transfer, binding, capturedOfflineAt);
     }
 
     /**

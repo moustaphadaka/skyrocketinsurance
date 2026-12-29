@@ -1,6 +1,7 @@
 export { createApiClient, type ApiClient, type ApiClientOptions } from './client';
 export { newIdempotencyKey, requiredFilled, templateBody } from './hal-forms';
 export { ApiProblemError } from './problem';
+export { createPortalClient, type PortalClient, type PortalClientOptions } from './portal';
 export { XLSX_MEDIA_TYPE } from './types';
 export type {
   Brand,
@@ -217,4 +218,18 @@ export type {
   TestResults,
   TraceStep,
   VersionWithEtag,
+} from './types';
+export type {
+  PortalAttestationStatus,
+  PortalBrand,
+  PortalDocument,
+  PortalInvoice,
+  PortalMe,
+  PortalPayment,
+  PortalPolicy,
+  PortalPolicyDetail,
+  PortalPolicyPage,
+  PortalPolicyStatus,
+  PortalSession,
+  PortalSignInChallenge,
 } from './types';

@@ -157,10 +157,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # Le script sert lui-même ces builds : shell sur le port 3000, usine à produits sur le port 3001,
-      # administration sur le port 3002, corbeille de tâches sur le port 3003, souscription sur le port 3004, revue des pièces sur le port 3005.
+      # administration sur le port 3002, corbeille de tâches sur le port 3003, souscription sur le port 3004, revue des pièces sur le port 3005,
+      # espace client (application autonome) sur le port 3006.
       - name: Construire le shell et les microfrontends
         working-directory: frontend
-        run: pnpm nx run-many -t build -p @skyrocket/shell @skyrocket/mfe-product-studio @skyrocket/mfe-admin @skyrocket/mfe-tasks @skyrocket/mfe-subscription @skyrocket/mfe-docai-review
+        run: pnpm nx run-many -t build -p @skyrocket/shell @skyrocket/mfe-product-studio @skyrocket/mfe-admin @skyrocket/mfe-tasks @skyrocket/mfe-subscription @skyrocket/mfe-docai-review @skyrocket/mfe-customer-portal
 
       - name: Installer Chromium
         working-directory: frontend
@@ -179,10 +180,15 @@ jobs:
         working-directory: frontend
         run: pnpm e2e:referentials
 
-      # Sur la pile fraîche : Mamadou DIALLO n'existe pas encore.
-      - name: agent crée et retrouve un client ; courtier reçoit l'alerte de doublon et retire un consentement
+      # Sur la pile fraîche : Mamadou DIALLO n'existe pas encore. Le parcours finit dans l'espace client de Mamadou.
+      - name: agent crée et retrouve un client, le devis devient contrat ; le client le retrouve dans son espace
         working-directory: frontend
         run: pnpm e2e:subscription
+
+      # Après la souscription (Mamadou DIALLO existe) : devis et pièce saisis hors ligne, envoyés au retour du réseau.
+      - name: agent saisit un devis hors ligne, recharge sans réseau, puis le brouillon part au retour du réseau
+        working-directory: frontend
+        run: pnpm e2e:offline
 
       - name: Journal du backend
         if: failure()

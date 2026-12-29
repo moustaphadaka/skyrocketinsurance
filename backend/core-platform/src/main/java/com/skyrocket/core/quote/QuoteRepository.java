@@ -29,7 +29,7 @@ class QuoteRepository {
     private static final String COLUMNS = "id, number, revision, party_id, product_code, version_number, plan, options,"
             + " inputs, effective_date, status, price, valid_until, issued_at, issued_by, superseded_by, created_at,"
             + " created_by, updated_at, updated_by, version, referral_level, decided_by, decided_at, decision_comment,"
-            + " answers, declaration, acceptance, transfer, binding";
+            + " answers, declaration, acceptance, transfer, binding, captured_offline_at";
     private static final TypeReference<Map<String, JsonNode>> INPUTS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -55,13 +55,16 @@ class QuoteRepository {
         UUID id = jdbc.sql("insert into quote.quote (tenant_id, number, revision, party_id, product_code, version_number,"
                         + " plan, options, inputs, effective_date, status, price, total, currency, valid_until, issued_at,"
                         + " issued_by, superseded_by, created_by, referral_level, decided_by, decided_at, decision_comment,"
-                        + " answers, declaration)"
+                        + " answers, declaration, captured_offline_at)"
                         + " values (:tenant, :number, :revision, :party, :product, :versionNumber, :plan, :options,"
                         + " cast(:inputs as jsonb), :effect, :status, cast(:price as jsonb), :total, :currency, :validUntil,"
                         + " :issuedAt, :issuedBy, :supersededBy, :createdBy, :referralLevel, :decidedBy, :decidedAt,"
-                        + " :decisionComment, cast(:answers as jsonb), cast(:declaration as jsonb)) returning id")
+                        + " :decisionComment, cast(:answers as jsonb), cast(:declaration as jsonb), :capturedOfflineAt)"
+                        + " returning id")
                 .param("tenant", TenantContext.require())
                 .param("number", quote.number())
+                .param("capturedOfflineAt",
+                        quote.capturedOfflineAt() == null ? null : Timestamp.from(quote.capturedOfflineAt()))
                 .param("revision", quote.revision())
                 .param("party", quote.partyId())
                 .param("product", quote.productCode())
@@ -225,7 +228,8 @@ class QuoteRepository {
                 declaration == null ? null : json.readValue(declaration, Quote.Declaration.class),
                 acceptance == null ? null : json.readValue(acceptance, Quote.Acceptance.class),
                 transfer == null ? null : json.readValue(transfer, Quote.Transfer.class),
-                binding == null ? null : json.readValue(binding, Quote.Binding.class));
+                binding == null ? null : json.readValue(binding, Quote.Binding.class),
+                instant(rs.getTimestamp("captured_offline_at")));
     }
 
     private String declaration(Quote quote) {

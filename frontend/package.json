@@ -17,7 +17,8 @@
     "e2e:circuit": "node scripts/e2e-product-circuit.mjs",
     "e2e:referentials": "node scripts/e2e-referentials.mjs",
     "e2e:organization": "node scripts/e2e-organization.mjs",
-    "e2e:subscription": "node scripts/e2e-subscription.mjs"
+    "e2e:subscription": "node scripts/e2e-subscription.mjs",
+    "e2e:offline": "node scripts/e2e-offline.mjs"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",
@@ -28,6 +29,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "fake-indexeddb": "6.2.9",
     "jsdom": "31.3.0",
     "msw": "3.0.12",
     "nx": "24.1.1",

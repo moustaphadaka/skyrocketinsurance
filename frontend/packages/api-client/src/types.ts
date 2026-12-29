@@ -2,6 +2,7 @@ import type { components as attestation } from './generated/attestation';
 import type { components as billing } from './generated/billing';
 import type { components as docai } from './generated/docai';
 import type { components as policy } from './generated/policy';
+import type { components as portal } from './generated/portal';
 import type { components as catalog } from './generated/catalog';
 import type { components as organization } from './generated/organization';
 import type { components as party } from './generated/party';
@@ -328,3 +329,17 @@ export interface QuoteQuery {
   status?: QuoteStatus[];
   mine?: boolean;
 }
+
+// Espace client (contrat portal.yaml)
+export type PortalBrand = portal['schemas']['PortalBrand'];
+export type PortalSignInChallenge = portal['schemas']['PortalSignInChallenge'];
+export type PortalSession = portal['schemas']['PortalSession'];
+export type PortalMe = portal['schemas']['PortalMe'];
+export type PortalPolicy = portal['schemas']['PortalPolicy'];
+export type PortalPolicyPage = portal['schemas']['PortalPolicyPage'];
+export type PortalPolicyDetail = portal['schemas']['PortalPolicyDetail'];
+export type PortalPolicyStatus = portal['schemas']['PortalPolicyStatus'];
+export type PortalAttestationStatus = portal['schemas']['PortalAttestationStatus'];
+export type PortalDocument = PortalPolicyDetail['documents'][number];
+export type PortalInvoice = PortalPolicyDetail['invoices'][number];
+export type PortalPayment = PortalPolicyDetail['payments'][number];

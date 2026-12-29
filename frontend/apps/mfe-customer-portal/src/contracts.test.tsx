@@ -1,0 +1,221 @@
+import type { PortalPolicyDetail, PortalPolicyPage } from '@skyrocket/api-client';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { brandHandler, PORTAL, problem, renderAt, signedIn, storedDevice, storedSession, TENANT, trustedDevice } from './testing';
+
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
+
+const ID = '0194e5f6-0000-7000-8000-0000000000a1';
+const DOCUMENT = '0194e5f6-0000-7000-8000-0000000000c1';
+const VERIFY = 'https://api.skyrocket.example/verify/attestations/0194e5f6-0000-7000-8000-0000000000b1?s=k3Jd9Qw';
+
+const PAGE: PortalPolicyPage = {
+  items: [
+    {
+      id: ID,
+      number: 'POL-2027-000001',
+      product: 'Auto Particulier Guinée',
+      status: 'IN_FORCE',
+      holder: 'Fatoumata CAMARA',
+      plate: 'RC-4521-AB',
+      startsAt: '2027-01-15T00:00:00Z',
+      endsOn: '2028-01-14',
+      totalPremium: '162000',
+      currency: 'GNF',
+      attestation: { number: 'ATT-2027-000001', status: 'VALID' },
+      _links: { self: { href: `/api/v1/portal/policies/${ID}` } },
+    },
+  ],
+  nextCursor: null,
+  _links: { self: { href: '/api/v1/portal/policies' } },
+};
+
+const DETAIL: PortalPolicyDetail = {
+  id: ID,
+  number: 'POL-2027-000001',
+  product: 'Auto Particulier Guinée',
+  plan: 'TIERS',
+  status: 'IN_FORCE',
+  holder: 'Fatoumata CAMARA',
+  plate: 'RC-4521-AB',
+  startsAt: '2027-01-15T00:00:00Z',
+  endsOn: '2028-01-14',
+  totalPremium: '162000',
+  currency: 'GNF',
+  attestation: { number: 'ATT-2027-000001', status: 'VALID', verificationUrl: VERIFY },
+  documents: [
+    {
+      id: DOCUMENT,
+      kind: 'POLICY_SCHEDULE',
+      title: 'Conditions particulières',
+      mediaType: 'application/pdf',
+      size: 48211,
+      href: `/api/v1/portal/policies/${ID}/documents/${DOCUMENT}`,
+    },
+  ],
+  invoices: [{ number: 'QUI-2027-000001', status: 'PAID', total: '162000', currency: 'GNF', paidAt: '2027-01-11T09:58:00Z' }],
+  payments: [{ reference: 'PAI-2027-000001', method: 'CASH', amount: '162000', currency: 'GNF', confirmedAt: '2027-01-11T09:58:00Z' }],
+};
+
+function text(element: HTMLElement): string {
+  return (element.textContent ?? '').replace(/\s+/g, ' ');
+}
+
+describe('contrats du client', () => {
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:document');
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  it('la_liste_montre_les_contrats_du_client', async () => {
+    signedIn();
+    const authorizations: (string | null)[] = [];
+    server.use(
+      brandHandler,
+      http.get(`${PORTAL}/policies`, ({ request }) => {
+        authorizations.push(request.headers.get('Authorization'));
+        return HttpResponse.json(PAGE);
+      }),
+    );
+
+    renderAt(`/${TENANT}/contrats`);
+
+    const link = await screen.findByRole('link', { name: /POL-2027-000001/ });
+    expect(link).toHaveAttribute('href', `/${TENANT}/contrats/${ID}`);
+    const item = link.closest('li') as HTMLElement;
+    expect(text(item)).toContain('Auto Particulier Guinée');
+    expect(text(item)).toContain('RC-4521-AB');
+    expect(text(item)).toContain('En vigueur');
+    expect(text(item)).toContain('15 janv. 2027');
+    expect(text(item)).toContain('14 janv. 2028');
+    expect(text(item)).toContain('Attestation ATT-2027-000001 : valide');
+    expect(authorizations).toEqual(['Bearer jeton-portail']);
+  });
+
+  it('sans_contrat_la_page_le_dit', async () => {
+    signedIn();
+    server.use(brandHandler, http.get(`${PORTAL}/policies`, () => HttpResponse.json({ ...PAGE, items: [] })));
+
+    renderAt(`/${TENANT}/contrats`);
+
+    expect(
+      await screen.findByText('Aucun contrat à votre nom pour ce numéro. Si c’est une erreur, contactez votre assureur.'),
+    ).toBeVisible();
+  });
+
+  it('le_detail_montre_l_attestation_et_son_lien', async () => {
+    signedIn();
+    server.use(brandHandler, http.get(`${PORTAL}/policies/${ID}`, () => HttpResponse.json(DETAIL)));
+
+    renderAt(`/${TENANT}/contrats/${ID}`);
+
+    expect(await screen.findByRole('heading', { name: 'Contrat POL-2027-000001', level: 1 })).toBeVisible();
+    const attestation = screen.getByRole('region', { name: 'Attestation d’assurance' });
+    expect(text(attestation)).toContain('ATT-2027-000001');
+    expect(text(attestation)).toContain('Valide');
+    const verify = within(attestation).getByRole('link', { name: 'Vérifier l’attestation' });
+    expect(verify).toHaveAttribute('href', VERIFY);
+    expect(verify).toHaveAttribute('target', '_blank');
+    expect(verify.getAttribute('rel')).toContain('noopener');
+    expect(screen.getByRole('link', { name: 'Mes contrats' })).toHaveAttribute('href', `/${TENANT}/contrats`);
+  });
+
+  it('un_contrat_introuvable_le_dit', async () => {
+    signedIn();
+    server.use(brandHandler, http.get(`${PORTAL}/policies/${ID}`, () => problem(404, 'RESOURCE_NOT_FOUND')));
+
+    renderAt(`/${TENANT}/contrats/${ID}`);
+
+    expect(await screen.findByText('Ce contrat est introuvable dans votre espace.')).toBeVisible();
+  });
+
+  it('un_document_se_telecharge', async () => {
+    signedIn();
+    const downloads: (string | null)[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    server.use(
+      brandHandler,
+      http.get(`${PORTAL}/policies/${ID}`, () => HttpResponse.json(DETAIL)),
+      http.get(`${PORTAL}/policies/${ID}/documents/${DOCUMENT}`, ({ request }) => {
+        downloads.push(request.headers.get('Authorization'));
+        return new HttpResponse(new Uint8Array([37, 80, 68, 70]), { headers: { 'Content-Type': 'application/pdf' } });
+      }),
+    );
+    renderAt(`/${TENANT}/contrats/${ID}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Télécharger : Conditions particulières' }));
+
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(downloads).toEqual(['Bearer jeton-portail']);
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    const anchor = click.mock.contexts[0] as HTMLAnchorElement;
+    expect(anchor.download).toBe('POL-2027-000001-conditions-particulieres.pdf');
+  });
+
+  it('les_quittances_et_les_paiements_sont_listes', async () => {
+    signedIn();
+    server.use(brandHandler, http.get(`${PORTAL}/policies/${ID}`, () => HttpResponse.json(DETAIL)));
+
+    renderAt(`/${TENANT}/contrats/${ID}`);
+
+    const invoices = await screen.findByRole('table', { name: 'Quittances' });
+    expect(text(invoices)).toContain('QUI-2027-000001');
+    expect(text(invoices)).toContain('Payée');
+    expect(text(invoices)).toMatch(/162\s000/);
+    const payments = screen.getByRole('table', { name: 'Paiements' });
+    expect(text(payments)).toContain('PAI-2027-000001');
+    expect(text(payments)).toContain('Espèces');
+    expect(text(payments)).toContain('11 janv. 2027');
+  });
+
+  it('la_session_expiree_revient_a_la_connexion', async () => {
+    signedIn();
+    server.use(brandHandler, http.get(`${PORTAL}/policies`, () => problem(401, 'AUTHENTICATION_REQUIRED')));
+
+    renderAt(`/${TENANT}/contrats`);
+
+    expect(await screen.findByLabelText('Numéro de téléphone')).toBeVisible();
+    expect(window.location.pathname).toBe(`/${TENANT}/connexion`);
+    expect(storedSession()).toBeNull();
+  });
+
+  it('oublier_l_appareil_le_revoque_et_garde_la_session', async () => {
+    signedIn();
+    trustedDevice('appareil-123');
+    const bodies: unknown[] = [];
+    server.use(
+      brandHandler,
+      http.get(`${PORTAL}/policies`, () => HttpResponse.json(PAGE)),
+      http.post(`${PORTAL}/sign-out`, async ({ request }) => {
+        bodies.push(await request.json());
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderAt(`/${TENANT}/contrats`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Oublier cet appareil' }));
+
+    expect(await screen.findByText('Cet appareil ne vous reconnaîtra plus : la prochaine fois, connectez-vous avec un code.')).toBeVisible();
+    expect(bodies).toEqual([{ deviceToken: 'appareil-123' }]);
+    expect(storedDevice()).toBeNull();
+    expect(storedSession()).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Oublier cet appareil' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /POL-2027-000001/ })).toBeVisible();
+  });
+
+  it('sans_appareil_de_confiance_rien_a_oublier', async () => {
+    signedIn();
+    server.use(brandHandler, http.get(`${PORTAL}/policies`, () => HttpResponse.json(PAGE)));
+
+    renderAt(`/${TENANT}/contrats`);
+
+    await screen.findByRole('link', { name: /POL-2027-000001/ });
+    expect(screen.queryByRole('button', { name: 'Oublier cet appareil' })).not.toBeInTheDocument();
+  });
+});

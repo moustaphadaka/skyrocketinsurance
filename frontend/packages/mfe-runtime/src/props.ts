@@ -18,4 +18,11 @@ export interface MicrofrontendProps {
    * elle-même chaque autorisation. Absent : aucun rôle.
    */
   roles?: readonly string[];
+  /** Identifiant de l'utilisateur (sub), en ligne comme hors ligne : clé de son coffre sur l'appareil. */
+  userId?: string;
+  /**
+   * Session hors ligne : pas de jeton, aucune API joignable ; le microfrontend ne propose que ce qui marche sans
+   * réseau (brouillons, pièces) et garde le reste pour le retour du réseau.
+   */
+  offline?: boolean;
 }

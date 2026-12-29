@@ -312,6 +312,18 @@ public class PaymentService {
                 .findFirst();
     }
 
+    /**
+     * Paiements confirmés du devis, les plus récents d'abord, dans le locataire courant, sans rôle : pour l'espace
+     * client, une fois établi que le contrat issu de ce devis est celui du client connecté.
+     */
+    @Transactional(readOnly = true)
+    public List<PaymentRequest> confirmedForCustomer(UUID quoteId) {
+        TenantContext.require();
+        return requests.listBySubject(SUBJECT_QUOTE, quoteId).stream()
+                .filter(request -> request.status() == PaymentStatus.CONFIRMED)
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public PaymentRequest find(Actor actor, UUID id) {
         actor.requireAnyRole(READERS);

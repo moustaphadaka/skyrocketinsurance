@@ -114,6 +114,20 @@ public class PartyService {
         return parties.find(id);
     }
 
+    /**
+     * Clients du locataire courant dont le téléphone principal est ce numéro E.164, du plus ancien au plus récent :
+     * ceux d'un client connecté à l'espace client par ce numéro. Sans contrôle de rôle (appel interne).
+     */
+    @Transactional(readOnly = true)
+    public List<Party> byPrimaryPhone(String phone) {
+        TenantContext.require();
+        return parties.withPhone(phone).stream()
+                .map(parties::find)
+                .flatMap(Optional::stream)
+                .filter(party -> phone.equals(party.primaryPhone()))
+                .toList();
+    }
+
     @Transactional(readOnly = true)
     public Party find(Actor actor, UUID id) {
         actor.requireAnyRole(ROLES);

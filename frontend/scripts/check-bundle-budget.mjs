@@ -1,11 +1,13 @@
 // Budgets de poids du back-office (§8.5 du plan directeur) : le shell charge au plus 150 Ko de JavaScript
-// compressé au démarrage, chaque microfrontend au plus 250 Ko quand on l'ouvre.
+// compressé au démarrage, chaque microfrontend au plus 250 Ko quand on l'ouvre ; l'espace client, application
+// autonome ouverte sur le téléphone du client, au plus 150 Ko jusqu'à sa page de connexion.
 //
 // La mesure est faite dans Chromium sur les builds de production (apps/*/dist) : on additionne la
 // taille gzip de chaque fichier JavaScript réellement chargé, d'abord pour l'accueil du shell, puis pour
 // l'ouverture du catalogue (microfrontend de l'usine à produits), pour celle des référentiels
 // (microfrontend d'administration), pour celle de la corbeille (microfrontend des tâches), enfin pour celle de
-// la recherche des clients (microfrontend de la souscription).
+// la recherche des clients (microfrontend de la souscription) ; l'espace client est mesuré à part, sur sa page de
+// connexion.
 // Prérequis : `pnpm nx run-many -t build`.
 //
 //   node scripts/check-bundle-budget.mjs
@@ -28,7 +30,7 @@ import {
 } from './browser-support.mjs';
 
 const KB = 1024;
-const BUDGETS = { shell: 150 * KB, productStudio: 250 * KB, admin: 250 * KB, tasks: 250 * KB, subscription: 250 * KB, docaiReview: 250 * KB };
+const BUDGETS = { shell: 150 * KB, productStudio: 250 * KB, admin: 250 * KB, tasks: 250 * KB, subscription: 250 * KB, docaiReview: 250 * KB, customerPortal: 150 * KB };
 
 requireBuilds();
 const origins = {
@@ -49,8 +51,9 @@ const remoteServers = [
 ];
 
 const { browser, page } = await openBrowser();
-const loaded = { shell: new Map(), productStudio: new Map(), admin: new Map(), tasks: new Map(), subscription: new Map(), docaiReview: new Map() };
+const loaded = { shell: new Map(), productStudio: new Map(), admin: new Map(), tasks: new Map(), subscription: new Map(), docaiReview: new Map(), customerPortal: new Map() };
 let phase = 'shell';
+let portalServer;
 try {
   page.on('response', (response) => {
     const url = new URL(response.url());
@@ -97,9 +100,20 @@ try {
   await page.getByRole('link', { name: 'Revue des pièces' }).click();
   await page.getByRole('heading', { name: 'Revue des pièces', level: 1 }).waitFor();
   await page.waitForLoadState('networkidle');
+
+  // L'espace client ne partage rien avec le shell : servi seul, mesuré jusqu'à sa page de connexion (sans API, la
+  // marque ne se charge pas et la page le dit : seul le poids du code compte ici).
+  portalServer = await serve(dists.customerPortal, 0);
+  origins.customerPortal = originOf(portalServer);
+  phase = 'customerPortal';
+  await page.goto(`${origins.customerPortal}/SKYROCKET/connexion`, { waitUntil: 'networkidle' });
+  await page.locator('h1, [role="alert"]').first().waitFor();
 } finally {
   await browser.close();
   await stop(shellServer);
+  if (portalServer) {
+    await stop(portalServer);
+  }
   for (const server of remoteServers) {
     await stop(server);
   }

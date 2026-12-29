@@ -9,6 +9,7 @@ const adminUrl = process.env.PUBLIC_ADMIN_URL ?? 'http://localhost:3002';
 const tasksUrl = process.env.PUBLIC_TASKS_URL ?? 'http://localhost:3003';
 const subscriptionUrl = process.env.PUBLIC_SUBSCRIPTION_URL ?? 'http://localhost:3004';
 const docaiReviewUrl = process.env.PUBLIC_DOCAI_REVIEW_URL ?? 'http://localhost:3005';
+const remoteOrigins = [productStudioUrl, adminUrl, tasksUrl, subscriptionUrl, docaiReviewUrl].map((url) => new URL(url).origin);
 
 /** Shell du back-office : hôte Module Federation 2 des microfrontends. */
 export default defineConfig({
@@ -28,6 +29,10 @@ export default defineConfig({
       dts: false,
     }),
   ],
+  // Origines des distants, transmises au service worker hors ligne (public/sw.js) qui garde leurs fichiers.
+  source: { define: { 'import.meta.env.REMOTE_ORIGINS': JSON.stringify(remoteOrigins.join(',')) } },
+  // dist/manifest.json : liste des fichiers du shell, gardés par le service worker à son installation.
+  output: { manifest: true },
   server: { port, strictPort: true, historyApiFallback: true },
   html: { title: 'SkyRocket — Back-office' },
 });

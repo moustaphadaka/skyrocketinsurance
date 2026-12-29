@@ -1,0 +1,993 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Espace client
+  version: 1.0.0
+  summary: >-
+    Espace client aux couleurs du locataire : marque publique, connexion par code à usage unique et consultation des
+    contrats du client.
+  description: >-
+    Espace client (§5.12 du plan directeur, décision n°13, ADR-0042). L'adresse porte le code public du locataire
+    (/api/v1/portal/{tenant}/…) tant que le client n'est pas connecté : la marque se lit sans jeton. Les réponses de
+    l'espace client ne sont jamais mises en cache (Cache-Control no-store).
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Poste de développement
+security: []
+tags:
+  - name: customer-portal
+    description: Espace client — marque, connexion et contrats du client (§5.12, ADR-0042).
+paths:
+  /api/v1/portal/{tenant}/brand:
+    get:
+      operationId: getPortalBrand
+      summary: Lire la marque de l'espace client
+      description: >-
+        Marque publique du locataire, lue sans jeton à l'ouverture de l'espace client : code, nom affiché et couleur
+        principale (ceux du locataire tant que l'administrateur n'a pas défini de marque). 404 pour un code inconnu
+        ou mal formé ; jamais mise en cache.
+      tags: [customer-portal]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PortalTenant'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Marque du locataire.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalBrand'
+              example:
+                code: SKYROCKET
+                name: SkyRocket Insurance
+                primaryColor: '#0B3D91'
+        '404':
+          $ref: '#/components/responses/PortalNotFound'
+  /api/v1/portal/{tenant}/sign-in:
+    post:
+      operationId: requestPortalSignInCode
+      summary: Demander un code de connexion
+      description: >-
+        Envoie un code à usage unique (6 chiffres, valable 10 minutes) au téléphone saisi, par SMS ou WhatsApp, si un
+        client du locataire a ce téléphone principal. La réponse est la même pour un numéro inconnu, sans message :
+        rien ne révèle qui est client. Un code par numéro toutes les 60 secondes et cinq par heure, vingt demandes par
+        heure depuis une même adresse (429 avec Retry-After). Un nouveau code remplace le précédent.
+      tags: [customer-portal]
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - $ref: '#/components/parameters/PortalTenant'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalSignInRequest'
+            example:
+              phone: 621 00 00 00
+      responses:
+        '202':
+          description: Demande enregistrée ; le code est envoyé si le numéro est celui d'un client.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalSignInChallenge'
+              example:
+                challengeId: 0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b
+                expiresAt: '2026-12-29T10:52:00Z'
+                resendAt: '2026-12-29T10:43:00Z'
+        '400':
+          $ref: '#/components/responses/PortalBadRequest'
+        '404':
+          $ref: '#/components/responses/PortalNotFound'
+        '429':
+          $ref: '#/components/responses/PortalTooManyRequests'
+        '503':
+          $ref: '#/components/responses/PortalUnavailable'
+  /api/v1/portal/{tenant}/sign-in/{challengeId}/verify:
+    post:
+      operationId: verifyPortalSignIn
+      summary: Vérifier le code et ouvrir une session
+      description: >-
+        Vérifie le code reçu et ouvre une session de 30 minutes (jeton d'accès du portail). Avec trustDevice, rend en
+        plus, une seule fois, le jeton d'un appareil de confiance (90 jours, révocable) qui rouvre une session sans
+        code. Un code faux compte un essai (cinq au plus) ; un défi inconnu, déjà utilisé, épuisé ou remplacé donne la
+        même erreur 400 INVALID_SIGN_IN_CODE ; un code expiré donne 409 SIGN_IN_CODE_EXPIRED.
+      tags: [customer-portal]
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - $ref: '#/components/parameters/PortalTenant'
+        - name: challengeId
+          in: path
+          required: true
+          description: Identifiant du défi rendu par la demande de code.
+          schema:
+            type: string
+            format: uuid
+          example: 0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalVerifyRequest'
+            example:
+              code: '482193'
+              trustDevice: true
+      responses:
+        '200':
+          description: Session ouverte.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalSession'
+              example:
+                accessToken: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJza3lyb2NrZXQtcG9ydGFsIn0.c2lnbmF0dXJl
+                tokenType: Bearer
+                expiresAt: '2026-12-29T11:13:00Z'
+                deviceToken: Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o
+        '400':
+          $ref: '#/components/responses/PortalBadRequest'
+        '404':
+          $ref: '#/components/responses/PortalNotFound'
+        '409':
+          $ref: '#/components/responses/PortalCodeExpired'
+        '503':
+          $ref: '#/components/responses/PortalUnavailable'
+  /api/v1/portal/{tenant}/sessions/device:
+    post:
+      operationId: createPortalDeviceSession
+      summary: Rouvrir une session par appareil de confiance
+      description: >-
+        Rouvre une session de 30 minutes sans code, avec le jeton d'un appareil de confiance rendu à la vérification
+        d'un code. 401 DEVICE_NOT_TRUSTED si l'appareil est inconnu, révoqué, expiré ou d'un autre locataire :
+        l'écran revient alors à la connexion par code. Le jeton d'appareil n'est jamais rendu à nouveau.
+      tags: [customer-portal]
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - $ref: '#/components/parameters/PortalTenant'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalDeviceRequest'
+            example:
+              deviceToken: Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o
+      responses:
+        '200':
+          description: Session ouverte.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalSession'
+              example:
+                accessToken: eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJza3lyb2NrZXQtcG9ydGFsIn0.c2lnbmF0dXJl
+                tokenType: Bearer
+                expiresAt: '2026-12-29T11:13:00Z'
+        '401':
+          $ref: '#/components/responses/PortalDeviceNotTrusted'
+        '404':
+          $ref: '#/components/responses/PortalNotFound'
+        '503':
+          $ref: '#/components/responses/PortalUnavailable'
+  /api/v1/portal/sign-out:
+    post:
+      operationId: closePortalSession
+      summary: Se déconnecter de l'espace client
+      description: >-
+        Ferme la session du client : révoque l'appareil de confiance dont le jeton est donné, s'il appartient au client
+        connecté (sans effet sinon). Le jeton d'accès, de courte durée, est simplement oublié par l'application.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: low
+      x-authentication-step: true
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortalDeviceRequest'
+            example:
+              deviceToken: Zk3mP0qR8sT1uV4wX7yZ2aB5cD9eF6gH3iJ0kL1mN4o
+      responses:
+        '204':
+          description: Session fermée.
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+  /api/v1/portal/me:
+    get:
+      operationId: getPortalMe
+      summary: Lire le client connecté
+      description: >-
+        Client connecté à l'espace client : code du locataire, téléphone vérifié (masqué) et fiches client dont c'est
+        le téléphone principal. Exige un jeton du portail ; un jeton du back-office n'y donne pas accès.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Client connecté.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalMe'
+              example:
+                tenant: SKYROCKET
+                phone: +224•••••••34
+                parties:
+                  - id: 0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0c
+                    displayName: Fatoumata CAMARA
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+        '403':
+          $ref: '#/components/responses/PortalForbidden'
+  /api/v1/portal/policies:
+    get:
+      operationId: listPortalPolicies
+      summary: Lister les contrats du client
+      description: >-
+        Contrats du client connecté, les plus récents d'abord, paginés par curseur : ceux des fiches dont son téléphone
+        vérifié est le téléphone principal, dans le locataire du jeton. Chaque contrat porte son état du jour, son
+        assuré, sa plaque, sa période, sa prime TTC et son attestation. Aucun rôle du back-office n'est demandé.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PortalCursor'
+        - $ref: '#/components/parameters/PortalLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de contrats du client.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalPolicyPage'
+              example:
+                items:
+                  - id: 0194e5f6-0000-7000-8000-0000000000a1
+                    number: POL-2027-000001
+                    product: Auto Particulier Guinée
+                    status: IN_FORCE
+                    holder: Fatoumata CAMARA
+                    plate: RC-4521-AB
+                    startsAt: '2027-01-15T00:00:00Z'
+                    endsOn: '2028-01-14'
+                    totalPremium: '162000'
+                    currency: GNF
+                    attestation: { number: ATT-2027-000001, status: VALID }
+                    _links:
+                      self: { href: /api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/portal/policies }
+        '400':
+          $ref: '#/components/responses/PortalBadRequest'
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+        '403':
+          $ref: '#/components/responses/PortalForbidden'
+  /api/v1/portal/policies/{id}:
+    get:
+      operationId: getPortalPolicy
+      summary: Lire un contrat du client
+      description: >-
+        Contrat du client connecté avec son attestation (numéro, état du jour, adresse publique de vérification),
+        ses documents téléchargeables, ses quittances et ses paiements confirmés. 404 pour un contrat inconnu, d'un
+        autre client ou d'un autre locataire, sans les distinguer.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PortalPolicyId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Contrat du client.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalPolicyDetail'
+              example:
+                id: 0194e5f6-0000-7000-8000-0000000000a1
+                number: POL-2027-000001
+                product: Auto Particulier Guinée
+                plan: TIERS
+                status: IN_FORCE
+                holder: Fatoumata CAMARA
+                plate: RC-4521-AB
+                startsAt: '2027-01-15T00:00:00Z'
+                endsOn: '2028-01-14'
+                totalPremium: '162000'
+                currency: GNF
+                attestation:
+                  number: ATT-2027-000001
+                  status: VALID
+                  verificationUrl: https://api.skyrocket.example/verify/attestations/0194e5f6-0000-7000-8000-0000000000b1?s=k3Jd9Qw
+                documents:
+                  - id: 0194e5f6-0000-7000-8000-0000000000c1
+                    kind: POLICY_SCHEDULE
+                    title: Conditions particulières
+                    mediaType: application/pdf
+                    size: 48211
+                    href: /api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1/documents/0194e5f6-0000-7000-8000-0000000000c1
+                invoices:
+                  - number: QUI-2027-000001
+                    status: PAID
+                    total: '162000'
+                    currency: GNF
+                    paidAt: '2027-01-11T09:58:00Z'
+                payments:
+                  - reference: PAI-2027-000001
+                    method: ORANGE_MONEY
+                    amount: '162000'
+                    currency: GNF
+                    confirmedAt: '2027-01-11T09:58:00Z'
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+        '403':
+          $ref: '#/components/responses/PortalForbidden'
+        '404':
+          $ref: '#/components/responses/PortalPolicyNotFound'
+  /api/v1/portal/policies/{id}/documents/{documentId}:
+    get:
+      operationId: downloadPortalPolicyDocument
+      summary: Télécharger un document d'un contrat du client
+      description: >-
+        Octets PDF d'un document d'un contrat du client connecté (conditions particulières, quittance ou attestation),
+        en pièce jointe sous son nom de fichier. 404 pour un document inconnu, d'un autre contrat ou d'un contrat qui
+        n'est pas le sien.
+      tags: [customer-portal]
+      security:
+        - portalToken: []
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PortalPolicyId'
+        - $ref: '#/components/parameters/PortalDocumentId'
+      responses:
+        '200':
+          description: Document PDF (pièce jointe).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Content-Disposition:
+              description: Pièce jointe et nom du fichier proposé.
+              schema:
+                type: string
+              example: attachment; filename="POL-2027-000001-conditions-particulieres.pdf"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+              example: (conditions particulières du contrat POL-2027-000001)
+        '401':
+          $ref: '#/components/responses/PortalUnauthorized'
+        '403':
+          $ref: '#/components/responses/PortalForbidden'
+        '404':
+          $ref: '#/components/responses/PortalPolicyNotFound'
+components:
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    PortalTenant:
+      name: tenant
+      in: path
+      required: true
+      description: Code public du locataire (lettres majuscules, chiffres et tirets), porté par l'adresse de l'espace client.
+      schema:
+        type: string
+        pattern: '^[A-Z0-9][A-Z0-9-]{1,31}$'
+      example: SKYROCKET
+    PortalCursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+    PortalLimit:
+      name: limit
+      in: query
+      description: Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    PortalPolicyId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-0000000000a1
+    PortalDocumentId:
+      name: documentId
+      in: path
+      required: true
+      description: Identifiant du document du contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-0000000000c1
+  securitySchemes:
+    portalToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès du portail (30 minutes) rendu par verifyPortalSignIn ou createPortalDeviceSession ; émetteur et
+        audience skyrocket-portal. Les jetons Keycloak du back-office n'y sont pas acceptés, ni ceux-ci ailleurs.
+  headers:
+    NoStore:
+      description: Réponse jamais mise en cache.
+      schema:
+        type: string
+      example: no-store
+  responses:
+    PortalNotFound:
+      description: Espace client inconnu (code de locataire inconnu ou mal formé).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucun espace client « ASSUREUR-X ».
+            instance: /api/v1/portal/ASSUREUR-X/brand
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalBadRequest:
+      description: 'Téléphone illisible (VALIDATION_FAILED), ou code faux et défi qui ne vaut plus (INVALID_SIGN_IN_CODE, même erreur dans tous les cas).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/invalid-sign-in-code
+            title: 'Code de connexion invalide'
+            status: 400
+            detail: 'Code incorrect ou plus valable : vérifiez-le ou demandez un nouveau code.'
+            instance: /api/v1/portal/SKYROCKET/sign-in/0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b/verify
+            code: INVALID_SIGN_IN_CODE
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalCodeExpired:
+      description: 'Code expiré : en demander un nouveau.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/sign-in-code-expired
+            title: 'Code de connexion expiré'
+            status: 409
+            detail: 'Ce code a expiré : demandez un nouveau code.'
+            instance: /api/v1/portal/SKYROCKET/sign-in/0194a3c2-7d1e-7b20-8f3a-5c6d7e8f9a0b/verify
+            code: SIGN_IN_CODE_EXPIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalTooManyRequests:
+      description: 'Trop de demandes : réessayer après le délai indiqué (Retry-After).'
+      headers:
+        Retry-After:
+          description: Délai en secondes avant de pouvoir refaire la demande.
+          schema:
+            type: integer
+          example: 42
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/too-many-requests
+            title: 'Trop de demandes'
+            status: 429
+            detail: 'Un code vient d''être envoyé à ce numéro : réessayez dans 42 s.'
+            instance: /api/v1/portal/SKYROCKET/sign-in
+            code: TOO_MANY_REQUESTS
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalUnavailable:
+      description: 'Espace client non configuré (clé absente) ; réessayer plus tard.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/portal-unavailable
+            title: 'Espace client indisponible'
+            status: 503
+            detail: 'L''espace client n''est pas configuré (clé absente).'
+            instance: /api/v1/portal/SKYROCKET/sign-in
+            code: PORTAL_UNAVAILABLE
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalDeviceNotTrusted:
+      description: 'Appareil inconnu, révoqué, expiré ou d''un autre locataire : se connecter avec un code.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/device-not-trusted
+            title: 'Appareil non reconnu'
+            status: 401
+            detail: 'Cet appareil n''est plus reconnu : connectez-vous avec un code.'
+            instance: /api/v1/portal/SKYROCKET/sessions/device
+            code: DEVICE_NOT_TRUSTED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalUnauthorized:
+      description: 'Jeton du portail absent, expiré ou invalide : se connecter.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/authentication-required
+            title: 'Authentification requise'
+            status: 401
+            detail: 'Authentification requise.'
+            instance: /api/v1/portal/me
+            code: AUTHENTICATION_REQUIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalForbidden:
+      description: 'Jeton valide mais qui n''est pas celui d''un client de l''espace client (jeton du back-office).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: 'Accès refusé'
+            status: 403
+            detail: 'Accès refusé.'
+            instance: /api/v1/portal/me
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PortalPolicyNotFound:
+      description: Contrat ou document inconnu, d'un autre client ou d'un autre locataire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Aucun contrat 0194e5f6-0000-7000-8000-0000000000a1 dans votre espace client.
+            instance: /api/v1/portal/policies/0194e5f6-0000-7000-8000-0000000000a1
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    PortalBrand:
+      type: object
+      description: Marque publique d'un locataire, pour l'espace client.
+      required: [code, name, primaryColor]
+      properties:
+        code:
+          type: string
+          description: Code public du locataire.
+        name:
+          type: string
+          description: Nom affiché.
+        primaryColor:
+          type: string
+          pattern: '^#[0-9A-F]{6}$'
+          description: Couleur principale des écrans, en hexadécimal.
+    PortalSignInRequest:
+      type: object
+      description: Téléphone du client, en format national guinéen ou international.
+      required: [phone]
+      properties:
+        phone:
+          type: string
+          maxLength: 32
+          description: Téléphone saisi (621 00 00 00 ou +224 621 00 00 00).
+    PortalSignInChallenge:
+      type: object
+      description: Défi de connexion, de même forme que le numéro soit connu ou non.
+      required: [challengeId, expiresAt, resendAt]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+          description: Identifiant du défi, à rappeler à la vérification.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Fin de validité du code.
+        resendAt:
+          type: string
+          format: date-time
+          description: Moment à partir duquel un nouveau code peut être demandé.
+    PortalVerifyRequest:
+      type: object
+      description: Code reçu et choix de faire confiance à l'appareil.
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: Code à 6 chiffres reçu par SMS ou WhatsApp.
+        trustDevice:
+          type: boolean
+          default: false
+          description: Vrai pour recevoir un jeton d'appareil de confiance (90 jours).
+    PortalDeviceRequest:
+      type: object
+      description: Jeton d'un appareil de confiance.
+      required: [deviceToken]
+      properties:
+        deviceToken:
+          type: string
+          maxLength: 64
+          description: Jeton rendu une fois à la vérification d'un code avec trustDevice.
+    PortalSession:
+      type: object
+      description: Session du client ouverte pour 30 minutes.
+      required: [accessToken, tokenType, expiresAt]
+      properties:
+        accessToken:
+          type: string
+          description: Jeton d'accès du portail, à présenter en en-tête Authorization Bearer.
+        tokenType:
+          type: string
+          enum: [Bearer]
+        expiresAt:
+          type: string
+          format: date-time
+          description: Échéance du jeton d'accès.
+        deviceToken:
+          type: string
+          description: Jeton de l'appareil de confiance, rendu une seule fois (vérification avec trustDevice).
+    PortalMe:
+      type: object
+      description: Client connecté.
+      required: [phone, parties]
+      properties:
+        tenant:
+          type: string
+          description: Code public du locataire.
+        phone:
+          type: string
+          description: Téléphone vérifié, masqué (indicatif et deux derniers chiffres).
+        parties:
+          type: array
+          description: Fiches client du locataire dont ce téléphone est le téléphone principal.
+          items:
+            type: object
+            required: [id, displayName]
+            properties:
+              id:
+                type: string
+                format: uuid
+              displayName:
+                type: string
+    PortalLink:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API.
+    PortalAttestationRef:
+      type: object
+      description: Attestation du contrat dans une liste.
+      required: [number, status]
+      properties:
+        number:
+          type: string
+          description: Numéro de l'attestation (ATT-année-n).
+        status:
+          $ref: '#/components/schemas/PortalAttestationStatus'
+    PortalAttestationStatus:
+      type: string
+      description: État de l'attestation à cet instant.
+      enum: [VALID, NOT_YET_VALID, EXPIRED, REVOKED]
+    PortalPolicyStatus:
+      type: string
+      description: État du contrat à la date du jour (EXPIRED après son dernier jour couvert).
+      enum: [IN_FORCE, EXPIRED]
+    PortalPolicy:
+      type: object
+      description: Contrat du client dans une liste.
+      required: [id, number, product, status, holder, startsAt, endsOn, totalPremium, currency, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          description: Numéro du contrat (POL-année-n).
+        product:
+          type: string
+          description: Nom du produit dans la langue de la réponse.
+        status:
+          $ref: '#/components/schemas/PortalPolicyStatus'
+        holder:
+          type: string
+          description: Assuré.
+        plate:
+          type: string
+          description: Immatriculation portée par l'attestation ; absente si le devis n'en porte pas.
+        startsAt:
+          type: string
+          format: date-time
+        endsOn:
+          type: string
+          format: date
+          description: Dernier jour couvert, inclus.
+        totalPremium:
+          type: string
+          description: Prime TTC en texte décimal, sans zéros superflus.
+        currency:
+          type: string
+          description: Devise ISO 4217.
+        attestation:
+          $ref: '#/components/schemas/PortalAttestationRef'
+        _links:
+          type: object
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/PortalLink'
+    PortalPolicyPage:
+      type: object
+      description: Page de contrats du client.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PortalPolicy'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/PortalLink'
+            next:
+              $ref: '#/components/schemas/PortalLink'
+    PortalPolicyDetail:
+      type: object
+      description: Contrat complet du client.
+      required: [id, number, product, plan, status, holder, startsAt, endsOn, totalPremium, currency, documents,
+        invoices, payments]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+        product:
+          type: string
+        plan:
+          type: string
+          description: Formule souscrite.
+        status:
+          $ref: '#/components/schemas/PortalPolicyStatus'
+        holder:
+          type: string
+        plate:
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsOn:
+          type: string
+          format: date
+        totalPremium:
+          type: string
+        currency:
+          type: string
+        attestation:
+          type: object
+          description: Attestation la plus récente du contrat.
+          required: [number, status, verificationUrl]
+          properties:
+            number:
+              type: string
+            status:
+              $ref: '#/components/schemas/PortalAttestationStatus'
+            verificationUrl:
+              type: string
+              description: Adresse publique de vérification, celle du QR code.
+        documents:
+          type: array
+          items:
+            type: object
+            required: [id, kind, title, mediaType, size, href]
+            properties:
+              id:
+                type: string
+                format: uuid
+              kind:
+                type: string
+                description: POLICY_SCHEDULE, INVOICE ou ATTESTATION.
+              title:
+                type: string
+                description: Intitulé du document dans la langue de la réponse.
+              mediaType:
+                type: string
+              size:
+                type: integer
+                description: Taille en octets.
+              href:
+                type: string
+                description: Lien de téléchargement dans l'espace client.
+        invoices:
+          type: array
+          items:
+            type: object
+            required: [number, status, total, currency]
+            properties:
+              number:
+                type: string
+              status:
+                type: string
+              total:
+                type: string
+              currency:
+                type: string
+              paidAt:
+                type: string
+                format: date-time
+        payments:
+          type: array
+          description: Paiements confirmés du devis d'origine.
+          items:
+            type: object
+            required: [reference, method, amount, currency, confirmedAt]
+            properties:
+              reference:
+                type: string
+              method:
+                type: string
+              amount:
+                type: string
+              currency:
+                type: string
+              confirmedAt:
+                type: string
+                format: date-time
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête
+            Retry-After).

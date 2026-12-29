@@ -1,0 +1,18 @@
+{
+  "name": "@skyrocket/offline",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Travail sans réseau (§8.5) : coffre chiffré sur l'appareil (IndexedDB, AES-GCM), compression des photos, état du réseau.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

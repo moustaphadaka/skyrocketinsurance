@@ -10,6 +10,12 @@ export class ApiProblemError extends Error {
   ) {
     super(problem.title);
   }
+
+  /** Délai d'attente annoncé par le serveur (429), en secondes ; absent sinon. */
+  get retryAfterSeconds(): number | undefined {
+    const value = (this.problem as Problem & { retryAfterSeconds?: unknown }).retryAfterSeconds;
+    return typeof value === 'number' ? value : undefined;
+  }
 }
 
 const PROBLEM_JSON = 'application/problem+json';
@@ -23,11 +29,13 @@ export async function problemOf(response: Response): Promise<Problem> {
       // corps illisible : problème générique ci-dessous
     }
   }
+  const retryAfter = Number(response.headers.get('Retry-After') ?? Number.NaN);
   return {
     type: 'about:blank',
     title: response.statusText || `Réponse HTTP ${response.status} inattendue`,
     status: response.status,
     code: 'UNEXPECTED_RESPONSE',
     retryable: response.status === 429 || response.status >= 500,
-  };
+    ...(Number.isInteger(retryAfter) && retryAfter >= 0 ? { retryAfterSeconds: retryAfter } : {}),
+  } as Problem;
 }

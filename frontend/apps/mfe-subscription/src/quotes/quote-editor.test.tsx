@@ -183,6 +183,34 @@ describe('éditeur de devis', () => {
     expect(screen.getByRole('button', { name: 'Réviser' })).toBeInTheDocument();
   });
 
+  it('un_devis_saisi_hors_ligne_garde_la_date_de_saisie', async () => {
+    serve(() => ({ quote: { ...ISSUED, capturedOfflineAt: '2026-12-28T10:05:00Z' }, etag: '"2"' }));
+
+    renderSubscription(PAGE);
+
+    expect(await screen.findByText(/^Saisi hors ligne le 28 déc\. 2026/)).toBeInTheDocument();
+    expect(text(screen.getByRole('region', { name: 'Saisie' }))).not.toContain('hors ligne');
+  });
+
+  it('un_brouillon_envoye_depuis_l_appareil_montre_la_date_de_saisie_dans_l_editeur', async () => {
+    serve(() => ({ quote: { ...DRAFT, capturedOfflineAt: '2026-12-28T10:05:00Z' }, etag: '"1"' }));
+
+    renderSubscription(PAGE);
+
+    expect(await screen.findByLabelText('Puissance fiscale')).toBeInTheDocument();
+    expect(screen.getByText(/^Saisi hors ligne le 28 déc\. 2026/)).toBeInTheDocument();
+  });
+
+  it('un_devis_saisi_en_ligne_ne_parle_pas_de_saisie_hors_ligne', async () => {
+    serve(() => ({ quote: ISSUED, etag: '"2"' }));
+
+    renderSubscription(PAGE);
+
+    // L'offre lue, la saisie est complète.
+    expect(await screen.findByText('Puissance fiscale')).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain('hors ligne');
+  });
+
   it('reviser_ouvre_la_revision_suivante', async () => {
     const revision = quote({ id: '0194b2c3-0000-7000-8000-0000000000d2', revision: 2, reference: 'DEV-2027-000001 R2' });
     const revised: (string | null)[] = [];
