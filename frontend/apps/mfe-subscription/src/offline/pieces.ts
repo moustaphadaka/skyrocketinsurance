@@ -16,7 +16,7 @@ export interface PreparedPiece {
   mimeType: string;
 }
 
-/** Photo recompressée en JPEG (nom en .jpg), PDF gardé tel quel ; 10 Mo au plus une fois préparée. */
+/** Photo recompressée en JPEG (nom en .jpg) sauf déjà légère, PDF gardé tel quel ; 10 Mo au plus une fois préparée. */
 export async function preparePiece(file: File): Promise<PreparedPiece> {
   let prepared: PreparedPiece;
   if (file.type === 'application/pdf') {
@@ -25,7 +25,10 @@ export async function preparePiece(file: File): Promise<PreparedPiece> {
     const content = await compressImage(file).catch(() => {
       throw new PieceRefusedError('unreadable');
     });
-    prepared = { content, fileName: `${file.name.replace(/\.[^.]*$/, '') || 'photo'}.jpg`, mimeType: 'image/jpeg' };
+    prepared =
+      content === file
+        ? { content, fileName: file.name, mimeType: file.type }
+        : { content, fileName: `${file.name.replace(/\.[^.]*$/, '') || 'photo'}.jpg`, mimeType: 'image/jpeg' };
   } else {
     throw new PieceRefusedError('format');
   }

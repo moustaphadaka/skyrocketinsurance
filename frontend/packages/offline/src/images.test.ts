@@ -29,9 +29,27 @@ describe('compression des photos', () => {
   it('une_petite_image_n_est_pas_agrandie', async () => {
     const { codec, calls } = fakeCodec(800, 600);
 
-    await compressImage(new Blob([new Uint8Array(5_000)], { type: 'image/jpeg' }), { codec });
+    // Lourde malgré ses dimensions : réencodée, mais jamais agrandie.
+    await compressImage(new Blob([new Uint8Array(2_000_000)], { type: 'image/jpeg' }), { codec });
 
     expect(calls).toEqual([{ width: 800, height: 600, quality: 0.8 }]);
     expect(fitWithin(1600, 900, 1600)).toEqual({ width: 1600, height: 900 });
+  });
+
+  it('une_image_deja_dans_les_limites_est_gardee_telle_quelle', async () => {
+    const { codec, calls } = fakeCodec(1200, 760);
+    const png = new Blob([new Uint8Array(76_590)], { type: 'image/png' });
+
+    expect(await compressImage(png, { codec })).toBe(png);
+    expect(calls).toEqual([]);
+  });
+
+  it('une_image_legere_d_un_format_non_accepte_est_reencodee', async () => {
+    const { codec, calls } = fakeCodec(800, 600);
+
+    const compressed = await compressImage(new Blob([new Uint8Array(5_000)], { type: 'image/webp' }), { codec });
+
+    expect(calls).toEqual([{ width: 800, height: 600, quality: 0.8 }]);
+    expect(compressed.type).toBe('image/jpeg');
   });
 });

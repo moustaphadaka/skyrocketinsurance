@@ -372,10 +372,6 @@ function QuoteFacts({ quote, offer }: { quote: Quote; offer: ProductOffer | unde
                 (code) => [variableLabel(offer, code), shown(quote.inputs?.[code])] as [string, string | undefined],
               )),
           [t('subscription.quote.effectiveDate'), day(quote.effectiveDate, locale)],
-          [
-            t('subscription.quote.capturedOfflineAt'),
-            quote.capturedOfflineAt ? dateTime(quote.capturedOfflineAt, locale) : undefined,
-          ],
         ]}
       />
     </Section>
@@ -601,6 +597,14 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
           </span>
         ) : null}{' '}
         <span className="subscription-hint">{audit}</span>
+        {quote.capturedOfflineAt ? (
+          <>
+            {' '}
+            <span className="subscription-hint">
+              {t('subscription.quote.capturedOfflineAt', { date: dateTime(quote.capturedOfflineAt, locale) })}
+            </span>
+          </>
+        ) : null}
       </p>
       <ReferralNotice quote={quote} />
       {quote.policy ? (

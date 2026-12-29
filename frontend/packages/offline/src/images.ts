@@ -4,6 +4,10 @@ export const MAX_SIDE = 1600;
 export const JPEG_QUALITY = 0.8;
 /** Poids maximal d'une pièce, comme le dépôt du serveur. */
 export const MAX_PIECE_BYTES = 10 * 1024 * 1024;
+/** Poids jusqu'auquel une photo JPEG ou PNG déjà dans les dimensions est gardée telle quelle, sans réencodage. */
+export const KEEP_AS_IS_BYTES = 1536 * 1024;
+/** Formats acceptés tels quels par le dépôt des pièces du serveur. */
+const KEPT_TYPES = new Set(['image/jpeg', 'image/png']);
 
 export interface DecodedImage {
   width: number;
@@ -55,7 +59,9 @@ const browserCodec: ImageCodec = {
 
 /**
  * Photo réencodée en JPEG, plus grand côté ramené à 1600 px, qualité 0,8 : une photo de téléphone passe de plusieurs
- * mégaoctets à quelques centaines de kilooctets avant d'être gardée puis envoyée. Rejette si l'image ne se décode pas.
+ * mégaoctets à quelques centaines de kilooctets avant d'être gardée puis envoyée. Une photo JPEG ou PNG déjà dans ces
+ * dimensions et légère (1,5 Mo au plus) est rendue telle quelle : la réencoder ne ferait que lui ôter de la netteté.
+ * Rejette si l'image ne se décode pas.
  */
 export async function compressImage(
   file: Blob,
@@ -64,6 +70,9 @@ export async function compressImage(
   const { maxSide = MAX_SIDE, quality = JPEG_QUALITY, codec = browserCodec } = options;
   const decoded = await codec.decode(file);
   try {
+    if (KEPT_TYPES.has(file.type) && file.size <= KEEP_AS_IS_BYTES && Math.max(decoded.width, decoded.height) <= maxSide) {
+      return file;
+    }
     return await codec.encode(decoded.image, fitWithin(decoded.width, decoded.height, maxSide), quality);
   } finally {
     decoded.close();

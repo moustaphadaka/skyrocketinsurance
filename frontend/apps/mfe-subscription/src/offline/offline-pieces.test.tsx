@@ -69,6 +69,20 @@ describe('pièces capturées hors ligne', () => {
     expect(kept?.size).toBe(2048);
   });
 
+  it('une_photo_deja_legere_est_gardee_telle_quelle', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1200, height: 760, close: () => undefined }));
+    await keepDraftOffline(server);
+
+    await addPiece('IDENTITY', new File([new Uint8Array(76_590)], 'cni.png', { type: 'image/png' }));
+
+    const pieces = within(await screen.findByRole('list', { name: 'Pièces gardées' }));
+    expect(await pieces.findByText(/Pièce d’identité/)).toHaveTextContent('Pièce d’identité — cni.png (75 Ko)');
+    expect(drawn).toEqual([]);
+    const [draft] = await drafts();
+    expect(draft!.pieces[0]).toMatchObject({ fileName: 'cni.png', mimeType: 'image/png', size: 76_590 });
+    expect((await vaultBlob(draft!.pieces[0]!.id))?.size).toBe(76_590);
+  });
+
   it('un_pdf_est_garde_tel_quel', async () => {
     await keepDraftOffline(server);
     const bytes = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55, 10, 1, 2, 3]);
