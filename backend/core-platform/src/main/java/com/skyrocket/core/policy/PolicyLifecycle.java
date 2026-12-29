@@ -31,9 +31,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
 import org.springframework.context.ApplicationEventPublisher;
@@ -52,6 +55,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class PolicyLifecycle {
 
     static final String[] MANAGERS = {UNDERWRITER, TENANT_ADMIN};
+    static final String SIMULATE_CANCELLATION = "simulateCancellation";
+    static final String CANCEL = "cancel";
+    static final String SUSPEND = "suspend";
+    static final String REINSTATE = "reinstate";
     static final int NOTE_MAX = 500;
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
@@ -200,6 +207,66 @@ public class PolicyLifecycle {
         events.publishEvent(new PolicyReinstated(policyId, policy.partyId(), policy.number(), effectiveOn, endsOn,
                 attestations.verificationUrl(attestation.attestation())));
         return existing(policyId);
+    }
+
+    /** Page des transactions du contrat, dans l'ordre : rôles de lecture des contrats. */
+    @Transactional(readOnly = true)
+    public List<PolicyTransaction> transactions(Actor actor, UUID policyId, Integer after, int limit) {
+        actor.requireAnyRole(PolicyService.READERS);
+        existing(policyId);
+        return ledger.transactions(policyId, after, limit);
+    }
+
+    /**
+     * Couverture au jour {@code on} (aujourd'hui si nul), telle que connue à l'instant {@code asOf} (maintenant si nul) :
+     * versions enregistrées alors, et dernier jour couvert laissé par la dernière transaction connue. 400 pour un
+     * instant antérieur à l'émission. Rôles de lecture des contrats.
+     */
+    @Transactional(readOnly = true)
+    public PolicyCoverage coverage(Actor actor, UUID policyId, LocalDate on, Instant asOf) {
+        actor.requireAnyRole(PolicyService.READERS);
+        Policy policy = existing(policyId);
+        LocalDate day = on == null ? today() : on;
+        Instant known = asOf == null ? clock.instant() : asOf;
+        PolicyTransaction last = null;
+        for (PolicyTransaction transaction : ledger.transactions(policyId)) {
+            if (!transaction.recordedAt().isAfter(known)) {
+                last = transaction;
+            }
+        }
+        if (last == null) {
+            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
+                    LocalizedMessage.of("Le contrat " + policy.number() + " n'était pas encore émis à cet instant.",
+                            "Policy " + policy.number() + " was not issued yet at that moment."),
+                    List.of(new FieldViolation("/asOf", "OUT_OF_RANGE", LocalizedMessage.of(
+                            "Instant postérieur à l'émission du contrat (" + policy.issuedAt() + ").",
+                            "A moment after the policy was issued (" + policy.issuedAt() + ")."))),
+                    List.of());
+        }
+        List<Segment> segments = ledger.segmentsAsOf(policyId, known);
+        return new PolicyCoverage(day, known, PolicyTimeline.statusOn(segments, day, last.endsOn()), last.endsOn(),
+                segments);
+    }
+
+    /**
+     * Actions de gestion permises maintenant à l'acteur sur le contrat : aucune au courtier, ni sur un contrat résilié
+     * ou échu ; la résiliation (et sa simulation) sinon, avec la suspension si la garantie court jusqu'au terme, ou la
+     * remise en vigueur si elle est suspendue jusqu'au terme. Le pouvoir de résilier des motifs de l'assureur n'y entre
+     * pas : il est vérifié à l'action.
+     */
+    @Transactional(readOnly = true)
+    public Set<String> allowedActions(Actor actor, Policy policy) {
+        if (Arrays.stream(MANAGERS).noneMatch(actor::has) || today().isAfter(policy.endsOn())) {
+            return Set.of();
+        }
+        List<Segment> segments = ledger.currentSegments(policy.id());
+        if (segments.stream().anyMatch(segment -> segment.status() == PolicyStatus.CANCELLED)) {
+            return Set.of();
+        }
+        Set<String> actions = new LinkedHashSet<>(List.of(SIMULATE_CANCELLATION, CANCEL));
+        PolicyStatus last = segments.isEmpty() ? PolicyStatus.IN_FORCE : segments.getLast().status();
+        actions.add(last == PolicyStatus.SUSPENDED ? REINSTATE : SUSPEND);
+        return actions;
     }
 
     /** Transaction enregistrée, son avenant, et la langue et la marque dans lesquelles il est rendu. */

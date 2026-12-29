@@ -267,6 +267,24 @@ export type PolicyPage = policy['schemas']['PolicyPage'];
 export type PolicyInvoice = policy['schemas']['PolicyInvoice'];
 export type PolicyDocument = policy['schemas']['PolicyDocument'];
 export type PolicyAmount = policy['schemas']['PolicyAmount'];
+export type PolicyTemplate = policy['schemas']['PolicyTemplate'];
+export type PolicyCancellationReason = policy['schemas']['PolicyCancellationReason'];
+export type PolicySuspensionReason = policy['schemas']['PolicySuspensionReason'];
+export type PolicyCancellationSimulation = policy['schemas']['PolicyCancellationSimulation'];
+export type PolicyTransaction = policy['schemas']['PolicyTransaction'];
+export type PolicyTransactionPage = policy['schemas']['PolicyTransactionPage'];
+export type PolicyPeriod = policy['schemas']['PolicyPeriod'];
+export type PolicyCoverage = policy['schemas']['PolicyCoverage'];
+export type PolicyCancellationSimulationInput = policy['schemas']['PolicyCancellationSimulationRequest'];
+export type PolicyCancellationInput = policy['schemas']['PolicyCancellationRequest'];
+export type PolicySuspensionInput = policy['schemas']['PolicySuspensionRequest'];
+export type PolicyReinstatementInput = policy['schemas']['PolicyReinstatementRequest'];
+
+/** Lecture bi-temporelle de la couverture : jour lu et instant de connaissance (par défaut, aujourd'hui et maintenant). */
+export interface PolicyCoverageQuery {
+  on?: string | undefined;
+  asOf?: string | undefined;
+}
 
 /** Filtre des contrats : client, devis d'origine. */
 export interface PolicyQuery {

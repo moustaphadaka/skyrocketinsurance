@@ -16,6 +16,9 @@ import {
   type EvidenceFile,
   type CashSession,
   type Policy,
+  type PolicyCancellationSimulation,
+  type PolicyCoverage,
+  type PolicyTransaction,
   type PolicyStatus,
   type PolicyInvoice,
   type PolicyDocument,
@@ -1680,6 +1683,128 @@ describe('devis', () => {
       { method: 'GET', path: '/api/v1/policies', search: `?partyId=${policy.party.id}&limit=20`, ifMatch: null, key: null, accept: 'application/json' },
       { method: 'GET', path: `/api/v1/policies/${id}`, search: '', ifMatch: null, key: null, accept: 'application/json' },
       { method: 'GET', path: `/api/v1/policies/${id}/documents/${documentId}`, search: '', ifMatch: null, key: null, accept: 'application/pdf' },
+    ]);
+  });
+  it('gere_le_contrat_resiliation_suspension_et_historique', async () => {
+    const id = '0194e5f6-0000-7000-8000-0000000000a1';
+    const simulation: PolicyCancellationSimulation = {
+      effectiveOn: '2027-04-11',
+      reason: 'VEHICLE_SOLD',
+      refund: { amount: '100635', currency: 'GNF' },
+      unexpiredDays: 279,
+      termDays: 365,
+      attestationRevokedFrom: '2027-04-11T00:00:00Z',
+      statusAfter: 'CANCELLED',
+    };
+    const transaction: PolicyTransaction = {
+      id: '0194e5f6-0000-7000-8000-0000000000e2',
+      sequence: 2,
+      type: 'CANCELLATION',
+      effectiveOn: '2027-04-11',
+      recordedAt: '2027-04-02T09:30:00Z',
+      recordedBy: 'agent',
+      reason: 'VEHICLE_SOLD',
+      refund: { amount: '100635', currency: 'GNF' },
+      endsOn: '2028-01-14',
+      _links: { endorsement: { href: `/api/v1/policies/${id}/documents/0194e5f6-0000-7000-8000-0000000000b4` } },
+    };
+    const coverage: PolicyCoverage = {
+      on: '2027-05-01',
+      asOf: '2027-04-02T09:00:00Z',
+      status: 'IN_FORCE',
+      endsOn: '2028-01-14',
+      periods: [{ status: 'IN_FORCE', from: '2027-01-15', through: '2028-01-14' }],
+      _links: { self: { href: `/api/v1/policies/${id}/coverage` } },
+    };
+    const policy = { id, status: 'SUSPENDED', version: 1 } as unknown as Policy;
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; key: boolean; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key') !== null,
+        body: request.method === 'POST' ? await request.json() : null,
+      });
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/policies/:id/transactions`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ items: [transaction], nextCursor: null, _links: { self: { href: '' } } });
+      }),
+      http.get(`${BASE}/api/v1/policies/:id/coverage`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(coverage);
+      }),
+      http.post(`${BASE}/api/v1/policies/:id/cancellation-simulations`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(simulation);
+      }),
+      ...['cancellations', 'suspensions', 'reinstatements'].map((action) =>
+        http.post(`${BASE}/api/v1/policies/:id/${action}`, async ({ request }) => {
+          await record(request);
+          return HttpResponse.json(policy, { headers: { ETag: '"1"' } });
+        }),
+      ),
+    );
+
+    const history = await client().listPolicyTransactions(id, { limit: 50 });
+    const covered = await client().getPolicyCoverage(id, { on: '2027-05-01', asOf: '2027-04-02T09:00:00Z' });
+    const simulated = await client().simulatePolicyCancellation(id, { effectiveOn: '2027-04-11', reason: 'VEHICLE_SOLD' });
+    const cancelled = await client().cancelPolicy(id, '"0"', { effectiveOn: '2027-04-11', reason: 'VEHICLE_SOLD', note: 'Vendu' });
+    const suspended = await client().suspendPolicy(id, '"0"', { effectiveOn: '2027-03-01', reason: 'VEHICLE_IMMOBILISED' });
+    const reinstated = await client().reinstatePolicy(id, '"1"', { effectiveOn: '2027-03-21', extendTerm: true });
+
+    expect(history.items[0]?.reason).toBe('VEHICLE_SOLD');
+    expect(covered.periods[0]?.through).toBe('2028-01-14');
+    expect(simulated.refund.amount).toBe('100635');
+    expect([cancelled.etag, suspended.etag, reinstated.etag]).toEqual(['"1"', '"1"', '"1"']);
+    expect(reinstated.policy.status).toBe('SUSPENDED');
+    const path = `/api/v1/policies/${id}`;
+    expect(calls).toEqual([
+      { method: 'GET', path: `${path}/transactions`, search: '?limit=50', ifMatch: null, key: false, body: null },
+      {
+        method: 'GET',
+        path: `${path}/coverage`,
+        search: '?on=2027-05-01&asOf=2027-04-02T09%3A00%3A00Z',
+        ifMatch: null,
+        key: false,
+        body: null,
+      },
+      {
+        method: 'POST',
+        path: `${path}/cancellation-simulations`,
+        search: '',
+        ifMatch: null,
+        key: true,
+        body: { effectiveOn: '2027-04-11', reason: 'VEHICLE_SOLD' },
+      },
+      {
+        method: 'POST',
+        path: `${path}/cancellations`,
+        search: '',
+        ifMatch: '"0"',
+        key: true,
+        body: { effectiveOn: '2027-04-11', reason: 'VEHICLE_SOLD', note: 'Vendu' },
+      },
+      {
+        method: 'POST',
+        path: `${path}/suspensions`,
+        search: '',
+        ifMatch: '"0"',
+        key: true,
+        body: { effectiveOn: '2027-03-01', reason: 'VEHICLE_IMMOBILISED' },
+      },
+      {
+        method: 'POST',
+        path: `${path}/reinstatements`,
+        search: '',
+        ifMatch: '"1"',
+        key: true,
+        body: { effectiveOn: '2027-03-21', extendTerm: true },
+      },
     ]);
   });
   it('lit_et_revoque_l_attestation', async () => {

@@ -2,6 +2,8 @@ package com.skyrocket.core.policy;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyrocket.core.billing.Invoice;
+import com.skyrocket.core.common.web.HalFormsTemplate;
+import com.skyrocket.core.common.web.Languages;
 import com.skyrocket.core.common.web.Link;
 import com.skyrocket.core.document.StoredDocument;
 import java.math.BigDecimal;
@@ -10,6 +12,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 
@@ -108,10 +111,11 @@ final class PolicyViews {
             List<InvoiceView> invoices,
             List<DocumentView> documents,
             long version,
-            Map<String, Link> _links) {
+            Map<String, Link> _links,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, HalFormsTemplate> _templates) {
 
         static PolicyView of(Policy policy, PolicyStatus status, String productName, List<Invoice> invoices,
-                List<StoredDocument> documents) {
+                List<StoredDocument> documents, Set<String> actions, String language) {
             String currency = policy.currency();
             var invoice = policy.price().invoice();
             BigDecimal taxes = invoice.taxes().stream()
@@ -121,6 +125,8 @@ final class PolicyViews {
             links.put("self", new Link(policy(policy.id())));
             links.put("quote", new Link("/api/v1/quotes/" + policy.quoteId()));
             links.put("party", new Link("/api/v1/parties/" + policy.partyId()));
+            links.put("transactions", new Link(policy(policy.id()) + "/transactions"));
+            links.put("coverage", new Link(policy(policy.id()) + "/coverage"));
             return new PolicyView(policy.id(), policy.number(), status.name(),
                     new QuoteRef(policy.quoteId(), policy.quoteReference()),
                     new PartyRef(policy.partyId(), policy.partyName()),
@@ -132,7 +138,95 @@ final class PolicyViews {
                             Amount.of(invoice.total(), currency)),
                     policy.issuedAt(), policy.issuedBy(), invoices.stream().map(InvoiceView::of).toList(),
                     documents.stream().map(document -> DocumentView.of(policy.id(), document)).toList(),
-                    policy.version(), links);
+                    policy.version(), links, templates(policy.id(), actions, language));
+        }
+    }
+
+    /**
+     * Gabarits HAL-FORMS des actions de gestion permises (simulateCancellation, cancel, suspend, reinstate), dans cet
+     * ordre, titrés dans la langue de la réponse.
+     */
+    static Map<String, HalFormsTemplate> templates(UUID policyId, Set<String> actions, String language) {
+        boolean en = Languages.ENGLISH.equals(language);
+        String self = policy(policyId);
+        HalFormsTemplate.Property effectiveOn = new HalFormsTemplate.Property("effectiveOn", true, "date", null);
+        HalFormsTemplate.Property reason = new HalFormsTemplate.Property("reason", true, "text", null);
+        HalFormsTemplate.Property note = new HalFormsTemplate.Property("note", false, "textarea",
+                PolicyLifecycle.NOTE_MAX);
+        Map<String, HalFormsTemplate> all = new LinkedHashMap<>();
+        all.put(PolicyLifecycle.SIMULATE_CANCELLATION, new HalFormsTemplate("POST", self + "/cancellation-simulations",
+                en ? "Simulate the cancellation" : "Simuler la résiliation", List.of(effectiveOn, reason)));
+        all.put(PolicyLifecycle.CANCEL, new HalFormsTemplate("POST", self + "/cancellations",
+                en ? "Cancel the policy" : "Résilier le contrat", List.of(effectiveOn, reason, note)));
+        all.put(PolicyLifecycle.SUSPEND, new HalFormsTemplate("POST", self + "/suspensions",
+                en ? "Suspend cover" : "Suspendre la garantie", List.of(effectiveOn, reason, note)));
+        all.put(PolicyLifecycle.REINSTATE, new HalFormsTemplate("POST", self + "/reinstatements",
+                en ? "Reinstate cover" : "Remettre en vigueur", List.of(effectiveOn,
+                        new HalFormsTemplate.Property("extendTerm", false, "checkbox", null))));
+        all.keySet().retainAll(actions);
+        return all;
+    }
+
+    /** Résiliation simulée. */
+    record CancellationSimulationView(
+            LocalDate effectiveOn,
+            String reason,
+            Amount refund,
+            long unexpiredDays,
+            long termDays,
+            Instant attestationRevokedFrom,
+            String statusAfter) {
+
+        static CancellationSimulationView of(CancellationSimulation simulation) {
+            Refund refund = simulation.refund();
+            return new CancellationSimulationView(simulation.effectiveOn(), simulation.reason().name(),
+                    Amount.of(refund.amount(), refund.currency()), refund.unexpiredDays(), refund.termDays(),
+                    simulation.attestationRevokedFrom(), simulation.statusAfter().name());
+        }
+    }
+
+    /** Transaction du contrat, avec le lien de son avenant. */
+    record TransactionView(
+            UUID id,
+            int sequence,
+            String type,
+            LocalDate effectiveOn,
+            Instant recordedAt,
+            String recordedBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String reason,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String note,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Amount refund,
+            LocalDate endsOn,
+            Map<String, Link> _links) {
+
+        static TransactionView of(PolicyTransaction transaction) {
+            Map<String, Link> links = transaction.documentId() == null
+                    ? Map.of()
+                    : Map.of("endorsement", new Link(document(transaction.policyId(), transaction.documentId())));
+            return new TransactionView(transaction.id(), transaction.sequence(), transaction.type().name(),
+                    transaction.effectiveOn(), transaction.recordedAt(), transaction.recordedBy(), transaction.reason(),
+                    transaction.note(), Amount.of(transaction.refund(), transaction.currency()), transaction.endsOn(),
+                    links);
+        }
+    }
+
+    /** Période de la frise, du premier au dernier jour inclus (sans fin pour une résiliation). */
+    record PeriodView(String status, LocalDate from, LocalDate through) {
+
+        static PeriodView of(PolicyTimeline.Segment segment) {
+            return new PeriodView(segment.status().name(), segment.from(),
+                    segment.toExclusive() == null ? null : segment.toExclusive().minusDays(1));
+        }
+    }
+
+    /** Couverture au jour, telle que connue à l'instant. */
+    record CoverageView(
+            LocalDate on, Instant asOf, String status, LocalDate endsOn, List<PeriodView> periods,
+            Map<String, Link> _links) {
+
+        static CoverageView of(PolicyCoverage coverage, String self) {
+            return new CoverageView(coverage.on(), coverage.asOf(), coverage.status().name(), coverage.endsOn(),
+                    coverage.periods().stream().map(PeriodView::of).toList(), Map.of("self", new Link(self)));
         }
     }
 

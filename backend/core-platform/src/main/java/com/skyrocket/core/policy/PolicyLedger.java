@@ -56,6 +56,18 @@ public class PolicyLedger {
                 .list();
     }
 
+    /** Page de transactions du contrat, dans l'ordre, après le numéro {@code after} (exclu) s'il est donné. */
+    public List<PolicyTransaction> transactions(UUID policyId, Integer after, int limit) {
+        return jdbc.sql("select " + TRANSACTION + " from policy.transaction where policy_id = :policy"
+                        + " and (cast(:after as integer) is null or sequence > cast(:after as integer))"
+                        + " order by sequence limit :limit")
+                .param("policy", policyId)
+                .param("after", after)
+                .param("limit", limit)
+                .query(PolicyLedger::transaction)
+                .list();
+    }
+
     /** Numéro d'ordre de la prochaine transaction du contrat. */
     int nextSequence(UUID policyId) {
         return jdbc.sql("select coalesce(max(sequence), 0) + 1 from policy.transaction where policy_id = :policy")
