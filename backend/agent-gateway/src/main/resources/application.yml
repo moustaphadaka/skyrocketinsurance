@@ -22,7 +22,8 @@ spring:
           fournir, lire un contrat ou son attestation. Émettre un contrat, encaisser ou accepter un devis reste
           réservé à un utilisateur dans l'application. Les montants sont en francs guinéens (GNF), sans
           décimales. Quand un outil renvoie une erreur, suivez ses pistes de résolution ; une erreur marquée
-          « réessayez » peut être relancée avec la même clé d'idempotence.
+          « réessayez » peut être relancée avec la même clé d'idempotence. Les prompts (souscrire_assurance_auto,
+          comparer_formules) donnent l'ordre des outils d'un parcours, d'après ses workflows Arazzo.
 
 management:
   endpoints:
