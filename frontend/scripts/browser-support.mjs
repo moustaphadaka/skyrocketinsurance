@@ -14,6 +14,7 @@ export const dists = {
   tasks: join(root, 'apps/mfe-tasks/dist'),
   subscription: join(root, 'apps/mfe-subscription/dist'),
   docaiReview: join(root, 'apps/mfe-docai-review/dist'),
+  customerPortal: join(root, 'apps/mfe-customer-portal/dist'),
 };
 
 /** Arrête le script si un build manque. */

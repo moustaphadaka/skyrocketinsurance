@@ -65,6 +65,7 @@ skyrocket:
     cors-allowed-origins:
       - http://localhost:3000
       - http://localhost:3001
+      - http://localhost:3006
   security:
     issuer-uri: http://localhost:8180/realms/skyrocket
   # Annuaire des identités (ADR-0028) : compte de service Keycloak qui gère les utilisateurs du domaine.
