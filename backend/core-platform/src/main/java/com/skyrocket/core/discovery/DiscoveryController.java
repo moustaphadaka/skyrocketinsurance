@@ -33,7 +33,9 @@ public class DiscoveryController {
     public DiscoveryController(ApiProperties api, OpenApiDocuments documents) {
         this.api = api;
         this.documents = documents;
-        this.llmsTxt = readLlmsTxt().replace("{{baseUrl}}", api.baseUrl());
+        this.llmsTxt = readLlmsTxt()
+                .replace("{{baseUrl}}", api.baseUrl())
+                .replace("{{mcpUrl}}", api.mcpUrl() == null ? "" : api.mcpUrl());
     }
 
     @GetMapping(value = "/.well-known/api-catalog", produces = LINKSET_JSON)

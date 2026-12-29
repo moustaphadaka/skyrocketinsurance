@@ -1,6 +1,7 @@
 # Intégration continue : contrats d'API, backend (Maven) et frontend (pnpm, Nx).
 # Les trois premiers jobs sont indépendants ; chacun rejoue les commandes à lancer en local (README).
-# Le job e2e rejoue ensuite le circuit produit complet sur la pile locale (Docker Compose).
+# Le job e2e rejoue ensuite le circuit produit complet sur la pile locale (Docker Compose),
+# puis le parcours d'un agent IA par le serveur MCP de la passerelle agent-gateway.
 
 name: Intégration continue
 
@@ -149,6 +150,18 @@ jobs:
           echo "Le backend n'a pas démarré en 3 minutes." >&2
           exit 1
 
+      # Passerelle MCP des agents IA (ADR-0011) : sans droits propres, elle relaie le jeton de l'appelant au cœur.
+      - name: Démarrer la passerelle MCP
+        working-directory: backend
+        run: |
+          nohup ./mvnw -B -pl agent-gateway spring-boot:run > "${RUNNER_TEMP}/gateway.log" 2>&1 &
+          for attempt in $(seq 1 60); do
+            curl -fsS -o /dev/null http://localhost:8081/actuator/health && exit 0
+            sleep 2
+          done
+          echo "La passerelle MCP n'a pas démarré en 2 minutes." >&2
+          exit 1
+
       - name: Test de fumée (jetons Keycloak, catalogue, atelier)
         run: bash infra/docker-compose/smoke-test.sh
 
@@ -190,6 +203,16 @@ jobs:
         working-directory: frontend
         run: pnpm e2e:offline
 
+      # Après la souscription (Mamadou DIALLO existe) : connexion OAuth par PKCE du client skyrocket-mcp, outils read
+      # et low enchaînés par le client MCP TypeScript, émission directe au cœur refusée.
+      - name: un agent IA connecté pour agent prépare un devis par MCP, sans pouvoir l'émettre
+        working-directory: frontend
+        run: pnpm e2e:mcp
+
       - name: Journal du backend
         if: failure()
         run: tail -n 300 "${RUNNER_TEMP}/backend.log"
+
+      - name: Journal de la passerelle MCP
+        if: failure()
+        run: tail -n 200 "${RUNNER_TEMP}/gateway.log"

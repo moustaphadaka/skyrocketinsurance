@@ -66,8 +66,8 @@ class SkyrocketResourcesTest extends GatewayTest {
     void catalog_lit_l_offre_de_la_version_publiee() {
         CORE.on("GET", "/api/v1/catalog/products", 200, PRODUCTS);
         CORE.on("GET", "/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer", 200, """
-                {"code": "AUTO-PART-GN", "name": "Auto Particulier Guinée", "version": "0.1", "currency": "GNF",
-                 "plans": [], "_links": {"self": {"href": "/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer"}}}""");
+                {"productCode": "AUTO-PART-GN", "productName": "Auto Particulier Guinée", "versionNumber": "0.1",
+                 "jurisdiction": "GN", "currency": "GNF", "plans": [], "variables": [], "_links": {"self": {"href": "/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer"}}}""");
 
         McpSchema.ReadResourceResult offer;
         try (var mcp = mcp()) {
@@ -77,7 +77,7 @@ class SkyrocketResourcesTest extends GatewayTest {
         var contents = (McpSchema.TextResourceContents) offer.contents().getFirst();
         assertThat(contents.uri()).isEqualTo("catalog://products/AUTO-PART-GN");
         JsonNode data = json.readTree(contents.text());
-        assertThat(data.path("version").asString()).isEqualTo("0.1");
+        assertThat(data.path("versionNumber").asString()).isEqualTo("0.1");
         assertThat(data.has("_links")).isFalse();
     }
 

@@ -167,3 +167,18 @@ offrir « Accorder le renvoi » ; `souscripteur` trouve « Renvoi du devis … (
 devis et accorde le renvoi avec un commentaire ; `agent` émet le devis, dont l'historique montre le renvoi puis
 l'accord. Le script sert lui-même le shell, la souscription (port 3004) et la corbeille, sauf si `E2E_SHELL_URL`
 désigne un shell déjà servi.
+
+```bash
+pnpm e2e:mcp
+```
+
+Agent IA par le serveur MCP, sur la même pile après `pnpm e2e:subscription`, la passerelle `agent-gateway` démarrée
+(port 8081) : un `POST /mcp` sans jeton reçoit 401 et l'adresse des métadonnées de ressource protégée, qui
+désignent Keycloak ; `agent` se connecte dans Chromium avec le client `skyrocket-mcp` (code d'autorisation, PKCE
+S256, paramètre `resource`) et le jeton obtenu vise la passerelle. Un jeton d'une autre application est refusé. Le
+client MCP TypeScript officiel liste les 13 outils, tous `read` ou `low`, puis trouve Auto Particulier Guinée, lit
+son offre, retrouve Mamadou DIALLO par « 622 12 34 56 », crée un devis (rejoué avec la même clé sans doublon), le
+tarife (prime totale en GNF, émission réservée à un utilisateur), compare les formules et liste les pièces qui
+manquent. Avec le même jeton, l'émission envoyée directement au cœur est refusée (403 `AGENT_ACTION_NOT_ALLOWED`,
+piste `ASK_A_HUMAN`). Enfin, la ressource `glossary://terms` traduit `quote` par « Devis ». Variables :
+`E2E_GATEWAY_URL` (par défaut `http://localhost:8081`), `E2E_API_URL`, `E2E_PASSWORD`, `E2E_TIMEOUT`.

@@ -61,6 +61,8 @@ skyrocket:
       - classpath*:jurisdiction-packs/*/*.json
   api:
     base-url: http://localhost:8080
+    # Serveur MCP des agents IA (passerelle agent-gateway, ADR-0011), annoncé dans llms.txt.
+    mcp-url: http://localhost:8081/mcp
     problem-base-uri: https://api.skyrocket.example/problems/
     cors-allowed-origins:
       - http://localhost:3000

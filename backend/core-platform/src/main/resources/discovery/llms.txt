@@ -10,6 +10,13 @@
 - [Où obtenir un jeton (RFC 9728)]({{baseUrl}}/.well-known/oauth-protected-resource)
 - [Glossaire français-anglais]({{baseUrl}}/api/v1/glossary)
 
+## Serveur MCP (agents IA)
+
+- Serveur MCP : {{mcpUrl}} (transport HTTP « streamable »). Il expose des outils de lecture et d'action sans engagement : chercher un produit, retrouver ou créer un client, établir, compléter, tarifer et comparer un devis, lire les pièces exigées, le contrat et l'attestation ; et les ressources `catalog://products/{code}`, `glossary://terms` et `jurisdiction://{country}/rules`.
+- Connexion : OAuth 2.1 avec PKCE (client public `skyrocket-mcp`) ; le serveur d'autorisation est annoncé par le 401 de la passerelle (`resource_metadata`, RFC 9728). Vous agissez avec les droits de l'utilisateur connecté, jamais plus.
+- Émettre un devis, le faire accepter, encaisser ou émettre un contrat reste fait par un utilisateur dans l'application : la plateforme refuse ces opérations à un agent IA (`AGENT_ACTION_NOT_ALLOWED`, piste `ASK_A_HUMAN`).
+- Indiquez votre intention dans `_meta` (`com.skyrocket/intent`) ou l'en-tête `X-Agent-Intent` : elle est journalisée avec chaque appel.
+
 ## APIs disponibles
 
 - `GET /api/v1/catalog/products` : produits publiés du locataire de l'appelant (jeton requis), paginés par curseur.

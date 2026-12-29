@@ -43,7 +43,8 @@ class DiscoveryControllerTest extends IntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith("text/markdown"))
                 .andExpect(content().string(containsString("/api/v1/catalog/products")))
-                .andExpect(content().string(containsString("http://localhost:8080/openapi/all.json")));
+                .andExpect(content().string(containsString("http://localhost:8080/openapi/all.json")))
+                .andExpect(content().string(containsString("Serveur MCP : http://localhost:8081/mcp")));
     }
 
     @Test

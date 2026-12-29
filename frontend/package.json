@@ -18,9 +18,11 @@
     "e2e:referentials": "node scripts/e2e-referentials.mjs",
     "e2e:organization": "node scripts/e2e-organization.mjs",
     "e2e:subscription": "node scripts/e2e-subscription.mjs",
-    "e2e:offline": "node scripts/e2e-offline.mjs"
+    "e2e:offline": "node scripts/e2e-offline.mjs",
+    "e2e:mcp": "node scripts/e2e-mcp.mjs"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/react": "16.3.3",
