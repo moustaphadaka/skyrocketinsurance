@@ -13,7 +13,7 @@ import { Facts, Section } from '../sections';
 import { DeclarationPanel } from './DeclarationPanel';
 import { BindPanel } from './BindPanel';
 import { DocumentsPanel } from './DocumentsPanel';
-import { newDraft, saveDraft } from '../offline/drafts';
+import { getDraft, newDraft, saveDraft, type OfflineDraft } from '../offline/drafts';
 import { isNetworkFailure, keptRead, NotKeptOfflineError } from '../offline/offline-cache';
 import { useOffline } from '../offline/OfflineContext';
 import { EvidencePanel } from './EvidencePanel';
@@ -102,14 +102,33 @@ function NoticeLine({ notice, onReload }: { notice: Notice | null; onReload: () 
   );
 }
 
-/** Nouveau devis pour le client de « ?client= » : produit en vente, saisie, puis enregistrement en brouillon. */
+/**
+ * Nouveau devis pour le client de « ?client= » : produit en vente, saisie, puis enregistrement en brouillon. Avec
+ * « &brouillon= », la saisie d'un brouillon gardé sur l'appareil est reprise.
+ */
 export function NewQuotePage() {
+  const { t } = useTranslation();
+  const [params] = useSearchParams();
+  const resumedId = params.get('brouillon');
+  const { vault } = useOffline();
+  const resumed = useQuery({
+    queryKey: ['offline-draft', resumedId],
+    queryFn: async () => (vault && resumedId ? ((await getDraft(vault, resumedId)) ?? null) : null),
+    enabled: resumedId !== null,
+  });
+  if (resumedId !== null && resumed.isLoading) {
+    return <p role="status">{t('subscription.loading')}</p>;
+  }
+  return <NewQuoteForm key={resumedId ?? 'new'} resumed={resumed.data ?? undefined} />;
+}
+
+function NewQuoteForm({ resumed }: { resumed: OfflineDraft | undefined }) {
   const { t } = useTranslation();
   const api = useApi();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [params] = useSearchParams();
-  const partyId = params.get('client') ?? '';
+  const partyId = resumed?.partyId ?? params.get('client') ?? '';
   const { vault, offline } = useOffline();
   const party = useQuery({
     queryKey: ['party', partyId],
@@ -120,7 +139,7 @@ export function NewQuotePage() {
     queryKey: ['catalog-products'],
     queryFn: () => keptRead(vault, 'catalog', offline, () => api.listCatalogProducts({ limit: 200 })),
   });
-  const [draft, setDraft] = useState<QuoteDraft>(() => emptyDraft(todayUtc()));
+  const [draft, setDraft] = useState<QuoteDraft>(() => resumed?.draft ?? emptyDraft(todayUtc()));
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [notice, setNotice] = useState<string | null>(null);
   const field = useFieldErrors(errors);
@@ -148,13 +167,13 @@ export function NewQuotePage() {
       setNotice(t('subscription.offline.cannotKeep'));
       return;
     }
-    const kept = newDraft({
-      partyId,
-      partyName: party.data.party.displayName,
-      productName: offer.data.productName,
-      draft: shown,
-    });
+    const fields = { partyId, partyName: party.data.party.displayName, productName: offer.data.productName, draft: shown };
+    // Reprise : même brouillon et mêmes pièces, saisie et date mises à jour, erreurs du serveur effacées.
+    const kept = resumed
+      ? { ...resumed, ...fields, capturedAt: new Date().toISOString(), status: 'PENDING' as const, errors: {} }
+      : newDraft(fields);
     await saveDraft(vault, kept);
+    await queryClient.invalidateQueries({ queryKey: ['offline-draft'] });
     navigate(`/brouillons/${kept.id}`);
   };
 
@@ -194,7 +213,8 @@ export function NewQuotePage() {
     }
     setErrors(new Map());
     setNotice(null);
-    if (offline) {
+    // Un brouillon repris reste sur l'appareil : la synchronisation l'envoie avec ses pièces.
+    if (offline || resumed) {
       void keep();
       return;
     }
