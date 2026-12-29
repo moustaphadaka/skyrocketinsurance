@@ -1,14 +1,17 @@
 arazzo: 1.0.1
 info:
   title: Gestion d'un contrat émis
-  summary: Suspendre, remettre en vigueur ou résilier un contrat, chaque fois sous l'ETag du contrat lu.
+  summary: >-
+    Suspendre, remettre en vigueur, résilier ou annuler un contrat sous l'ETag du contrat lu ; délivrer un duplicata.
   description: >-
     Gestion du contrat émis (phase 3, ADR-0006) : chaque acte enregistre une transaction immuable, de nouvelles
     versions bi-temporelles du contrat et un avenant PDF, et annule ou délivre l'attestation à minuit UTC de la date
     d'effet. La date d'effet va d'aujourd'hui (ou du début de la garantie) au dernier jour couvert. Les motifs de
     l'assureur (non-paiement, après sinistre, aggravation refusée, prime impayée) demandent en outre le pouvoir de
-    résilier de la délégation de l'agent. Ces workflows reviennent à un agent ou un administrateur dans
-    l'application, jamais à un agent IA.
+    résilier de la délégation de l'agent. L'annulation efface le contrat depuis son début (erreur d'émission avant
+    la prise d'effet, prime TTC remboursée ; nullité, sans remboursement et avec le pouvoir de résiliation) ; le
+    duplicata reprend un document perdu, volé ou détérioré, sans frais ni changement de garantie. Ces workflows
+    reviennent à un agent ou un administrateur dans l'application, jamais à un agent IA.
   version: 1.0.0
 sourceDescriptions:
   - name: core
@@ -258,3 +261,140 @@ workflows:
       currency: $steps.simuler.outputs.currency
       attestationRevokedFrom: $steps.simuler.outputs.attestationRevokedFrom
       statusOn: $steps.lireCouverture.outputs.statusOn
+  - workflowId: annulerContrat
+    summary: Simuler puis annuler un contrat depuis son début
+    description: >-
+      Simule l'annulation pour le motif choisi (remboursement de la prime TTC pour une erreur d'émission avant la prise
+      d'effet, aucun pour la nullité ; attestation annulée tout de suite ; état après VOID), puis la confirme sous
+      l'ETag du contrat lu : avenant d'annulation, attestations annulées, contrat VOID à toute date. Un contrat annulé
+      n'admet plus aucun acte.
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [policyId, reason]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        reason:
+          type: string
+          description: >-
+            Motif, ISSUANCE_ERROR (erreur d'émission, avant la prise d'effet) ou NULLITY (fausse déclaration
+            intentionnelle, motif de l'assureur).
+        note:
+          type: string
+          description: Note facultative, reprise dans l'avenant.
+    steps:
+      - stepId: simuler
+        description: Simule l'annulation sans rien enregistrer.
+        operationId: simulatePolicyAnnulment
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        requestBody:
+          contentType: application/json
+          payload:
+            reason: $inputs.reason
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          refund: $response.body#/refund/amount
+          currency: $response.body#/refund/currency
+          attestationRevokedAt: $response.body#/attestationRevokedAt
+      - stepId: lireContrat
+        description: Lit le contrat pour obtenir sa version courante.
+        operationId: getPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: annuler
+        description: Annule le contrat depuis son début, sous l'ETag du contrat lu.
+        operationId: annulPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: If-Match
+            in: header
+            value: $steps.lireContrat.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            reason: $inputs.reason
+            note: $inputs.note
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'VOID'
+      - stepId: lireCouverture
+        description: Lit la couverture du contrat, qui doit être VOID à toute date.
+        operationId: getPolicyCoverage
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'VOID'
+        outputs:
+          status: $response.body#/status
+    outputs:
+      refund: $steps.simuler.outputs.refund
+      currency: $steps.simuler.outputs.currency
+      attestationRevokedAt: $steps.simuler.outputs.attestationRevokedAt
+      status: $steps.lireCouverture.outputs.status
+  - workflowId: delivrerDuplicata
+    summary: Délivrer le duplicata d'un document du contrat
+    description: >-
+      Délivre le duplicata des conditions particulières ou de l'attestation, perdues, volées ou détériorées : même
+      contenu marqué « Duplicata » avec la date et le motif (l'attestation garde son numéro et son QR code), sans
+      frais ni changement de garantie. Le duplicata s'inscrit à l'historique du contrat ; refusé pour un contrat
+      annulé ou une attestation annulée ou expirée.
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: low
+    inputs:
+      type: object
+      required: [policyId, document, reason]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        document:
+          type: string
+          description: Document à dupliquer, POLICY_SCHEDULE (conditions particulières) ou ATTESTATION.
+        reason:
+          type: string
+          description: Motif, LOST (perdu), STOLEN (volé) ou DAMAGED (détérioré).
+        note:
+          type: string
+          description: Note facultative, reprise à l'historique.
+    steps:
+      - stepId: delivrer
+        description: Délivre le duplicata et l'inscrit à l'historique du contrat.
+        operationId: issuePolicyDuplicate
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        requestBody:
+          contentType: application/json
+          payload:
+            document: $inputs.document
+            reason: $inputs.reason
+            note: $inputs.note
+        successCriteria:
+          - condition: $statusCode == 201
+        outputs:
+          sequence: $response.body#/sequence
+          duplicateOf: $response.body#/duplicateOf
+          documentHref: $response.header.Location
+    outputs:
+      sequence: $steps.delivrer.outputs.sequence
+      duplicateOf: $steps.delivrer.outputs.duplicateOf
+      documentHref: $steps.delivrer.outputs.documentHref

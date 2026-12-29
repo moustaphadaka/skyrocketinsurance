@@ -21,7 +21,8 @@ rien de son histoire.
 ## Décision
 
 - **Le contrat est une suite de transactions immuables** (`policy.transaction`) : affaire nouvelle, suspension,
-  remise en vigueur, résiliation ; plus tard les avenants, l'annulation et le renouvellement (3B et suivants). Chaque
+  remise en vigueur, résiliation ; annulation et duplicata (3B, voir l'amendement) ; plus tard les avenants tarifés et
+  le renouvellement. Chaque
   transaction est numérotée par contrat et porte sa date d'effet, son instant d'enregistrement, son auteur, son motif,
   sa note, sa ristourne et le dernier jour couvert qu'elle laisse. La table est en ajout seul (droits `select, insert`).
 - **L'état du contrat vit dans des versions bi-temporelles** (`policy.version`) : un état (IN_FORCE, SUSPENDED,
@@ -61,14 +62,42 @@ workflow Arazzo `gestion-contrat.arazzo.yaml` joué de bout en bout par `pnpm e2
 vigueur avec report, simulation puis résiliation, attestation REVOKED sur la page publique, couverture du jour
 IN_FORCE telle que connue avant la résiliation).
 
+## Amendement 3B — annulation et duplicata (2026-12-29)
+
+- **Annulation** (transaction `ANNULMENT`, état `VOID`) : le contrat est effacé depuis son début. La frise le remplace
+  par une seule version VOID, de la date de début sans fin ; un contrat annulé est VOID à toute date (la couverture le
+  dit avant toute autre période) et n'admet plus aucun acte (aucun gabarit, 409 INVALID_STATE_TRANSITION). Deux
+  motifs : **ISSUANCE_ERROR** (erreur d'émission), seulement avant la prise d'effet, rembourse la prime TTC ;
+  **NULLITY** (fausse déclaration intentionnelle de l'assuré), motif de l'assureur qui demande le pouvoir de résilier,
+  ne rembourse rien. Une annulation peut suivre une résiliation (contrat résilié puis reconnu nul).
+- L'annulation se simule d'abord (`simulatePolicyAnnulment` : remboursement, instant d'annulation de l'attestation,
+  état après), puis `annulPolicy` sous `If-Match`. L'acte est complet comme les autres : transaction à la date de
+  début, version VOID, avenant d'annulation (« Remboursement de la prime »), audit `policy.annulled`, événement
+  `PolicyAnnulled`. Les attestations sont annulées **tout de suite**, pas à minuit UTC : le contrat n'a jamais couvert.
+  Le remboursement effectif relève du quittancement (3C), comme la ristourne.
+- **Duplicata** (transaction `DUPLICATE`) : `issuePolicyDuplicate` délivre un duplicata des conditions particulières
+  ou de l'attestation, perdues (LOST), volées (STOLEN) ou détériorées (DAMAGED) : même contenu marqué « Duplicata »
+  avec la date et le motif ; l'attestation garde son numéro et son QR code, et la vérification publique ne change pas.
+  Le duplicata ne change pas l'état : pas de version nouvelle, pas d'`If-Match`, pas de frais ; il est numéroté dans
+  l'historique (auteur, motif, document dupliqué `duplicateOf`) et répond 201 avec l'adresse de son PDF. Refusé (409)
+  pour un contrat annulé et pour une attestation annulée ou expirée ; risque agent `low`.
+- Vérifications : `PolicyTimelineTest`, `PolicyLedgerTest` (VOID, `duplicate_of`), `PolicyAnnulmentTest`,
+  `PolicyLifecycleApiTest`, `PortalApiTest`, les tests de l'écran Contrat et de l'espace client, et les workflows
+  `annulerContrat` et `delivrerDuplicata` joués par `pnpm e2e:arazzo` (duplicata des conditions particulières d'un
+  contrat résilié ; contrat à J+5 annulé pour erreur d'émission : prime TTC remboursée, attestation REVOKED, couverture
+  VOID à sa date d'effet).
+- ⚠️ À valider avec la direction juridique et la finance : l'erreur d'émission limitée à l'avant-prise d'effet, le
+  remboursement TTC (taxes comprises) et l'absence de remboursement pour la nullité ; le signal de réouverture serait
+  une règle du pack ou une instruction de la direction juridique qui en dispose autrement.
+
 ## Conséquences
 
 - La question du sinistre a une réponse exacte : `getPolicyCoverage?on=<jour du sinistre>&asOf=<déclaration>`.
 - Chaque acte laisse une trace lisible (historique et avenants) et prouvable (journal d'audit chaîné, qui porte l'empreinte SHA-256 de chaque avenant).
 - Lire l'état d'un contrat coûte une sous-requête sur les versions courantes (index partiel `version_current`) ; les
   listes de contrats la paient par ligne.
-- Les avenants tarifés, l'annulation et les renouvellements (3B et suivants) s'ajoutent comme de nouveaux types de
-  transaction sur la même frise.
+- Les avenants tarifés (3D) et les renouvellements s'ajouteront comme de nouveaux types de transaction sur la même
+  frise ; l'annulation et le duplicata (3B) l'ont fait sans changer le modèle.
 - Le dénominateur de la ristourne, la résiliation rétroactive et la procédure de non-paiement (mise en demeure,
   suspension automatique, préavis du pack) sont à valider avec la direction juridique et la finance ⚠️ ; le signal de
   réouverture serait une règle du pack qui impose un autre calcul ou une date d'effet passée.
@@ -84,9 +113,10 @@ IN_FORCE telle que connue avant la résiliation).
 
 ## Références
 
-- `backend/core-platform/src/main/resources/db/migration/policy/V2026_12_29_1500__transactions_versions.sql`
+- `backend/core-platform/src/main/resources/db/migration/policy/V2026_12_29_1500__transactions_versions.sql`,
+  `V2026_12_29_1700__annulation_duplicata.sql`
 - `backend/core-platform/src/main/java/com/skyrocket/core/policy/` (`PolicyTimeline`, `PolicyLedger`,
   `PolicyLifecycle`, `PolicyController`)
 - `contracts/openapi/policy.yaml`, `contracts/arazzo/gestion-contrat.arazzo.yaml`
-- `frontend/apps/mfe-subscription/src/policies/PolicyManagement.tsx`
+- `frontend/apps/mfe-subscription/src/policies/PolicyManagement.tsx`, `AnnulmentForms.tsx`
 - `frontend/scripts/e2e-arazzo.mjs`

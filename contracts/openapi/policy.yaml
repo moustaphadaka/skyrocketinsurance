@@ -277,7 +277,8 @@ paths:
         État de la garantie au jour on (aujourd'hui par défaut) et frise des périodes (en vigueur, suspendu,
         résilié), telles que connues à l'instant asOf (maintenant par défaut) : lecture bi-temporelle, « ce qui était
         couvert à la date X, tel que connu à la date Y » (ADR-0006). Hors des périodes : EXPIRED après le dernier jour
-        couvert, IN_FORCE avant le début. 400 pour un instant asOf antérieur à l'émission. Rôles UNDERWRITER, BROKER ou
+        couvert, IN_FORCE avant le début ; un contrat annulé est VOID à toute date. 400 pour un instant asOf antérieur
+        à l'émission. Rôles UNDERWRITER, BROKER ou
         TENANT_ADMIN.
       tags: [policies]
       x-agent-risk: read

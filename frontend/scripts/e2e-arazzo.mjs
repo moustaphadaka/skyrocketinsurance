@@ -8,7 +8,9 @@
 // valide, l'agent émet le contrat dès les pièces validées : l'attestation est valide, à la plaque du devis. Le
 // contrat est ensuite géré (ADR-0006) : suspendu à J+10, remis en vigueur à J+20 avec report du terme, puis résilié
 // dès aujourd'hui pour vente du véhicule après simulation ; la vérification publique de l'attestation dit REVOKED
-// et la couverture du jour, telle que connue avant la résiliation, reste IN_FORCE. Le courtier prépare, fait
+// et la couverture du jour, telle que connue avant la résiliation, reste IN_FORCE ; un duplicata des conditions
+// particulières est délivré. Un second contrat, qui prend effet à J+5, est annulé pour erreur d'émission : la prime
+// TTC est remboursée, l'attestation est REVOKED et la couverture VOID à sa date d'effet. Le courtier prépare, fait
 // accepter puis transmet son devis ; l'agent le prend en charge. Enfin, un workflow rejoué sur un devis déjà accepté
 // s'arrête à l'étape fautive avec le statut HTTP et le détail RFC 9457 du cœur.
 //
@@ -300,6 +302,72 @@ await step('La couverture du jour, telle que connue avant la résiliation, reste
   check(before.status === 'IN_FORCE', `telle que connue avant : ${before.status}`);
   const now = await read(path, 'courtier');
   check(now.status === 'CANCELLED', `telle que connue maintenant : ${now.status}`);
+});
+
+await step('agent : delivrerDuplicata des conditions particulières du contrat résilié ; le PDF se télécharge', async () => {
+  const { outputs } = await run(gestion, 'delivrerDuplicata', 'agent', {
+    policyId: journey.policyId,
+    document: 'POLICY_SCHEDULE',
+    reason: 'LOST',
+    note: 'Perdues lors d’un déménagement.',
+  });
+  check(outputs.duplicateOf === 'POLICY_SCHEDULE', `document dupliqué : ${outputs.duplicateOf}`);
+  check(outputs.sequence === 5, `transaction n° ${outputs.sequence}`);
+  const pdf = await fetch(new URL(outputs.documentHref, API_URL), {
+    headers: { Authorization: `Bearer ${tokens.agent}`, Accept: 'application/pdf' },
+  });
+  check(pdf.ok && (pdf.headers.get('content-type') ?? '').startsWith('application/pdf'), `duplicata : HTTP ${pdf.status}`);
+  const history = await read(`/api/v1/policies/${journey.policyId}/transactions`);
+  check(history.items.at(-1)?.type === 'DUPLICATE' && history.items.at(-1)?._links.document, 'duplicata absent de l’historique');
+});
+
+await step('agent : second contrat prenant effet à J+5 (devis, acceptation, pièces, virement validé, émission)', async () => {
+  const prepared = await run(souscription, 'preparerDevisAuto', 'agent', { ...preparation(), effectiveDate: plusDays(today, 5) });
+  const quoteId = prepared.outputs.quoteId;
+  const before = await latestMessage('+224622123456');
+  const requested = await run(souscription, 'emettreEtDemanderAcceptation', 'agent', { quoteId, channel: 'SMS' });
+  const code = await nextCode(requested.outputs.recipient, before);
+  await run(souscription, 'accepterDevis', 'agent', { quoteId, code });
+  for (const [type, file] of PIECES) {
+    await upload(quoteId, type, file);
+  }
+  const payment = await run(souscription, 'demanderPaiementVirement', 'agent', {
+    quoteId,
+    externalReference: `VIR-E2E-${Date.now()}`,
+    payerName: CLIENT,
+  });
+  await run(souscription, 'validerVirement', 'adm', {
+    paymentRequestId: payment.outputs.paymentRequestId,
+    statementReference: `RELEVE-${Date.now()}`,
+  });
+  const { outputs } = await run(souscription, 'emettreContrat', 'agent', { quoteId });
+  check(outputs.attestationStatus === 'NOT_YET_VALID', `attestation ${outputs.attestationNumber} : ${outputs.attestationStatus}`);
+  journey.voidable = outputs.policyId;
+  console.log(`    contrat ${outputs.policyNumber}, du ${plusDays(today, 5)}`);
+});
+
+await step('agent : annulerContrat pour erreur d’émission avant la prise d’effet ; prime TTC remboursée, contrat VOID', async () => {
+  const policy = await read(`/api/v1/policies/${journey.voidable}`);
+  const { outputs } = await run(gestion, 'annulerContrat', 'agent', {
+    policyId: journey.voidable,
+    reason: 'ISSUANCE_ERROR',
+    note: 'Formule saisie par erreur.',
+  });
+  check(
+    Number(outputs.refund) === Number(policy.total.amount) && outputs.currency === policy.total.currency,
+    `remboursement : ${outputs.refund} ${outputs.currency} (prime TTC : ${policy.total.amount} ${policy.total.currency})`,
+  );
+  check(outputs.status === 'VOID', `état : ${outputs.status}`);
+  const coverage = await read(`/api/v1/policies/${journey.voidable}/coverage?on=${plusDays(today, 5)}`);
+  check(coverage.status === 'VOID', `couverture au ${plusDays(today, 5)} : ${coverage.status}`);
+  const history = await read(`/api/v1/policies/${journey.voidable}/transactions`);
+  const types = history.items.map((transaction) => transaction.type).join(', ');
+  check(types === 'NEW_BUSINESS, ANNULMENT', `transactions : ${types}`);
+  const attestation = await read(`/api/v1/policies/${journey.voidable}/attestation`);
+  const response = await fetch(attestation.verificationUrl, { headers: { Accept: 'application/json' } });
+  const body = await response.json();
+  check(response.ok && body.status === 'REVOKED', `vérification ${attestation.number} : HTTP ${response.status} ${JSON.stringify(body)}`);
+  console.log(`    remboursement ${outputs.refund} ${outputs.currency}`);
 });
 
 await step('courtier : preparerDevisAuto, emettreEtDemanderAcceptation, accepterDevis puis transmettreDevis', async () => {

@@ -1,10 +1,10 @@
 # État d'avancement de l'implémentation
 
 - **Date** : 29 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.31, feuille de route du §15.2
-- **Dernier incrément** : 3A (suspension, remise en vigueur et résiliation sur un contrat bi-temporel), sur la branche
-  `claude/suite-plan-directeur` ; les incréments jusqu'au 2O sont fusionnés dans `main` (pull requests #10 et #11),
-  2P, 2Q et 3A sont proposés dans la pull request #12
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.32, feuille de route du §15.2
+- **Dernier incrément** : 3B (annulation et duplicata), sur la branche `claude/suite-plan-directeur` ; les incréments
+  jusqu'au 2O sont fusionnés dans `main` (pull requests #10 et #11), 2P, 2Q, 3A et 3B sont proposés dans la pull
+  request #12
 
 ## En bref
 
@@ -95,7 +95,7 @@
     une fois, servis par le cœur et contrôlés contre les contrats. Ils sont exécutés de bout en bout en
     intégration continue, du devis au contrat émis, et l'assistant IA en reçoit deux prompts MCP qui lui disent
     quel outil prendre à chaque étape et ce qui revient à un utilisateur.
-- **Phase 3, contrats et sinistres** : commencée (3A), environ 6 %.
+- **Phase 3, contrats et sinistres** : commencée (3A, 3B), environ 6 %.
   - « Suspension, remise en vigueur et résiliation » est livré (3A) : le contrat devient une suite de transactions
     immuables et de versions bi-temporelles. L'agent suspend le contrat (véhicule immobilisé, prime impayée), le
     remet en vigueur en reportant le terme s'il le veut, ou le résilie après avoir simulé la ristourne ; chaque acte
@@ -103,6 +103,12 @@
     l'historique du contrat. Les motifs de l'assureur demandent le pouvoir de résilier. On sait dire si le contrat
     couvrait tel jour, tel qu'on le savait à tel instant. Le workflow Arazzo `gestion-contrat` est joué de bout en
     bout.
+  - « Annulation et duplicata » est livré (3B) : un contrat émis par erreur, avant sa prise d'effet, s'annule depuis
+    son début avec le remboursement de toute la prime TTC ; la nullité pour fausse déclaration intentionnelle
+    l'annule sans remboursement et demande le pouvoir de résilier. L'annulation se simule d'abord ; l'attestation est
+    annulée tout de suite et le contrat se lit « Annulé » à toute date, sans plus aucun acte possible. Les conditions
+    particulières ou l'attestation perdues, volées ou détériorées se délivrent en duplicata gratuit, inscrit à
+    l'historique ; l'attestation garde son numéro et son QR code.
 - **Phases 4 à 6** : non commencées.
 - **Ordre de grandeur global** :
   - environ **54 % du lot 1** du P0 ;
@@ -146,6 +152,7 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2O — parcours mobile hors ligne | branche `claude/suite-plan-directeur` | Coffre chiffré `@skyrocket/offline` (AES-GCM 256 non exportable par utilisateur, données associées) ; session hors ligne du shell (profil sans jeton, 7 jours) ; catalogue, offre et fiche client gardés ; brouillon de devis et pièces photographiées (JPEG 1600 px, PDF tel quel) ; `capturedOfflineAt` (5 min dans le futur, 30 jours au plus) ; synchronisation idempotente au retour du réseau (« À corriger », « Envoi partiel ») ; page « Brouillons » ; service worker du shell (page gardée, `/static/` cache d'abord, manifestes des distants réseau d'abord, `/api/` jamais gardé) ; parcours `e2e:offline` ; ADR-0043 | Fusionné (#11) |
 | 2P — serveur MCP des agents IA | branche `claude/suite-plan-directeur` | Passerelle `agent-gateway` (port 8081, serveur MCP de Spring AI, HTTP « streamable », sessions MCP en mémoire, sans base ni secret) ; jeton Keycloak de l'utilisateur à l'audience `skyrocket-agent-gateway`, relayé tel quel au cœur ; métadonnées de ressource protégée (RFC 9728) et client public `skyrocket-mcp` (PKCE S256) ; limite des agents dans le cœur (`AgentAccessFilter` : `x-agent-risk` du contrat comparé au risque maximal du client, 403 `AGENT_ACTION_NOT_ALLOWED` avec la piste `ASK_A_HUMAN`, journal agent/utilisateur/outil/intention) ; 13 outils `read` et `low` (produits, clients, devis, formules, pièces, contrat, attestation) avec résumé en français, `structuredContent`, actions de l'agent et actions réservées à un utilisateur, idempotence et `If-Match` ; ressources `glossary://terms`, `catalog://products/{code}`, `jurisdiction://{country}/rules` ; `llms.txt` annonce le serveur ; parcours `e2e:mcp` avec le client MCP TypeScript officiel ; ADR-0011 | Poussé, pull request #12 ouverte |
 | 2Q — workflows Arazzo et prompts MCP | branche `claude/suite-plan-directeur` | Documents Arazzo 1.0.1 dans `contracts/arazzo` (`souscription-auto` : 7 workflows du devis au contrat ; `transmission-courtier` : 2) avec les extensions `x-skyrocket-actors`, `x-agent-risk` et `x-mcp-prompt` ; règles Spectral `spectral:arazzo` et 4 règles SkyRocket ; `tools/arazzo` : exécuteur (expressions, critères, `retry`, clé d'idempotence par étape, arrêt avec l'étape, le statut et le détail RFC 9457) et contrôle des documents contre les contrats (opérations, paramètres, risque) ; le cœur sert `GET /arazzo` et `GET /arazzo/{name}`, annoncés par le catalogue des APIs et `llms.txt` ; prompts MCP `souscrire_assurance_auto` et `comparer_formules` dérivés des workflows dans la passerelle ; parcours `e2e:arazzo` (agent, adm et courtier, du devis au contrat avec attestation, puis transmission) et prompts vérifiés par `e2e:mcp` ; ADR-0044 | Poussé, pull request #12 ouverte |
+| 3B — annulation et duplicata | branche `claude/suite-plan-directeur` | Transactions `ANNULMENT` et `DUPLICATE` (colonne `duplicate_of`), état `VOID` ; frise : annulation depuis le début, VOID à toute date, plus aucun acte ; `PolicyLifecycle` : simulation puis annulation (erreur d'émission avant la prise d'effet, prime TTC remboursée ; nullité, sans remboursement, pouvoir de résilier), avenant, attestations annulées tout de suite, audit et événement `PolicyAnnulled` ; duplicata des conditions particulières ou de l'attestation (perdu, volé, détérioré), marqué « Duplicata » avec la date et le motif, même numéro et même QR code, sans frais ni `If-Match` ; API `simulatePolicyAnnulment`, `annulPolicy` (sous `If-Match`), `issuePolicyDuplicate` (201 et adresse du PDF), gabarits HAL-FORMS ; écran Contrat : « Annuler le contrat » après simulation, « Délivrer un duplicata », historique ; espace client : état Annulé, intitulés de l'avenant et des duplicatas ; workflows Arazzo `annulerContrat` et `delivrerDuplicata` joués par `e2e:arazzo` ; amendement de l'ADR-0006 | Poussé, pull request #12 ouverte |
 | 3A — suspension, remise en vigueur et résiliation | branche `claude/suite-plan-directeur` | Transactions immuables (`policy.transaction`, ajout seul) et versions bi-temporelles (`policy.version` : état sur `valid` daterange, tel que connu sur `recorded` tstzrange, exclusion GiST) ; colonne `policy.status` supprimée, état lu dans les versions ; reprise des contrats existants ; frise pure `PolicyTimeline` ; `PolicyLifecycle` : suspension, remise en vigueur (report du terme), simulation puis résiliation (ristourne au prorata, nulle pour non-paiement), avenant PDF, attestations annulées ou délivrées à minuit UTC, audit et événements, pouvoir de résilier pour les motifs de l'assureur ; API `listPolicyTransactions`, `getPolicyCoverage` (`on`, `asOf`), `simulatePolicyCancellation`, `cancelPolicy`, `suspendPolicy`, `reinstatePolicy` sous `If-Match`, gabarits HAL-FORMS ; écran Contrat : historique avec avenants, gestion par gabarits ; espace client : états Suspendu et Résilié ; workflow Arazzo `gestion-contrat` joué par `e2e:arazzo` ; ADR-0006 | Poussé, pull request #12 ouverte |
 
 Chaque incrément est vérifié par :
@@ -256,11 +263,11 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
 
 ### Phase 3 — Gestion des contrats et sinistres
 
-🟡 Commencée (3A). Livrables :
+🟡 Commencée (3A, 3B). Livrables :
 
 - avenants, suspensions, résiliations, renouvellements — suspensions, remises en vigueur et résiliations livrées
-  (3A) ; reportés : annulation et duplicata, avenants tarifés (3B), remboursement de la ristourne et quittance de
-  ristourne (quittancement), résiliation rétroactive, préavis et délai de grâce du pack, procédure de non-paiement
+  (3A), annulation et duplicata livrés (3B) ; reportés : avenants tarifés (3D), remboursement de la ristourne et de
+  la prime annulée, quittances de ristourne (quittancement, 3C), résiliation rétroactive, préavis et délai de grâce du pack, procédure de non-paiement
   (mise en demeure, suspension automatique), demande du courtier ou de l'espace client, notification de l'assuré,
   résiliation à l'échéance et renouvellements ;
 - quittancement, encaissements et commissions ;
@@ -271,7 +278,7 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
 - sinistres : déclaration, provisions, expertise, règlements, recours, calculateur du corporel ;
 - tableaux de bord.
 
-Ordre de grandeur : 12 à 15 incréments, dont un livré.
+Ordre de grandeur : 12 à 15 incréments, dont deux livrés.
 
 ### Phase 4 — Durcissement, pilote et généralisation
 
@@ -316,7 +323,7 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 11 à 14, tous pour la phase 3 (la phase 3 compte la moitié d'un
+  produits réels attend l'actuariat. Il en reste 10 à 13, tous pour la phase 3 (la phase 3 compte la moitié d'un
   de ses huit livrables, « avenants, suspensions, résiliations, renouvellements », comme partiel).
 
 ## Points qui attendent une décision ou une contribution extérieure
