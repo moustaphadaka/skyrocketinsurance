@@ -25,7 +25,12 @@ export function useOfflineEnvironment() {
 
 export function renderApp(path: string, offline = false) {
   window.history.replaceState(null, '', path);
-  return render(
+  return render(app(offline));
+}
+
+/** La souscription telle que le shell la monte, en ligne ou en session hors ligne. */
+export function app(offline: boolean) {
+  return (
     <App
       apiBaseUrl={API}
       locale="fr"
@@ -34,7 +39,7 @@ export function renderApp(path: string, offline = false) {
       roles={['UNDERWRITER']}
       userId="agent-1"
       offline={offline}
-    />,
+    />
   );
 }
 
@@ -50,6 +55,12 @@ export function serveOffer(server: SetupServer) {
 export function goOffline(server: SetupServer) {
   online = false;
   server.use(http.all('*', () => HttpResponse.error()));
+}
+
+/** Le réseau revient : le navigateur le dit, et les réponses factices sont à redéfinir. */
+export function goOnline(server: SetupServer) {
+  online = true;
+  server.resetHandlers();
 }
 
 /** Ouvre une fois le formulaire en ligne : catalogue, offre et client sont gardés sur l'appareil. */
@@ -74,10 +85,11 @@ export async function fillQuote() {
 export async function keepDraftOffline(server: SetupServer) {
   await prime(server);
   goOffline(server);
-  renderApp(NEW_QUOTE, true);
+  const view = renderApp(NEW_QUOTE, true);
   await fillQuote();
   await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Brouillon de devis' })).toBeInTheDocument();
+  return view;
 }
 
 export async function drafts(): Promise<OfflineDraft[]> {

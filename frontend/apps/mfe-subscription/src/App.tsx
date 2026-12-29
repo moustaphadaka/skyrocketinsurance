@@ -19,6 +19,7 @@ import { createSubscriptionI18n } from './i18n';
 import { DraftPage } from './offline/DraftPage';
 import { NotKeptOfflineError } from './offline/offline-cache';
 import { OfflineProvider } from './offline/OfflineContext';
+import { OfflineSyncProvider } from './offline/OfflineSync';
 
 /** Navigation interne de la souscription : clients, devis, contrats et, pour qui encaisse, caisse. */
 function Navigation({ roles }: { roles: readonly string[] }) {
@@ -79,6 +80,7 @@ export default function SubscriptionApp(props: MicrofrontendProps) {
       <I18nProvider i18n={i18n}>
         <ApiContext value={api}>
           <OfflineProvider userId={userId} sessionOffline={offline}>
+          <OfflineSyncProvider>
           <BrowserRouter basename={basePath}>
             <Navigation roles={roles} />
             <Routes>
@@ -98,6 +100,7 @@ export default function SubscriptionApp(props: MicrofrontendProps) {
               <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
+          </OfflineSyncProvider>
           </OfflineProvider>
         </ApiContext>
       </I18nProvider>

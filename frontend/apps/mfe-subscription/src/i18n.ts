@@ -18,6 +18,8 @@ const subscriptionResources = {
           effectiveDate: 'Date d’effet',
           capturedAt: 'Saisi le',
           resume: 'Reprendre la saisie',
+          sent: 'Envoyé : le devis {{number}} est créé.',
+          openQuote: 'Voir le devis {{number}}',
           statuses: {
             PENDING: 'Gardé sur cet appareil : le devis partira au retour du réseau.',
             INVALID: 'À corriger : le serveur a refusé ce devis.',
@@ -619,6 +621,7 @@ const subscriptionResources = {
         atMost: 'Au plus {{maximum}}.',
         effectiveDate: 'Date d’effet',
         input: 'Saisie',
+        capturedOfflineAt: 'Saisi hors ligne le',
         yes: 'Oui',
         no: 'Non',
         cancelEdit: 'Annuler',
@@ -790,6 +793,8 @@ const subscriptionResources = {
           effectiveDate: 'Effective date',
           capturedAt: 'Entered on',
           resume: 'Resume entry',
+          sent: 'Sent: quote {{number}} is created.',
+          openQuote: 'Open quote {{number}}',
           statuses: {
             PENDING: 'Kept on this device: the quote will be sent when the network is back.',
             INVALID: 'To correct: the server refused this quote.',
@@ -1391,6 +1396,7 @@ const subscriptionResources = {
         atMost: 'At most {{maximum}}.',
         effectiveDate: 'Effective date',
         input: 'Input',
+        capturedOfflineAt: 'Entered offline on',
         yes: 'Yes',
         no: 'No',
         cancelEdit: 'Cancel',

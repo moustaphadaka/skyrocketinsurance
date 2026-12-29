@@ -9,6 +9,7 @@ import { Facts, Section } from '../sections';
 import { addPiece, getDraft, removePiece, type OfflineDraft } from './drafts';
 import { useOffline } from './OfflineContext';
 import { PieceRefusedError, preparePiece } from './pieces';
+import { SENT_KIND, type SentQuote } from './sync';
 
 /** Types de pièce d'un dossier auto, comme le dépôt du serveur. */
 const PIECE_TYPES: readonly DocumentType[] = ['IDENTITY', 'DRIVING_LICENCE', 'VEHICLE_REGISTRATION', 'VEHICLE_PHOTO'];
@@ -24,16 +25,36 @@ export function DraftPage() {
     queryKey: draftKey(id),
     queryFn: async () => (vault ? ((await getDraft(vault, id)) ?? null) : null),
   });
+  // Brouillon envoyé pendant que la page était ouverte : elle mène au devis créé.
+  const sent = useQuery({
+    queryKey: [...draftKey(id), 'sent'],
+    queryFn: async () => (vault ? ((await vault.get<SentQuote>(SENT_KIND, id)) ?? null) : null),
+    enabled: kept.data === null,
+  });
 
-  if (kept.isLoading) {
+  if (kept.isLoading || (kept.data === null && sent.isLoading)) {
     return <p role="status">{t('subscription.loading')}</p>;
   }
   const draft = kept.data;
   if (!draft) {
+    const quote = sent.data;
     return (
       <>
-        <PageHeader title={t('subscription.offline.draft.title')} />
-        <p>{t('subscription.offline.draft.notFound')}</p>
+        <PageHeader title={t('subscription.offline.draft.title')} {...(quote ? { subtitle: quote.partyName } : {})} />
+        {quote ? (
+          <>
+            <p role="status" className="subscription-notice">
+              {t('subscription.offline.draft.sent', { number: quote.quoteNumber })}
+            </p>
+            <p>
+              <Link to={`/devis/${quote.quoteId}`}>
+                {t('subscription.offline.draft.openQuote', { number: quote.quoteNumber })}
+              </Link>
+            </p>
+          </>
+        ) : (
+          <p>{t('subscription.offline.draft.notFound')}</p>
+        )}
       </>
     );
   }
@@ -43,9 +64,16 @@ export function DraftPage() {
         title={t('subscription.offline.draft.title')}
         subtitle={draft.partyName}
         actions={
-          <Link to={`/devis/nouveau?client=${draft.partyId}&brouillon=${draft.id}`}>
-            {t('subscription.offline.draft.resume')}
-          </Link>
+          // Devis déjà créé (envoi partiel) : sa saisie se reprend sur le devis, plus sur l'appareil.
+          draft.quoteId ? (
+            <Link to={`/devis/${draft.quoteId}`}>
+              {t('subscription.offline.draft.openQuote', { number: draft.quoteNumber ?? '' })}
+            </Link>
+          ) : (
+            <Link to={`/devis/nouveau?client=${draft.partyId}&brouillon=${draft.id}`}>
+              {t('subscription.offline.draft.resume')}
+            </Link>
+          )
         }
       />
       <p role="status" className="subscription-notice">

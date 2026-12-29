@@ -1,4 +1,4 @@
-import type { DocumentType } from '@skyrocket/api-client';
+import type { DocumentType, QuoteInput } from '@skyrocket/api-client';
 import type { Vault } from '@skyrocket/offline';
 import type { QuoteDraft } from '../quotes/quote-form-state';
 
@@ -9,6 +9,8 @@ export interface OfflinePiece {
   fileName: string;
   mimeType: string;
   size: number;
+  /** Motif du refus par le serveur : la pièce reste sur l'appareil, à reprendre ou à retirer. */
+  error?: string;
 }
 
 /** En attente d'envoi ; à corriger (refusé par le serveur) ; envoi partiel (devis créé, pièces à envoyer). */
@@ -21,6 +23,8 @@ export interface OfflineDraft {
   partyName: string;
   productName: string;
   draft: QuoteDraft;
+  /** Saisie contrôlée sur l'appareil, envoyée telle quelle à la création du devis. */
+  input: QuoteInput;
   /** Date ISO de l'enregistrement sur l'appareil, envoyée au serveur comme capturedOfflineAt. */
   capturedAt: string;
   status: DraftStatus;
@@ -35,7 +39,9 @@ export interface OfflineDraft {
 
 export const DRAFT_KIND = 'draft';
 
-export function newDraft(fields: Pick<OfflineDraft, 'partyId' | 'partyName' | 'productName' | 'draft'>): OfflineDraft {
+export function newDraft(
+  fields: Pick<OfflineDraft, 'partyId' | 'partyName' | 'productName' | 'draft' | 'input'>,
+): OfflineDraft {
   return {
     id: crypto.randomUUID(),
     ...fields,

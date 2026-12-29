@@ -167,7 +167,13 @@ function NewQuoteForm({ resumed }: { resumed: OfflineDraft | undefined }) {
       setNotice(t('subscription.offline.cannotKeep'));
       return;
     }
-    const fields = { partyId, partyName: party.data.party.displayName, productName: offer.data.productName, draft: shown };
+    const fields = {
+      partyId,
+      partyName: party.data.party.displayName,
+      productName: offer.data.productName,
+      draft: shown,
+      input: quoteInput(shown, partyId, offer.data).input,
+    };
     // Reprise : même brouillon et mêmes pièces, saisie et date mises à jour, erreurs du serveur effacées.
     const kept = resumed
       ? { ...resumed, ...fields, capturedAt: new Date().toISOString(), status: 'PENDING' as const, errors: {} }
@@ -354,6 +360,10 @@ function QuoteFacts({ quote, offer }: { quote: Quote; offer: ProductOffer | unde
                 (code) => [variableLabel(offer, code), shown(quote.inputs?.[code])] as [string, string | undefined],
               )),
           [t('subscription.quote.effectiveDate'), day(quote.effectiveDate, locale)],
+          [
+            t('subscription.quote.capturedOfflineAt'),
+            quote.capturedOfflineAt ? dateTime(quote.capturedOfflineAt, locale) : undefined,
+          ],
         ]}
       />
     </Section>
