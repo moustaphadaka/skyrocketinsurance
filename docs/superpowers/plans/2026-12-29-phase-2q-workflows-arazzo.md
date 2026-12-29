@@ -36,11 +36,12 @@
 - Modify: `tools/spectral/package.json` (`lint:arazzo`), `tools/spectral/test/run-tests.mjs`, `contracts/README.md`
 
 **Interfaces:**
-- Produces: workflows `preparerDevisAuto` (inputs `phone`, `productCode`, `versionNumber`, `plan`, `effectiveDate`, `answers` ; outputs `partyId`, `quoteId`, `reference`, `premium`), `comparerFormules` (input `quoteId`), `emettreEtDemanderAcceptation` (`quoteId`, `channel`), `accepterDevis` (`quoteId`, `code`), `emettreContrat` (`quoteId`, `method`, `bankName`, `payerName`, `externalReference` ; outputs `paymentRequestId`), `validerVirement` (`paymentRequestId`, `statementReference`), `lireAttestation` (`quoteId` → bind déjà fait ? non : `emettreContrat` émet aussi) ; `transmettreDevis` (`quoteId`, `comment`), `prendreEnCharge` (`quoteId`).
+- Produces (souscription-auto) : `preparerDevisAuto` (inputs `phone`, `productCode`, `versionNumber`, `plan`, `effectiveDate`, `answers` ; outputs `partyId`, `quoteId`, `reference`, `premium`), `comparerFormules` (`quoteId`), `emettreEtDemanderAcceptation` (`quoteId`, `channel`), `accepterDevis` (`quoteId`, `code`), `demanderPaiementVirement` (`quoteId`, `bankName`, `payerName`, `externalReference` ; attend les pièces, contrôle final, demande de paiement ; output `paymentRequestId`), `validerVirement` (`paymentRequestId`, `statementReference`, acteur `TENANT_ADMIN`), `emettreContrat` (`quoteId` ; outputs `policyId`, `policyNumber`, `attestationNumber`, `plate`).
+- Produces (transmission-courtier) : `transmettreDevis` (`quoteId`, `comment`, acteur `BROKER`), `prendreEnCharge` (`quoteId`, acteur `UNDERWRITER`).
 
 - [ ] **Step 1: Write the failing rule tests.** Fixtures : un document valide ; un sans `x-skyrocket-actors` ; un `x-agent-risk: medium`. `run-tests.mjs` attend 0 alerte, puis l'alerte `skyrocket-arazzo-actors`, puis `skyrocket-arazzo-agent-risk-values`.
 - [ ] **Step 2: Run** `cd tools/spectral && npm test`. Expected: FAIL (ruleset absent).
-- [ ] **Step 3: Write `.spectral-arazzo.yaml`** (`extends: spectral:arazzo` ; règles `skyrocket-arazzo-actors`, `skyrocket-arazzo-agent-risk-values`, `skyrocket-arazzo-description` sur `info.description` et `workflows[*].description`) **and the two documents.** Chaque étape a une `description` en français, des `successCriteria` sur `$statusCode`, et ses sorties. `If-Match` vient de `$response.header.ETag` de l'étape précédente. `emettreContrat` attend les pièces par `getQuoteDocuments` avec `successCriteria` `$response.body#/complete == true` et `onFailure: retry` (2 s, 30 essais).
+- [ ] **Step 3: Write `.spectral-arazzo.yaml`** (`extends: spectral:arazzo` ; règles `skyrocket-arazzo-actors`, `skyrocket-arazzo-agent-risk-values`, `skyrocket-arazzo-description` sur `info.description` et `workflows[*].description`) **and the two documents.** Chaque étape a une `description` en français, des `successCriteria` sur `$statusCode`, et ses sorties. `If-Match` vient de `$response.header.ETag` de l'étape précédente. `demanderPaiementVirement` attend les pièces par `getQuoteDocuments` avec `successCriteria` `$response.body#/complete == true` et `onFailure: retry` (2 s, 30 essais).
 - [ ] **Step 4: Run** `npm test` et `npm run lint:arazzo`. Expected: PASS, 0 alerte.
 - [ ] **Step 5: Commit** `feat(contracts): workflows Arazzo de souscription et de transmission`.
 
@@ -100,8 +101,8 @@
 - [ ] **Step 1: Write the journey.** Jetons par mot de passe (`skyrocket-dev-cli`). Étapes :
   1. `agent` : `preparerDevisAuto` (Mamadou DIALLO, Tiers, plaque `RC-7310-GN`, 7 CV), puis `comparerFormules`.
   2. `agent` : `emettreEtDemanderAcceptation` (SMS) ; code lu dans la boîte de développement ; `accepterDevis`.
-  3. Les trois spécimens valides sont déposés par l'API (fixture, hors workflow) ; `emettreContrat` (virement) attend les pièces et la demande de paiement.
-  4. `adm` : `validerVirement` ; `agent` : fin d'`emettreContrat`… (voir ruling de découpage) → contrat émis et attestation valide à la plaque.
+  3. Les trois spécimens valides sont déposés par l'API (fixture, hors workflow) ; `demanderPaiementVirement` attend les pièces validées, fait le contrôle final et déclare le virement.
+  4. `adm` : `validerVirement` ; `agent` : `emettreContrat` → contrat émis, attestation valide à la plaque `RC-7310-GN`.
   5. `courtier` : `preparerDevisAuto`, `emettreEtDemanderAcceptation`, `accepterDevis`, `transmettreDevis` ; `agent` : `prendreEnCharge`.
   6. `e2e:mcp` : `prompts/list` et `prompts/get souscrire_assurance_auto`.
 - [ ] **Step 2: Run it** sur la pile locale. Expected: chaque étape ✔.
