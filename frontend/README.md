@@ -180,5 +180,22 @@ client MCP TypeScript officiel liste les 13 outils, tous `read` ou `low`, puis t
 son offre, retrouve Mamadou DIALLO par « 622 12 34 56 », crée un devis (rejoué avec la même clé sans doublon), le
 tarife (prime totale en GNF, émission réservée à un utilisateur), compare les formules et liste les pièces qui
 manquent. Avec le même jeton, l'émission envoyée directement au cœur est refusée (403 `AGENT_ACTION_NOT_ALLOWED`,
-piste `ASK_A_HUMAN`). Enfin, la ressource `glossary://terms` traduit `quote` par « Devis ». Variables :
-`E2E_GATEWAY_URL` (par défaut `http://localhost:8081`), `E2E_API_URL`, `E2E_PASSWORD`, `E2E_TIMEOUT`.
+piste `ASK_A_HUMAN`). La ressource `glossary://terms` traduit `quote` par « Devis ». Enfin, le prompt
+`souscrire_assurance_auto` cite chaque outil du parcours et ce qui revient à un utilisateur ; sans la formule, il est
+refusé (-32602). Variables : `E2E_GATEWAY_URL` (par défaut `http://localhost:8081`), `E2E_API_URL`, `E2E_PASSWORD`,
+`E2E_TIMEOUT`.
+
+```bash
+pnpm e2e:arazzo
+```
+
+Workflows Arazzo (ADR-0044), sur la même pile après `pnpm e2e:subscription`, avec l'outillage de `tools/arazzo`
+installé (`npm ci` dans ce dossier). Le script lit le catalogue `GET /arazzo`, vérifie chaque document contre
+`/openapi/all.json`, puis exécute les workflows tels quels avec les jetons d'`agent`, `adm` et `courtier` (mot de
+passe, client `skyrocket-dev-cli`) : `agent` prépare et tarife un devis Tiers pour Mamadou DIALLO (plaque
+`RC-7310-GN`, 7 CV), compare les formules, l'émet et le fait accepter par le code reçu par SMS (boîte de
+développement) ; les trois pièces valides sont déposées par l'API ; `agent` déclare le virement, `adm` le valide,
+`agent` émet le contrat dès les pièces validées et l'attestation est valide, à la plaque du devis. `courtier` prépare,
+fait accepter et transmet son devis ; `agent` le prend en charge. Enfin, `accepterDevis` rejoué sur un devis déjà
+accepté s'arrête à l'étape fautive avec le détail du cœur. Variables : `E2E_API_URL`, `E2E_PASSWORD`,
+`E2E_TIMEOUT`.

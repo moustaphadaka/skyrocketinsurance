@@ -15,6 +15,10 @@ Chaque workflow Arazzo désigne ses opérations par `operationId` (source `core`
 extensions : `x-skyrocket-actors` (rôles qui l'exécutent : `UNDERWRITER`, `BROKER`, `TENANT_ADMIN`), `x-agent-risk`
 (risque le plus élevé de ses étapes : `read`, `low`, `high` ou `critical`) et, au besoin, `x-mcp-prompt` (`name` du
 prompt MCP qui en dérive, `then` : workflows suivants, faits par un utilisateur). Les clés d'idempotence n'y figurent
-pas : l'exécuteur en tire une par étape. Contrôles : `npm test` et `npm run lint:arazzo` dans `tools/spectral`.
+pas : l'exécuteur en tire une par étape. Contrôles : `npm test` et `npm run lint:arazzo` dans `tools/spectral`
+(règles Spectral), `npm test` et `npm run check` dans `tools/arazzo` (chaque opération existe dans les contrats, ses
+paramètres obligatoires sont fournis, le risque déclaré couvre celui des étapes). Le cœur sert ces documents sur
+`GET /arazzo` (catalogue) et `GET /arazzo/{name}` ; la passerelle MCP en dérive ses prompts ; `pnpm e2e:arazzo` les
+exécute de bout en bout (ADR-0044).
 
 Le backend copie ces fichiers dans son classpath au build et les sert sur `/openapi/{module}.json` ; un test vérifie que chaque opération décrite est implémentée et que chaque point d'accès public est décrit.

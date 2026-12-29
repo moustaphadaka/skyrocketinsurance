@@ -28,7 +28,8 @@
     classeur Excel, et des tests de propriétés vérifient que la prime évolue dans le bon sens.
   - Il reste la configuration des trois produits réels, qui attend les notes techniques et les devis de
     référence de l'actuariat : c'est un travail de saisie dans l'atelier, plus un incrément de code.
-- **Phase 2, souscription** : commencée, environ 93 %.
+- **Phase 2, souscription** : livrables techniques terminés, environ 100 % ; ses critères de sortie restent à
+  démontrer en recette.
   - « Clients et KYC » est livré (2A) : recherche tolérante aux fautes et à la phonétique, alerte de doublon
     avant création, consentements tracés, niveau de KYC calculé, dans un nouveau microfrontend de souscription.
   - « Devis et révisions » est livré (2B) : devis établi depuis la fiche du client sur un produit publié,
@@ -90,11 +91,15 @@
     par OAuth et agit avec ses droits, jamais plus. Il trouve un produit, retrouve ou crée un client, établit,
     tarife et compare un devis, et dit quelles pièces manquent. Émettre, encaisser ou émettre le contrat lui
     restent refusés par le cœur, quelle que soit la porte d'entrée : il renvoie alors à un utilisateur.
+  - « Workflows Arazzo » est livré (2Q) : le parcours de souscription et la transmission du courtier sont décrits
+    une fois, servis par le cœur et contrôlés contre les contrats. Ils sont exécutés de bout en bout en
+    intégration continue, du devis au contrat émis, et l'assistant IA en reçoit deux prompts MCP qui lui disent
+    quel outil prendre à chaque étape et ce qui revient à un utilisateur.
 - **Phases 3 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **51 % du lot 1** du P0 ;
-  - environ **39 % du P0 complet** (lots 1 et 2) ;
-  - environ **23 %** du programme jusqu'à la phase 6.
+  - environ **53 % du lot 1** du P0 ;
+  - environ **41 % du P0 complet** (lots 1 et 2) ;
+  - environ **24 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -132,6 +137,7 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2N — espace client | branche `claude/suite-plan-directeur` | Annuaire public des locataires et marque (`getPortalBrand`) ; connexion par code à usage unique envoyé au téléphone de la fiche (réponse identique pour un numéro inconnu, envoi en arrière-plan, limites par numéro et par adresse, code et adresse gardés en HMAC) ; jeton du client HS256 sur une chaîne de sécurité propre à `/api/v1/portal/**`, refusé par le back-office (RS256 seul) ; appareil de confiance (90 jours, révocable) ; exemption Spectral `x-authentication-step` ; lectures `listPortalPolicies`, `getPortalPolicy`, `downloadPortalPolicyDocument` limitées aux fiches du téléphone ; application autonome `mfe-customer-portal` (marque du locataire, français et anglais, 106 Ko) ; ADR-0042 | Fusionné (#11) |
 | 2O — parcours mobile hors ligne | branche `claude/suite-plan-directeur` | Coffre chiffré `@skyrocket/offline` (AES-GCM 256 non exportable par utilisateur, données associées) ; session hors ligne du shell (profil sans jeton, 7 jours) ; catalogue, offre et fiche client gardés ; brouillon de devis et pièces photographiées (JPEG 1600 px, PDF tel quel) ; `capturedOfflineAt` (5 min dans le futur, 30 jours au plus) ; synchronisation idempotente au retour du réseau (« À corriger », « Envoi partiel ») ; page « Brouillons » ; service worker du shell (page gardée, `/static/` cache d'abord, manifestes des distants réseau d'abord, `/api/` jamais gardé) ; parcours `e2e:offline` ; ADR-0043 | Fusionné (#11) |
 | 2P — serveur MCP des agents IA | branche `claude/suite-plan-directeur` | Passerelle `agent-gateway` (port 8081, serveur MCP de Spring AI, HTTP « streamable », sessions MCP en mémoire, sans base ni secret) ; jeton Keycloak de l'utilisateur à l'audience `skyrocket-agent-gateway`, relayé tel quel au cœur ; métadonnées de ressource protégée (RFC 9728) et client public `skyrocket-mcp` (PKCE S256) ; limite des agents dans le cœur (`AgentAccessFilter` : `x-agent-risk` du contrat comparé au risque maximal du client, 403 `AGENT_ACTION_NOT_ALLOWED` avec la piste `ASK_A_HUMAN`, journal agent/utilisateur/outil/intention) ; 13 outils `read` et `low` (produits, clients, devis, formules, pièces, contrat, attestation) avec résumé en français, `structuredContent`, actions de l'agent et actions réservées à un utilisateur, idempotence et `If-Match` ; ressources `glossary://terms`, `catalog://products/{code}`, `jurisdiction://{country}/rules` ; `llms.txt` annonce le serveur ; parcours `e2e:mcp` avec le client MCP TypeScript officiel ; ADR-0011 | Poussé, pull request #12 ouverte |
+| 2Q — workflows Arazzo et prompts MCP | branche `claude/suite-plan-directeur` | Documents Arazzo 1.0.1 dans `contracts/arazzo` (`souscription-auto` : 7 workflows du devis au contrat ; `transmission-courtier` : 2) avec les extensions `x-skyrocket-actors`, `x-agent-risk` et `x-mcp-prompt` ; règles Spectral `spectral:arazzo` et 4 règles SkyRocket ; `tools/arazzo` : exécuteur (expressions, critères, `retry`, clé d'idempotence par étape, arrêt avec l'étape, le statut et le détail RFC 9457) et contrôle des documents contre les contrats (opérations, paramètres, risque) ; le cœur sert `GET /arazzo` et `GET /arazzo/{name}`, annoncés par le catalogue des APIs et `llms.txt` ; prompts MCP `souscrire_assurance_auto` et `comparer_formules` dérivés des workflows dans la passerelle ; parcours `e2e:arazzo` (agent, adm et courtier, du devis au contrat avec attestation, puis transmission) et prompts vérifiés par `e2e:mcp` ; ADR-0044 | Poussé, pull request #12 ouverte |
 
 Chaque incrément est vérifié par :
 
@@ -209,7 +215,8 @@ Critères de sortie de la phase 1 :
 
 ### Phase 2 — Souscription de bout en bout
 
-🟡 Commencée (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J, 2K, 2L, 2M, 2N, 2O, 2P). Elle réutilise directement :
+✅ Livrables techniques terminés (2A, 2B, 2C, 2D, 2E, 2F, 2G, 2H, 2I, 2J, 2K, 2L, 2M, 2N, 2O, 2P, 2Q) ; critères de
+sortie à démontrer en recette. Elle réutilise directement :
 
 - la tarification par API, avec la date de prise d'effet et le pack en vigueur ;
 - l'idempotence et les ETag ;
@@ -230,13 +237,13 @@ Critères de sortie de la phase 1 :
 | Pièces, IA documentaire v1 et console de revue | ✅ Livré (2K, 2L) | Processus `docai-worker` séparé ; photos du véhicule ; classification par un modèle distinct ; authenticité et fraude (empreinte perceptuelle, réutilisation, retouches) ; antivirus, HEIC et PDF multipages ; stockage objet ; jeu d'évaluation `docai-evals` (≥ 60 % de décisions automatiques, < 1 % de faux acceptés), mesures en intégration continue et recalibration des seuils ; export des corrections pour l'annotation ; cellule centrale de revue inter-agences ; suite donnée à une infirmation d'audit après l'émission (phase 3) ; arrêt d'urgence par type de pièce ; politique de production validée par la souscription ; pièces dans l'espace client |
 | Espace client | ✅ Livré (2N) | Déclaration de sinistre et paiement d'échéance (phases suivantes) ; acceptation du devis depuis l'espace client ; rotation du jeton d'appareil et liste des appareils de confiance ; nom de domaine par assureur ; pièces et messages dans l'espace client ; langues nationales |
 | Parcours mobile hors ligne | ✅ Livré (2O) | Création d'un client hors ligne (dédoublonnage à la synchronisation) ; tarification indicative hors ligne ; Background Sync, onglet fermé ; verrou par code local ; effacement à distance d'un appareil perdu ; application native (P2) |
-| Serveur MCP (outils `read` et `low`) | ✅ Livré (2P) | Outils `high` et `critical` avec approbation de l'humain mandant (P1) ; échange de jetons RFC 8693 ; enregistrement dynamique des clients MCP ; prompts MCP (avec les workflows Arazzo) ; `explain_coverage`, `check_eligibility`, `create_document_upload_link` et la ressource des conditions générales ; registre des agents en base, arrêt d'urgence sans redémarrage et quotas par agent |
+| Serveur MCP (outils `read` et `low`) | ✅ Livré (2P) | Outils `high` et `critical` avec approbation de l'humain mandant (P1) ; échange de jetons RFC 8693 ; enregistrement dynamique des clients MCP ; `explain_coverage`, `check_eligibility`, `create_document_upload_link` et la ressource des conditions générales ; registre des agents en base, arrêt d'urgence sans redémarrage et quotas par agent |
+| Workflows Arazzo et prompts MCP | ✅ Livré (2Q) | Workflows `souscription-moto`, `souscription-mrh`, `renouvellement`, `declaration-sinistre` et `conception-produit`, et leurs prompts (avec les produits et les phases concernés) ; `goto`, workflows appelés en étape, JSONPath et XPath dans l'exécuteur ; dépôt des pièces dans un workflow ; exécution des workflows par un agent IA, avec approbation pour `high` et `critical` (P1) ; évaluation agentique (≥ 90 %) |
 
-Livrable suivant :
-
-- workflows Arazzo, et les prompts MCP qui en dérivent.
-
-Ordre de grandeur : 1 incrément restant.
+Aucun livrable technique restant. Critères de sortie du §15.2 à démontrer : souscription complète en recette, du
+besoin au contrat émis ; paiement en bac à sable Orange Money ; IA documentaire à au moins 60 % de décisions
+automatiques et moins de 1 % de faux acceptés sur le jeu d'évaluation ; évaluation agentique à au moins 90 %. Ils
+attendent l'environnement de recette, les comptes Orange Money et les jeux d'évaluation.
 
 ### Phase 3 — Gestion des contrats et sinistres
 
@@ -278,15 +285,15 @@ Elle se termine par la **mise en production du lot 1**.
 |---|---|---|---|
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
-| 2 — Souscription | 14 semaines | ≈ 93 % | 13,0 semaines |
+| 2 — Souscription | 14 semaines | ≈ 100 % | 14,0 semaines |
 | 3 — Contrats et sinistres | 12 semaines | 0 % | 0 |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 51 %** | **25,4 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 53 %** | **26,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 39 %** | **25,4 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 41 %** | **26,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 23 %** | **25,4 semaines** |
+| **Programme** | **109 semaines** | **≈ 24 %** | **26,4 semaines** |
 
 **Méthode et limites**
 
@@ -296,7 +303,7 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 13 à 18 pour les phases 2 et 3.
+  produits réels attend l'actuariat. Il en reste 12 à 15, tous pour la phase 3.
 
 ## Points qui attendent une décision ou une contribution extérieure
 

@@ -22,7 +22,7 @@ Les logiciels de gestion internes sont open source, hébergés et administrés e
 | [`backend/`](backend) | Java 25, Spring Boot 4, Maven : `shared-kernel` et `core-platform` (monolithe modulaire, ADR-0001) |
 | [`frontend/`](frontend/README.md) | React 19, Rsbuild, Module Federation 2, pnpm et Nx : shell et microfrontends (ADR-0014) |
 | [`infra/docker-compose/`](infra/docker-compose/README.md) | Environnement local : PostgreSQL 18 et Keycloak |
-| [`tools/`](tools) | Règles Spectral des contrats, générateur du site du plan |
+| [`tools/`](tools) | Règles Spectral des contrats, exécuteur et contrôle des workflows Arazzo, générateur du site du plan |
 
 ## Développer
 
@@ -32,6 +32,12 @@ Contrats (règles « agent-ready ») :
 
 ```bash
 cd tools/spectral && npm ci && npm test
+```
+
+Workflows Arazzo (cohérence avec les contrats, exécuteur) :
+
+```bash
+cd tools/arazzo && npm ci && npm test && npm run check
 ```
 
 Backend (tests unitaires, tests d'intégration sur PostgreSQL 18 avec Testcontainers, modularité, conformité au contrat) :

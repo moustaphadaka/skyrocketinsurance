@@ -179,6 +179,11 @@ jobs:
         working-directory: frontend
         run: pnpm install --frozen-lockfile
 
+      # L'exécuteur des workflows Arazzo du parcours e2e:arazzo (tools/arazzo, ADR-0044).
+      - name: Installer l'exécuteur des workflows Arazzo
+        working-directory: tools/arazzo
+        run: npm ci
+
       # Le script sert lui-même ces builds : shell sur le port 3000, usine à produits sur le port 3001,
       # administration sur le port 3002, corbeille de tâches sur le port 3003, souscription sur le port 3004, revue des pièces sur le port 3005,
       # espace client (application autonome) sur le port 3006.
@@ -218,6 +223,12 @@ jobs:
       - name: un agent IA connecté pour agent prépare un devis par MCP, sans pouvoir l'émettre
         working-directory: frontend
         run: pnpm e2e:mcp
+
+      # Les workflows Arazzo servis par le cœur (GET /arazzo), exécutés tels quels : agent, adm et courtier, du devis
+      # au contrat émis avec son attestation, puis la transmission du courtier prise en charge par l'agent.
+      - name: les workflows Arazzo mènent du devis au contrat, puis à la transmission du courtier
+        working-directory: frontend
+        run: pnpm e2e:arazzo
 
       - name: Journal du backend
         if: failure()

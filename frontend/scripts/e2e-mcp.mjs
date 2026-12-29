@@ -358,5 +358,35 @@ await step('Ressources : gabarits annoncés, glossary://terms lu en JSON', async
   check(terms.some((term) => term.apiTerm === 'quote' && term.fr === 'Devis'), 'le terme quote (Devis) manque au glossaire');
 });
 
+await step('Prompts : souscrire_assurance_auto guide d’outil en outil ; un argument manquant est refusé (-32602)', async () => {
+  const { prompts } = await mcp.listPrompts();
+  const names = prompts.map((prompt) => prompt.name);
+  check(names.includes('souscrire_assurance_auto') && names.includes('comparer_formules'), `prompts : ${names.join(', ')}`);
+  const souscrire = prompts.find((prompt) => prompt.name === 'souscrire_assurance_auto');
+  check(souscrire.arguments.every((argument) => argument.required), 'un argument de souscrire_assurance_auto est facultatif');
+  const args = {
+    client: PHONE,
+    productCode: journey.product,
+    versionNumber: journey.version,
+    plan: journey.plan,
+    effectiveDate: new Date().toISOString().slice(0, 10),
+    answers: JSON.stringify(ANSWERS),
+  };
+  const { messages } = await mcp.getPrompt({ name: 'souscrire_assurance_auto', arguments: args });
+  const text = messages[0]?.content?.text ?? '';
+  for (const expected of ['`find_customer`', '`create_quote`', '`price_quote`', PHONE, "À faire par un utilisateur dans l'application"]) {
+    check(text.includes(expected), `« ${expected} » absent du prompt`);
+  }
+  const { plan, ...incomplete } = args;
+  try {
+    await mcp.getPrompt({ name: 'souscrire_assurance_auto', arguments: incomplete });
+  } catch (error) {
+    check(error.code === -32602, `code ${error.code} : ${error.message}`);
+    check(error.message.includes('plan'), `message : ${error.message}`);
+    return;
+  }
+  throw new Error('le prompt a été rendu sans la formule');
+});
+
 await mcp.close().catch(() => {});
 process.exit(failed ? 1 : 0);
