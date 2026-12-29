@@ -1,6 +1,7 @@
 import type {
   Attestation,
   Policy,
+  PolicyAnnulmentSimulation,
   PolicyCancellationSimulation,
   PolicyPage,
   PolicySummary,
@@ -136,7 +137,9 @@ export function policy(extra: Partial<Policy> = {}): Policy {
 export const ENDORSEMENT_ID = '0194e5f6-0000-7000-8000-0000000000b4';
 
 /** Gabarits HAL-FORMS des actions de gestion nommées, tels que le serveur les donne à l'agent. */
-export function templates(...names: ('simulateCancellation' | 'cancel' | 'suspend' | 'reinstate')[]): NonNullable<Policy['_templates']> {
+export function templates(
+  ...names: ('simulateCancellation' | 'cancel' | 'suspend' | 'reinstate' | 'simulateAnnulment' | 'annul' | 'issueDuplicate')[]
+): NonNullable<Policy['_templates']> {
   const date = { name: 'effectiveOn', required: true, type: 'date' };
   const reason = { name: 'reason', required: true, type: 'text' };
   const note = { name: 'note', required: false, type: 'textarea', maxLength: 500 };
@@ -149,6 +152,14 @@ export function templates(...names: ('simulateCancellation' | 'cancel' | 'suspen
       target: `${SELF}/reinstatements`,
       title: 'Remettre en vigueur',
       properties: [date, { name: 'extendTerm', required: false, type: 'checkbox' }],
+    },
+    simulateAnnulment: { method: 'POST', target: `${SELF}/annulment-simulations`, title: 'Simuler l’annulation', properties: [reason] },
+    annul: { method: 'POST', target: `${SELF}/annulments`, title: 'Annuler le contrat', properties: [reason, note] },
+    issueDuplicate: {
+      method: 'POST',
+      target: `${SELF}/duplicates`,
+      title: 'Délivrer un duplicata',
+      properties: [{ name: 'document', required: true, type: 'text' }, reason, note],
     },
   };
   return Object.fromEntries(names.map((name) => [name, all[name]!]));
@@ -179,6 +190,44 @@ export const CANCELLATION: PolicyTransaction = {
   refund: gnf('100635'),
   endsOn: '2028-01-14',
   _links: { endorsement: { href: `${SELF}/documents/${ENDORSEMENT_ID}` } },
+};
+
+/** Annulation pour erreur d'émission, depuis le début du contrat, avec le remboursement de la prime TTC. */
+export const ANNULMENT: PolicyTransaction = {
+  id: '0194e5f6-0000-7000-8000-0000000000e3',
+  sequence: 2,
+  type: 'ANNULMENT',
+  effectiveOn: '2027-01-15',
+  recordedAt: '2027-01-12T10:00:00Z',
+  recordedBy: 'agent',
+  reason: 'ISSUANCE_ERROR',
+  refund: gnf('162000'),
+  endsOn: '2028-01-14',
+  _links: { endorsement: { href: `${SELF}/documents/${ENDORSEMENT_ID}` } },
+};
+
+export const DUPLICATE_ID = '0194e5f6-0000-7000-8000-0000000000b5';
+
+/** Duplicata de l'attestation perdue, délivré le 2 février 2027. */
+export const DUPLICATE: PolicyTransaction = {
+  id: '0194e5f6-0000-7000-8000-0000000000e4',
+  sequence: 2,
+  type: 'DUPLICATE',
+  effectiveOn: '2027-02-02',
+  recordedAt: '2027-02-02T09:14:00Z',
+  recordedBy: 'agent',
+  reason: 'LOST',
+  duplicateOf: 'ATTESTATION',
+  endsOn: '2028-01-14',
+  _links: { document: { href: `${SELF}/documents/${DUPLICATE_ID}` } },
+};
+
+/** Annulation simulée pour erreur d'émission : toute la prime TTC remboursée. */
+export const ANNULMENT_SIMULATION: PolicyAnnulmentSimulation = {
+  reason: 'ISSUANCE_ERROR',
+  refund: gnf('162000'),
+  attestationRevokedAt: '2027-01-12T10:00:00Z',
+  statusAfter: 'VOID',
 };
 
 /** Page de transactions du contrat. */

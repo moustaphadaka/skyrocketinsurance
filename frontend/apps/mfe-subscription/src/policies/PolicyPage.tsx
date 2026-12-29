@@ -9,12 +9,22 @@ import { dateTime, day, messageOf } from '../format';
 import { Facts, Section } from '../sections';
 import { coverageName, planName, policyTone } from '../quotes/labels';
 import { AttestationPanel } from './AttestationPanel';
-import { cancellationOf, PolicyHistory, PolicyManagement, usePolicyTransactions } from './PolicyManagement';
+import { annulmentOf, cancellationOf, PolicyHistory, PolicyManagement, usePolicyTransactions } from './PolicyManagement';
 
 /**
  * Page d'un contrat (/contrats/:id) : contrat, période, attestation, gestion (suspension, remise en vigueur,
  * résiliation), historique, prime, quittances et documents à télécharger.
  */
+/** Types de document que cet écran sait nommer. */
+const DOCUMENT_KINDS: readonly PolicyDocument['kind'][] = [
+  'POLICY_SCHEDULE',
+  'INVOICE',
+  'ATTESTATION',
+  'ENDORSEMENT',
+  'POLICY_SCHEDULE_DUPLICATE',
+  'ATTESTATION_DUPLICATE',
+];
+
 export function PolicyPage() {
   const { id = '' } = useParams();
   const { t } = useTranslation();
@@ -40,7 +50,10 @@ function PolicyView({ policy, etag }: { policy: Policy; etag: string }) {
     queryKey: ['offer', policy.product.code, policy.product.version],
     queryFn: () => api.getProductOffer(policy.product.code, policy.product.version),
   });
-  const cancellation = cancellationOf(usePolicyTransactions(policy.id).data?.items);
+  const transactions = usePolicyTransactions(policy.id).data?.items;
+  // Une annulation efface le contrat depuis son début : elle prime sur une résiliation enregistrée avant elle.
+  const annulment = annulmentOf(transactions);
+  const cancellation = annulment ? undefined : cancellationOf(transactions);
   const [notice, setNotice] = useState<string | null>(null);
   return (
     <>
@@ -53,6 +66,11 @@ function PolicyView({ policy, etag }: { policy: Policy; etag: string }) {
       />
       <p className="subscription-quote-status subscription-policy-status">
         <StatusBadge tone={policyTone(policy.status)}>{t(`subscription.policy.statuses.${policy.status}`)}</StatusBadge>{' '}
+        {annulment ? (
+          <>
+            <strong>{t('subscription.policy.voidFrom', { date: day(annulment.effectiveOn, locale) })}</strong>{' '}
+          </>
+        ) : null}
         {cancellation ? (
           <>
             <strong>{t('subscription.policy.cancelledFrom', { date: day(cancellation.effectiveOn, locale) })}</strong>{' '}
@@ -159,13 +177,8 @@ function Documents({ policy }: { policy: Policy }) {
   const api = useApi();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const kind = (document: PolicyDocument) =>
-    document.kind === 'POLICY_SCHEDULE' ||
-    document.kind === 'INVOICE' ||
-    document.kind === 'ATTESTATION' ||
-    document.kind === 'ENDORSEMENT'
-      ? t(`subscription.policy.kinds.${document.kind}`)
-      : document.kind;
+  // Un type de document que cet écran ne connaît pas encore s'affiche tel quel plutôt qu'en clé de traduction.
+  const kind = (document: PolicyDocument) => (DOCUMENT_KINDS.includes(document.kind) ? t(`subscription.policy.kinds.${document.kind}`) : document.kind);
 
   async function download(document: PolicyDocument) {
     setBusy(document.id);

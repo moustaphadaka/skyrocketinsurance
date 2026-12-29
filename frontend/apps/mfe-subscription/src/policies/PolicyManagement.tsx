@@ -13,9 +13,10 @@ import { useId, useState } from 'react';
 import { useApi } from '../api';
 import { dateTime, day, messageOf, problemOf } from '../format';
 import { Facts, Section } from '../sections';
+import { AnnulForm, DuplicateForm } from './AnnulmentForms';
+import { ChoiceField, NoteField, noteOf, transactionsKey, useRefreshPolicy } from './management-fields';
 
-/** Longueur maximale de la note d'un avenant (contrat policy.yaml). */
-const MAX_NOTE = 500;
+export { transactionsKey };
 
 const CANCELLATION_REASONS: readonly PolicyCancellationReason[] = [
   'INSURED_REQUEST',
@@ -27,11 +28,10 @@ const CANCELLATION_REASONS: readonly PolicyCancellationReason[] = [
 ];
 const SUSPENSION_REASONS: readonly PolicySuspensionReason[] = ['VEHICLE_IMMOBILISED', 'UNPAID_PREMIUM'];
 
-type Action = 'cancel' | 'suspend' | 'reinstate';
-const ACTIONS: readonly Action[] = ['suspend', 'reinstate', 'cancel'];
-
-/** Clé de requête de l'historique d'un contrat, partagée par l'historique et la ligne d'état. */
-export const transactionsKey = (policyId: string) => ['policy-transactions', policyId];
+/** Actes datés (suspension, remise en vigueur, résiliation) : une date d'effet dans la période du contrat. */
+type DatedAction = 'cancel' | 'suspend' | 'reinstate';
+type Action = DatedAction | 'annul' | 'issueDuplicate';
+const ACTIONS: readonly Action[] = ['suspend', 'reinstate', 'cancel', 'annul', 'issueDuplicate'];
 
 /** Historique du contrat, au plus 200 transactions (bien au-delà de la vie d'un contrat d'un an). */
 export function usePolicyTransactions(policyId: string) {
@@ -44,9 +44,14 @@ export function cancellationOf(transactions: readonly PolicyTransaction[] | unde
   return transactions?.find((transaction) => transaction.type === 'CANCELLATION');
 }
 
+/** Annulation enregistrée du contrat, s'il y en a une : elle l'efface depuis son début. */
+export function annulmentOf(transactions: readonly PolicyTransaction[] | undefined): PolicyTransaction | undefined {
+  return transactions?.find((transaction) => transaction.type === 'ANNULMENT');
+}
+
 /**
  * Historique du contrat (ADR-0006) : transactions immuables dans l'ordre, avec leur date d'effet, leur motif, leur
- * ristourne, leur enregistrement et l'avenant PDF à télécharger.
+ * ristourne ou leur remboursement, leur enregistrement et le PDF à télécharger (avenant, ou duplicata délivré).
  */
 export function PolicyHistory({ policyId }: { policyId: string }) {
   const { t, locale } = useTranslation();
@@ -57,7 +62,7 @@ export function PolicyHistory({ policyId }: { policyId: string }) {
   const title = t('subscription.policy.history.title');
 
   async function download(transaction: PolicyTransaction) {
-    const href = transaction._links.endorsement?.href;
+    const href = (transaction._links.endorsement ?? transaction._links.document)?.href;
     if (!href) {
       return;
     }
@@ -68,7 +73,10 @@ export function PolicyHistory({ policyId }: { policyId: string }) {
       const url = URL.createObjectURL(pdf);
       const link = window.document.createElement('a');
       link.href = url;
-      link.download = t('subscription.policy.history.fileName', { sequence: transaction.sequence });
+      link.download = t(
+        transaction.type === 'DUPLICATE' ? 'subscription.policy.history.duplicateFileName' : 'subscription.policy.history.fileName',
+        { sequence: transaction.sequence },
+      );
       link.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -110,7 +118,12 @@ export function PolicyHistory({ policyId }: { policyId: string }) {
               {loaded.data.items.map((transaction) => (
                 <tr key={transaction.id}>
                   <th scope="row">{transaction.sequence}</th>
-                  <td>{t(`subscription.policy.history.types.${transaction.type}`)}</td>
+                  <td>
+                    {t(`subscription.policy.history.types.${transaction.type}`)}
+                    {transaction.duplicateOf ? (
+                      <span className="subscription-hint"> · {t(`subscription.policy.kinds.${transaction.duplicateOf}`)}</span>
+                    ) : null}
+                  </td>
                   <td>{day(transaction.effectiveOn, locale)}</td>
                   <td>
                     {transaction.reason ? t(`subscription.policy.reasons.${transaction.reason}`) : t('subscription.none')}
@@ -125,11 +138,16 @@ export function PolicyHistory({ policyId }: { policyId: string }) {
                     })}
                   </td>
                   <td>
-                    {transaction._links.endorsement ? (
+                    {transaction._links.endorsement ?? transaction._links.document ? (
                       <Button
                         variant="secondary"
                         disabled={busy !== null}
-                        aria-label={t('subscription.policy.history.download', { sequence: transaction.sequence })}
+                        aria-label={t(
+                          transaction.type === 'DUPLICATE'
+                            ? 'subscription.policy.history.downloadDuplicate'
+                            : 'subscription.policy.history.download',
+                          { sequence: transaction.sequence },
+                        )}
                         onClick={() => void download(transaction)}
                       >
                         {t('subscription.policy.downloadAction')}
@@ -150,7 +168,8 @@ export function PolicyHistory({ policyId }: { policyId: string }) {
 
 /**
  * Gestion du contrat : les actions dont le serveur donne le gabarit HAL-FORMS (suspendre, remettre en vigueur,
- * résilier après simulation), chacune sous If-Match du contrat lu. Rien n'apparaît sans gabarit.
+ * résilier ou annuler après simulation, sous If-Match du contrat lu ; délivrer un duplicata). Rien n'apparaît sans
+ * gabarit : un contrat annulé n'en a aucun.
  */
 export function PolicyManagement({
   policy,
@@ -168,6 +187,15 @@ export function PolicyManagement({
     return null;
   }
   const current = open !== null && available.includes(open) ? open : null;
+  const form = {
+    policy,
+    etag,
+    onClose: () => setOpen(null),
+    onRecorded: (message: string) => {
+      setOpen(null);
+      onRecorded(message);
+    },
+  };
   return (
     <Section title={t('subscription.policy.manage.title')}>
       {current === null ? (
@@ -178,18 +206,12 @@ export function PolicyManagement({
             </Button>
           ))}
         </div>
+      ) : current === 'annul' ? (
+        <AnnulForm key={current} {...form} />
+      ) : current === 'issueDuplicate' ? (
+        <DuplicateForm key={current} {...form} />
       ) : (
-        <ActionForm
-          key={current}
-          action={current}
-          policy={policy}
-          etag={etag}
-          onClose={() => setOpen(null)}
-          onRecorded={(message) => {
-            setOpen(null);
-            onRecorded(message);
-          }}
-        />
+        <ActionForm key={current} action={current} {...form} />
       )}
     </Section>
   );
@@ -209,7 +231,7 @@ function ActionForm({
   onClose,
   onRecorded,
 }: {
-  action: Action;
+  action: DatedAction;
   policy: Policy;
   etag: string;
   onClose: () => void;
@@ -218,20 +240,14 @@ function ActionForm({
   const { t, locale } = useTranslation();
   const api = useApi();
   const queryClient = useQueryClient();
+  const refresh = useRefreshPolicy(policy.id);
   const id = useId();
   const [input, setInput] = useState<ActionInput>({ effectiveOn: '', reason: '', note: '', extendTerm: false });
   const [missing, setMissing] = useState({ effectiveOn: false, reason: false });
   const [simulation, setSimulation] = useState<PolicyCancellationSimulation | null>(null);
   const reasons = action === 'cancel' ? CANCELLATION_REASONS : action === 'suspend' ? SUSPENSION_REASONS : [];
   const simulates = action === 'cancel' && policy._templates?.simulateCancellation !== undefined;
-  const note = input.note.trim() === '' ? {} : { note: input.note.trim() };
-
-  const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['policy', policy.id] }),
-      queryClient.invalidateQueries({ queryKey: transactionsKey(policy.id) }),
-      queryClient.invalidateQueries({ queryKey: ['attestation', policy.id] }),
-    ]);
+  const note = noteOf(input.note);
   const record = useMutation({
     mutationFn: (): Promise<PolicyWithEtag> => {
       if (action === 'cancel') {
@@ -309,30 +325,14 @@ function ActionForm({
         ) : null}
       </div>
       {reasons.length > 0 ? (
-        <div className="subscription-field">
-          <label>
-            {t('subscription.policy.manage.reason')}
-            <select
-              value={input.reason}
-              onChange={(event) => change({ reason: event.target.value })}
-              aria-invalid={missing.reason}
-              aria-describedby={missing.reason ? `${id}-reason` : undefined}
-            >
-              <option value="">{t('subscription.policy.manage.choose')}</option>
-              {reasons.map((reason) => (
-                <option key={reason} value={reason}>
-                  {t(`subscription.policy.reasons.${reason}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-          {missing.reason ? (
-            <p id={`${id}-reason`} className="subscription-field-error">
-              {t('subscription.policy.manage.reasonRequired')}
-            </p>
-          ) : null}
-          <p className="subscription-hint">{t(`subscription.policy.manage.reasonHelp.${action}`)}</p>
-        </div>
+        <ChoiceField
+          label={t('subscription.policy.manage.reason')}
+          value={input.reason}
+          choices={reasons.map((reason) => [reason, t(`subscription.policy.reasons.${reason}`)] as const)}
+          missing={missing.reason ? t('subscription.policy.manage.reasonRequired') : null}
+          help={t(`subscription.policy.manage.reasonHelp.${action}`)}
+          onChange={(reason) => change({ reason })}
+        />
       ) : null}
       {action === 'reinstate' ? (
         <div className="subscription-field">
@@ -342,12 +342,7 @@ function ActionForm({
           </label>
         </div>
       ) : (
-        <div className="subscription-field">
-          <label>
-            {t('subscription.policy.manage.note')}
-            <textarea rows={2} maxLength={MAX_NOTE} value={input.note} onChange={(event) => change({ note: event.target.value })} />
-          </label>
-        </div>
+        <NoteField value={input.note} onChange={(value) => change({ note: value })} />
       )}
       {simulation !== null ? (
         <section className="subscription-notice" aria-label={t('subscription.policy.manage.simulated')}>

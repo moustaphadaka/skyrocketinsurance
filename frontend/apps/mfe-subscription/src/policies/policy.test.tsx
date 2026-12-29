@@ -16,11 +16,15 @@ import {
   text,
 } from '../quotes/fixtures';
 import {
+  ANNULMENT,
+  ANNULMENT_SIMULATION,
   attestation,
   BINDABLE,
   BOUND,
   CANCELLATION,
   CONFIRMED_CASH,
+  DUPLICATE,
+  DUPLICATE_ID,
   ENDORSEMENT_ID,
   NEW_BUSINESS,
   POLICY_ID,
@@ -380,6 +384,152 @@ describe('gestion du contrat', () => {
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(accept).toBe('application/pdf');
     click.mockRestore();
+  });
+});
+
+describe('annulation et duplicata', () => {
+  const ALL = templates('simulateCancellation', 'cancel', 'suspend', 'simulateAnnulment', 'annul', 'issueDuplicate');
+
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:duplicata');
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  it('l_agent_annule_un_contrat_pour_erreur_apres_simulation', async () => {
+    const calls: ManagementCall[] = [];
+    let annulled = false;
+    servePolicy(policy({ _templates: ALL }));
+    server.use(
+      http.post(`${POLICY}/annulment-simulations`, async ({ request }) => {
+        calls.push(await managementCall(request));
+        return HttpResponse.json(ANNULMENT_SIMULATION);
+      }),
+      http.post(`${POLICY}/annulments`, async ({ request }) => {
+        calls.push(await managementCall(request));
+        annulled = true;
+        return HttpResponse.json(policy({ status: 'VOID', version: 1 }), { headers: { ETag: '"1"' } });
+      }),
+      http.get(POLICY, () =>
+        annulled
+          ? HttpResponse.json(policy({ status: 'VOID', version: 1 }), { headers: { ETag: '"1"' } })
+          : HttpResponse.json(policy({ _templates: ALL }), { headers: { ETag: '"0"' } }),
+      ),
+      http.get(`${POLICY}/transactions`, () =>
+        HttpResponse.json(annulled ? transactions(NEW_BUSINESS, ANNULMENT) : transactions(NEW_BUSINESS)),
+      ),
+    );
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    const panel = await screen.findByRole('region', { name: 'Gestion du contrat' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Annuler le contrat' }));
+    expect(within(panel).queryByRole('button', { name: 'Confirmer l’annulation' })).toBeNull();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Simuler l’annulation' }));
+    expect(text(panel)).toContain('Choisissez le motif.');
+    await userEvent.selectOptions(within(panel).getByLabelText('Motif'), 'Erreur d’émission');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Simuler l’annulation' }));
+
+    const result = await within(panel).findByRole('region', { name: 'Annulation simulée' });
+    expect(text(result)).toContain('162 000 FG');
+    expect(text(result)).toContain('Attestation annulée immédiatement');
+    expect(text(result)).toContain('Annulé');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Confirmer l’annulation' }));
+
+    expect(await screen.findByText('Annulé', { selector: '.subscription-policy-status *' })).toBeTruthy();
+    expect(screen.getByText('Annulé depuis son début, le 15 janvier 2027')).toBeTruthy();
+    expect(screen.getByText('Annulation enregistrée.')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Gestion du contrat' })).toBeNull();
+    expect(calls).toEqual([
+      { path: '/annulment-simulations', ifMatch: null, key: true, body: { reason: 'ISSUANCE_ERROR' } },
+      { path: '/annulments', ifMatch: '"0"', key: true, body: { reason: 'ISSUANCE_ERROR' } },
+    ]);
+  });
+
+  it('la_nullite_affiche_le_refus_de_delegation', async () => {
+    servePolicy(policy({ _templates: ALL }));
+    server.use(
+      http.post(`${POLICY}/annulment-simulations`, () =>
+        HttpResponse.json({ ...ANNULMENT_SIMULATION, reason: 'NULLITY', refund: { amount: '0', currency: 'GNF' } }),
+      ),
+      http.post(`${POLICY}/annulments`, () =>
+        HttpResponse.json(
+          {
+            type: 'about:blank',
+            title: 'Délégation dépassée',
+            status: 403,
+            code: 'DELEGATION_EXCEEDED',
+            detail: 'Le motif « Nullité » relève de l’assureur et demande le pouvoir de résilier.',
+          },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    const panel = await screen.findByRole('region', { name: 'Gestion du contrat' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Annuler le contrat' }));
+    await userEvent.selectOptions(within(panel).getByLabelText('Motif'), 'Nullité (fausse déclaration intentionnelle)');
+    await userEvent.type(within(panel).getByLabelText('Note (facultative)'), 'Usage professionnel caché');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Simuler l’annulation' }));
+    expect(text(await within(panel).findByRole('region', { name: 'Annulation simulée' }))).toContain('0 FG');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Confirmer l’annulation' }));
+
+    expect(text(await within(panel).findByRole('alert'))).toContain('demande le pouvoir de résilier');
+  });
+
+  it('l_agent_delivre_un_duplicata_d_attestation', async () => {
+    const calls: ManagementCall[] = [];
+    let issued = false;
+    let accept: string | null = null;
+    servePolicy(policy({ _templates: ALL }));
+    server.use(
+      http.post(`${POLICY}/duplicates`, async ({ request }) => {
+        calls.push(await managementCall(request));
+        issued = true;
+        return HttpResponse.json(DUPLICATE, { status: 201, headers: { Location: DUPLICATE._links.document?.href ?? '' } });
+      }),
+      http.get(POLICY, () => HttpResponse.json(policy({ version: issued ? 1 : 0, _templates: ALL }), { headers: { ETag: issued ? '"1"' : '"0"' } })),
+      http.get(`${POLICY}/transactions`, () =>
+        HttpResponse.json(issued ? transactions(NEW_BUSINESS, DUPLICATE) : transactions(NEW_BUSINESS)),
+      ),
+      http.get(`${POLICY}/documents/${DUPLICATE_ID}`, ({ request }) => {
+        accept = request.headers.get('accept');
+        return new HttpResponse(new Uint8Array([37, 80, 68, 70]), { headers: { 'Content-Type': 'application/pdf' } });
+      }),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    const panel = await screen.findByRole('region', { name: 'Gestion du contrat' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Délivrer un duplicata' }));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Délivrer le duplicata' }));
+    expect(text(panel)).toContain('Choisissez le document.');
+    expect(calls).toHaveLength(0);
+    await userEvent.selectOptions(within(panel).getByLabelText('Document'), 'Attestation d’assurance');
+    await userEvent.selectOptions(within(panel).getByLabelText('Motif'), 'Document perdu');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Délivrer le duplicata' }));
+
+    expect(await screen.findByText('Duplicata délivré.')).toBeTruthy();
+    const history = screen.getByRole('table', { name: 'Historique du contrat' });
+    await within(history).findByText('Duplicata');
+    expect(text(history)).toContain('Document perdu');
+    await userEvent.click(within(history).getByRole('button', { name: 'Télécharger le duplicata n° 2' }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect(accept).toBe('application/pdf');
+    expect(calls).toEqual([{ path: '/duplicates', ifMatch: null, key: true, body: { document: 'ATTESTATION', reason: 'LOST' } }]);
+    click.mockRestore();
+  });
+
+  it('un_contrat_annule_n_offre_aucune_action', async () => {
+    servePolicy(policy({ status: 'VOID' }), transactions(NEW_BUSINESS, ANNULMENT));
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    const history = await screen.findByRole('table', { name: 'Historique du contrat' });
+    await within(history).findByText('Annulation');
+    expect(text(history)).toContain('Erreur d’émission');
+    expect(text(history)).toContain('162 000 FG');
+    expect(screen.getByText('Annulé', { selector: '.subscription-policy-status *' })).toBeTruthy();
+    expect(screen.getByText('Annulé depuis son début, le 15 janvier 2027')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Gestion du contrat' })).toBeNull();
   });
 });
 

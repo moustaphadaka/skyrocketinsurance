@@ -62,6 +62,7 @@ export function policyTone(status: PolicyStatus): StatusTone {
     case 'SUSPENDED':
       return 'warning';
     case 'CANCELLED':
+    case 'VOID':
       return 'danger';
     default:
       return 'neutral';

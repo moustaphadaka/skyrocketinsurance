@@ -122,6 +122,44 @@ describe('contrats du client', () => {
     expect(text(suspended)).toContain('Suspendu');
   });
 
+  it('le_contrat_annule_se_lit_annule', async () => {
+    signedIn();
+    const first = PAGE.items[0]!;
+    const voided = { status: 'VOID' as const, attestation: { number: 'ATT-2027-000001', status: 'REVOKED' as const } };
+    server.use(
+      brandHandler,
+      http.get(`${PORTAL}/policies`, () => HttpResponse.json({ ...PAGE, items: [{ ...first, ...voided }] })),
+      http.get(`${PORTAL}/policies/${ID}`, () =>
+        HttpResponse.json({
+          ...DETAIL,
+          ...voided,
+          attestation: { ...voided.attestation, verificationUrl: VERIFY },
+          documents: [
+            ...DETAIL.documents,
+            {
+              id: '0194e5f6-0000-7000-8000-0000000000c2',
+              kind: 'ENDORSEMENT',
+              title: 'Avenant',
+              mediaType: 'application/pdf',
+              size: 18000,
+              href: `/api/v1/portal/policies/${ID}/documents/0194e5f6-0000-7000-8000-0000000000c2`,
+            },
+          ],
+        }),
+      ),
+    );
+
+    renderAt(`/${TENANT}/contrats`);
+    const item = (await screen.findByRole('link', { name: /POL-2027-000001/ })).closest('li') as HTMLElement;
+    expect(text(item)).toContain('Annulé');
+    await userEvent.click(within(item).getByRole('link', { name: /POL-2027-000001/ }));
+
+    expect(await screen.findByRole('heading', { name: 'Contrat POL-2027-000001', level: 1 })).toBeVisible();
+    expect(text(document.body)).toContain('Annulé');
+    expect(text(screen.getByRole('region', { name: 'Attestation d’assurance' }))).toContain('Annulée');
+    expect(screen.getByRole('button', { name: /Avenant/ })).toBeTruthy();
+  });
+
   it('sans_contrat_la_page_le_dit', async () => {
     signedIn();
     server.use(brandHandler, http.get(`${PORTAL}/policies`, () => HttpResponse.json({ ...PAGE, items: [] })));
