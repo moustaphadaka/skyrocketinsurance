@@ -24,8 +24,8 @@ critical).
 ## Décision
 
 - **Une application à part, `agent-gateway`.** Le serveur MCP de Spring AI 2.1 (SDK Java MCP officiel 2.2) tourne
-  dans un module Maven distinct du cœur, sur son propre port (8081), en transport HTTP « streamable », synchrone et sans
-  état. Il ne touche aucune base : chaque outil appelle les APIs publiques du cœur. Il peut ainsi être déployé, limité,
+  dans un module Maven distinct du cœur, sur son propre port (8081), en transport HTTP « streamable », synchrone. Les
+  sessions MCP vivent dans la mémoire de l'instance. Il ne touche aucune base : chaque outil appelle les APIs publiques du cœur. Il peut ainsi être déployé, limité,
   arrêté ou exposé séparément, et une faille de la passerelle n'ouvre pas la base.
 - **Sans droits propres : le jeton de l'appelant.** La passerelle n'a ni compte de service ni secret. Elle accepte un
   jeton Keycloak dont l'audience est `skyrocket-agent-gateway` (émetteur et signature vérifiés, RFC 8707). Elle relaie
@@ -97,6 +97,10 @@ critical).
   jeton, n'a que le journal de l'outil (`X-Agent-Tool`).
 - `skyrocket-mcp` n'a pas d'origine web autorisée : un client MCP qui tourne dans un navigateur ne peut pas échanger
   son code. Les clients de bureau et en ligne de commande le peuvent.
+- Les sessions MCP sont gardées en mémoire : plusieurs instances de la passerelle demandent l'affinité de session au
+  répartiteur de charge. Un redémarrage oblige le client à rouvrir sa session. Le protocole « streamable » avec
+  sessions est gardé pour les notifications du serveur vers le client, dont auront besoin les approbations du P1. Un
+  flux ouvert par un client retarde l'arrêt de l'instance jusqu'au délai d'arrêt progressif (30 s).
 - Les résultats portent le JSON deux fois (texte et `structuredContent`), pour les clients qui ne lisent que le
   texte : plus de jetons consommés par l'assistant.
 
