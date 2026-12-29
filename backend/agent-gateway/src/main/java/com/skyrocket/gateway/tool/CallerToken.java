@@ -49,7 +49,7 @@ public class CallerToken {
     }
 
     /** Intention déclarée par l'agent : _meta de l'appel, sinon en-tête X-Agent-Intent ; une ligne ASCII, 200 caractères. */
-    static String intent(McpSyncServerExchange exchange, Map<String, Object> meta) {
+    public static String intent(McpSyncServerExchange exchange, Map<String, Object> meta) {
         Object value = meta == null ? null : meta.get("com.skyrocket/intent");
         if (value == null && exchange != null) {
             value = exchange.transportContext().get(INTENT);

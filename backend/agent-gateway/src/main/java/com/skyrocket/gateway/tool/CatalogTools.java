@@ -92,14 +92,20 @@ public class CatalogTools {
     McpSchema.CallToolResult productDetails(CallContext call, Map<String, Object> arguments) {
         String code = Arguments.requiredString(arguments, "productCode");
         String version = Arguments.optionalString(arguments, "version");
-        if (version == null) {
-            Optional<String> current = currentVersion(call, code);
-            if (current.isEmpty()) {
-                return ToolResults.invalid("aucun produit publié de code « " + code + " » ; cherchez-le avec"
-                        + " search_products.");
-            }
-            version = current.get();
+        Optional<ObjectNode> offer = version == null ? publishedOffer(call, code) : Optional.of(offer(call, code, version));
+        if (offer.isEmpty()) {
+            return ToolResults.invalid("aucun produit publié de code « " + code + " » ; cherchez-le avec"
+                    + " search_products.");
         }
+        return ToolResults.success(describe(offer.get(), offer.get().path("coverages")), offer.get());
+    }
+
+    /** Offre de la version en vente d'un produit, sans liens, avec ses garanties ; vide s'il n'est pas publié. */
+    public Optional<ObjectNode> publishedOffer(CallContext call, String code) {
+        return currentVersion(call, code).map(version -> offer(call, code, version));
+    }
+
+    private ObjectNode offer(CallContext call, String code, String version) {
         JsonNode offer = core.get(
                         call,
                         PRODUCTS + "/" + CoreClient.segment(code) + "/versions/" + CoreClient.segment(version)
@@ -109,7 +115,7 @@ public class CatalogTools {
         ObjectNode data = ((ObjectNode) offer.deepCopy());
         data.remove("_links");
         data.set("coverages", coverages(offer));
-        return ToolResults.success(describe(offer, data.path("coverages")), data);
+        return data;
     }
 
     private Optional<String> currentVersion(CallContext call, String code) {

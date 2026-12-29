@@ -65,6 +65,7 @@ public final class CoreStub implements AutoCloseable {
         on(method, path, status, body, Map.of());
     }
 
+    /** Programme une réponse ; un chemin suivi de « ?requête » ne répond qu'à cette requête exacte. */
     public void on(String method, String path, int status, String body, Map<String, String> headers) {
         replies.put(method + " " + path, new Reply(status, body, headers));
     }
@@ -83,7 +84,9 @@ public final class CoreStub implements AutoCloseable {
         exchange.getRequestHeaders().forEach((name, values) -> headers.put(name.toLowerCase(Locale.ROOT), values.getFirst()));
         String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         received.add(new Received(exchange.getRequestMethod(), path, exchange.getRequestURI().getRawQuery(), headers, body));
-        Reply reply = replies.getOrDefault(
+        String query = exchange.getRequestURI().getRawQuery();
+        Reply exact = query == null ? null : replies.get(exchange.getRequestMethod() + " " + path + "?" + query);
+        Reply reply = exact != null ? exact : replies.getOrDefault(
                 exchange.getRequestMethod() + " " + path,
                 new Reply(
                         404,

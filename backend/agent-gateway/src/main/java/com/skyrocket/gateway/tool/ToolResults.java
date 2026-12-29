@@ -34,6 +34,15 @@ public final class ToolResults {
 
     /** Erreur du cœur, avec un conseil propre à l'outil en plus des pistes du cœur. */
     public static McpSchema.CallToolResult error(CoreProblem error, String toolAdvice) {
+        return McpSchema.CallToolResult.builder()
+                .addTextContent(describe(error, toolAdvice))
+                .structuredContent(error.problem())
+                .isError(true)
+                .build();
+    }
+
+    /** Texte d'une erreur du cœur : titre, statut, code, détail, champs en cause, pistes et conseils. */
+    public static String describe(CoreProblem error, String toolAdvice) {
         JsonNode problem = error.problem();
         List<String> lines = new ArrayList<>();
         String title = problem.path("title").asString("Erreur");
@@ -55,11 +64,7 @@ public final class ToolResults {
         if (advice != null) {
             lines.add(advice);
         }
-        return McpSchema.CallToolResult.builder()
-                .addTextContent(String.join("\n", lines))
-                .structuredContent(problem)
-                .isError(true)
-                .build();
+        return String.join("\n", lines);
     }
 
     /** Arguments refusés par la passerelle avant tout appel au cœur. */

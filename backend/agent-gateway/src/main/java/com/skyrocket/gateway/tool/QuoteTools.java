@@ -240,7 +240,7 @@ public class QuoteTools {
     private ObjectNode view(JsonNode quote) {
         ObjectNode data = json.createObjectNode();
         for (String field : List.of("id", "number", "revision", "reference", "status", "party", "product", "plan",
-                "options", "inputs", "answers", "effectiveDate", "validUntil", "rules", "referral")) {
+                "options", "inputs", "answers", "effectiveDate", "validUntil", "rules", "referral", "policy")) {
             if (quote.hasNonNull(field)) {
                 data.set(field, quote.get(field));
             }
