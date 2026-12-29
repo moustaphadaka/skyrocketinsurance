@@ -29,6 +29,7 @@ import com.skyrocket.core.support.OwnerDatabase;
 import com.skyrocket.core.support.TestUsers;
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -98,8 +99,9 @@ class PortalApiTest extends IntegrationTest {
         return request.header("Authorization", "Bearer " + tokens.issue(fixtures.tenant, phone).value());
     }
 
+    /** Numéro guinéen tiré au hasard (sept chiffres) : System.nanoTime() n'a pas toujours assez de chiffres. */
     static String otherPhone() {
-        return "+22462" + String.valueOf(System.nanoTime()).substring(5, 12);
+        return "+22462" + "%07d".formatted(ThreadLocalRandom.current().nextInt(10_000_000));
     }
 
     @Test
