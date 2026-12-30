@@ -11,6 +11,8 @@ import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyContact;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.policy.PolicyIssued;
+import com.skyrocket.core.policy.FormalNoticeIssued;
+import com.skyrocket.core.policy.PolicySuspendedForNonPayment;
 import com.skyrocket.core.policy.PremiumReminderDue;
 import com.skyrocket.core.quote.QuoteIssued;
 import com.skyrocket.core.quote.QuoteService;
@@ -116,6 +118,29 @@ class ClientNotifications {
                         "currency", event.currency(),
                         "due", MessageFormats.date(event.dueDate(), language),
                         "invoice", event.invoiceNumber()));
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
+    void on(FormalNoticeIssued event) {
+        String instalment = (event.instalment() == null ? 1 : event.instalment()) + "/"
+                + (event.instalments() == null ? 1 : event.instalments());
+        notify("FORMAL_NOTICE", event.partyId(), event.policyId(), language -> Map.of(
+                "policy", event.policyNumber(),
+                "instalment", instalment,
+                "amount", MessageFormats.amount(event.total(), language),
+                "currency", event.currency(),
+                "due", MessageFormats.date(event.dueDate(), language),
+                "invoice", event.invoiceNumber(),
+                "suspension", MessageFormats.date(event.suspensionOn(), language)));
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
+    void on(PolicySuspendedForNonPayment event) {
+        notify("POLICY_SUSPENDED_UNPAID", event.partyId(), event.policyId(), language -> Map.of(
+                "policy", event.policyNumber(),
+                "invoice", event.invoiceNumber(),
+                "suspended", MessageFormats.date(event.suspendedOn(), language),
+                "cancellation", MessageFormats.date(event.cancellationOn(), language)));
     }
 
     private void notify(String template, UUID partyId, UUID subjectId,

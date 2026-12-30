@@ -162,6 +162,25 @@ public class PolicyLifecycle {
         if (reason.insurerInitiated()) {
             requireCancelPower(actor, policy, reasonLabel(reason.name()));
         }
+        return cancelled(actor, policy, effectiveOn, reason, remark);
+    }
+
+    /**
+     * Procédure de non-paiement (§5.8, art. 13 du Code CIMA) : résilie le contrat pour non-paiement à la date d'effet,
+     * sous l'acteur système, sans If-Match ni pouvoir de résilier, dans la transaction de l'appelant ; même ristourne
+     * (nulle), mêmes quittances, avenant, attestations, journal et événement que la résiliation par l'agent.
+     */
+    Policy cancelForNonPayment(UUID policyId, LocalDate effectiveOn, String invoiceNumber) {
+        Policy policy = existing(policyId);
+        requireTermDate(policy, effectiveOn);
+        requireAfterLastEndorsement(policy, effectiveOn);
+        return cancelled(PolicyReceivables.SYSTEM, policy, effectiveOn, CancellationReason.NON_PAYMENT,
+                dunningNote(invoiceNumber, "impayée"));
+    }
+
+    private Policy cancelled(Actor actor, Policy policy, LocalDate effectiveOn, CancellationReason reason,
+            String remark) {
+        UUID policyId = policy.id();
         lock(policy);
         Instant now = clock.instant();
         String motive = "Résiliation du contrat " + policy.number() + " à compter du " + DAY.format(effectiveOn) + " ("
@@ -324,6 +343,25 @@ public class PolicyLifecycle {
         if (reason.insurerInitiated()) {
             requireCancelPower(actor, policy, reasonLabel(reason.name()));
         }
+        return suspended(actor, policy, effectiveOn, reason, remark);
+    }
+
+    /**
+     * Procédure de non-paiement (§5.8, art. 13 du Code CIMA) : suspend la garantie pour prime impayée à la date d'effet,
+     * sous l'acteur système, sans If-Match ni pouvoir de résilier, dans la transaction de l'appelant ; mêmes avenant,
+     * attestations, journal et événement que la suspension par l'agent.
+     */
+    Policy suspendForNonPayment(UUID policyId, LocalDate effectiveOn, String invoiceNumber) {
+        Policy policy = existing(policyId);
+        requireTermDate(policy, effectiveOn);
+        requireAfterLastEndorsement(policy, effectiveOn);
+        return suspended(PolicyReceivables.SYSTEM, policy, effectiveOn, SuspensionReason.UNPAID_PREMIUM,
+                dunningNote(invoiceNumber, "impayée"));
+    }
+
+    private Policy suspended(Actor actor, Policy policy, LocalDate effectiveOn, SuspensionReason reason,
+            String remark) {
+        UUID policyId = policy.id();
         lock(policy);
         List<Segment> next = PolicyTimeline.suspend(ledger.currentSegments(policyId), effectiveOn, policy.endsOn());
         Instant now = clock.instant();
@@ -351,6 +389,22 @@ public class PolicyLifecycle {
         Policy policy = existing(policyId);
         ifMatch.accept(policy.version());
         requireEffectiveDate(policy, effectiveOn);
+        return reinstated(actor, policy, effectiveOn, extendTerm, null);
+    }
+
+    /**
+     * Procédure de non-paiement (§5.8) : remet en vigueur, sans report du terme, le contrat qu'elle a suspendu, une fois
+     * l'échéance payée ; sous l'acteur système, sans If-Match, dans la transaction de l'appelant ; même avenant, même
+     * nouvelle attestation, même journal et même événement que la remise en vigueur par l'agent.
+     */
+    Policy reinstateAfterPayment(UUID policyId, LocalDate effectiveOn, String invoiceNumber) {
+        Policy policy = existing(policyId);
+        requireTermDate(policy, effectiveOn);
+        return reinstated(PolicyReceivables.SYSTEM, policy, effectiveOn, false, dunningNote(invoiceNumber, "payée"));
+    }
+
+    private Policy reinstated(Actor actor, Policy policy, LocalDate effectiveOn, boolean extendTerm, String remark) {
+        UUID policyId = policy.id();
         lock(policy);
         Reinstated reinstated = PolicyTimeline.reinstate(ledger.currentSegments(policyId), effectiveOn,
                 policy.endsOn(), extendTerm);
@@ -359,7 +413,7 @@ public class PolicyLifecycle {
             policies.extendTerm(policyId, endsOn);
         }
         Instant now = clock.instant();
-        Recorded recorded = record(actor, policy, PolicyTransactionType.REINSTATEMENT, effectiveOn, null, null, null,
+        Recorded recorded = record(actor, policy, PolicyTransactionType.REINSTATEMENT, effectiveOn, null, remark, null,
                 endsOn, reinstated.segments(), now);
         String plate = attestations.forPolicy(actor, policyId).map(Attestation::plate).orElse(null);
         Attestations.Issued attestation = attestations.issue(actor, new AttestationRequest(policyId, policy.number(),
@@ -657,6 +711,19 @@ public class PolicyLifecycle {
                         "The effective date is outside the possible period of policy " + policy.number() + "."),
                 List.of(new FieldViolation("/effectiveOn", effectiveOn == null ? "REQUIRED" : "OUT_OF_RANGE", range)),
                 List.of());
+    }
+
+    /** Date d'effet d'un acte de la procédure de non-paiement : dans le terme courant du contrat. */
+    private static void requireTermDate(Policy policy, LocalDate effectiveOn) {
+        if (effectiveOn == null || effectiveOn.isBefore(policy.termStartsOn()) || effectiveOn.isAfter(policy.endsOn())) {
+            throw new IllegalArgumentException("Date d'effet " + effectiveOn + " hors du terme du contrat "
+                    + policy.number());
+        }
+    }
+
+    /** Note des actes de la procédure de non-paiement : la quittance qui les fonde. */
+    private static String dunningNote(String invoiceNumber, String state) {
+        return "Procédure de non-paiement — quittance " + invoiceNumber + " " + state;
     }
 
     private static void requireReason(Object reason) {

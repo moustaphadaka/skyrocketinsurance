@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -45,6 +46,7 @@ final class PolicyDocuments {
     static final String SCHEDULE_DUPLICATE = "POLICY_SCHEDULE_DUPLICATE";
     static final String INSTALMENT_RECEIPT = "INSTALMENT_RECEIPT";
     static final String REFUND_RECEIPT = "REFUND_RECEIPT";
+    static final String FORMAL_NOTICE = "FORMAL_NOTICE";
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
@@ -65,6 +67,11 @@ final class PolicyDocuments {
     /** Nom du fichier de la quittance. */
     static String invoiceFileName(Invoice invoice, String language) {
         return invoice.number() + (english(language) ? "-premium-receipt.pdf" : "-quittance.pdf");
+    }
+
+    /** Nom du fichier de la mise en demeure d'une échéance impayée. */
+    static String formalNoticeFileName(Invoice invoice, String language) {
+        return invoice.number() + (english(language) ? "-formal-notice.pdf" : "-mise-en-demeure.pdf");
     }
 
     static String refundFileName(Invoice invoice, String language) {
@@ -495,6 +502,47 @@ final class PolicyDocuments {
                         + policy.number() + ", made under reference " + invoice.refundReference() + ".")));
         return new DocumentContent(language, brand, t.of("Quittance de remboursement", "Refund receipt"),
                 invoice.number(), blocks);
+    }
+
+    /**
+     * Mise en demeure d'une échéance impayée (art. 13 du Code CIMA, §5.8) : l'échéance due, la date de suspension de la
+     * garantie à défaut de paiement, puis la résiliation du contrat {@code cancellationAfterDays} jours après.
+     */
+    static DocumentContent formalNotice(String brand, String language, Invoice invoice, Policy policy,
+            LocalDate noticeOn, LocalDate suspensionOn, int cancellationAfterDays) {
+        Text t = new Text(language);
+        String currency = invoice.currency();
+        String instalment = PolicyReceivables.instalment(invoice);
+        String amount = money(invoice.total(), currency);
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Contrat", "Policy"), policy.number()),
+                new Fact(t.of("Assuré", "Insured"), policy.partyName()),
+                new Fact(t.of("Quittance n°", "Invoice no."), invoice.number()),
+                new Fact(t.of("Échéance", "Instalment"), instalment),
+                new Fact(t.of("Montant dû", "Amount due"), amount),
+                new Fact(t.of("Date d'échéance", "Due date"), DAY.format(invoice.dueDate())),
+                new Fact(t.of("Mise en demeure du", "Notice dated"), DAY.format(noticeOn)))));
+        blocks.add(new Heading(t.of("Mise en demeure", "Formal notice")));
+        blocks.add(new Paragraph(t.of(
+                "L'échéance " + instalment + " de votre contrat " + policy.number() + ", d'un montant de " + amount
+                        + ", était à payer le " + DAY.format(invoice.dueDate()) + " et reste impayée à ce jour. Nous"
+                        + " vous mettons en demeure de la payer.",
+                "Instalment " + instalment + " of your policy " + policy.number() + ", amounting to " + amount
+                        + ", was due on " + DAY.format(invoice.dueDate()) + " and is still unpaid. We hereby give you"
+                        + " formal notice to pay it.")));
+        blocks.add(new Paragraph(t.of(
+                "À défaut de paiement, la garantie sera suspendue le " + DAY.format(suspensionOn)
+                        + ", puis le contrat sera résilié " + cancellationAfterDays
+                        + " jours après la suspension (article 13 du Code des assurances CIMA). Le paiement de"
+                        + " l'échéance arrête la procédure ; payé après la suspension, il remet la garantie en vigueur"
+                        + " le lendemain.",
+                "Failing payment, cover will be suspended on " + DAY.format(suspensionOn)
+                        + ", then the policy will be cancelled " + cancellationAfterDays
+                        + " days after the suspension (article 13 of the CIMA Insurance Code). Paying the instalment"
+                        + " stops the procedure; paid after the suspension, it reinstates cover the next day.")));
+        return new DocumentContent(language, brand, t.of("Mise en demeure", "Formal notice"), invoice.number(),
+                blocks);
     }
 
     /** Blocs d'un avenant tarifé : déclaration modifiée, formule et garanties, prime. */
