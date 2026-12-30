@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -94,6 +95,13 @@ class DunningRepository {
                 .param("policy", policyId)
                 .query(this::map)
                 .optional();
+    }
+
+    /** Procédures ouvertes du locataire courant. */
+    List<Dunning> open() {
+        return jdbc.sql("select " + COLUMNS + " from policy.dunning where closed_on is null")
+                .query(this::map)
+                .list();
     }
 
     /** Procédures de ces échéances, par échéance. */

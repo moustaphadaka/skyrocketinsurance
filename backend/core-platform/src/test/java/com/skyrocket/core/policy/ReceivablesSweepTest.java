@@ -55,6 +55,9 @@ class ReceivablesSweepTest extends IntegrationTest {
     @Autowired
     MemoryMessageBox box;
 
+    @Autowired
+    PolicyLifecycle lifecycle;
+
     private record Issued(BillingFixtures fixtures, Policy policy) {
 
         <T> T as(Supplier<T> work) {
@@ -115,6 +118,43 @@ class ReceivablesSweepTest extends IntegrationTest {
         assertThat(again).isEqualTo(new ReceivablesSweep.Result(0, 0, 0, 0, 0));
         ReceivablesSweep.Result suspension = sweep.sweep(first.fixtures().tenant, notice.plusDays(30), null);
         assertThat(suspension).isEqualTo(new ReceivablesSweep.Result(0, 0, 1, 0, 0));
+    }
+
+    @Test
+    void une_remise_en_vigueur_manquee_au_paiement_est_reprise_par_la_passe() {
+        Issued issued = quarterly();
+        Invoice due = second(issued);
+        LocalDate notice = due.dueDate().plusDays(10);
+        LocalDate suspension = notice.plusDays(30);
+        sweep.sweep(issued.fixtures().tenant, notice, issued.id());
+        sweep.sweep(issued.fixtures().tenant, suspension, issued.id());
+        // Lettrage dont la remise en vigueur échoue sous son point de reprise : l'échéance est payée, sa procédure
+        // reste ouverte et le contrat suspendu ; aucune autre échéance n'est due dans les trente jours.
+        OwnerDatabase.execute("""
+                create function policy.test_dunning_failure() returns trigger language plpgsql
+                    as $$ begin raise exception 'échec simulé'; end $$;
+                create trigger test_dunning_failure before update on policy.dunning for each row
+                    when (old.invoice_id = '%s') execute function policy.test_dunning_failure();
+                """.formatted(due.id()));
+        try {
+            issued.as(() -> payments.request(AGENT,
+                    new PaymentInput("CASH", null, null, null, "Mamadou Diallo").forInvoice(due.id())));
+        } finally {
+            OwnerDatabase.execute("""
+                    drop trigger test_dunning_failure on policy.dunning;
+                    drop function policy.test_dunning_failure();
+                    """);
+        }
+        assertThat(issued.as(() -> dunnings.find(due.id()))).get()
+                .satisfies(dunning -> assertThat(dunning.open()).isTrue());
+        LocalDate retry = suspension.plusDays(2);
+
+        sweep.sweep(issued.fixtures().tenant, retry, issued.id());
+
+        assertThat(issued.as(() -> dunnings.find(due.id()))).get()
+                .satisfies(dunning -> assertThat(dunning.outcome()).isEqualTo(Dunning.PAID));
+        assertThat(issued.as(() -> lifecycle.coverage(AGENT, issued.id(), retry.plusDays(1), null)).status())
+                .isEqualTo(PolicyStatus.IN_FORCE);
     }
 
     @Test
