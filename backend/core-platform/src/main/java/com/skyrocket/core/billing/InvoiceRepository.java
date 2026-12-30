@@ -21,12 +21,12 @@ import tools.jackson.databind.ObjectMapper;
 class InvoiceRepository {
 
     private static final String COLUMNS = "id, number, kind, subject_type, subject_id, subject_label, party_id,"
-            + " instalment, instalments, endorsement, due_date, currency, net_premium, policy_fee, taxes,"
+            + " instalment, instalments, endorsement, term, due_date, currency, net_premium, policy_fee, taxes,"
             + " tax_lines::text as tax_lines, rounding, total, status, payment_request_id, payment_reference,"
             + " payment_method, transaction_id, paid_at, cancelled_at, cancelled_by, cancel_reason, refund_of,"
             + " refund_method, refund_reference, refunded_at, refunded_by, document_id, issued_at, issued_by, version";
-    /** Ordre d'un objet : les échéances, puis les remboursements, par émission. */
-    private static final String ORDER = " order by instalment nulls last, id";
+    /** Ordre d'un objet : les échéances par terme, puis les primes d'avenant et les remboursements, par émission. */
+    private static final String ORDER = " order by term nulls last, instalment nulls last, id";
     private static final TypeReference<List<SaleTax>> TAXES = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -52,11 +52,11 @@ class InvoiceRepository {
     Invoice insert(Invoice invoice) {
         UUID id = jdbc.sql("""
                         insert into billing.invoice (tenant_id, number, kind, subject_type, subject_id, subject_label,
-                          party_id, instalment, instalments, endorsement, due_date, currency, net_premium, policy_fee, taxes,
+                          party_id, instalment, instalments, endorsement, term, due_date, currency, net_premium, policy_fee, taxes,
                           tax_lines, rounding, total, status, payment_request_id, payment_reference, payment_method,
                           transaction_id, paid_at, refund_of, issued_at, issued_by)
                         values (:tenant, :number, :kind, :subjectType, :subjectId, :subjectLabel, :partyId,
-                          :instalment, :instalments, :endorsement, :dueDate, :currency, :netPremium, :policyFee, :taxes,
+                          :instalment, :instalments, :endorsement, :term, :dueDate, :currency, :netPremium, :policyFee, :taxes,
                           cast(:taxLines as jsonb), :rounding, :total, :status, :paymentRequestId, :paymentReference,
                           :paymentMethod, :transactionId, :paidAt, :refundOf, :issuedAt, :issuedBy)
                         returning id
@@ -71,6 +71,7 @@ class InvoiceRepository {
                 .param("instalment", invoice.instalment())
                 .param("instalments", invoice.instalments())
                 .param("endorsement", invoice.endorsement())
+                .param("term", invoice.term())
                 .param("dueDate", invoice.dueDate())
                 .param("currency", invoice.currency())
                 .param("netPremium", invoice.netPremium())
@@ -161,6 +162,14 @@ class InvoiceRepository {
                 .list();
     }
 
+    /** Quittances de l'objet {@code subjectId}, quel que soit son type d'objet. */
+    List<Invoice> forSubjectId(UUID subjectId) {
+        return jdbc.sql("select " + COLUMNS + " from billing.invoice where subject_id = :id" + ORDER)
+                .param("id", subjectId)
+                .query(this::map)
+                .list();
+    }
+
     /** Première quittance de l'objet {@code subjectId}, quel que soit son type d'objet. */
     Optional<Invoice> firstOf(UUID subjectId) {
         return jdbc.sql("select " + COLUMNS + " from billing.invoice where subject_id = :id" + ORDER + " limit 1")
@@ -191,6 +200,7 @@ class InvoiceRepository {
                 rs.getObject("instalment", Integer.class),
                 rs.getObject("instalments", Integer.class),
                 rs.getObject("endorsement", Integer.class),
+                rs.getObject("term", Integer.class),
                 rs.getObject("due_date", LocalDate.class),
                 rs.getString("currency"),
                 rs.getBigDecimal("net_premium"),

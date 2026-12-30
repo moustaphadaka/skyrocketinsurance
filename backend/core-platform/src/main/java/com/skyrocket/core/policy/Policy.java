@@ -13,8 +13,9 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Contrat émis (§5.6) : numéro {@code POL-<année>-<n>}, devis d'origine, client (nom à l'émission), produit, formule,
- * options, saisie du risque et prix figés du devis, période de garantie (début au plus tôt au paiement confirmé, dernier
- * jour couvert inclus), émission et paiement qui l'a permise.
+ * options, saisie du risque et prix figés du devis (le risque et le prix courants après un avenant ou un renouvellement),
+ * début de la garantie (au plus tôt au paiement confirmé), terme courant (numéro, premier et dernier jour couvert
+ * inclus), émission et paiement qui l'a permise.
  */
 public record Policy(
         UUID id,
@@ -31,6 +32,8 @@ public record Policy(
         Map<String, JsonNode> answers,
         SalePrice price,
         Instant startsAt,
+        LocalDate termStartsOn,
+        int term,
         LocalDate endsOn,
         PolicyStatus status,
         Instant issuedAt,

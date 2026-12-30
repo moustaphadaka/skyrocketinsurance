@@ -154,6 +154,20 @@ final class PolicyDocuments {
                             + " (UTC) ; ses autres conditions sont inchangées.",
                     "Policy " + policy.number() + " is amended by endorsement from " + day + " at 00:00 (UTC); its"
                             + " other terms are unchanged.");
+            case RENEWAL -> t.of(
+                    "Le contrat " + policy.number() + " est renouvelé du " + day + " au "
+                            + DAY.format(transaction.endsOn()) + " inclus ; une nouvelle attestation d'assurance est"
+                            + " délivrée pour cette période.",
+                    "Policy " + policy.number() + " is renewed from " + day + " to "
+                            + DAY.format(transaction.endsOn()) + " inclusive; a new insurance certificate is issued for"
+                            + " that period.");
+            case NON_RENEWAL -> t.of(
+                    "Le contrat " + policy.number() + " n'est pas renouvelé : la garantie cesse à la fin du dernier"
+                            + " jour couvert, le " + DAY.format(transaction.endsOn()) + ", et le contrat expire le "
+                            + day + " à 00:00 (UTC).",
+                    "Policy " + policy.number() + " is not renewed: cover ends at the end of the last day covered, "
+                            + DAY.format(transaction.endsOn()) + ", and the policy expires on " + day + " at 00:00"
+                            + " (UTC).");
         }));
         return new DocumentContent(language, brand, endorsementTitle(language),
                 policy.number() + "-" + transaction.sequence(), blocks);
@@ -168,6 +182,8 @@ final class PolicyDocuments {
             case ANNULMENT -> t.of("Annulation", "Annulment");
             case DUPLICATE -> t.of("Duplicata", "Duplicate");
             case ENDORSEMENT -> t.of("Avenant", "Endorsement");
+            case RENEWAL -> t.of("Renouvellement", "Renewal");
+            case NON_RENEWAL -> t.of("Non-renouvellement", "Non-renewal");
         };
     }
 
@@ -196,6 +212,7 @@ final class PolicyDocuments {
             case "RISK_CHANGE" -> t.of("Modification du risque", "Change of risk");
             case "PLAN_CHANGE" -> t.of("Changement de formule", "Plan change");
             case "COVERAGE_CHANGE" -> t.of("Changement de garanties", "Coverage change");
+            case "INSURER_DECISION" -> t.of("Décision de l'assureur", "Insurer's decision");
             default -> code;
         };
     }

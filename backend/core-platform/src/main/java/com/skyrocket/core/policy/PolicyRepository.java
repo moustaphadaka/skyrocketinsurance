@@ -35,7 +35,7 @@ class PolicyRepository {
             + "   and v.valid @> cast(:today as date) and upper_inf(v.recorded)),"
             + " case when p.ends_on < cast(:today as date) then 'EXPIRED' else 'IN_FORCE' end) as status";
     private static final String SUMMARY = "p.id, p.number, p.quote_id, p.quote_reference, p.party_id, p.party_name,"
-            + " p.product_code, p.version_number, p.plan, p.starts_at, p.ends_on, " + STATUS + ", p.total, p.currency,"
+            + " p.product_code, p.version_number, p.plan, p.starts_at, p.term_starts_on, p.term, p.ends_on, " + STATUS + ", p.total, p.currency,"
             + " p.issued_at, p.issued_by";
     private static final String COLUMNS = SUMMARY + ", p.options, p.inputs::text as inputs,"
             + " p.answers::text as answers, p.price::text as price,"
@@ -66,11 +66,11 @@ class PolicyRepository {
         UUID id = jdbc.sql("""
                         insert into policy.policy (tenant_id, number, quote_id, quote_reference, party_id, party_name,
                           product_code, version_number, plan, options, inputs, answers, price, total, currency,
-                          starts_at, ends_on, issued_at, issued_by, payment_request_id)
+                          starts_at, term_starts_on, term, ends_on, issued_at, issued_by, payment_request_id)
                         values (:tenant, :number, :quoteId, :quoteReference, :partyId, :partyName, :productCode,
                           :versionNumber, :plan, :options, cast(:inputs as jsonb), cast(:answers as jsonb),
                           cast(:price as jsonb), :total,
-                          :currency, :startsAt, :endsOn, :issuedAt, :issuedBy, :paymentRequestId)
+                          :currency, :startsAt, :termStartsOn, :term, :endsOn, :issuedAt, :issuedBy, :paymentRequestId)
                         returning id
                         """)
                 .param("tenant", TenantContext.require())
@@ -89,6 +89,8 @@ class PolicyRepository {
                 .param("total", policy.total())
                 .param("currency", policy.currency())
                 .param("startsAt", Timestamp.from(policy.startsAt()))
+                .param("termStartsOn", policy.termStartsOn())
+                .param("term", policy.term())
                 .param("endsOn", policy.endsOn())
                 .param("issuedAt", Timestamp.from(policy.issuedAt()))
                 .param("issuedBy", policy.issuedBy())
@@ -154,6 +156,8 @@ class PolicyRepository {
                 new LinkedHashMap<>(json.readValue(rs.getString("answers"), INPUTS)),
                 json.readValue(rs.getString("price"), SalePrice.class),
                 instant(rs.getTimestamp("starts_at")),
+                rs.getObject("term_starts_on", LocalDate.class),
+                rs.getInt("term"),
                 rs.getObject("ends_on", LocalDate.class),
                 PolicyStatus.valueOf(rs.getString("status")),
                 instant(rs.getTimestamp("issued_at")),
@@ -204,6 +208,31 @@ class PolicyRepository {
         jdbc.sql("update policy.policy set plan = :plan, options = :options, inputs = cast(:inputs as jsonb),"
                         + " answers = cast(:answers as jsonb), price = cast(:price as jsonb), total = :total,"
                         + " currency = :currency where id = :id")
+                .param("plan", plan)
+                .param("options", options.toArray(String[]::new))
+                .param("inputs", json.writeValueAsString(inputs))
+                .param("answers", json.writeValueAsString(answers))
+                .param("price", json.writeValueAsString(price))
+                .param("total", price.invoice().total())
+                .param("currency", price.currency())
+                .param("id", id)
+                .update();
+    }
+
+    /**
+     * Nouveau terme d'un contrat renouvelé (§5.6, §5.7) : numéro, premier et dernier jour couvert, version de
+     * renouvellement, risque et prix du terme, une fois l'en-tête verrouillé par {@link #touch}.
+     */
+    void renew(UUID id, int term, LocalDate termStartsOn, LocalDate endsOn, String versionNumber, String plan,
+            List<String> options, Map<String, JsonNode> inputs, Map<String, JsonNode> answers, SalePrice price) {
+        jdbc.sql("update policy.policy set term = :term, term_starts_on = :termStartsOn, ends_on = :endsOn,"
+                        + " version_number = :versionNumber, plan = :plan, options = :options,"
+                        + " inputs = cast(:inputs as jsonb), answers = cast(:answers as jsonb),"
+                        + " price = cast(:price as jsonb), total = :total, currency = :currency where id = :id")
+                .param("term", term)
+                .param("termStartsOn", termStartsOn)
+                .param("endsOn", endsOn)
+                .param("versionNumber", versionNumber)
                 .param("plan", plan)
                 .param("options", options.toArray(String[]::new))
                 .param("inputs", json.writeValueAsString(inputs))

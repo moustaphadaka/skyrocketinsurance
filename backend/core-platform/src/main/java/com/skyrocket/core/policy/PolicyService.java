@@ -140,7 +140,8 @@ public class PolicyService {
         String partyName = party.displayName();
         Policy policy = policies.insert(new Policy(null, policies.nextNumber(now.atZone(ZoneOffset.UTC).getYear()),
                 quote.id(), quote.reference(), quote.partyId(), partyName, quote.productCode(), quote.versionNumber(),
-                quote.plan(), quote.options(), quote.inputs(), quote.answers(), quote.price(), startsAt, endsOn, PolicyStatus.IN_FORCE,
+                quote.plan(), quote.options(), quote.inputs(), quote.answers(), quote.price(), startsAt, start, 1, endsOn,
+                PolicyStatus.IN_FORCE,
                 now, actor.username(), payment.id(), 0));
         ledger.record(policy, new PolicyTransaction(null, policy.id(), 1, PolicyTransactionType.NEW_BUSINESS, start, now,
                 actor.username(), null, null, null, policy.currency(), endsOn, null, null),
