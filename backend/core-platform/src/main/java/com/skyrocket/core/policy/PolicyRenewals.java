@@ -211,6 +211,21 @@ public class PolicyRenewals {
     }
 
     /**
+     * Portefeuille « À renouveler » (§5.7, rôles UNDERWRITER ou TENANT_ADMIN) : contrats dont le dernier jour couvert
+     * tombe dans la fenêtre de préavis, encore à décider, ou dont la proposition est ouverte ; par jours restants, puis
+     * prime TTC du terme décroissante, au plus {@code limit} après la clé {@code after}.
+     */
+    @Transactional(readOnly = true)
+    public List<RenewalCandidate> portfolio(Actor actor, int limit, RenewalCandidate.Key after) {
+        actor.requireAnyRole(PolicyLifecycle.MANAGERS);
+        LocalDate today = acts.today();
+        return policies.renewalCandidates(today, today.plusDays(properties.noticeDays()), limit, after).stream()
+                .map(row -> new RenewalCandidate(row.policy(), row.term(), row.termStartsOn(),
+                        row.openRenewal() == null ? null : renewals.find(row.openRenewal()).orElse(null)))
+                .toList();
+    }
+
+    /**
      * Ne renouvelle pas le contrat (§5.7) : transaction {@code NON_RENEWAL} datée du lendemain du terme, sans effet sur
      * la garantie en cours, avec son avis PDF ; la proposition ouverte est refusée et ses échéances annulées ; journal
      * {@code policy.renewal.declined}. Possible jusqu'au terme ; la décision de l'assureur demande le pouvoir de

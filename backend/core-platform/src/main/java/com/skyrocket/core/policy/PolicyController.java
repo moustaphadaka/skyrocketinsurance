@@ -40,13 +40,27 @@ class PolicyController {
 
     private final PolicyService service;
     private final PolicyLifecycle lifecycle;
+    private final PolicyRenewals renewals;
     private final ProductOffers offers;
 
-    PolicyController(PolicyService service, PolicyLifecycle lifecycle, ProductOffers offers) {
+    PolicyController(PolicyService service, PolicyLifecycle lifecycle, PolicyRenewals renewals,
+            ProductOffers offers) {
         this.service = service;
         this.lifecycle = lifecycle;
+        this.renewals = renewals;
         this.offers = offers;
     }
+
+    /** Renouvellement à simuler ou à proposer : réponses contractuelles revues (les autres restent), note. */
+    record RenewalBody(Map<String, JsonNode> answers, String note) {
+
+        RenewalInput toInput() {
+            return new RenewalInput(answers == null ? Map.of() : answers, note);
+        }
+    }
+
+    /** Non-renouvellement à enregistrer : motif et note. */
+    record NonRenewalBody(String reason, String note) {}
 
     /** Résiliation à simuler. */
     record SimulationInput(LocalDate effectiveOn, String reason) {}
@@ -183,6 +197,67 @@ class PolicyController {
         return managed(actor, policy, request);
     }
 
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/renewal-simulations", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.RenewalSimulationView> simulatePolicyRenewal(
+            @PathVariable UUID id, @RequestBody RenewalBody input, HttpServletRequest request) {
+        RenewalSimulation simulation = renewals.simulate(Actor.current(), id, input.toInput());
+        return ResponseEntity.ok(PolicyViews.RenewalSimulationView.of(simulation, Languages.resolve(request)));
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/renewals", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.RenewalView> preparePolicyRenewal(
+            @PathVariable UUID id, @RequestBody RenewalBody input, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        PolicyRenewal renewal = renewals.prepare(actor, id, ifMatch(request, id), input.toInput());
+        Policy policy = service.find(actor, id);
+        return ResponseEntity.ok()
+                .eTag(EntityTags.of(policy.version()))
+                .body(renewalView(policy, renewal, Languages.resolve(request)));
+    }
+
+    @GetMapping(path = PolicyViews.POLICIES + "/{id}/renewal", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.RenewalView> getPolicyRenewal(@PathVariable UUID id, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Policy policy = service.find(actor, id);
+        PolicyRenewal renewal = renewals.current(actor, id).orElseThrow(() -> new BusinessException(
+                ErrorCode.RESOURCE_NOT_FOUND, LocalizedMessage.of(
+                        "Aucune proposition de renouvellement pour le contrat " + policy.number() + ".",
+                        "No renewal proposal for policy " + policy.number() + ".")));
+        return ResponseEntity.ok(renewalView(policy, renewal, Languages.resolve(request)));
+    }
+
+    @PostMapping(path = PolicyViews.POLICIES + "/{id}/non-renewal", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyViews.PolicyView> declinePolicyRenewal(
+            @PathVariable UUID id, @RequestBody NonRenewalBody input, HttpServletRequest request) {
+        Actor actor = Actor.current();
+        Policy policy = renewals.decline(actor, id, ifMatch(request, id),
+                new NonRenewalInput(reason(NonRenewalReason.class, input.reason()), input.note()));
+        return managed(actor, policy, request);
+    }
+
+    @GetMapping(path = "/api/v1/renewals", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<CursorPage<PolicyViews.RenewalCandidateView>> listRenewals(
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit,
+            HttpServletRequest request) {
+        CursorPage.Request page = CursorPage.Request.of(cursor, limit, DEFAULT_LIMIT, MAX_LIMIT);
+        RenewalCandidate.Key after = page.afterAs(RenewalCandidate.Key::parse);
+        List<RenewalCandidate> rows = renewals.portfolio(Actor.current(), page.fetchSize(), after);
+        CursorPage<RenewalCandidate> candidates = CursorPage.of(rows, page,
+                candidate -> RenewalCandidate.Key.of(candidate).encode(), request);
+        String language = Languages.resolve(request);
+        Map<String, String> names = new HashMap<>();
+        LocalDate today = service.today();
+        return ResponseEntity.ok(new CursorPage<>(
+                candidates.items().stream()
+                        .map(candidate -> PolicyViews.RenewalCandidateView.of(candidate,
+                                productName(candidate.policy().productCode(), candidate.policy().versionNumber(),
+                                        language, names), today))
+                        .toList(),
+                candidates.nextCursor(),
+                candidates._links()));
+    }
+
     @PostMapping(path = PolicyViews.POLICIES + "/{id}/cancellation-simulations",
             produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PolicyViews.CancellationSimulationView> simulatePolicyCancellation(
@@ -310,7 +385,14 @@ class PolicyController {
         return PolicyViews.PolicyView.of(policy, policy.effectiveStatus(service.today()),
                 productName(policy.productCode(), policy.versionNumber(), language, new HashMap<>()),
                 service.invoices(actor, policy.id()), service.documents(actor, policy.id()),
-                lifecycle.allowedActions(actor, policy), language, service.today());
+                lifecycle.allowedActions(actor, policy), renewals.current(actor, policy.id()).orElse(null), language,
+                service.today());
+    }
+
+    /** Proposition lue avec les libellés des questions de sa version (offre lue seulement s'il y a des changements). */
+    private PolicyViews.RenewalView renewalView(Policy policy, PolicyRenewal renewal, String language) {
+        return PolicyViews.RenewalView.of(renewal, renewal.changes().isEmpty() ? null
+                : offers.reoffer(policy.productCode(), renewal.versionNumber()), language);
     }
 
     /** Nom du produit dans la langue de la réponse, lu une fois par version ; le code à défaut. */

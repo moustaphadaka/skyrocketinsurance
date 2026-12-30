@@ -322,7 +322,7 @@ export interface components {
                 next?: components["schemas"]["PortalLink"];
             };
         };
-        /** @description Contrat complet du client. */
+        /** @description Contrat complet du client ; la période courante va du premier jour du terme (termStartsOn) au dernier jour couvert (endsOn), startsAt restant le début de la garantie à l'émission. */
         PortalPolicyDetail: {
             /** Format: uuid */
             id: string;
@@ -335,6 +335,13 @@ export interface components {
             plate?: string;
             /** Format: date-time */
             startsAt: string;
+            /** @description Terme courant, 1 à l'émission, plus 1 à chaque renouvellement. */
+            term: number;
+            /**
+             * Format: date
+             * @description Premier jour couvert du terme courant.
+             */
+            termStartsOn: string;
             /** Format: date */
             endsOn: string;
             totalPremium: string;
@@ -366,6 +373,8 @@ export interface components {
                 kind: "PREMIUM" | "REFUND";
                 instalment?: number;
                 instalments?: number;
+                /** @description Terme dont la quittance est une échéance (1 à l'émission, n+1 pour un renouvellement proposé). */
+                term?: number;
                 /** @description Numéro d'ordre de l'avenant, pour une prime complémentaire ou une ristourne d'avenant. */
                 endorsement?: number;
                 /**
@@ -1068,6 +1077,8 @@ export interface operations {
                      *       "holder": "Fatoumata CAMARA",
                      *       "plate": "RC-4521-AB",
                      *       "startsAt": "2027-01-15T00:00:00Z",
+                     *       "term": 1,
+                     *       "termStartsOn": "2027-01-15",
                      *       "endsOn": "2028-01-14",
                      *       "totalPremium": "162000",
                      *       "currency": "GNF",
@@ -1092,6 +1103,7 @@ export interface operations {
                      *           "kind": "PREMIUM",
                      *           "instalment": 1,
                      *           "instalments": 1,
+                     *           "term": 1,
                      *           "dueDate": "2027-01-15",
                      *           "status": "PAID",
                      *           "overdue": false,

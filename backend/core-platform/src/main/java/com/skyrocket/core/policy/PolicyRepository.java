@@ -219,6 +219,42 @@ class PolicyRepository {
                 .update();
     }
 
+    /** Contrat du portefeuille à renouveler, avec l'identifiant de sa proposition ouverte (nul s'il n'en a pas). */
+    record CandidateRow(PolicySummary policy, int term, LocalDate termStartsOn, UUID openRenewal) {}
+
+    /**
+     * Portefeuille « À renouveler » au jour {@code today} (§5.7) : contrats à proposition ouverte, et contrats non
+     * annulés, en vigueur à leur dernier jour couvert, de {@code today} à {@code until}, au terme commencé et sans
+     * non-renouvellement depuis le dernier renouvellement ; par dernier jour couvert, puis prime TTC décroissante, après
+     * la clé {@code after}.
+     */
+    List<CandidateRow> renewalCandidates(LocalDate today, LocalDate until, int limit, RenewalCandidate.Key after) {
+        return jdbc.sql("select " + SUMMARY + ", r.id as open_renewal from policy.policy p"
+                        + " left join policy.renewal r on r.policy_id = p.id and r.state = 'PROPOSED'"
+                        + " where (r.id is not null or (p.ends_on between cast(:today as date) and :until"
+                        + "   and (p.term = 1 or p.term_starts_on <= cast(:today as date))"
+                        + "   and (select v.status from policy.version v where v.policy_id = p.id"
+                        + "        and v.valid @> p.ends_on and upper_inf(v.recorded)) = 'IN_FORCE'"
+                        + "   and not exists (select 1 from policy.version v where v.policy_id = p.id"
+                        + "        and v.status = 'VOID' and upper_inf(v.recorded))"
+                        + "   and not exists (select 1 from policy.transaction n where n.policy_id = p.id"
+                        + "        and n.type = 'NON_RENEWAL' and n.sequence > coalesce((select max(t.sequence)"
+                        + "        from policy.transaction t where t.policy_id = p.id and t.type = 'RENEWAL'), 0))))"
+                        + "   and (cast(:afterEnds as date) is null or p.ends_on > cast(:afterEnds as date)"
+                        + "        or (p.ends_on = cast(:afterEnds as date) and (p.total < cast(:afterTotal as numeric)"
+                        + "        or (p.total = cast(:afterTotal as numeric) and p.id > cast(:afterId as uuid)))))"
+                        + " order by p.ends_on, p.total desc, p.id limit :limit")
+                .param("today", today)
+                .param("until", until)
+                .param("afterEnds", after == null ? null : after.endsOn())
+                .param("afterTotal", after == null ? null : after.total())
+                .param("afterId", after == null ? null : after.id())
+                .param("limit", limit)
+                .query((rs, row) -> new CandidateRow(summary(rs, row), rs.getInt("term"),
+                        rs.getObject("term_starts_on", LocalDate.class), rs.getObject("open_renewal", UUID.class)))
+                .list();
+    }
+
     /** Contrats du locataire courant dont le dernier jour couvert tombe du {@code from} au {@code to} inclus. */
     List<UUID> endingBetween(LocalDate from, LocalDate to) {
         return jdbc.sql("select id from policy.policy where ends_on between :from and :to order by ends_on, id")

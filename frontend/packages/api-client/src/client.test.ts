@@ -1613,6 +1613,8 @@ describe('devis', () => {
       options: [],
       inputs: {},
       startsAt: '2027-01-15T00:00:00Z',
+      term: 1,
+      termStartsOn: '2027-01-15',
       endsOn: '2028-01-14',
       termMonths: 12,
       total: amount,
@@ -1946,6 +1948,155 @@ describe('devis', () => {
     expect(calls).toEqual([
       { method: 'POST', path: `${path}/endorsement-simulations`, ifMatch: null, key: true, body: input },
       { method: 'POST', path: `${path}/endorsements`, ifMatch: '"0"', key: true, body: input },
+    ]);
+  });
+  it('les_renouvellements_suivent_le_contrat', async () => {
+    const id = '0194e5f6-0000-7000-8000-0000000000a1';
+    const path = `/api/v1/policies/${id}`;
+    const gnf = (amount: string) => ({ amount, currency: 'GNF' });
+    const premium = {
+      netPremium: gnf('135000'),
+      policyFee: gnf('2000'),
+      taxes: gnf('24660'),
+      rounding: gnf('340'),
+      total: gnf('162000'),
+    };
+    const simulation = {
+      term: 2,
+      mode: 'TACIT',
+      startsOn: '2028-01-15',
+      endsOn: '2029-01-14',
+      versionBefore: '0.1',
+      versionAfter: '0.1',
+      premiumBefore: gnf('162000'),
+      premiumAfter: gnf('162000'),
+      premium,
+      changes: [{ question: 'usage', label: 'Usage du véhicule', before: 'PRIVE', after: 'PROFESSIONNEL' }],
+      warnings: [],
+    };
+    const renewal = {
+      id: '0194e5f6-0000-7000-8000-0000000000e1',
+      term: 2,
+      state: 'PROPOSED',
+      mode: 'TACIT',
+      startsOn: '2028-01-15',
+      endsOn: '2029-01-14',
+      versionNumber: '0.1',
+      plan: 'TIERS',
+      options: [],
+      changes: [],
+      total: gnf('162000'),
+      premium,
+      preparedAt: '2027-12-15T09:00:00Z',
+      preparedBy: 'agent',
+      _links: { self: { href: `${path}/renewal` }, policy: { href: path } },
+    };
+    const page = {
+      items: [
+        {
+          id,
+          number: 'POL-2027-000001',
+          status: 'IN_FORCE',
+          party: { id: '0194a1b2-0000-7000-8000-0000000000c1', displayName: 'Mamadou DIALLO' },
+          product: { code: 'AUTO-PART-GN', name: 'Auto Particulier Guinée', version: '0.1' },
+          plan: 'TIERS',
+          term: 1,
+          termStartsOn: '2027-01-15',
+          endsOn: '2028-01-14',
+          daysLeft: 21,
+          total: gnf('162000'),
+          _links: { self: { href: path } },
+        },
+      ],
+      nextCursor: null,
+      _links: { self: { href: '/api/v1/renewals?limit=20' } },
+    };
+    const policy = { id, status: 'IN_FORCE', version: 2 } as unknown as Policy;
+    let proposed = false;
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; key: boolean; body: unknown }[] =
+      [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key') !== null,
+        body: request.method === 'GET' ? null : await request.json(),
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/policies/:id/renewal-simulations`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(simulation);
+      }),
+      http.get(`${BASE}/api/v1/policies/:id/renewal`, async ({ request }) => {
+        await record(request);
+        return proposed
+          ? HttpResponse.json(renewal)
+          : HttpResponse.json(
+              { type: 'about:blank', title: 'Ressource introuvable', status: 404, code: 'RESOURCE_NOT_FOUND' },
+              { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+            );
+      }),
+      http.post(`${BASE}/api/v1/policies/:id/renewals`, async ({ request }) => {
+        await record(request);
+        proposed = true;
+        return HttpResponse.json(renewal, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/policies/:id/non-renewal`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(policy, { headers: { ETag: '"2"' } });
+      }),
+      http.get(`${BASE}/api/v1/renewals`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(page);
+      }),
+    );
+
+    const simulated = await client().simulatePolicyRenewal(id, { answers: { usage: 'PROFESSIONNEL' } });
+    const before = await client().getPolicyRenewal(id);
+    const prepared = await client().preparePolicyRenewal(id, '"0"', { note: 'Proposé par téléphone' });
+    const after = await client().getPolicyRenewal(id);
+    const declined = await client().declinePolicyRenewal(id, '"1"', { reason: 'INSURED_REQUEST', note: 'Vend le véhicule' });
+    const portfolio = await client().listRenewals({ limit: 20 });
+
+    expect(simulated.mode).toBe('TACIT');
+    expect(simulated.changes[0]?.label).toBe('Usage du véhicule');
+    expect(before).toBeNull();
+    expect(prepared).toEqual({ renewal, etag: '"1"' });
+    expect(after?.state).toBe('PROPOSED');
+    expect(declined).toEqual({ policy, etag: '"2"' });
+    expect(portfolio.items[0]?.daysLeft).toBe(21);
+    expect(calls).toEqual([
+      {
+        method: 'POST',
+        path: `${path}/renewal-simulations`,
+        search: '',
+        ifMatch: null,
+        key: true,
+        body: { answers: { usage: 'PROFESSIONNEL' } },
+      },
+      { method: 'GET', path: `${path}/renewal`, search: '', ifMatch: null, key: false, body: null },
+      {
+        method: 'POST',
+        path: `${path}/renewals`,
+        search: '',
+        ifMatch: '"0"',
+        key: true,
+        body: { note: 'Proposé par téléphone' },
+      },
+      { method: 'GET', path: `${path}/renewal`, search: '', ifMatch: null, key: false, body: null },
+      {
+        method: 'POST',
+        path: `${path}/non-renewal`,
+        search: '',
+        ifMatch: '"1"',
+        key: true,
+        body: { reason: 'INSURED_REQUEST', note: 'Vend le véhicule' },
+      },
+      { method: 'GET', path: '/api/v1/renewals', search: '?limit=20', ifMatch: null, key: false, body: null },
     ]);
   });
   it('lit_une_quittance_paie_une_echeance_et_enregistre_un_remboursement', async () => {

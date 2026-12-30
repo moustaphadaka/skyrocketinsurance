@@ -86,6 +86,7 @@ final class PortalViews {
     record InvoiceView(String number, String kind,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalment,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalments,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer term,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer endorsement,
             @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate dueDate,
             String status, boolean overdue, String total, String currency,
@@ -94,7 +95,7 @@ final class PortalViews {
         static InvoiceView of(Invoice invoice, LocalDate today) {
             boolean premium = invoice.kind() == InvoiceKind.PREMIUM;
             return new InvoiceView(invoice.number(), invoice.kind().name(), invoice.instalment(),
-                    invoice.instalments(), invoice.endorsement(), premium ? invoice.dueDate() : null, invoice.status().name(),
+                    invoice.instalments(), invoice.term(), invoice.endorsement(), premium ? invoice.dueDate() : null, invoice.status().name(),
                     invoice.overdue(today), amount(invoice.total()), invoice.currency(), invoice.paidAt());
         }
     }
@@ -118,6 +119,8 @@ final class PortalViews {
             String holder,
             @JsonInclude(JsonInclude.Include.NON_NULL) String plate,
             Instant startsAt,
+            int term,
+            LocalDate termStartsOn,
             LocalDate endsOn,
             String totalPremium,
             String currency,

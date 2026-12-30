@@ -68,6 +68,8 @@ export function policy(extra: Partial<Policy> = {}): Policy {
     options: [],
     inputs: {},
     startsAt: '2027-01-15T00:00:00Z',
+    term: 1,
+    termStartsOn: '2027-01-15',
     endsOn: '2028-01-14',
     termMonths: 12,
     total: gnf('162000'),

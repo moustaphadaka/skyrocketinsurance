@@ -78,8 +78,8 @@ class PortalService {
         return new PortalViews.PortalPolicyDetail(policy.id(), policy.number(),
                 productName(policy.productCode(), policy.versionNumber(), language, new HashMap<>()), policy.plan(),
                 policy.effectiveStatus(policies.today()).name(), policy.partyName(),
-                attestation.map(Attestation::plate).orElse(null), policy.startsAt(), policy.endsOn(),
-                PortalViews.amount(policy.total()), policy.currency(),
+                attestation.map(Attestation::plate).orElse(null), policy.startsAt(), policy.term(),
+                policy.termStartsOn(), policy.endsOn(), PortalViews.amount(policy.total()), policy.currency(),
                 attestation.map(found -> new PortalViews.AttestationView(found.number(),
                         attestations.statusNow(found).name(), attestations.verificationUrl(found))).orElse(null),
                 policies.documentsForCustomer(scope, id).stream()

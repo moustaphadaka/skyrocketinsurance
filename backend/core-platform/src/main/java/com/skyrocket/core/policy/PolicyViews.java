@@ -69,6 +69,7 @@ final class PolicyViews {
             String kind,
             Integer instalment,
             Integer instalments,
+            Integer term,
             Integer endorsement,
             LocalDate dueDate,
             String status,
@@ -121,7 +122,7 @@ final class PolicyViews {
                 links.put("document", new Link(document(policyId, invoice.documentId())));
             }
             return new InvoiceView(invoice.id(), invoice.number(), invoice.kind().name(), invoice.instalment(),
-                    invoice.instalments(), invoice.endorsement(), invoice.dueDate(), invoice.status().name(), invoice.overdue(today),
+                    invoice.instalments(), invoice.term(), invoice.endorsement(), invoice.dueDate(), invoice.status().name(), invoice.overdue(today),
                     Amount.of(invoice.netPremium(), currency), Amount.of(invoice.policyFee(), currency),
                     Amount.of(invoice.taxes(), currency), Amount.of(invoice.rounding(), currency),
                     Amount.of(invoice.total(), currency), invoice.paymentReference(), invoice.paymentMethod(),
@@ -224,10 +225,13 @@ final class PolicyViews {
             Map<String, JsonNode> inputs,
             Map<String, JsonNode> answers,
             Instant startsAt,
+            int term,
+            LocalDate termStartsOn,
             LocalDate endsOn,
             int termMonths,
             Amount total,
             PremiumView premium,
+            @JsonInclude(JsonInclude.Include.NON_NULL) RenewalSummaryView renewal,
             Instant issuedAt,
             String issuedBy,
             List<InvoiceView> invoices,
@@ -237,12 +241,8 @@ final class PolicyViews {
             @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, HalFormsTemplate> _templates) {
 
         static PolicyView of(Policy policy, PolicyStatus status, String productName, List<Invoice> invoices,
-                List<StoredDocument> documents, Set<String> actions, String language, LocalDate today) {
-            String currency = policy.currency();
-            var invoice = policy.price().invoice();
-            BigDecimal taxes = invoice.taxes().stream()
-                    .map(tax -> tax.amount())
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+                List<StoredDocument> documents, Set<String> actions, PolicyRenewal renewal, String language,
+                LocalDate today) {
             Map<String, Link> links = new LinkedHashMap<>();
             links.put("self", new Link(policy(policy.id())));
             links.put("quote", new Link("/api/v1/quotes/" + policy.quoteId()));
@@ -253,20 +253,31 @@ final class PolicyViews {
                     new QuoteRef(policy.quoteId(), policy.quoteReference()),
                     new PartyRef(policy.partyId(), policy.partyName()),
                     new ProductRef(policy.productCode(), productName, policy.versionNumber()),
-                    policy.plan(), policy.options(), policy.inputs(), policy.answers(), policy.startsAt(), policy.endsOn(),
-                    policy.price().termMonths(), Amount.of(policy.total(), currency),
-                    new PremiumView(Amount.of(invoice.netPremium(), currency), Amount.of(invoice.policyFee(), currency),
-                            Amount.of(taxes, currency), Amount.of(invoice.rounding(), currency),
-                            Amount.of(invoice.total(), currency)),
-                    policy.issuedAt(), policy.issuedBy(), invoices.stream().map(item -> InvoiceView.of(item, today)).toList(),
+                    policy.plan(), policy.options(), policy.inputs(), policy.answers(), policy.startsAt(),
+                    policy.term(), policy.termStartsOn(), policy.endsOn(), policy.price().termMonths(),
+                    Amount.of(policy.total(), policy.currency()), premiumOf(policy.price()),
+                    renewal == null ? null : RenewalSummaryView.of(renewal), policy.issuedAt(), policy.issuedBy(), invoices.stream().map(item -> InvoiceView.of(item, today)).toList(),
                     documents.stream().map(document -> DocumentView.of(policy.id(), document)).toList(),
                     policy.version(), links, templates(policy.id(), actions, language));
         }
     }
 
+    /** Prime d'un prix de vente : prime nette, accessoires, taxes, arrondi et total TTC. */
+    static PremiumView premiumOf(SalePrice price) {
+        String currency = price.currency();
+        var invoice = price.invoice();
+        BigDecimal taxes = invoice.taxes().stream()
+                .map(tax -> tax.amount())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new PremiumView(Amount.of(invoice.netPremium(), currency), Amount.of(invoice.policyFee(), currency),
+                Amount.of(taxes, currency), Amount.of(invoice.rounding(), currency),
+                Amount.of(invoice.total(), currency));
+    }
+
     /**
      * Gabarits HAL-FORMS des actions de gestion permises (endorsePolicy, simulateCancellation, cancel, suspend,
-     * reinstate, simulateAnnulment, annul, issueDuplicate), dans cet ordre, titrés dans la langue de la réponse.
+     * reinstate, simulateAnnulment, annul, issueDuplicate, preparePolicyRenewal, declinePolicyRenewal), dans cet ordre,
+     * titrés dans la langue de la réponse.
      */
     static Map<String, HalFormsTemplate> templates(UUID policyId, Set<String> actions, String language) {
         boolean en = Languages.ENGLISH.equals(language);
@@ -295,6 +306,10 @@ final class PolicyViews {
         all.put(PolicyLifecycle.ISSUE_DUPLICATE, new HalFormsTemplate("POST", self + "/duplicates",
                 en ? "Issue a duplicate" : "Délivrer un duplicata",
                 List.of(new HalFormsTemplate.Property("document", true, "text", null), reason, note)));
+        all.put(PolicyRenewals.PREPARE, new HalFormsTemplate("POST", self + "/renewals",
+                en ? "Prepare the renewal" : "Préparer le renouvellement", List.of(note)));
+        all.put(PolicyRenewals.DECLINE, new HalFormsTemplate("POST", self + "/non-renewal",
+                en ? "Do not renew" : "Ne pas renouveler", List.of(reason, note)));
         all.keySet().retainAll(actions);
         return all;
     }
@@ -460,6 +475,117 @@ final class PolicyViews {
                     endorsement == null ? null
                             : EndorsementView.of(transaction.policyId(), endorsement, endorsements.offer(), language),
                     transaction.endsOn(), links);
+        }
+    }
+
+    /** Proposition de renouvellement en bref : terme, état, mode, période et prime TTC du terme. */
+    record RenewalSummaryView(UUID id, int term, String state, String mode, LocalDate startsOn, LocalDate endsOn,
+            Amount total) {
+
+        static RenewalSummaryView of(PolicyRenewal renewal) {
+            return new RenewalSummaryView(renewal.id(), renewal.term(), renewal.state().name(), renewal.mode().name(),
+                    renewal.startsOn(), renewal.endsOn(), Amount.of(renewal.total(), renewal.currency()));
+        }
+    }
+
+    /**
+     * Proposition de renouvellement : terme, état, mode, période, version, formule, garanties, conditions revues (avec
+     * leur libellé), prime du terme, note, préparation et décision.
+     */
+    record RenewalView(
+            UUID id,
+            int term,
+            String state,
+            String mode,
+            LocalDate startsOn,
+            LocalDate endsOn,
+            String versionNumber,
+            String plan,
+            List<String> options,
+            List<EndorsementChangeView> changes,
+            Amount total,
+            PremiumView premium,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String note,
+            Instant preparedAt,
+            String preparedBy,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant decidedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String decidedBy,
+            Map<String, Link> _links) {
+
+        /** Vue de la proposition ; {@code offer} nomme les questions des conditions revues (nulle sans changement). */
+        static RenewalView of(PolicyRenewal renewal, Offer offer, String language) {
+            Map<String, Link> links = new LinkedHashMap<>();
+            links.put("self", new Link(policy(renewal.policyId()) + "/renewal"));
+            links.put("policy", new Link(policy(renewal.policyId())));
+            return new RenewalView(renewal.id(), renewal.term(), renewal.state().name(), renewal.mode().name(),
+                    renewal.startsOn(), renewal.endsOn(), renewal.versionNumber(), renewal.plan(), renewal.options(),
+                    EndorsementChangeView.of(renewal.changes(), offer, language),
+                    Amount.of(renewal.total(), renewal.currency()), premiumOf(renewal.price()), renewal.note(),
+                    renewal.preparedAt(), renewal.preparedBy(), renewal.decidedAt(), renewal.decidedBy(), links);
+        }
+    }
+
+    /**
+     * Renouvellement simulé : terme, mode, période, version avant et après, prime TTC du terme courant et du terme
+     * proposé (avec son détail), conditions revues et avertissements.
+     */
+    record RenewalSimulationView(
+            int term,
+            String mode,
+            LocalDate startsOn,
+            LocalDate endsOn,
+            String versionBefore,
+            String versionAfter,
+            Amount premiumBefore,
+            Amount premiumAfter,
+            PremiumView premium,
+            List<EndorsementChangeView> changes,
+            List<RuleView> warnings) {
+
+        static RenewalSimulationView of(RenewalSimulation simulation, String language) {
+            return new RenewalSimulationView(simulation.term(), simulation.mode().name(), simulation.startsOn(),
+                    simulation.endsOn(), simulation.versionBefore(), simulation.versionAfter(),
+                    Amount.of(simulation.priceBefore().invoice().total(), simulation.priceBefore().currency()),
+                    Amount.of(simulation.priceAfter().invoice().total(), simulation.priceAfter().currency()),
+                    premiumOf(simulation.priceAfter()),
+                    EndorsementChangeView.of(simulation.changes(), simulation.offer(), language),
+                    simulation.warnings().stream().map(rule -> RuleView.of(rule, language)).toList());
+        }
+    }
+
+    /**
+     * Contrat du portefeuille « À renouveler » : terme courant, dernier jour couvert et jours restants, prime TTC du
+     * terme et proposition ouverte (absente : à proposer).
+     */
+    record RenewalCandidateView(
+            UUID id,
+            String number,
+            String status,
+            PartyRef party,
+            ProductRef product,
+            String plan,
+            int term,
+            LocalDate termStartsOn,
+            LocalDate endsOn,
+            long daysLeft,
+            Amount total,
+            @JsonInclude(JsonInclude.Include.NON_NULL) RenewalSummaryView renewal,
+            Map<String, Link> _links) {
+
+        static RenewalCandidateView of(RenewalCandidate candidate, String productName, LocalDate today) {
+            PolicySummary policy = candidate.policy();
+            Map<String, Link> links = new LinkedHashMap<>();
+            links.put("self", new Link(policy(policy.id())));
+            if (candidate.renewal() != null) {
+                links.put("renewal", new Link(policy(policy.id()) + "/renewal"));
+            }
+            return new RenewalCandidateView(policy.id(), policy.number(), policy.effectiveStatus(today).name(),
+                    new PartyRef(policy.partyId(), policy.partyName()),
+                    new ProductRef(policy.productCode(), productName, policy.versionNumber()), policy.plan(),
+                    candidate.term(), candidate.termStartsOn(), policy.endsOn(),
+                    java.time.temporal.ChronoUnit.DAYS.between(today, policy.endsOn()),
+                    Amount.of(policy.total(), policy.currency()),
+                    candidate.renewal() == null ? null : RenewalSummaryView.of(candidate.renewal()), links);
         }
     }
 

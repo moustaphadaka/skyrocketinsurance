@@ -337,6 +337,8 @@ paths:
                 holder: Fatoumata CAMARA
                 plate: RC-4521-AB
                 startsAt: '2027-01-15T00:00:00Z'
+                term: 1
+                termStartsOn: '2027-01-15'
                 endsOn: '2028-01-14'
                 totalPremium: '162000'
                 currency: GNF
@@ -356,6 +358,7 @@ paths:
                     kind: PREMIUM
                     instalment: 1
                     instalments: 1
+                    term: 1
                     dueDate: '2027-01-15'
                     status: PAID
                     overdue: false
@@ -837,9 +840,11 @@ components:
               $ref: '#/components/schemas/PortalLink'
     PortalPolicyDetail:
       type: object
-      description: Contrat complet du client.
-      required: [id, number, product, plan, status, holder, startsAt, endsOn, totalPremium, currency, documents,
-        invoices, payments]
+      description: >-
+        Contrat complet du client ; la période courante va du premier jour du terme (termStartsOn) au dernier jour
+        couvert (endsOn), startsAt restant le début de la garantie à l'émission.
+      required: [id, number, product, plan, status, holder, startsAt, term, termStartsOn, endsOn, totalPremium,
+        currency, documents, invoices, payments]
       properties:
         id:
           type: string
@@ -860,6 +865,14 @@ components:
         startsAt:
           type: string
           format: date-time
+        term:
+          type: integer
+          minimum: 1
+          description: Terme courant, 1 à l'émission, plus 1 à chaque renouvellement.
+        termStartsOn:
+          type: string
+          format: date
+          description: Premier jour couvert du terme courant.
         endsOn:
           type: string
           format: date
@@ -925,6 +938,11 @@ components:
               instalments:
                 type: integer
                 minimum: 1
+              term:
+                type: integer
+                minimum: 1
+                description: >-
+                  Terme dont la quittance est une échéance (1 à l'émission, n+1 pour un renouvellement proposé).
               endorsement:
                 type: integer
                 minimum: 2
