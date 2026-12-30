@@ -3,11 +3,17 @@ package com.skyrocket.core.policy;
 import static com.skyrocket.core.policy.PolicyActs.DAY;
 import static com.skyrocket.core.policy.PolicyService.OBJECT_TYPE;
 
+import com.skyrocket.core.attestation.AttestationRequest;
+import com.skyrocket.core.attestation.Attestations;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.billing.Invoice;
 import com.skyrocket.core.billing.Invoices;
 import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.document.Documents;
+import com.skyrocket.core.document.StoredDocument;
+import com.skyrocket.core.party.Party;
+import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.policy.PolicyActs.Recorded;
 import com.skyrocket.core.policy.PolicyTimeline.Segment;
 import com.skyrocket.core.product.Offer;
@@ -28,6 +34,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongConsumer;
+import tools.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,6 +54,9 @@ public class PolicyRenewals {
 
     static final String PREPARE = "preparePolicyRenewal";
     static final String DECLINE = "declinePolicyRenewal";
+    /** Acteur technique du renouvellement qui suit un lettrage ou le passage du terme. */
+    static final Actor SYSTEM = new Actor("system:renewal", "system:renewal", Set.of(PolicyService.UNDERWRITER));
+    private static final Logger LOG = LoggerFactory.getLogger(PolicyRenewals.class);
     private static final Set<String> BLOCKING_RULES = Set.of("EXCLUSION", "REFERRAL");
     private static final String WARNING = "WARNING";
 
@@ -54,9 +67,15 @@ public class PolicyRenewals {
     private final Invoices invoices;
     private final AuditTrail audit;
     private final RenewalProperties properties;
+    private final PolicyRepository policies;
+    private final Attestations attestations;
+    private final Documents documents;
+    private final PartyService parties;
+    private final ApplicationEventPublisher events;
 
     PolicyRenewals(PolicyActs acts, PolicyLedger ledger, RenewalRepository renewals, ProductOffers offers,
-            Invoices invoices, AuditTrail audit, RenewalProperties properties) {
+            Invoices invoices, AuditTrail audit, RenewalProperties properties, PolicyRepository policies,
+            Attestations attestations, Documents documents, PartyService parties, ApplicationEventPublisher events) {
         this.acts = acts;
         this.ledger = ledger;
         this.renewals = renewals;
@@ -64,6 +83,11 @@ public class PolicyRenewals {
         this.invoices = invoices;
         this.audit = audit;
         this.properties = properties;
+        this.policies = policies;
+        this.attestations = attestations;
+        this.documents = documents;
+        this.parties = parties;
+        this.events = events;
     }
 
     /** Renouvellement préparé et vérifié : terme, mode, période, version, offre, conditions, prix, avertissements. */
@@ -133,14 +157,16 @@ public class PolicyRenewals {
     }
 
     /**
-     * Proposition du terme suivant du contrat, quel que soit son état (ouverte, refusée, expirée ou retirée) ; aucune
-     * avant la première préparation. Rôles de lecture des contrats.
+     * Dernière proposition du contrat : celle du terme suivant, quel que soit son état (ouverte, refusée, expirée ou
+     * retirée), ou, à défaut, celle acceptée du terme courant ; aucune avant la première préparation. Rôles de lecture
+     * des contrats.
      */
     @Transactional(readOnly = true)
     public Optional<PolicyRenewal> current(Actor actor, UUID policyId) {
         actor.requireAnyRole(PolicyService.READERS);
         Policy policy = acts.existing(policyId);
-        return renewals.latest(policyId).filter(renewal -> renewal.term() == policy.term() + 1);
+        return renewals.latest(policyId).filter(renewal -> renewal.term() == policy.term() + 1
+                || renewal.term() == policy.term() && renewal.state() == RenewalState.ACCEPTED);
     }
 
     /**
@@ -181,6 +207,76 @@ public class PolicyRenewals {
     }
 
     /**
+     * Lettrage de la première échéance du terme {@code term} : renouvelle le contrat sur sa proposition ouverte de ce
+     * terme, s'il y en a une ; sinon rien (terme déjà accepté, proposition remplacée).
+     */
+    void acceptPaid(UUID policyId, int term) {
+        renewals.open(policyId)
+                .filter(proposal -> proposal.term() == term)
+                .ifPresent(proposal -> renew(SYSTEM, policyId, proposal, acts.now()));
+    }
+
+    /**
+     * Renouvelle le contrat sur la proposition (§5.7) : transaction {@code RENEWAL} datée du début du nouveau terme avec
+     * son avis, période suivante en vigueur, nouvel en-tête (terme, période, version, risque et prix proposés),
+     * proposition acceptée, conditions particulières du terme et attestation de la nouvelle période ; journal
+     * {@code policy.renewed}, événement {@link PolicyRenewed}. Sans effet (contrat rendu tel quel) si la proposition
+     * n'est plus ouverte, n'est pas celle du terme suivant ou si le contrat n'est plus en vigueur à son terme : un
+     * lettrage n'échoue pas pour autant.
+     */
+    @Transactional
+    Policy renew(Actor actor, UUID policyId, PolicyRenewal proposal, Instant at) {
+        Policy policy = acts.existing(policyId);
+        List<Segment> segments = ledger.currentSegments(policyId);
+        if (proposal.state() != RenewalState.PROPOSED || proposal.term() != policy.term() + 1
+                || !inForceAtTerm(policy, segments)) {
+            LOG.warn("Renouvellement {} du contrat {} ignoré : proposition {} du terme {}, contrat au terme {}",
+                    proposal.id(), policy.number(), proposal.state(), proposal.term(), policy.term());
+            return policy;
+        }
+        acts.lock(policy);
+        Offer offer = offers.offer(policy.productCode(), proposal.versionNumber());
+        List<Segment> next = PolicyTimeline.renew(segments, policy.endsOn(), proposal.endsOn());
+        Recorded recorded = acts.record(actor, policy, PolicyTransactionType.RENEWAL, proposal.startsOn(), null,
+                proposal.note(), null, proposal.endsOn(), next, at, null, offer);
+        policies.renew(policyId, proposal.term(), proposal.startsOn(), proposal.endsOn(), proposal.versionNumber(),
+                proposal.plan(), proposal.options(), proposal.inputs(), proposal.answers(), proposal.price());
+        renewals.close(proposal.id(), RenewalState.ACCEPTED, at, actor.username(), recorded.transaction().id());
+        Policy renewed = acts.existing(policyId);
+        String language = recorded.language();
+        Party party = parties.find(actor, policy.partyId());
+        StoredDocument schedule = documents.generate(OBJECT_TYPE, policyId, PolicyDocuments.SCHEDULE,
+                PolicyDocuments.renewalScheduleFileName(renewed, proposal.term(), language),
+                PolicyDocuments.renewalSchedule(recorded.brand(), language, renewed, party, offer, proposal), at,
+                actor.username());
+        Attestations.Issued attestation = attestations.issue(actor, new AttestationRequest(policyId,
+                renewed.number(), renewed.partyName(), plate(proposal.answers()), offer.productName().in(language),
+                PolicyActs.midnight(proposal.startsOn()), proposal.endsOn(), recorded.brand(), language, at));
+        Map<String, Object> details = PolicyActs.details(recorded);
+        details.put("renewal", proposal.id().toString());
+        details.put("term", proposal.term());
+        details.put("mode", proposal.mode().name());
+        details.put("version", proposal.versionNumber());
+        details.put("total", proposal.total().toPlainString());
+        details.put("currency", proposal.currency());
+        details.put("schedule", schedule.sha256());
+        details.put("attestation", attestation.attestation().number());
+        audit.record(new AuditRecord("policy.renewed", OBJECT_TYPE, policyId, policy.number(), actor, details));
+        events.publishEvent(new PolicyRenewed(policyId, policy.partyId(), policy.number(), proposal.startsOn(),
+                proposal.endsOn(), proposal.total(), proposal.currency()));
+        return renewed;
+    }
+
+    /** Immatriculation déclarée (question {@code immatriculation}, ADR-0039) ; absente sinon. */
+    private static String plate(Map<String, JsonNode> answers) {
+        JsonNode answer = answers.get(PolicyService.PLATE_QUESTION);
+        if (answer == null || !answer.isString() || answer.asString().isBlank()) {
+            return null;
+        }
+        return answer.asString().strip();
+    }
+
+    /**
      * Retire la proposition ouverte du contrat, s'il y en a une, et en annule les échéances : un acte de gestion
      * (avenant, suspension, résiliation, annulation) change le risque ou la garantie sur lesquels elle portait ; journal
      * {@code policy.renewal.withdrawn}.
@@ -197,7 +293,8 @@ public class PolicyRenewals {
      */
     Set<String> allowedActions(Actor actor, Policy policy, List<Segment> segments) {
         if (Arrays.stream(PolicyLifecycle.MANAGERS).noneMatch(actor::has) || !running(policy, segments)
-                || declined(policy).isPresent() || renewals.accepted(policy.id(), policy.term() + 1).isPresent()) {
+                || declined(policy).isPresent() || renewals.accepted(policy.id(), policy.term() + 1).isPresent()
+                || awaitingTerm(policy)) {
             return Set.of();
         }
         Set<String> actions = new LinkedHashSet<>();
@@ -311,6 +408,20 @@ public class PolicyRenewals {
                     "Le contrat " + policy.number() + " est déjà renouvelé pour le terme suivant.",
                     "Policy " + policy.number() + " is already renewed for the next term."));
         }
+        if (awaitingTerm(policy)) {
+            throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
+                    "Le contrat " + policy.number() + " est renouvelé du " + DAY.format(policy.termStartsOn()) + " au "
+                            + DAY.format(policy.endsOn()) + " : son renouvellement suivant se décide une fois ce terme"
+                            + " commencé.",
+                    "Policy " + policy.number() + " is renewed from " + DAY.format(policy.termStartsOn()) + " to "
+                            + DAY.format(policy.endsOn()) + ": its next renewal is decided once that term has"
+                            + " started."));
+        }
+    }
+
+    /** Renouvellement accepté dont le terme n'a pas encore commencé. */
+    private boolean awaitingTerm(Policy policy) {
+        return policy.term() > 1 && acts.today().isBefore(policy.termStartsOn());
     }
 
     /** Ni annulé, ni résilié, ni échu : 409 sinon. */
