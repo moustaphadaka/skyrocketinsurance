@@ -69,6 +69,10 @@ remboursement effectué.
   ordinaires, numérotées par terme (`term`), et le lettrage de la première accepte la proposition et renouvelle le
   contrat (voir [ADR-0047](0047-renouvellements.md)). La résiliation et l'annulation ne règlent que les échéances
   des termes jusqu'au terme courant ; une proposition retirée ou refusée annule ses échéances non payées.
-- Hors périmètre de cet incrément : avis d'échéance et relances (J-30, J-7, J-1, J+1), procédure de non-paiement du
-  pack, paiement depuis l'espace client, lettrage partiel et compensation, commissions, reversements, écritures
-  Odoo.
+- Les échéances émises sont relancées (J-30, J-7, J-1, J+1) et la plus ancienne échéance impayée d'un contrat suit
+  la procédure de non-paiement du pack : mise en demeure, suspension, résiliation (3F, voir
+  [ADR-0048](0048-relances-non-paiement.md)). La résiliation pour non-paiement règle les échéances comme une
+  résiliation de l'agent, sans ristourne : les échéances suivantes sont annulées et l'échéance impayée reste due. Le
+  lettrage d'une échéance en procédure la clôt, et remet en vigueur le lendemain un contrat suspendu par elle.
+- Hors périmètre de cet incrément : paiement depuis l'espace client, lettrage partiel et compensation, commissions,
+  reversements, écritures Odoo.

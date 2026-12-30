@@ -61,6 +61,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0045](0045-quittancement.md) | Quittancement : échéancier émis, encaissement des échéances, remboursements | Acceptée |
 | [ADR-0046](0046-avenants-tarifes.md) | Avenants tarifés : re-tarification de la version du contrat, prime au prorata | Acceptée |
 | [ADR-0047](0047-renouvellements.md) | Renouvellements : proposition du terme suivant, acceptation par le paiement, tacite reconduction | Acceptée |
+| [ADR-0048](0048-relances-non-paiement.md) | Relances et procédure de non-paiement : avis d'échéance, mise en demeure, suspension, résiliation | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.

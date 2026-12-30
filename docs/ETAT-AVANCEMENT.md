@@ -1,10 +1,10 @@
 # État d'avancement de l'implémentation
 
 - **Date** : 30 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.35, feuille de route du §15.2
-- **Dernier incrément** : 3E (renouvellements), sur la branche `claude/suite-plan-directeur` ; les incréments
-  jusqu'au 3D et le début du 3E sont fusionnés dans `main` (pull requests #10 à #13), la suite du 3E est proposée
-  dans une nouvelle pull request
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.36, feuille de route du §15.2
+- **Dernier incrément** : 3F (relances et procédure de non-paiement), sur la branche `claude/suite-plan-directeur` ;
+  les incréments jusqu'au 3D et le début du 3E sont fusionnés dans `main` (pull requests #10 à #13), la suite du 3E
+  et le 3F sont proposés dans la pull request #14
 
 ## En bref
 
@@ -95,7 +95,7 @@
     une fois, servis par le cœur et contrôlés contre les contrats. Ils sont exécutés de bout en bout en
     intégration continue, du devis au contrat émis, et l'assistant IA en reçoit deux prompts MCP qui lui disent
     quel outil prendre à chaque étape et ce qui revient à un utilisateur.
-- **Phase 3, contrats et sinistres** : commencée (3A, 3B, 3C, 3D, 3E), environ 19 %.
+- **Phase 3, contrats et sinistres** : commencée (3A, 3B, 3C, 3D, 3E, 3F), environ 19 %.
   - « Suspension, remise en vigueur et résiliation » est livré (3A) : le contrat devient une suite de transactions
     immuables et de versions bi-temporelles. L'agent suspend le contrat (véhicule immobilisé, prime impayée), le
     remet en vigueur en reportant le terme s'il le veut, ou le résilie après avoir simulé la ristourne ; chaque acte
@@ -115,7 +115,7 @@
     date se lit « En retard ». Une résiliation annule les échéances suivantes, une annulation toutes celles qui
     restent dues ; le remboursement dû à l'assuré devient une quittance que l'administrateur solde avec la
     référence de son virement, de son chèque ou de son transfert. Le client voit « Échéance 2/4 à payer avant le … »
-    dans son espace. Restent les avis d'échéance et relances, les commissions et les reversements.
+    dans son espace. Les relances sont venues avec la 3F ; restent les commissions et les reversements.
   - « Avenants tarifés » est livré (3D) : le souscripteur modifie un contrat en vigueur (nouveau véhicule, puissance,
     zone, antivol, formule ou garanties) depuis la page Contrat. Il simule d'abord : la déclaration modifiée, la
     prime annuelle avant et après, et l'écart au prorata des jours restants, retarifé au barème de la version du
@@ -130,8 +130,16 @@
     particulières de renouvellement et attestation de la nouvelle période. À l'échéance, une tâche planifiée
     renouvelle un contrat annuel même impayé (tacite reconduction) et laisse expirer un contrat temporaire impayé.
     L'agent enregistre aussi un non-renouvellement, à la demande de l'assuré ou par décision de l'assureur. Le
-    client voit « Renouvellement — prime à payer avant le … » dans son espace. Restent les avis d'échéance et
-    relances, la procédure de non-paiement et les paramètres de renouvellement du produit dans l'atelier.
+    client voit « Renouvellement — prime à payer avant le … » dans son espace. Restent les paramètres de
+    renouvellement du produit dans l'atelier.
+  - « Relances et procédure de non-paiement » est livré (3F) : le client reçoit par WhatsApp ou SMS un avis avant
+    chaque échéance (J-30, J-7, J-1) et une relance le lendemain d'un retard ; ce jour-là, l'agent trouve la tâche
+    « Prime à relancer » dans sa corbeille et l'échéance sur la page « Impayés », triée par retard. Si le pack du pays
+    le prévoit (seul le pack de développement GN, en attendant la Direction Juridique), une tâche planifiée applique
+    la procédure de non-paiement : mise en demeure avec son avis PDF, suspension de la garantie trente jours après,
+    résiliation dix jours plus tard ; chaque quittance dit ses relances, l'étape de la procédure et la suite prévue,
+    et le client lit dans son espace la date de suspension. Un paiement arrête tout, et remet en vigueur le
+    lendemain un contrat suspendu par la procédure. Restent le lien et le paiement depuis l'espace client.
 - **Phases 4 à 6** : non commencées.
 - **Ordre de grandeur global** :
   - environ **57 % du lot 1** du P0 ;
@@ -175,7 +183,8 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2O — parcours mobile hors ligne | branche `claude/suite-plan-directeur` | Coffre chiffré `@skyrocket/offline` (AES-GCM 256 non exportable par utilisateur, données associées) ; session hors ligne du shell (profil sans jeton, 7 jours) ; catalogue, offre et fiche client gardés ; brouillon de devis et pièces photographiées (JPEG 1600 px, PDF tel quel) ; `capturedOfflineAt` (5 min dans le futur, 30 jours au plus) ; synchronisation idempotente au retour du réseau (« À corriger », « Envoi partiel ») ; page « Brouillons » ; service worker du shell (page gardée, `/static/` cache d'abord, manifestes des distants réseau d'abord, `/api/` jamais gardé) ; parcours `e2e:offline` ; ADR-0043 | Fusionné (#11) |
 | 2P — serveur MCP des agents IA | branche `claude/suite-plan-directeur` | Passerelle `agent-gateway` (port 8081, serveur MCP de Spring AI, HTTP « streamable », sessions MCP en mémoire, sans base ni secret) ; jeton Keycloak de l'utilisateur à l'audience `skyrocket-agent-gateway`, relayé tel quel au cœur ; métadonnées de ressource protégée (RFC 9728) et client public `skyrocket-mcp` (PKCE S256) ; limite des agents dans le cœur (`AgentAccessFilter` : `x-agent-risk` du contrat comparé au risque maximal du client, 403 `AGENT_ACTION_NOT_ALLOWED` avec la piste `ASK_A_HUMAN`, journal agent/utilisateur/outil/intention) ; 13 outils `read` et `low` (produits, clients, devis, formules, pièces, contrat, attestation) avec résumé en français, `structuredContent`, actions de l'agent et actions réservées à un utilisateur, idempotence et `If-Match` ; ressources `glossary://terms`, `catalog://products/{code}`, `jurisdiction://{country}/rules` ; `llms.txt` annonce le serveur ; parcours `e2e:mcp` avec le client MCP TypeScript officiel ; ADR-0011 | Fusionné (pull request #12) |
 | 2Q — workflows Arazzo et prompts MCP | branche `claude/suite-plan-directeur` | Documents Arazzo 1.0.1 dans `contracts/arazzo` (`souscription-auto` : 7 workflows du devis au contrat ; `transmission-courtier` : 2) avec les extensions `x-skyrocket-actors`, `x-agent-risk` et `x-mcp-prompt` ; règles Spectral `spectral:arazzo` et 4 règles SkyRocket ; `tools/arazzo` : exécuteur (expressions, critères, `retry`, clé d'idempotence par étape, arrêt avec l'étape, le statut et le détail RFC 9457) et contrôle des documents contre les contrats (opérations, paramètres, risque) ; le cœur sert `GET /arazzo` et `GET /arazzo/{name}`, annoncés par le catalogue des APIs et `llms.txt` ; prompts MCP `souscrire_assurance_auto` et `comparer_formules` dérivés des workflows dans la passerelle ; parcours `e2e:arazzo` (agent, adm et courtier, du devis au contrat avec attestation, puis transmission) et prompts vérifiés par `e2e:mcp` ; ADR-0044 | Fusionné (pull request #12) |
-| 3E — renouvellements | branche `claude/suite-plan-directeur` | Terme numéroté et daté du contrat (`term`, `termStartsOn`) ; fenêtre de proposition (`skyrocket.renewals.notice-days`, 30 jours, 400 en dev), période suivante et mode (tacite reconduction pour un terme de 12 mois, sinon temporaire, `RenewalTerms`) ; seules les conditions de vente changent (`RenewalChanges`, 400 `NOT_ALLOWED` sur une réponse contractuelle) ; version de renouvellement (`ProductOffers.renewalVersion` : celle du contrat tant qu'elle est en vente) tarifée à la date du nouveau terme ; proposition par terme (`policy.renewal` : `PROPOSED`, `ACCEPTED`, `DECLINED`, `LAPSED`, `WITHDRAWN`) qui émet les échéances du terme suivant (`term` des quittances) ; le lettrage de la première accepte et renouvelle (transaction `RENEWAL`, `PolicyTimeline.renew`, conditions particulières du terme, attestation de la nouvelle période, `PolicyRenewed`) ; non-renouvellement (`NON_RENEWAL`, avis PDF) ; retrait de la proposition par un acte de gestion ; tâche planifiée `RenewalSweep` (tacite reconduction, expiration) ; API `simulatePolicyRenewal`, `preparePolicyRenewal`, `getPolicyRenewal`, `declinePolicyRenewal`, `listRenewals`, gabarits HAL-FORMS ; écran Contrat : section « Renouvellement » (simulation, proposition, non-renouvellement), quittances « Renouvellement — échéance n sur N », portefeuille « À renouveler » ; espace client : échéance de renouvellement, période du terme en cours ; workflows Arazzo `renouvelerContrat` et `nePasRenouveler` joués par `e2e:arazzo`, proposition préparée à l'écran dans `e2e:subscription` ; ADR-0047, amendements des ADR-0006 et ADR-0045 | T1 et T2 fusionnés (pull request #13), suite poussée pour revue |
+| 3F — relances et procédure de non-paiement | branche `claude/suite-plan-directeur` | Relances des échéances émises aux décalages `skyrocket.receivables.reminder-offsets` (`ReminderSchedule`, `billing.invoice_reminder`), avis `PREMIUM_DUE_SOON` et relance `PREMIUM_OVERDUE` (`PremiumReminderDue`, modèles bilingues WhatsApp et SMS) ; tâche `PREMIUM_FOLLOW_UP` « Prime à relancer » à J+1 ; bloc facultatif `nonPayment` du pack (dev GN : 10, 30 et 10 jours) ; procédure par contrat (`policy.dunning`, `DunningSteps`, `PolicyReceivables`) : mise en demeure (avis PDF `FORMAL_NOTICE`, `FormalNoticeIssued`), suspension `UNPAID_PREMIUM` (`PolicySuspendedForNonPayment`), résiliation `NON_PAYMENT` ; le paiement clôt la procédure et remet en vigueur le lendemain ; tâche planifiée `ReceivablesSweep` et route de dev `POST /dev/receivables/sweep` ; API : `reminders`, `dunning` et lien `formalNotice` des quittances du contrat, `listReceivables`, `nonPayment` du pack, dates de la procédure dans l'espace client ; écrans : relances et procédure des quittances, avis de mise en demeure, page « Impayés », issue « Contrat terminé » de la corbeille ; parcours `e2e:arazzo` d'un contrat impayé jusqu'à sa résiliation ; ADR-0048, amendements des ADR-0005 et ADR-0045 | proposé dans la pull request #14 |
+| 3E — renouvellements | branche `claude/suite-plan-directeur` | Terme numéroté et daté du contrat (`term`, `termStartsOn`) ; fenêtre de proposition (`skyrocket.renewals.notice-days`, 30 jours, 400 en dev), période suivante et mode (tacite reconduction pour un terme de 12 mois, sinon temporaire, `RenewalTerms`) ; seules les conditions de vente changent (`RenewalChanges`, 400 `NOT_ALLOWED` sur une réponse contractuelle) ; version de renouvellement (`ProductOffers.renewalVersion` : celle du contrat tant qu'elle est en vente) tarifée à la date du nouveau terme ; proposition par terme (`policy.renewal` : `PROPOSED`, `ACCEPTED`, `DECLINED`, `LAPSED`, `WITHDRAWN`) qui émet les échéances du terme suivant (`term` des quittances) ; le lettrage de la première accepte et renouvelle (transaction `RENEWAL`, `PolicyTimeline.renew`, conditions particulières du terme, attestation de la nouvelle période, `PolicyRenewed`) ; non-renouvellement (`NON_RENEWAL`, avis PDF) ; retrait de la proposition par un acte de gestion ; tâche planifiée `RenewalSweep` (tacite reconduction, expiration) ; API `simulatePolicyRenewal`, `preparePolicyRenewal`, `getPolicyRenewal`, `declinePolicyRenewal`, `listRenewals`, gabarits HAL-FORMS ; écran Contrat : section « Renouvellement » (simulation, proposition, non-renouvellement), quittances « Renouvellement — échéance n sur N », portefeuille « À renouveler » ; espace client : échéance de renouvellement, période du terme en cours ; workflows Arazzo `renouvelerContrat` et `nePasRenouveler` joués par `e2e:arazzo`, proposition préparée à l'écran dans `e2e:subscription` ; ADR-0047, amendements des ADR-0006 et ADR-0045 | T1 et T2 fusionnés (pull request #13), suite proposée dans la pull request #14 |
 | 3D — avenants tarifés | branche `claude/suite-plan-directeur` | Transaction `ENDORSEMENT` (motifs véhicule, risque, formule, garanties) ; changements purs (`EndorsementChanges` : questions contractuelles seulement, 400 `NOT_ALLOWED` et `NO_CHANGE`) et prime au prorata par composante avec l'arrondi du pack (`EndorsementPremium`) ; re-tarification d'une version publiée, suspendue ou retirée (`ProductOffers.reprice`) ; risque courant dans l'en-tête du contrat, avant et après dans `policy.endorsement` ; quittance de prime complémentaire rattachée à l'avenant ou ristourne d'origine `ENDORSEMENT` ; aucune transaction datée avant le dernier avenant ; avenant PDF, nouvelle attestation si l'immatriculation change, audit et événement `PolicyEndorsed` ; API `simulatePolicyEndorsement` et `endorsePolicy` (sous `If-Match`), gabarit HAL-FORMS ; écran Contrat : « Modifier le contrat », simulation, confirmation, historique des changements, quittances d'avenant nommées, aussi dans l'espace client ; workflow Arazzo `modifierContrat` joué par `e2e:arazzo`, changement d'immatriculation à l'écran dans `e2e:subscription` ; ADR-0046, amendement de l'ADR-0006 | Fusionné (pull request #13) |
 | 3C — quittancement | branche `claude/suite-plan-directeur` | Quittances `PREMIUM` et `REFUND` (états `ISSUED`, `PAID`, `CANCELLED`, `REFUNDED` ; « en retard » calculé) dans `billing` ; échéancier émis à l'émission du contrat, première échéance lettrée au paiement du devis ; demande de paiement sur un devis ou une quittance (`invoiceId`), tous les moyens (Orange Money, caisse, virement, chèque), lettrage à la confirmation, événement `InvoicePaid`, PDF de la quittance acquittée ; règlement pur des résiliations (échéances suivantes annulées, remboursement net de la ristourne) et des annulations (échéances restantes annulées, remboursement de ce qui a été payé) ; quittance de remboursement, tâche de l'administrateur, `recordInvoiceRefund` sous `If-Match` ; simulations avec `refundDue` et `cancelledInvoices` ; API `getPolicyInvoice` ; écran Contrat : quittances et leur état, encaissement d'une échéance, remboursement ; reçu de caisse d'une quittance ; espace client : échéances à payer et en retard ; workflows Arazzo `encaisserEcheance` et `rembourserAssure` joués par `e2e:arazzo` ; fractionnement d'Auto Particulier en données de dev ; ADR-0045 | T1 à T4 fusionnés (pull request #12), suite fusionnée (pull request #13) |
 | 3B — annulation et duplicata | branche `claude/suite-plan-directeur` | Transactions `ANNULMENT` et `DUPLICATE` (colonne `duplicate_of`), état `VOID` ; frise : annulation depuis le début, VOID à toute date, plus aucun acte ; `PolicyLifecycle` : simulation puis annulation (erreur d'émission avant la prise d'effet, prime TTC remboursée ; nullité, sans remboursement, pouvoir de résilier), avenant, attestations annulées tout de suite, audit et événement `PolicyAnnulled` ; duplicata des conditions particulières ou de l'attestation (perdu, volé, détérioré), marqué « Duplicata » avec la date et le motif, même numéro et même QR code, sans frais ni `If-Match` ; API `simulatePolicyAnnulment`, `annulPolicy` (sous `If-Match`), `issuePolicyDuplicate` (201 et adresse du PDF), gabarits HAL-FORMS ; écran Contrat : « Annuler le contrat » après simulation, « Délivrer un duplicata », historique ; espace client : état Annulé, intitulés de l'avenant et des duplicatas ; workflows Arazzo `annulerContrat` et `delivrerDuplicata` joués par `e2e:arazzo` ; amendement de l'ADR-0006 | Fusionné (pull request #12) |
@@ -289,17 +298,18 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
 
 ### Phase 3 — Gestion des contrats et sinistres
 
-🟡 Commencée (3A, 3B, 3C, 3D, 3E). Livrables :
+🟡 Commencée (3A, 3B, 3C, 3D, 3E, 3F). Livrables :
 
 - ✅ avenants, suspensions, résiliations, renouvellements — suspensions, remises en vigueur et résiliations livrées
   (3A), annulation et duplicata livrés (3B), avenants tarifés livrés (3D), renouvellements et non-renouvellement
-  livrés (3E) ; reportés : avenant rétroactif, renvoi d'un avenant à un souscripteur habilité, coût d'avenant du
-  pack, résiliation rétroactive, préavis et délai de grâce du pack, procédure de non-paiement (mise en demeure,
-  suspension automatique), demande du courtier ou de l'espace client, notification de l'assuré, avis d'échéance,
-  paramètres de renouvellement du produit dans l'atelier, bonus-malus ;
+  livrés (3E), procédure de non-paiement du pack (mise en demeure, suspension et résiliation automatiques) livrée
+  (3F) ; reportés : avenant rétroactif, renvoi d'un avenant à un souscripteur habilité, coût d'avenant du pack,
+  résiliation rétroactive, préavis et délai de grâce du pack, demande du courtier ou de l'espace client, paramètres
+  de renouvellement du produit dans l'atelier, bonus-malus ;
 - quittancement, encaissements et commissions — quittances des échéances, leur encaissement et les remboursements
-  livrés (3C) ; reportés : avis d'échéance et relances, paiement depuis l'espace client, lettrage partiel et
-  compensation, commissions, mandats d'encaissement des courtiers ;
+  livrés (3C), avis d'échéance, relances et page « Impayés » livrés (3F) ; reportés : paiement depuis l'espace
+  client, lettrage partiel et compensation, recouvrement contentieux, commissions, mandats d'encaissement des
+  courtiers ;
 - reversements et bordereaux de l'assureur porteur ;
 - écritures vers Odoo, documents vers Alfresco ;
 - stocks d'attestations ;
@@ -307,7 +317,7 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
 - sinistres : déclaration, provisions, expertise, règlements, recours, calculateur du corporel ;
 - tableaux de bord.
 
-Ordre de grandeur : 12 à 15 incréments, dont cinq livrés.
+Ordre de grandeur : 12 à 15 incréments, dont six livrés.
 
 ### Phase 4 — Durcissement, pilote et généralisation
 
@@ -352,12 +362,16 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 7 à 10, tous pour la phase 3 (la phase 3 compte un de ses huit
+  produits réels attend l'actuariat. Il en reste 6 à 9, tous pour la phase 3 (la phase 3 compte un de ses huit
   livrables comme livré, « avenants, suspensions, résiliations, renouvellements », et un comme partiel,
   « quittancement, encaissements et commissions »).
 - La 3E termine le premier livrable : ses extensions reportées (avenant rétroactif, préavis et non-paiement du
   pack, paramètres de l'atelier) sont comptées dans les livrables qui les portent. La phase passe de 1 à 1,5
   livrable sur 8.
+- La 3F ne change pas ce compte : la procédure de non-paiement complète un livrable déjà compté comme livré, et les
+  relances avancent « quittancement, encaissements et commissions », qui reste partiel tant que les commissions
+  manquent. Les pourcentages ne bougent donc pas ; l'avancement de la phase se lit aussi en incréments (six sur 12
+  à 15).
 
 ## Points qui attendent une décision ou une contribution extérieure
 
@@ -365,6 +379,9 @@ Elle se termine par la **mise en production du lot 1**.
 - **Notes techniques et devis de référence** des trois produits (actuariat) : critère de sortie de la phase 1.
 - **Valeurs réelles du pack Guinée** (taxes, coût de police, tarif minimum RC) à faire valider par la Direction
   Juridique. Tant qu'elles manquent, aucun produit ne peut être soumis hors du profil de développement.
+- **Procédure de non-paiement du pack Guinée** (délais de la mise en demeure, de la suspension et de la résiliation,
+  texte de l'avis de mise en demeure, remise en vigueur le lendemain du paiement) à faire valider par la Direction
+  Juridique. Tant que le pack de production ne la porte pas, un contrat impayé n'a que les relances.
 - **Seuil d'écart** au-delà duquel la DT doit commenter une nouvelle version (non-régression, §4.4).
 - **Environnement de recette** : hébergement et accès, pour déployer le squelette et publier en recette.
 - **Contenu officiel des référentiels** : découpage administratif en vigueur (Institut national de la
