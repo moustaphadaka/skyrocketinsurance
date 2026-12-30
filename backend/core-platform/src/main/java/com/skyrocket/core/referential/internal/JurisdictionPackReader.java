@@ -4,6 +4,7 @@ import com.skyrocket.core.referential.JurisdictionPack;
 import com.skyrocket.core.referential.JurisdictionPack.FeeBand;
 import com.skyrocket.core.referential.JurisdictionPack.FeeScale;
 import com.skyrocket.core.referential.JurisdictionPack.MotorLiabilityMinimum;
+import com.skyrocket.core.referential.JurisdictionPack.NonPayment;
 import com.skyrocket.core.referential.JurisdictionPack.RateTable;
 import com.skyrocket.core.referential.JurisdictionPack.RateTableRow;
 import com.skyrocket.core.referential.JurisdictionPack.Tax;
@@ -47,7 +48,10 @@ public final class JurisdictionPackReader {
 
     private static final Set<String> ROOT_FIELDS = Set.of(
             "jurisdiction", "version", "effectiveFrom", "label", "remark", "legalRegime", "currency",
-            "invoiceRounding", "languages", "taxCategories", "taxes", "policyFees", "motorLiabilityMinimums");
+            "invoiceRounding", "languages", "taxCategories", "taxes", "policyFees", "motorLiabilityMinimums",
+            "nonPayment");
+    private static final Set<String> NON_PAYMENT_FIELDS = Set.of(
+            "formalNoticeAfterDays", "suspensionAfterDays", "cancellationAfterDays");
     private static final Set<String> TEXT_FIELDS = Set.of("fr", "en");
     private static final Set<String> ROUNDING_FIELDS = Set.of("increment", "mode");
     private static final Set<String> CATEGORY_FIELDS = Set.of("code", "label");
@@ -117,12 +121,42 @@ public final class JurisdictionPackReader {
             Set<String> minimumLines = new HashSet<>();
             List<MotorLiabilityMinimum> minimums =
                     list(json, "", "motorLiabilityMinimums", (node, at) -> minimum(node, at, minimumLines));
+            NonPayment nonPayment = nonPayment(json.get("nonPayment"));
             if (!violations.isEmpty()) {
                 return null;
             }
             return new JurisdictionPack(
                     jurisdiction, version, effectiveFrom, label, remark, legalRegime, currency, rounding, languages,
-                    categories, taxes, fees, minimums);
+                    categories, taxes, fees, minimums, nonPayment);
+        }
+
+        NonPayment nonPayment(JsonNode node) {
+            if (node == null || node.isNull()) {
+                return null;
+            }
+            if (!object(node, "/nonPayment")) {
+                return null;
+            }
+            fields(node, "/nonPayment", NON_PAYMENT_FIELDS);
+            Integer notice = days(node, "formalNoticeAfterDays");
+            Integer suspension = days(node, "suspensionAfterDays");
+            Integer cancellation = days(node, "cancellationAfterDays");
+            return notice == null || suspension == null || cancellation == null ? null
+                    : new NonPayment(notice, suspension, cancellation);
+        }
+
+        Integer days(JsonNode node, String field) {
+            JsonNode value = node.get(field);
+            String at = "/nonPayment/" + field;
+            if (value == null || value.isNull()) {
+                add(at, "champ obligatoire.");
+                return null;
+            }
+            if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 1) {
+                add(at, "nombre entier de jours, au moins 1, attendu.");
+                return null;
+            }
+            return value.intValue();
         }
 
         void fields(JsonNode node, String at, Set<String> allowed) {

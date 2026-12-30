@@ -20,6 +20,8 @@ import java.util.Optional;
  * @param label libellés par langue ({@code fr} obligatoire)
  * @param remark remarque facultative (par exemple « valeurs fictives »), null si absente
  * @param invoiceRounding arrondi du total de chaque quittance, null si la juridiction n'en impose pas
+ * @param nonPayment procédure de non-paiement (mise en demeure, suspension, résiliation), null si la juridiction
+ *     n'en a pas encore : les échéances impayées ne sont alors que relancées
  */
 public record JurisdictionPack(
         String jurisdiction,
@@ -34,7 +36,8 @@ public record JurisdictionPack(
         List<TaxCategory> taxCategories,
         List<Tax> taxes,
         List<FeeScale> policyFees,
-        List<MotorLiabilityMinimum> motorLiabilityMinimums) {
+        List<MotorLiabilityMinimum> motorLiabilityMinimums,
+        NonPayment nonPayment) {
 
     public JurisdictionPack {
         label = texts(label);
@@ -49,6 +52,11 @@ public record JurisdictionPack(
     /** Désignation courte, par exemple {@code GN 2026.1}. */
     public String id() {
         return jurisdiction + " " + version;
+    }
+
+    /** Procédure de non-paiement de la juridiction, si le pack en porte une. */
+    public Optional<NonPayment> nonPaymentProcedure() {
+        return Optional.ofNullable(nonPayment);
     }
 
     /** Barème du coût de police de la branche, s'il existe. */
@@ -71,6 +79,14 @@ public record JurisdictionPack(
     private static Map<String, String> texts(Map<String, String> texts) {
         return Collections.unmodifiableMap(new LinkedHashMap<>(texts));
     }
+
+    /**
+     * Procédure de non-paiement d'une prime (art. 13 du Code CIMA, délais à valider par juridiction) : mise en demeure
+     * {@code formalNoticeAfterDays} jours après l'échéance impayée, suspension de la garantie
+     * {@code suspensionAfterDays} jours après la mise en demeure, résiliation {@code cancellationAfterDays} jours après
+     * la suspension. Délais en jours, au moins 1.
+     */
+    public record NonPayment(int formalNoticeAfterDays, int suspensionAfterDays, int cancellationAfterDays) {}
 
     /** Catégorie fiscale (par branche ou groupe de garanties). */
     public record TaxCategory(String code, Map<String, String> label) {

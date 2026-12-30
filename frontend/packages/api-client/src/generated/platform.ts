@@ -458,6 +458,12 @@ export interface components {
                 linesOfBusiness: string[];
                 table: components["schemas"]["PackTable"];
             }[];
+            /** @description Procédure de non-paiement d'une prime (art. 13 du Code CIMA, délais à valider par juridiction) : mise en demeure formalNoticeAfterDays jours après l'échéance impayée, suspension de la garantie suspensionAfterDays jours après la mise en demeure, résiliation cancellationAfterDays jours après la suspension. Absente, les échéances impayées ne sont que relancées. */
+            nonPayment?: {
+                formalNoticeAfterDays: number;
+                suspensionAfterDays: number;
+                cancellationAfterDays: number;
+            };
             _links: {
                 self: components["schemas"]["Link"];
             };
@@ -1132,6 +1138,11 @@ export interface operations {
                      *           }
                      *         }
                      *       ],
+                     *       "nonPayment": {
+                     *         "formalNoticeAfterDays": 10,
+                     *         "suspensionAfterDays": 30,
+                     *         "cancellationAfterDays": 10
+                     *       },
                      *       "_links": {
                      *         "self": {
                      *           "href": "/api/v1/jurisdiction-packs/GN"

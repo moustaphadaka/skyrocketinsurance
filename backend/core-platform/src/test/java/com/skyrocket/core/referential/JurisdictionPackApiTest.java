@@ -45,6 +45,18 @@ class JurisdictionPackApiTest extends IntegrationTest {
     }
 
     @Test
+    void le_pack_publie_la_procedure_de_non_paiement() throws Exception {
+        mvc.perform(get(GN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nonPayment.formalNoticeAfterDays").value(10))
+                .andExpect(jsonPath("$.nonPayment.suspensionAfterDays").value(30))
+                .andExpect(jsonPath("$.nonPayment.cancellationAfterDays").value(10));
+        mvc.perform(get(GN).param("date", "2999-06-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nonPayment").doesNotExist());
+    }
+
+    @Test
     void la_date_choisit_le_pack() throws Exception {
         mvc.perform(get(GN).param("date", "2999-06-01"))
                 .andExpect(status().isOk())

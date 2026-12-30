@@ -149,6 +149,36 @@ class JurisdictionPackReaderTest {
     }
 
     @Test
+    void le_pack_de_developpement_porte_la_procedure_de_non_paiement() {
+        JurisdictionPack pack = JurisdictionPackReader.read("dev", developmentPack());
+
+        assertThat(pack.nonPaymentProcedure()).hasValue(new JurisdictionPack.NonPayment(10, 30, 10));
+    }
+
+    @Test
+    void un_pack_sans_procedure_reste_valide() {
+        ObjectNode json = developmentPack();
+        json.remove("nonPayment");
+
+        assertThat(JurisdictionPackReader.read("dev", json).nonPaymentProcedure()).isEmpty();
+        assertThat(TestPacks.production().nonPaymentProcedure()).isEmpty();
+    }
+
+    @Test
+    void un_delai_nul_ou_negatif_est_refuse() {
+        assertThat(failure(json -> ((ObjectNode) json.get("nonPayment")).put("suspensionAfterDays", 0)))
+                .contains("/nonPayment/suspensionAfterDays");
+        assertThat(failure(json -> ((ObjectNode) json.get("nonPayment")).put("cancellationAfterDays", -3)))
+                .contains("/nonPayment/cancellationAfterDays");
+        assertThat(failure(json -> ((ObjectNode) json.get("nonPayment")).put("formalNoticeAfterDays", "10")))
+                .contains("/nonPayment/formalNoticeAfterDays");
+        assertThat(failure(json -> ((ObjectNode) json.get("nonPayment")).remove("formalNoticeAfterDays")))
+                .contains("/nonPayment/formalNoticeAfterDays");
+        assertThat(failure(json -> ((ObjectNode) json.get("nonPayment")).put("graceDays", 5)))
+                .contains("/nonPayment/graceDays");
+    }
+
+    @Test
     void un_champ_inconnu_est_refuse() {
         assertThat(failure(json -> json.put("taxe", "0.1"))).contains("/taxe");
     }

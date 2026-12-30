@@ -4,12 +4,13 @@
   "effectiveFrom": "2026-01-01",
   "label": { "fr": "Pack Guinée — développement", "en": "Guinea pack — development" },
   "remark": {
-    "fr": "Valeurs fictives pour le développement et les démonstrations : aucun taux, frais ou tarif minimum réel.",
-    "en": "Fictitious values for development and demonstrations: no real rate, fee or minimum tariff."
+    "fr": "Valeurs fictives pour le développement et les démonstrations : aucun taux, frais ou tarif minimum réel. Délais du non-paiement repris de l'art. 13 du Code CIMA, à valider pour la Guinée par la Direction Juridique.",
+    "en": "Fictitious values for development and demonstrations: no real rate, fee or minimum tariff. Non-payment periods taken from art. 13 of the CIMA Code, to be validated for Guinea by the Legal Department."
   },
   "legalRegime": "GN_CODE_ASSURANCES_2016",
   "currency": "GNF",
   "invoiceRounding": { "increment": "100", "mode": "HALF_UP" },
+  "nonPayment": { "formalNoticeAfterDays": 10, "suspensionAfterDays": 30, "cancellationAfterDays": 10 },
   "languages": ["fr", "en"],
   "taxCategories": [
     { "code": "AUTO_RC", "label": { "fr": "Responsabilité civile automobile", "en": "Motor third-party liability" } },
