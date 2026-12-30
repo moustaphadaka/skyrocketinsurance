@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -185,6 +186,43 @@ class InvoiceRepository {
                 .param("type", subjectType)
                 .param("id", subjectId)
                 .query(this::map)
+                .list();
+    }
+
+    /** Échéances émises ({@code PREMIUM}, {@code ISSUED}) des contrats, échues au plus tard le {@code dueBy}. */
+    List<Invoice> unpaidDueBy(LocalDate dueBy) {
+        return jdbc.sql("select " + COLUMNS + " from billing.invoice where kind = 'PREMIUM' and status = 'ISSUED'"
+                        + " and subject_type = 'POLICY' and due_date <= :dueBy order by due_date, subject_id, term,"
+                        + " instalment nulls last, id")
+                .param("dueBy", dueBy)
+                .query(this::map)
+                .list();
+    }
+
+    /** Enregistre la relance ; faux si l'échéance a déjà eu la relance de ce décalage. */
+    boolean insertReminder(UUID invoiceId, int offsetDays, LocalDate on) {
+        return jdbc.sql("""
+                        insert into billing.invoice_reminder (tenant_id, invoice_id, offset_days, reminded_on)
+                        values (:tenant, :invoice, :offset, :on)
+                        on conflict (invoice_id, offset_days) do nothing
+                        """)
+                .param("tenant", TenantContext.require())
+                .param("invoice", invoiceId)
+                .param("offset", offsetDays)
+                .param("on", on)
+                .update() == 1;
+    }
+
+    /** Relances de ces échéances, dans l'ordre des décalages. */
+    List<InvoiceReminder> reminders(Collection<UUID> invoiceIds) {
+        if (invoiceIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("select invoice_id, offset_days, reminded_on from billing.invoice_reminder"
+                        + " where invoice_id = any(:invoices) order by invoice_id, offset_days")
+                .param("invoices", invoiceIds.toArray(UUID[]::new))
+                .query((rs, row) -> new InvoiceReminder(rs.getObject("invoice_id", UUID.class),
+                        rs.getInt("offset_days"), rs.getObject("reminded_on", LocalDate.class)))
                 .list();
     }
 

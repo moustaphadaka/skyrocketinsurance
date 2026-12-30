@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -387,6 +388,45 @@ public class Invoices {
     public Invoice find(UUID id) {
         TenantContext.require();
         return invoices.find(id).orElseThrow(Invoices::notFound);
+    }
+
+    /**
+     * Échéances émises des contrats du locataire courant, échues au plus tard le {@code dueBy}, par date d'échéance :
+     * celles qu'il faut relancer ou mettre en procédure (§5.7).
+     */
+    @Transactional(readOnly = true)
+    public List<Invoice> unpaidDueBy(LocalDate dueBy) {
+        TenantContext.require();
+        return invoices.unpaidDueBy(dueBy);
+    }
+
+    /**
+     * Enregistre la relance {@code offsetDays} de l'échéance, faite le {@code on}, dans la transaction de l'appelant.
+     *
+     * @return faux si l'échéance a déjà eu cette relance
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean recordReminder(UUID invoiceId, int offsetDays, LocalDate on) {
+        TenantContext.require();
+        return invoices.insertReminder(invoiceId, offsetDays, on);
+    }
+
+    /** Relances de l'échéance, dans l'ordre des décalages. */
+    @Transactional(readOnly = true)
+    public List<InvoiceReminder> reminders(UUID invoiceId) {
+        TenantContext.require();
+        return invoices.reminders(List.of(invoiceId));
+    }
+
+    /** Relances de ces échéances, par échéance (une échéance sans relance n'y figure pas). */
+    @Transactional(readOnly = true)
+    public Map<UUID, List<InvoiceReminder>> remindersOf(Collection<UUID> invoiceIds) {
+        TenantContext.require();
+        Map<UUID, List<InvoiceReminder>> byInvoice = new LinkedHashMap<>();
+        for (InvoiceReminder reminder : invoices.reminders(invoiceIds)) {
+            byInvoice.computeIfAbsent(reminder.invoiceId(), id -> new ArrayList<>()).add(reminder);
+        }
+        return byInvoice;
     }
 
     /** Rattache le PDF de la quittance, dans la transaction de l'appelant. */
