@@ -103,7 +103,7 @@ public class PolicyRenewals {
         actor.requireAnyRole(PolicyLifecycle.MANAGERS);
         Policy policy = acts.existing(policyId);
         PolicyActs.note(input.note());
-        Proposed proposed = propose(policy, input);
+        Proposed proposed = propose(policy, input, acts.today());
         return new RenewalSimulation(proposed.term(), proposed.mode(), proposed.period().startsOn(),
                 proposed.period().endsOn(), policy.versionNumber(), proposed.version(), policy.price(),
                 proposed.price(), proposed.result().changes(), proposed.warnings(), proposed.offer());
@@ -123,8 +123,49 @@ public class PolicyRenewals {
         actor.requireAnyRole(PolicyLifecycle.MANAGERS);
         Policy policy = acts.existing(policyId);
         ifMatch.accept(policy.version());
+        return prepare(actor, policy, input, acts.today());
+    }
+
+    /**
+     * Préparation par la tâche quotidienne au jour {@code today} (§5.7), aux conditions inchangées : seulement pour un
+     * contrat en vigueur à son terme, dans la fenêtre, sans proposition ouverte ni décision pour le terme suivant. Vrai
+     * si une proposition est émise.
+     */
+    @Transactional
+    boolean prepareDue(UUID policyId, LocalDate today) {
+        Policy policy = acts.existing(policyId);
+        List<Segment> segments = ledger.currentSegments(policyId);
+        if (!undecided(policy, segments, today) || !inForceAtTerm(policy, segments)
+                || !window(policy).contains(today) || renewals.open(policyId).isPresent()) {
+            return false;
+        }
+        prepare(SYSTEM, policy, new RenewalInput(Map.of(), null), today);
+        return true;
+    }
+
+    /**
+     * Proposition ouverte arrivée à son terme (§5.7), traitée par la tâche quotidienne : en tacite reconduction, le
+     * contrat est renouvelé même impayé ; un contrat temporaire n'est pas renouvelé, la proposition expire et ses
+     * échéances sont annulées. Rend l'état de la proposition après traitement.
+     */
+    @Transactional
+    RenewalState settleDue(UUID renewalId, Instant at) {
+        PolicyRenewal proposal = renewals.find(renewalId).orElseThrow();
+        if (proposal.state() != RenewalState.PROPOSED) {
+            return proposal.state();
+        }
+        if (proposal.mode() == RenewalMode.TACIT) {
+            renew(SYSTEM, proposal.policyId(), proposal, at);
+        } else {
+            lapse(proposal, at);
+        }
+        return renewals.find(renewalId).orElseThrow().state();
+    }
+
+    private PolicyRenewal prepare(Actor actor, Policy policy, RenewalInput input, LocalDate today) {
+        UUID policyId = policy.id();
         String note = PolicyActs.note(input.note());
-        Proposed proposed = propose(policy, input);
+        Proposed proposed = propose(policy, input, today);
         acts.lock(policy);
         Instant now = acts.now();
         Optional<PolicyRenewal> replaced = renewals.open(policyId);
@@ -183,8 +224,9 @@ public class PolicyRenewals {
         PolicyActs.requireReason(input.reason());
         String note = PolicyActs.note(input.note());
         List<Segment> segments = ledger.currentSegments(policyId);
-        requireRunning(policy, segments);
-        requireUndecided(policy);
+        LocalDate today = acts.today();
+        requireRunning(policy, segments, today);
+        requireUndecided(policy, today);
         if (input.reason().insurer()) {
             acts.requireCancelPower(actor, policy, PolicyActs.reasonLabel(input.reason().name()));
         }
@@ -292,13 +334,12 @@ public class PolicyRenewals {
      * fenêtre de préavis d'un contrat en vigueur à son terme.
      */
     Set<String> allowedActions(Actor actor, Policy policy, List<Segment> segments) {
-        if (Arrays.stream(PolicyLifecycle.MANAGERS).noneMatch(actor::has) || !running(policy, segments)
-                || declined(policy).isPresent() || renewals.accepted(policy.id(), policy.term() + 1).isPresent()
-                || awaitingTerm(policy)) {
+        LocalDate today = acts.today();
+        if (Arrays.stream(PolicyLifecycle.MANAGERS).noneMatch(actor::has) || !undecided(policy, segments, today)) {
             return Set.of();
         }
         Set<String> actions = new LinkedHashSet<>();
-        if (inForceAtTerm(policy, segments) && window(policy).contains(acts.today())) {
+        if (inForceAtTerm(policy, segments) && window(policy).contains(today)) {
             actions.add(PREPARE);
         }
         actions.add(DECLINE);
@@ -328,7 +369,7 @@ public class PolicyRenewals {
      * Vérifie le renouvellement dans l'ordre (état et fenêtre, décision du terme, version, offre, formule, conditions,
      * prix, règles) et en calcule la période et le mode, de la durée du prix du nouveau terme.
      */
-    private Proposed propose(Policy policy, RenewalInput input) {
+    private Proposed propose(Policy policy, RenewalInput input, LocalDate today) {
         List<Segment> segments = ledger.currentSegments(policy.id());
         if (!inForceAtTerm(policy, segments)) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
@@ -338,14 +379,14 @@ public class PolicyRenewals {
                             + ": it cannot be renewed."));
         }
         RenewalTerms.Window window = window(policy);
-        if (!window.contains(acts.today())) {
+        if (!window.contains(today)) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
                     "Le renouvellement du contrat " + policy.number() + " se prépare du " + DAY.format(window.opensOn())
                             + " au " + DAY.format(window.closesOn()) + ", son dernier jour couvert.",
                     "The renewal of policy " + policy.number() + " is prepared from " + DAY.format(window.opensOn())
                             + " to " + DAY.format(window.closesOn()) + ", its last day covered."));
         }
-        requireUndecided(policy);
+        requireUndecided(policy, today);
         String version = offers.renewalVersion(policy.productCode(), policy.versionNumber());
         Offer offer = offers.offer(policy.productCode(), version);
         requirePlan(policy, offer);
@@ -392,7 +433,7 @@ public class PolicyRenewals {
     }
 
     /** Ni refusé, ni déjà renouvelé pour le terme suivant : 409 sinon. */
-    private void requireUndecided(Policy policy) {
+    private void requireUndecided(Policy policy, LocalDate today) {
         Optional<PolicyTransaction> declined = declined(policy);
         if (declined.isPresent()) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
@@ -408,7 +449,7 @@ public class PolicyRenewals {
                     "Le contrat " + policy.number() + " est déjà renouvelé pour le terme suivant.",
                     "Policy " + policy.number() + " is already renewed for the next term."));
         }
-        if (awaitingTerm(policy)) {
+        if (awaitingTerm(policy, today)) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
                     "Le contrat " + policy.number() + " est renouvelé du " + DAY.format(policy.termStartsOn()) + " au "
                             + DAY.format(policy.endsOn()) + " : son renouvellement suivant se décide une fois ce terme"
@@ -420,13 +461,36 @@ public class PolicyRenewals {
     }
 
     /** Renouvellement accepté dont le terme n'a pas encore commencé. */
-    private boolean awaitingTerm(Policy policy) {
-        return policy.term() > 1 && acts.today().isBefore(policy.termStartsOn());
+    private static boolean awaitingTerm(Policy policy, LocalDate today) {
+        return policy.term() > 1 && today.isBefore(policy.termStartsOn());
+    }
+
+    /** Renouvellement encore à décider au jour {@code today} : contrat en cours, ni refusé, ni renouvelé, terme commencé. */
+    private boolean undecided(Policy policy, List<Segment> segments, LocalDate today) {
+        return running(policy, segments, today) && declined(policy).isEmpty()
+                && renewals.accepted(policy.id(), policy.term() + 1).isEmpty() && !awaitingTerm(policy, today);
+    }
+
+    /** Proposition temporaire échue sans paiement : expirée, échéances annulées ; journal {@code policy.renewal.lapsed}. */
+    private void lapse(PolicyRenewal proposal, Instant at) {
+        Policy policy = acts.existing(proposal.policyId());
+        acts.lock(policy);
+        String motive = "Proposition de renouvellement du contrat " + policy.number() + " expirée : le terme du "
+                + DAY.format(proposal.startsOn()) + " n'est pas payé.";
+        List<Invoice> cancelled = close(SYSTEM, policy, proposal, RenewalState.LAPSED, motive, at, null);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("renewal", proposal.id().toString());
+        details.put("term", proposal.term());
+        details.put("startsOn", proposal.startsOn().toString());
+        details.put("reason", motive);
+        details.put("cancelledInvoices", cancelled.size());
+        audit.record(new AuditRecord("policy.renewal.lapsed", OBJECT_TYPE, policy.id(), policy.number(), SYSTEM,
+                details));
     }
 
     /** Ni annulé, ni résilié, ni échu : 409 sinon. */
-    private void requireRunning(Policy policy, List<Segment> segments) {
-        if (!running(policy, segments)) {
+    private void requireRunning(Policy policy, List<Segment> segments, LocalDate today) {
+        if (!running(policy, segments, today)) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
                     "Le contrat " + policy.number() + " est annulé, résilié ou échu : son renouvellement ne se décide"
                             + " plus.",
@@ -435,9 +499,9 @@ public class PolicyRenewals {
         }
     }
 
-    private boolean running(Policy policy, List<Segment> segments) {
+    private static boolean running(Policy policy, List<Segment> segments, LocalDate today) {
         return segments.stream().noneMatch(segment -> segment.status() == PolicyStatus.VOID
-                || segment.status() == PolicyStatus.CANCELLED) && !acts.today().isAfter(policy.endsOn());
+                || segment.status() == PolicyStatus.CANCELLED) && !today.isAfter(policy.endsOn());
     }
 
     private static boolean inForceAtTerm(Policy policy, List<Segment> segments) {

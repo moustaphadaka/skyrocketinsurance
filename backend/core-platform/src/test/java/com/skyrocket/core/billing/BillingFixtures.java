@@ -90,11 +90,19 @@ public final class BillingFixtures {
      * et bancaire.
      */
     public static BillingFixtures withInstalments(QuoteService quotes, MemoryMessageBox box, String instalments) {
+        return withTerm(quotes, box, 12, instalments);
+    }
+
+    /**
+     * Comme {@link #withInstalments}, pour des devis de {@code months} mois (1 à 12) : un contrat de moins de 12 mois est
+     * temporaire au renouvellement.
+     */
+    public static BillingFixtures withTerm(QuoteService quotes, MemoryMessageBox box, int months, String instalments) {
         UUID tenant = PublishedProducts.newTenant();
         PublishedProducts.auto(tenant, "PUBLISHED", Fixtures.autoParticulierWithTerm());
         Map<String, JsonNode> inputs = new LinkedHashMap<>(QuoteFixtures.tiersConakry());
         inputs.put("remise", JsonNodeFactory.instance.numberNode(0));
-        inputs.put("dureeMois", JsonNodeFactory.instance.numberNode(12));
+        inputs.put("dureeMois", JsonNodeFactory.instance.numberNode(months));
         inputs.put("fractionnement", JsonNodeFactory.instance.stringNode(instalments));
         BillingFixtures fixtures = reachable(tenant, quotes, box, null, Map.copyOf(inputs));
         merchant(tenant);

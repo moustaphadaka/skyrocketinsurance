@@ -48,6 +48,8 @@ skyrocket:
   # Préavis de renouvellement allongé : un contrat annuel émis aujourd'hui se renouvelle déjà (démonstration).
   renewals:
     notice-days: 400
+    sweep:
+      enabled: true
   # Messages gardés en mémoire et lisibles sur GET /dev/messages?recipient=+224… (aucun envoi réel).
   messaging:
     provider: memory

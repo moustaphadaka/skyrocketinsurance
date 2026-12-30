@@ -17,9 +17,16 @@ record RenewalProperties(Integer noticeDays, Sweep sweep) {
         if (noticeDays < 0) {
             throw new IllegalArgumentException("skyrocket.renewals.notice-days doit être positif ou nul");
         }
-        sweep = sweep == null ? new Sweep(false) : sweep;
+        sweep = sweep == null ? new Sweep(false, null) : sweep;
     }
 
-    /** Tâche quotidienne des renouvellements. */
-    record Sweep(boolean enabled) {}
+    /** Tâche quotidienne des renouvellements : active ou non, et son heure ({@code cron}, en UTC ; 00:20 par défaut). */
+    record Sweep(boolean enabled, String cron) {
+
+        static final String DEFAULT_CRON = "0 20 0 * * *";
+
+        Sweep {
+            cron = cron == null || cron.isBlank() ? DEFAULT_CRON : cron;
+        }
+    }
 }

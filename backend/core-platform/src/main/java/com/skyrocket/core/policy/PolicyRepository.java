@@ -219,6 +219,15 @@ class PolicyRepository {
                 .update();
     }
 
+    /** Contrats du locataire courant dont le dernier jour couvert tombe du {@code from} au {@code to} inclus. */
+    List<UUID> endingBetween(LocalDate from, LocalDate to) {
+        return jdbc.sql("select id from policy.policy where ends_on between :from and :to order by ends_on, id")
+                .param("from", from)
+                .param("to", to)
+                .query(UUID.class)
+                .list();
+    }
+
     /**
      * Nouveau terme d'un contrat renouvelé (§5.6, §5.7) : numéro, premier et dernier jour couvert, version de
      * renouvellement, risque et prix du terme, une fois l'en-tête verrouillé par {@link #touch}.
