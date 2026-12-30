@@ -173,6 +173,9 @@ skyrocket:
       max-tokens: 16000
       timeout: 60s
       max-retries: 2
+  # Renouvellements (§5.7) : la proposition se prépare dans les notice-days jours avant le terme, jusqu'au terme.
+  renewals:
+    notice-days: 30
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120

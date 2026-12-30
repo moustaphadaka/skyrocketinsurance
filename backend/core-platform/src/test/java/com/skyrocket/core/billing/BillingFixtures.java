@@ -118,15 +118,7 @@ public final class BillingFixtures {
     public static BillingFixtures withQuestionnaire(QuoteService quotes, MemoryMessageBox box, String plate,
             boolean rules) {
         UUID tenant = PublishedProducts.newTenant();
-        ObjectNode definition = Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing());
-        if (rules) {
-            Fixtures.withRules(definition);
-        }
-        ObjectNode question = ((ArrayNode) definition.get("questionnaire").get("questions")).addObject()
-                .put("code", "immatriculation").put("step", "VEHICULE").put("type", "TEXT")
-                .put("required", false).put("contractual", true).put("maxLength", 20);
-        question.putObject("label").put("fr", "Immatriculation").put("en", "Registration number");
-        PublishedProducts.auto(tenant, "PUBLISHED", definition);
+        PublishedProducts.auto(tenant, "PUBLISHED", questionnaireDefinition(rules));
         Map<String, JsonNode> answers = new LinkedHashMap<>();
         answers.put("usage", JsonNodeFactory.instance.stringNode("PRIVE"));
         answers.put("puissanceFiscale", JsonNodeFactory.instance.numberNode(7));
@@ -142,6 +134,22 @@ public final class BillingFixtures {
         merchant(tenant);
         bank(tenant);
         return fixtures;
+    }
+
+    /**
+     * Définition d'« Auto Particulier Guinée » déclarée par son questionnaire, augmenté de la question facultative
+     * {@code immatriculation} (texte, contractuelle) et, si {@code rules}, des règles de {@link Fixtures#withRules}.
+     */
+    public static ObjectNode questionnaireDefinition(boolean rules) {
+        ObjectNode definition = Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing());
+        if (rules) {
+            Fixtures.withRules(definition);
+        }
+        ObjectNode question = ((ArrayNode) definition.get("questionnaire").get("questions")).addObject()
+                .put("code", "immatriculation").put("step", "VEHICULE").put("type", "TEXT")
+                .put("required", false).put("contractual", true).put("maxLength", 20);
+        question.putObject("label").put("fr", "Immatriculation").put("en", "Registration number");
+        return definition;
     }
 
     private static BillingFixtures reachable(UUID tenant, QuoteService quotes, MemoryMessageBox box,

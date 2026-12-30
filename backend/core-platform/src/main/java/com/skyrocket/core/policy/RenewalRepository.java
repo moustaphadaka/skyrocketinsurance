@@ -118,6 +118,16 @@ class RenewalRepository {
                 .optional();
     }
 
+    /** Proposition acceptée du contrat pour le terme donné. */
+    Optional<PolicyRenewal> accepted(UUID policyId, int term) {
+        return jdbc.sql("select " + COLUMNS + " from policy.renewal where policy_id = :policy and term = :term"
+                        + " and state = 'ACCEPTED'")
+                .param("policy", policyId)
+                .param("term", term)
+                .query(this::map)
+                .optional();
+    }
+
     /** Propositions ouvertes dont la période commence au plus tard le {@code day} : l'échéance du contrat est passée. */
     List<PolicyRenewal> openStartingBy(LocalDate day) {
         return jdbc.sql("select " + COLUMNS + " from policy.renewal where state = 'PROPOSED' and starts_on <= :day"

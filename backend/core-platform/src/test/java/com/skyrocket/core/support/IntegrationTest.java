@@ -75,6 +75,8 @@ public abstract class IntegrationTest {
         // Clés de l'espace client (codes de connexion et jetons du client), générées pour les tests.
         registry.add("skyrocket.portal.code-key", () -> "WpLmHl1pZ86BIbN+BVH8Y3HzijzYbYr8OVMt28WdHxM=");
         registry.add("skyrocket.portal.token-key", () -> "BuLi4/2zvuIL4sQLDcRwNzr9HK0BNClDCDFVfYbaIP8=");
+        // Préavis de renouvellement de 400 jours : un contrat annuel émis aujourd'hui est dans la fenêtre.
+        registry.add("skyrocket.renewals.notice-days", () -> "400");
         // Clé de signature des adresses de vérification des attestations, générée pour les tests.
         registry.add("skyrocket.attestation.verification-key", () -> "kq3Vw1yJ2bT6N8a0cR4eU7iO9pL5sD3fG1hJ6kM2nQ8=");
         // Paiements mobile money par le simulateur signé (secret de test).

@@ -45,6 +45,9 @@ skyrocket:
   # Clé de développement de la signature des adresses de vérification des attestations (jamais en production).
   attestation:
     verification-key: 3q0sD7m3cUuJ0tq7oTq0Hk2v8iVq3n1mYkC5b0P4xHs=
+  # Préavis de renouvellement allongé : un contrat annuel émis aujourd'hui se renouvelle déjà (démonstration).
+  renewals:
+    notice-days: 400
   # Messages gardés en mémoire et lisibles sur GET /dev/messages?recipient=+224… (aucun envoi réel).
   messaging:
     provider: memory
