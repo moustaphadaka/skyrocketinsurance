@@ -50,6 +50,11 @@ skyrocket:
     notice-days: 400
     sweep:
       enabled: true
+  # Relances tous les jours ; passe à la demande pour la démonstration (POST /dev/receivables/sweep).
+  receivables:
+    sweep:
+      enabled: true
+    dev-sweep: true
   # Messages gardés en mémoire et lisibles sur GET /dev/messages?recipient=+224… (aucun envoi réel).
   messaging:
     provider: memory

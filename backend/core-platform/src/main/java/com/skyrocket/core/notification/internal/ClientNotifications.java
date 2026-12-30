@@ -11,6 +11,7 @@ import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyContact;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.policy.PolicyIssued;
+import com.skyrocket.core.policy.PremiumReminderDue;
 import com.skyrocket.core.quote.QuoteIssued;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.kernel.error.BusinessException;
@@ -100,6 +101,21 @@ class ClientNotifications {
                 "start", MessageFormats.date(event.startsOn(), language),
                 "end", MessageFormats.date(event.endsOn(), language),
                 "verification", event.verificationUrl()));
+    }
+
+    /** Avis d'échéance (avant la date) ou relance (après) d'une échéance impayée du contrat. */
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
+    void on(PremiumReminderDue event) {
+        String instalment = (event.instalment() == null ? 1 : event.instalment()) + "/"
+                + (event.instalments() == null ? 1 : event.instalments());
+        notify(event.offsetDays() < 0 ? "PREMIUM_DUE_SOON" : "PREMIUM_OVERDUE", event.partyId(), event.policyId(),
+                language -> Map.of(
+                        "policy", event.policyNumber(),
+                        "instalment", instalment,
+                        "amount", MessageFormats.amount(event.total(), language),
+                        "currency", event.currency(),
+                        "due", MessageFormats.date(event.dueDate(), language),
+                        "invoice", event.invoiceNumber()));
     }
 
     private void notify(String template, UUID partyId, UUID subjectId,

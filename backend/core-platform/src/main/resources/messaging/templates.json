@@ -66,5 +66,27 @@
       "name": "policy_issued",
       "parameters": ["policy", "start", "end", "verification"]
     }
+  },
+  {
+    "code": "PREMIUM_DUE_SOON",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : l'échéance {{instalment}} de votre contrat {{policy}}, {{amount}} {{currency}}, est à payer au plus tard le {{due}} (quittance {{invoice}}).",
+    "en": "SkyRocket: instalment {{instalment}} of your policy {{policy}}, {{amount}} {{currency}}, is due by {{due}} (invoice {{invoice}}).",
+    "whatsapp": {
+      "name": "premium_due_soon",
+      "parameters": ["policy", "instalment", "amount", "currency", "due", "invoice"]
+    }
+  },
+  {
+    "code": "PREMIUM_OVERDUE",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : l'échéance {{instalment}} de votre contrat {{policy}}, {{amount}} {{currency}}, était à payer le {{due}} et reste impayée (quittance {{invoice}}). Payez-la pour garder votre garantie.",
+    "en": "SkyRocket: instalment {{instalment}} of your policy {{policy}}, {{amount}} {{currency}}, was due on {{due}} and is still unpaid (invoice {{invoice}}). Pay it to keep your cover.",
+    "whatsapp": {
+      "name": "premium_overdue",
+      "parameters": ["policy", "instalment", "amount", "currency", "due", "invoice"]
+    }
   }
 ]
