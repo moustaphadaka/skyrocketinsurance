@@ -197,6 +197,34 @@ describe('corbeille', () => {
     expect(second).toHaveTextContent('Se traite depuis l’objet');
   });
 
+  it('les_relances_de_prime_ont_un_libelle', async () => {
+    const followUp = task('0194a1b2-0000-7000-8000-0000000000a6', {
+      kind: 'PREMIUM_FOLLOW_UP',
+      title: 'Prime à relancer : échéance 2/4 du contrat CTR-2027-000012, 41 250 GNF',
+      queue: 'UNDERWRITER',
+      link: '/souscription/contrats/0194c3d4-0000-7000-8000-0000000000e1',
+      _links: { self: { href: SELF('0194a1b2-0000-7000-8000-0000000000a6') } },
+    });
+    const refund = task('0194a1b2-0000-7000-8000-0000000000a7', {
+      kind: 'REFUND_PAYMENT',
+      title: 'Remboursement à effectuer : 8 200 GNF, quittance QUI-2027-000032, contrat CTR-2027-000012',
+      queue: 'TENANT_ADMIN',
+      link: '/souscription/contrats/0194c3d4-0000-7000-8000-0000000000e1',
+      _links: { self: { href: SELF('0194a1b2-0000-7000-8000-0000000000a7') } },
+    });
+    server.use(http.get(`${API}/api/v1/tasks`, () => HttpResponse.json(page([followUp, refund]))));
+
+    renderInbox('/taches', ['UNDERWRITER', 'TENANT_ADMIN']);
+    const [first, second] = await rows();
+
+    expect(within(first!).getByText('Prime à relancer')).toHaveClass('tasks-hint');
+    expect(within(second!).getByText('Remboursement à effectuer')).toHaveClass('tasks-hint');
+    expect(within(first!).getByRole('link', { name: /échéance 2\/4 du contrat CTR-2027-000012/ })).toHaveAttribute(
+      'href',
+      '/souscription/contrats/0194c3d4-0000-7000-8000-0000000000e1',
+    );
+  });
+
   it('une_tache_du_circuit_renvoie_vers_l_atelier_sans_bouton_terminer', async () => {
     server.use(http.get(`${API}/api/v1/tasks`, () => HttpResponse.json(page([REVIEW]))));
 
@@ -278,5 +306,26 @@ describe('corbeille', () => {
     expect(second).toHaveTextContent('Conforme.');
     expect(within(second!).queryByRole('button')).not.toBeInTheDocument();
     expect(queries).toEqual(['?status=COMPLETED']);
+  });
+
+  it('une_relance_close_par_la_fin_du_contrat_le_dit', async () => {
+    const followUp = task('0194a1b2-0000-7000-8000-0000000000a8', {
+      kind: 'PREMIUM_FOLLOW_UP',
+      title: 'Prime à relancer : échéance 2/4 du contrat CTR-2027-000012, 41 250 GNF',
+      queue: 'UNDERWRITER',
+      status: 'COMPLETED',
+      overdue: false,
+      outcome: 'POLICY_ENDED',
+      completedAt: '2027-06-04T00:00:00Z',
+      completedBy: 'system',
+      _links: { self: { href: SELF('0194a1b2-0000-7000-8000-0000000000a8') } },
+    });
+    server.use(http.get(`${API}/api/v1/tasks`, () => HttpResponse.json(page([followUp]))));
+
+    renderInbox('/taches?vue=terminees', ['UNDERWRITER']);
+
+    const [row] = await rows();
+    expect(row).toHaveTextContent('Contrat terminé');
+    expect(row).not.toHaveTextContent('POLICY_ENDED');
   });
 });

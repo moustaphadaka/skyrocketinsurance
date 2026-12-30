@@ -55,6 +55,18 @@ function PackDetails({ pack, locale }: { pack: JurisdictionPack; locale: Locale 
               : t('studio.pack.noRounding')}
           </dd>
         </div>
+        <div>
+          <dt>{t('studio.pack.nonPayment')}</dt>
+          <dd>
+            {pack.nonPayment
+              ? t('studio.pack.nonPaymentSteps', {
+                  notice: t('studio.pack.days', { count: pack.nonPayment.formalNoticeAfterDays }),
+                  suspension: t('studio.pack.days', { count: pack.nonPayment.suspensionAfterDays }),
+                  cancellation: t('studio.pack.days', { count: pack.nonPayment.cancellationAfterDays }),
+                })
+              : t('studio.pack.noNonPayment')}
+          </dd>
+        </div>
       </dl>
       {pack.remark ? <p>{t('studio.pack.remark', { text: localized(pack.remark, locale) })}</p> : null}
       <table className="studio-table">

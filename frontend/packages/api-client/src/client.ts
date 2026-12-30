@@ -107,6 +107,13 @@ import type {
   PolicyCancellationSimulation,
   PolicyEndorsementInput,
   PolicyEndorsementSimulation,
+  PolicyNonRenewalInput,
+  PolicyRenewal,
+  PolicyRenewalInput,
+  PolicyRenewalSimulation,
+  PolicyRenewalWithEtag,
+  RenewalPage,
+  ReceivablePage,
   PolicyCancellationSimulationInput,
   PolicyDuplicateInput,
   PolicyCoverage,
@@ -331,6 +338,32 @@ export interface ApiClient {
   ): Promise<PolicyEndorsementSimulation>;
   /** Modifie le contrat par avenant sous If-Match à la date d'effet (agent, administrateur). */
   endorsePolicy(policyId: string, etag: string, input: PolicyEndorsementInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Simule le renouvellement (terme, mode, version, prime du terme, conditions revues) sans rien enregistrer. */
+  simulatePolicyRenewal(
+    policyId: string,
+    input: PolicyRenewalInput,
+    idempotencyKey?: string,
+  ): Promise<PolicyRenewalSimulation>;
+  /** Propose le renouvellement sous If-Match : échéances du terme suivant émises ; rend la proposition et l'ETag du contrat. */
+  preparePolicyRenewal(
+    policyId: string,
+    etag: string,
+    input: PolicyRenewalInput,
+    idempotencyKey?: string,
+  ): Promise<PolicyRenewalWithEtag>;
+  /** Proposition de renouvellement du terme suivant (ou acceptée du terme courant) ; null s'il n'y en a pas. */
+  getPolicyRenewal(policyId: string): Promise<PolicyRenewal | null>;
+  /** Ne renouvelle pas le contrat, sous If-Match, avec son motif (agent, administrateur). */
+  declinePolicyRenewal(
+    policyId: string,
+    etag: string,
+    input: PolicyNonRenewalInput,
+    idempotencyKey?: string,
+  ): Promise<PolicyWithEtag>;
+  /** Portefeuille « À renouveler » : contrats à décider, par jours restants puis prime décroissante. */
+  listRenewals(page?: PageRequest): Promise<RenewalPage>;
+  /** Portefeuille « Impayés » : échéances émises en retard, par retard décroissant puis montant décroissant. */
+  listReceivables(page?: PageRequest): Promise<ReceivablePage>;
   /** Simule la résiliation (ristourne, annulation de l'attestation, état après) sans rien enregistrer. */
   simulatePolicyCancellation(
     policyId: string,
@@ -928,6 +961,33 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       policyOf(
         await send(`${policyPath(policyId)}/endorsements`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
       ),
+    simulatePolicyRenewal: (policyId, input, idempotencyKey) =>
+      post<PolicyRenewalSimulation>(`${policyPath(policyId)}/renewal-simulations`, input, idempotencyKey),
+    preparePolicyRenewal: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) => {
+      const response = await send(`${policyPath(policyId)}/renewals`, {
+        method: 'POST',
+        body: input,
+        headers: guarded(etag, idempotencyKey),
+      });
+      return { renewal: (await response.json()) as PolicyRenewal, etag: response.headers.get('ETag') ?? '' };
+    },
+    getPolicyRenewal: async (policyId) => {
+      try {
+        return await get<PolicyRenewal>(`${policyPath(policyId)}/renewal`);
+      } catch (error) {
+        if (error instanceof ApiProblemError && error.status === 404) {
+          return null;
+        }
+        throw error;
+      }
+    },
+    declinePolicyRenewal: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      policyOf(
+        await send(`${policyPath(policyId)}/non-renewal`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
+      ),
+    listRenewals: (page = {}) => get<RenewalPage>('/api/v1/renewals', { cursor: page.cursor, limit: page.limit }),
+    listReceivables: (page = {}) =>
+      get<ReceivablePage>('/api/v1/receivables', { cursor: page.cursor, limit: page.limit }),
     simulatePolicyCancellation: (policyId, input, idempotencyKey) =>
       post<PolicyCancellationSimulation>(`${policyPath(policyId)}/cancellation-simulations`, input, idempotencyKey),
     cancelPolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>

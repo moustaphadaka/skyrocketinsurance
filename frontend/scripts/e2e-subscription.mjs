@@ -46,6 +46,10 @@
 // Avenant (ADR-0046) : enfin, l'agent change l'immatriculation depuis la page du contrat (« Modifier le contrat »,
 // réponse préremplie, simulation qui annonce une nouvelle attestation, confirmation) : une nouvelle attestation à la
 // nouvelle plaque remplace l'ancienne et l'historique montre l'avenant avec son changement.
+// Renouvellement (ADR-0047) : la fenêtre de renouvellement du profil dev (400 jours) est ouverte ; l'agent prépare le
+// renouvellement depuis la page du contrat (conditions de vente préremplies, simulation : terme 2, période suivante,
+// tacite reconduction, primes TTC des deux termes) et le propose : la section dit « Proposée » avec la période et la
+// prime du terme, l'échéance du terme 2 apparaît aux quittances et le contrat figure au portefeuille « À renouveler ».
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -1199,6 +1203,32 @@ try {
     const history = agent.getByRole('table', { name: 'Historique du contrat' });
     const row = history.getByRole('row').filter({ hasText: 'Avenant' }).last();
     await expectText(row, ['Changement de véhicule', `Immatriculation : ${PLATE} → ${NEW_PLATE}`], 'avenant à l’historique');
+  });
+  await step('agent prépare le renouvellement depuis la page du contrat : période, prime TTC et échéance du terme 2', async () => {
+    await agent.goto(`${shellUrl}${policyPath}`);
+    await agent.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
+    const renewal = agent.getByRole('region', { name: 'Renouvellement' });
+    await renewal.getByText(/^Le renouvellement est ouvert : le contrat arrive à échéance le /).waitFor();
+    await renewal.getByRole('button', { name: 'Préparer le renouvellement' }).click();
+    await renewal.getByRole('region', { name: 'Conditions de vente' }).getByLabel(/^Remise commerciale/).waitFor();
+    await renewal.getByRole('button', { name: 'Simuler le renouvellement' }).click();
+    const simulated = renewal.getByRole('region', { name: 'Renouvellement simulé' });
+    await simulated.waitFor();
+    await expectText(
+      simulated,
+      ['Terme proposé', 'Terme 2', 'Tacite reconduction', 'Prime TTC du terme actuel', 'Prime TTC du terme proposé', 'FG'],
+      'renouvellement simulé',
+    );
+    await renewal.getByRole('button', { name: 'Proposer le renouvellement' }).click();
+    await agent.getByText(/^Proposition de renouvellement émise : le paiement de la première échéance du terme 2/).waitFor();
+    await renewal.getByText('Proposée', { exact: true }).waitFor();
+    await expectText(renewal, ['Période proposée', 'Prime TTC du terme', 'renouvelle le contrat'], 'proposition de renouvellement');
+    const invoices = agent.getByRole('table', { name: 'Quittances' });
+    await invoices.getByRole('row').filter({ hasText: 'Renouvellement — échéance 1 sur' }).first().waitFor();
+    await agent.getByRole('link', { name: 'À renouveler' }).click();
+    const listed = agent.getByRole('table', { name: 'À renouveler' }).getByRole('row').filter({ hasText: policyNumber }).first();
+    await listed.waitFor();
+    await expectText(listed, ['Terme 1', 'Proposée'], 'portefeuille à renouveler');
   });
 } finally {
   for (const session of sessions) {

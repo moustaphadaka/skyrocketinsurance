@@ -608,10 +608,13 @@ components:
         valideur), CASH_CLOSING (clôture de caisse à approuver par un administrateur qui n'est pas le caissier),
         DOCUMENT_REVIEW (pièce du dossier à vérifier par un agent : lien douteux, lecture incertaine ou
         indisponible, client sans consentement au traitement automatisé), DOCUMENT_AUDIT (validation automatique
-        d'une pièce tirée pour l'audit, à confirmer ou infirmer), MANUAL (tâche libre).
+        d'une pièce tirée pour l'audit, à confirmer ou infirmer), REFUND_PAYMENT (remboursement à effectuer à
+        l'assuré puis à enregistrer, fermé avec l'issue REFUNDED), PREMIUM_FOLLOW_UP (échéance d'un contrat impayée
+        depuis la veille, l'assuré à appeler ; fermée avec l'issue PAID au paiement de l'échéance), MANUAL (tâche
+        libre).
       enum: [PRODUCT_LEGAL_REVIEW, PRODUCT_CARRIER_REVIEW, PRODUCT_PUBLICATION, PRODUCT_REWORK, DELEGATION_APPROVAL,
              QUOTE_REFERRAL, QUOTE_TRANSFER, QUOTE_COMPLEMENT, PAYMENT_ANOMALY, PAYMENT_VALIDATION, CASH_CLOSING,
-             DOCUMENT_REVIEW, DOCUMENT_AUDIT,
+             DOCUMENT_REVIEW, DOCUMENT_AUDIT, REFUND_PAYMENT, PREMIUM_FOLLOW_UP,
              MANUAL]
     Task:
       type: object

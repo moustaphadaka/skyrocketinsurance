@@ -40,6 +40,8 @@ class DiscoveryControllerTest extends IntegrationTest {
                 .andExpect(jsonPath("$.linkset[0].service-desc[?(@.href == 'http://localhost:8080/arazzo/gestion-contrat.arazzo.yaml')]")
                         .isNotEmpty())
                 .andExpect(jsonPath("$.linkset[0].service-desc[?(@.href == 'http://localhost:8080/arazzo/quittancement.arazzo.yaml')]")
+                        .isNotEmpty())
+                .andExpect(jsonPath("$.linkset[0].service-desc[?(@.href == 'http://localhost:8080/arazzo/renouvellement.arazzo.yaml')]")
                         .isNotEmpty());
     }
 
@@ -71,15 +73,23 @@ class DiscoveryControllerTest extends IntegrationTest {
                 .andExpect(jsonPath("$.items[1].workflows[1].workflowId").value("rembourserAssure"))
                 .andExpect(jsonPath("$.items[1].workflows[1].agentRisk").value("high"))
                 .andExpect(jsonPath("$.items[1].workflows[1].actors[0]").value("TENANT_ADMIN"))
-                .andExpect(jsonPath("$.items[2].name").value("souscription-auto.arazzo.yaml"))
-                .andExpect(jsonPath("$.items[2].title").value("Souscription Auto Particulier"))
-                .andExpect(jsonPath("$.items[2].href").value("http://localhost:8080/arazzo/souscription-auto.arazzo.yaml"))
-                .andExpect(jsonPath("$.items[2].workflows[0].workflowId").value("preparerDevisAuto"))
+                .andExpect(jsonPath("$.items[2].name").value("renouvellement.arazzo.yaml"))
+                .andExpect(jsonPath("$.items[2].title").value("Renouvellement d'un contrat"))
+                .andExpect(jsonPath("$.items[2].workflows[0].workflowId").value("renouvelerContrat"))
                 .andExpect(jsonPath("$.items[2].workflows[0].agentRisk").value("low"))
-                .andExpect(jsonPath("$.items[2].workflows[0].actors[1]").value("BROKER"))
-                .andExpect(jsonPath("$.items[2].workflows[0].mcpPrompt").value("souscrire_assurance_auto"))
-                .andExpect(jsonPath("$.items[2].workflows[3].agentRisk").value("critical"))
-                .andExpect(jsonPath("$.items[3].name").value("transmission-courtier.arazzo.yaml"));
+                .andExpect(jsonPath("$.items[2].workflows[0].actors[0]").value("UNDERWRITER"))
+                .andExpect(jsonPath("$.items[2].workflows[0].actors[1]").value("TENANT_ADMIN"))
+                .andExpect(jsonPath("$.items[2].workflows[1].workflowId").value("nePasRenouveler"))
+                .andExpect(jsonPath("$.items[2].workflows[1].agentRisk").value("high"))
+                .andExpect(jsonPath("$.items[3].name").value("souscription-auto.arazzo.yaml"))
+                .andExpect(jsonPath("$.items[3].title").value("Souscription Auto Particulier"))
+                .andExpect(jsonPath("$.items[3].href").value("http://localhost:8080/arazzo/souscription-auto.arazzo.yaml"))
+                .andExpect(jsonPath("$.items[3].workflows[0].workflowId").value("preparerDevisAuto"))
+                .andExpect(jsonPath("$.items[3].workflows[0].agentRisk").value("low"))
+                .andExpect(jsonPath("$.items[3].workflows[0].actors[1]").value("BROKER"))
+                .andExpect(jsonPath("$.items[3].workflows[0].mcpPrompt").value("souscrire_assurance_auto"))
+                .andExpect(jsonPath("$.items[3].workflows[3].agentRisk").value("critical"))
+                .andExpect(jsonPath("$.items[4].name").value("transmission-courtier.arazzo.yaml"));
     }
 
     @Test

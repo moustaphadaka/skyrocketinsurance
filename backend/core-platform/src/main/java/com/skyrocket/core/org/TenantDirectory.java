@@ -1,6 +1,7 @@
 package com.skyrocket.core.org;
 
 import com.skyrocket.core.common.tenancy.TenantContext;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -22,6 +23,11 @@ public class TenantDirectory {
     TenantDirectory(JdbcClient jdbc, Branding branding) {
         this.jdbc = jdbc;
         this.branding = branding;
+    }
+
+    /** Tous les locataires, pour les tâches planifiées qui les parcourent un à un. */
+    public List<UUID> tenantIds() {
+        return jdbc.sql("select tenant_id from org.tenant_directory order by tenant_id").query(UUID.class).list();
     }
 
     /** Locataire de ce code public, vide s'il est inconnu ou mal formé. */

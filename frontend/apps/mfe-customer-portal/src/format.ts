@@ -14,3 +14,8 @@ export function formatAmount(amount: string, currency: string, locale: Locale): 
     return `${amount} ${currency}`;
   }
 }
+
+/** Jour en cours (AAAA-MM-JJ), lu en UTC comme les dates du contrat, pour le comparer à elles. */
+export function todayIso(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}

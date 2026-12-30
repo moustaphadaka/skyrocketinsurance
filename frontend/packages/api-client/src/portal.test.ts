@@ -62,6 +62,8 @@ const detail: PortalPolicyDetail = {
   holder: 'Fatoumata CAMARA',
   plate: 'RC-4521-AB',
   startsAt: '2027-01-15T00:00:00Z',
+  term: 1,
+  termStartsOn: '2027-01-15',
   endsOn: '2028-01-14',
   totalPremium: '162000',
   currency: 'GNF',

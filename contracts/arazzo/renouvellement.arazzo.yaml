@@ -1,0 +1,177 @@
+arazzo: 1.0.1
+info:
+  title: Renouvellement d'un contrat
+  summary: >-
+    Simuler puis proposer le renouvellement d'un contrat à son échéance ; ne pas le renouveler.
+  description: >-
+    Renouvellement (phase 3, ADR-0047) : dans la fenêtre de préavis avant le dernier jour couvert, le contrat se
+    renouvelle sur sa version tant qu'elle est en vente, sinon sur la version en vente du produit, re-tarifé à la date
+    du terme suivant. Seules les conditions de vente (réponses non contractuelles, comme la remise) se revoient ; le
+    risque se modifie par avenant. La proposition émet les échéances du terme suivant ; le paiement de la première
+    renouvelle le contrat (transaction RENEWAL, conditions particulières et attestation du nouveau terme). Au
+    lendemain du terme, un contrat annuel en tacite reconduction est renouvelé même impayé ; la proposition d'un
+    contrat temporaire non payé expire. Le non-renouvellement se décide jusqu'au terme. Ces workflows reviennent à un
+    agent ou un administrateur dans l'application, jamais à un agent IA.
+  version: 1.0.0
+sourceDescriptions:
+  - name: core
+    url: /openapi/all.json
+    type: openapi
+workflows:
+  - workflowId: renouvelerContrat
+    summary: Simuler puis proposer le renouvellement d'un contrat
+    description: >-
+      Simule le renouvellement (terme suivant et sa période, mode TACIT ou TEMPORARY, version de renouvellement,
+      prime TTC du terme courant et du terme proposé, conditions de vente revues et règles d'avertissement), puis le
+      propose sous l'ETag du contrat lu : les échéances du terme suivant sont émises et la proposition attend le
+      paiement de la première. Une réponse contractuelle changée est refusée (400 NOT_ALLOWED, modifier par
+      avenant) ; hors de la fenêtre, ou pour un contrat qui n'est pas en vigueur à son terme, 409
+      INVALID_STATE_TRANSITION.
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: low
+    inputs:
+      type: object
+      required: [policyId]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        answers:
+          type: object
+          description: Réponses non contractuelles revues (remise, fractionnement), par code de question ; les autres restent.
+        note:
+          type: string
+          description: Note facultative, gardée avec la proposition.
+    steps:
+      - stepId: simuler
+        description: Simule le renouvellement sans rien enregistrer.
+        operationId: simulatePolicyRenewal
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        requestBody:
+          contentType: application/json
+          payload:
+            answers: $inputs.answers
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          term: $response.body#/term
+          mode: $response.body#/mode
+          startsOn: $response.body#/startsOn
+          endsOn: $response.body#/endsOn
+          premiumAfter: $response.body#/premiumAfter/amount
+          currency: $response.body#/premiumAfter/currency
+      - stepId: lireContrat
+        description: Lit le contrat pour obtenir sa version courante.
+        operationId: getPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+      - stepId: proposer
+        description: Propose le renouvellement sous l'ETag du contrat lu ; les échéances du terme suivant sont émises.
+        operationId: preparePolicyRenewal
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: If-Match
+            in: header
+            value: $steps.lireContrat.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            answers: $inputs.answers
+            note: $inputs.note
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/state == 'PROPOSED'
+        outputs:
+          renewalId: $response.body#/id
+          state: $response.body#/state
+    outputs:
+      term: $steps.simuler.outputs.term
+      mode: $steps.simuler.outputs.mode
+      startsOn: $steps.simuler.outputs.startsOn
+      endsOn: $steps.simuler.outputs.endsOn
+      premiumAfter: $steps.simuler.outputs.premiumAfter
+      currency: $steps.simuler.outputs.currency
+      renewalId: $steps.proposer.outputs.renewalId
+      state: $steps.proposer.outputs.state
+  - workflowId: nePasRenouveler
+    summary: Ne pas renouveler un contrat à son échéance
+    description: >-
+      Enregistre, sous l'ETag du contrat lu, que le contrat ne sera pas renouvelé : transaction NON_RENEWAL datée du
+      lendemain du dernier jour couvert, sans effet sur la garantie en cours, avec son avis PDF ; la proposition
+      ouverte est refusée et ses échéances annulées. Motif INSURED_REQUEST (demande de l'assuré) ou INSURER_DECISION
+      (décision de l'assureur, qui demande le pouvoir de résilier de la délégation). Possible jusqu'au terme, pour un
+      contrat pas encore renouvelé.
+    x-skyrocket-actors: [UNDERWRITER, TENANT_ADMIN]
+    x-agent-risk: high
+    inputs:
+      type: object
+      required: [policyId, reason]
+      properties:
+        policyId:
+          type: string
+          description: Identifiant du contrat.
+        reason:
+          type: string
+          description: Motif, INSURED_REQUEST (assuré) ou INSURER_DECISION (assureur).
+        note:
+          type: string
+          description: Note facultative, reprise dans l'avis de non-renouvellement.
+    steps:
+      - stepId: lireContrat
+        description: Lit le contrat pour obtenir sa version courante.
+        operationId: getPolicy
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          etag: $response.header.ETag
+          endsOn: $response.body#/endsOn
+      - stepId: nePasRenouveler
+        description: Enregistre le non-renouvellement sous l'ETag du contrat lu.
+        operationId: declinePolicyRenewal
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+          - name: If-Match
+            in: header
+            value: $steps.lireContrat.outputs.etag
+        requestBody:
+          contentType: application/json
+          payload:
+            reason: $inputs.reason
+            note: $inputs.note
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          status: $response.body#/status
+          endsOn: $response.body#/endsOn
+      - stepId: lireProposition
+        description: Lit la proposition du terme suivant, qui doit être refusée (DECLINED) s'il y en avait une.
+        operationId: getPolicyRenewal
+        parameters:
+          - name: id
+            in: path
+            value: $inputs.policyId
+        successCriteria:
+          - condition: $statusCode == 200 || $statusCode == 404
+        outputs:
+          renewalState: $response.body#/state
+    outputs:
+      status: $steps.nePasRenouveler.outputs.status
+      endsOn: $steps.nePasRenouveler.outputs.endsOn
+      renewalState: $steps.lireProposition.outputs.renewalState

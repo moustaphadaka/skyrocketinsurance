@@ -2,7 +2,7 @@ import { ApiProblemError, type PortalDocument, type PortalPolicyDetail } from '@
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { formatAmount, formatDate } from './format';
+import { formatAmount, formatDate, todayIso } from './format';
 import { usePortal } from './portal';
 
 type State = { kind: 'loading' } | { kind: 'ready'; policy: PortalPolicyDetail } | { kind: 'missing' } | { kind: 'failed' };
@@ -73,8 +73,8 @@ export function ContractPage() {
   const { policy } = state;
   const none = t('contract.none');
   type Invoice = PortalPolicyDetail['invoices'][number];
-  // Ce qu'une quittance règle : une échéance ou la prime complémentaire d'un avenant (à payer avant sa date tant
-  // qu'elle est due), un remboursement ou la ristourne d'un avenant.
+  // Ce qu'une quittance règle : une échéance, celle d'un terme renouvelé ou la prime complémentaire d'un avenant (à
+  // payer avant sa date tant qu'elle est due), un remboursement ou la ristourne d'un avenant.
   const invoiceSubject = (invoice: Invoice): string => {
     const endorsement = invoice.endorsement;
     if (invoice.kind === 'REFUND') {
@@ -86,11 +86,15 @@ export function ContractPage() {
         ? t('contract.invoiceEndorsementPremiumDue', { endorsement, date })
         : t('contract.invoiceEndorsementPremium', { endorsement });
     }
+    const keys =
+      invoice.term !== undefined && invoice.term > 1
+        ? ['renewalInvoicePremium', 'renewalInvoicePremiumDue', 'renewalInstalment', 'renewalInstalmentDue']
+        : ['invoicePremium', 'invoicePremiumDue', 'instalment', 'instalmentDue'];
     if ((invoice.instalments ?? 1) <= 1) {
-      return date ? t('contract.invoicePremiumDue', { date }) : t('contract.invoicePremium');
+      return date ? t(`contract.${keys[1]}`, { date }) : t(`contract.${keys[0]}`);
     }
     const counts = { instalment: invoice.instalment, instalments: invoice.instalments };
-    return date ? t('contract.instalmentDue', { ...counts, date }) : t('contract.instalment', counts);
+    return date ? t(`contract.${keys[3]}`, { ...counts, date }) : t(`contract.${keys[2]}`, counts);
   };
   const invoiceStatus = (invoice: Invoice): string => {
     if (invoice.status === 'ISSUED') {
@@ -98,6 +102,16 @@ export function ContractPage() {
       return invoice.overdue ? t('contract.invoiceStatuses.OVERDUE') : t('contract.invoiceStatuses.ISSUED');
     }
     return t(`contract.invoiceStatuses.${invoice.status}`, { defaultValue: invoice.status });
+  };
+  // Échéance mise en demeure : la date à laquelle la garantie sera suspendue sans paiement, ou depuis laquelle elle
+  // l'est (contrat suspendu et date atteinte : une suspension pour une autre cause ne compte pas), et comment la
+  // rétablir.
+  const invoiceNotice = (invoice: Invoice): string | null => {
+    if (!invoice.formalNoticeOn || !invoice.suspensionOn) return null;
+    const date = formatDate(invoice.suspensionOn, locale);
+    return policy.status === 'SUSPENDED' && invoice.suspensionOn <= todayIso()
+      ? t('contract.invoiceSuspended', { date })
+      : t('contract.invoiceNotice', { date });
   };
 
   async function download(document: PortalDocument) {
@@ -137,7 +151,13 @@ export function ContractPage() {
           <dt>{t('contract.plate')}</dt>
           <dd>{policy.plate ?? none}</dd>
           <dt>{t('contract.period')}</dt>
-          <dd>{t('contracts.period', { start: formatDate(policy.startsAt, locale), end: formatDate(policy.endsOn, locale) })}</dd>
+          <dd>{t('contracts.period', { start: formatDate(policy.termStartsOn, locale), end: formatDate(policy.endsOn, locale) })}</dd>
+          {policy.term > 1 ? (
+            <>
+              <dt>{t('contract.insuredSince')}</dt>
+              <dd>{t('contract.insuredSinceValue', { date: formatDate(policy.startsAt, locale) })}</dd>
+            </>
+          ) : null}
           <dt>{t('contract.premium')}</dt>
           <dd>{formatAmount(policy.totalPremium, policy.currency, locale)}</dd>
         </dl>
@@ -199,15 +219,21 @@ export function ContractPage() {
             </tr>
           </thead>
           <tbody>
-            {policy.invoices.map((invoice) => (
-              <tr key={invoice.number}>
-                <td>{invoice.number}</td>
-                <td>{invoiceSubject(invoice)}</td>
-                <td>{invoiceStatus(invoice)}</td>
-                <td>{formatAmount(invoice.total, invoice.currency, locale)}</td>
-                <td>{invoice.paidAt ? formatDate(invoice.paidAt, locale) : none}</td>
-              </tr>
-            ))}
+            {policy.invoices.map((invoice) => {
+              const notice = invoiceNotice(invoice);
+              return (
+                <tr key={invoice.number}>
+                  <td>{invoice.number}</td>
+                  <td>{invoiceSubject(invoice)}</td>
+                  <td>
+                    {invoiceStatus(invoice)}
+                    {notice ? <p className="portal-hint">{notice}</p> : null}
+                  </td>
+                  <td>{formatAmount(invoice.total, invoice.currency, locale)}</td>
+                  <td>{invoice.paidAt ? formatDate(invoice.paidAt, locale) : none}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </Section>

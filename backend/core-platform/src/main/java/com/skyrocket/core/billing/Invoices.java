@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -81,23 +82,7 @@ public class Invoices {
     public List<Invoice> issueSchedule(String subjectType, UUID subjectId, String subjectLabel, UUID partyId,
             SalePrice price, LocalDate effectiveDate, PaymentRequest firstPayment, Instant at, String by) {
         TenantContext.require();
-        List<SaleInstalment> schedule = price.schedule();
-        SaleInvoice whole = price.invoice();
-        List<Invoice> drafts = new ArrayList<>();
-        if (schedule.isEmpty()) {
-            BigDecimal taxes = whole.taxes().stream().map(SaleTax::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
-            drafts.add(premium(subjectType, subjectId, subjectLabel, partyId, 1, 1, effectiveDate, price.currency(),
-                    new Lines(whole.netPremium(), whole.policyFee(), taxes, whole.rounding(), whole.total()),
-                    whole.taxes(), at, by));
-        } else {
-            for (SaleInstalment instalment : schedule) {
-                drafts.add(premium(subjectType, subjectId, subjectLabel, partyId, instalment.number(),
-                        schedule.size(), instalment.dueDate(), price.currency(),
-                        new Lines(instalment.netPremium(), instalment.policyFee(), instalment.taxes(),
-                                instalment.rounding(), instalment.amount()),
-                        schedule.size() == 1 ? whole.taxes() : List.of(), at, by));
-            }
-        }
+        List<Invoice> drafts = drafts(subjectType, subjectId, subjectLabel, partyId, 1, price, effectiveDate, at, by);
         Invoice first = drafts.getFirst();
         if (firstPayment.status() != PaymentStatus.CONFIRMED || firstPayment.instalment() != 1
                 || firstPayment.amount().compareTo(first.total()) != 0
@@ -116,6 +101,55 @@ public class Invoices {
             issued.add(invoices.insert(draft.instalment() == 1 ? numbered.paid(firstPayment) : numbered));
         }
         return List.copyOf(issued);
+    }
+
+    /**
+     * Échéancier du terme {@code term} d'un renouvellement (§5.7), dans la transaction de l'appelant : toutes les
+     * échéances du prix {@code price} (ou toute la prime sans échéancier, due le {@code startsOn}) émises, sans
+     * paiement, sous des numéros consécutifs ; chacune se paie comme une échéance.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Invoice> issueTerm(Actor actor, String subjectType, UUID subjectId, String subjectLabel, UUID partyId,
+            int term, SalePrice price, LocalDate startsOn, Instant at) {
+        TenantContext.require();
+        List<Invoice> issued = new ArrayList<>();
+        for (Invoice draft : drafts(subjectType, subjectId, subjectLabel, partyId, term, price, startsOn, at,
+                actor.username())) {
+            Invoice premium = invoices.insert(numbered(draft, at));
+            record("invoice.issued", premium, actor, Map.of("term", term,
+                    "instalment", premium.instalment() + "/" + premium.instalments(),
+                    "amount", CashDesk.plain(premium.total()) + " " + premium.currency()));
+            issued.add(premium);
+        }
+        return List.copyOf(issued);
+    }
+
+    /**
+     * Annule les échéances émises (non payées) du terme {@code term} de l'objet, dans la transaction de l'appelant, et
+     * retire leurs demandes de paiement actives : la proposition de renouvellement qu'elles réglaient est revue,
+     * retirée, refusée ou expirée. Les échéances payées restent payées.
+     *
+     * @return les échéances annulées, dans l'ordre de l'échéancier
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<Invoice> cancelTerm(Actor actor, UUID subjectId, int term, String reason, Instant at) {
+        TenantContext.require();
+        List<Invoice> cancelled = new ArrayList<>();
+        for (Invoice invoice : invoices.forSubjectId(subjectId)) {
+            if (invoice.kind() != InvoiceKind.PREMIUM || invoice.status() != InvoiceStatus.ISSUED
+                    || !Integer.valueOf(term).equals(invoice.term())) {
+                continue;
+            }
+            Invoice current = invoices.findForUpdate(invoice.id()).orElseThrow();
+            if (current.status() != InvoiceStatus.ISSUED) {
+                continue;
+            }
+            requests.active(OBJECT_TYPE, current.id()).ifPresent(active -> withdrawals.withdraw(active, actor, at));
+            Invoice done = save(current.cancelled(at, actor.username(), reason), current);
+            record("invoice.cancelled", done, actor, Map.of("term", term, "reason", reason));
+            cancelled.add(done);
+        }
+        return List.copyOf(cancelled);
     }
 
     /**
@@ -146,7 +180,8 @@ public class Invoices {
         Invoice paid = save(current.paid(payment), current);
         Actor system = new Actor("system:billing", "system:billing", Set.of());
         record("invoice.paid", paid, system, Map.of("payment", payment.reference(), "method", payment.method()));
-        events.publishEvent(new InvoicePaid(paid.id(), paid.subjectId(), paid.number(), paid.instalment()));
+        events.publishEvent(new InvoicePaid(paid.id(), paid.subjectId(), paid.number(), paid.instalment(),
+                paid.term()));
         return paid;
     }
 
@@ -238,7 +273,7 @@ public class Invoices {
                     RefundReason.ENDORSEMENT, at));
         }
         Invoice premium = invoices.insert(new Invoice(null, invoices.nextNumber(year(at)), InvoiceKind.PREMIUM,
-                subjectType, subjectId, subjectLabel, partyId, null, null, endorsement, dueDate, currency,
+                subjectType, subjectId, subjectLabel, partyId, null, null, endorsement, null, dueDate, currency,
                 lines.netPremium(), lines.policyFee(), lines.taxes(), List.of(), lines.rounding(), lines.total(),
                 InvoiceStatus.ISSUED, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 null, at, actor.username(), 0));
@@ -251,7 +286,7 @@ public class Invoices {
     private Invoice refund(Actor actor, String subjectType, UUID subjectId, String subjectLabel, UUID partyId,
             Integer endorsement, String currency, Lines lines, RefundReason reason, Instant at) {
         Invoice refund = invoices.insert(new Invoice(null, invoices.nextNumber(year(at)), InvoiceKind.REFUND,
-                subjectType, subjectId, subjectLabel, partyId, null, null, endorsement,
+                subjectType, subjectId, subjectLabel, partyId, null, null, endorsement, null,
                 at.atZone(ZoneOffset.UTC).toLocalDate(), currency, lines.netPremium(), lines.policyFee(),
                 lines.taxes(), List.of(), lines.rounding(), lines.total(), InvoiceStatus.ISSUED, null, null, null, null,
                 null, null, null, null, reason, null, null, null, null, null, at, actor.username(), 0));
@@ -355,6 +390,45 @@ public class Invoices {
         return invoices.find(id).orElseThrow(Invoices::notFound);
     }
 
+    /**
+     * Échéances émises des contrats du locataire courant, échues au plus tard le {@code dueBy}, par date d'échéance :
+     * celles qu'il faut relancer ou mettre en procédure (§5.7).
+     */
+    @Transactional(readOnly = true)
+    public List<Invoice> unpaidDueBy(LocalDate dueBy) {
+        TenantContext.require();
+        return invoices.unpaidDueBy(dueBy);
+    }
+
+    /**
+     * Enregistre la relance {@code offsetDays} de l'échéance, faite le {@code on}, dans la transaction de l'appelant.
+     *
+     * @return faux si l'échéance a déjà eu cette relance
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean recordReminder(UUID invoiceId, int offsetDays, LocalDate on) {
+        TenantContext.require();
+        return invoices.insertReminder(invoiceId, offsetDays, on);
+    }
+
+    /** Relances de l'échéance, dans l'ordre des décalages. */
+    @Transactional(readOnly = true)
+    public List<InvoiceReminder> reminders(UUID invoiceId) {
+        TenantContext.require();
+        return invoices.reminders(List.of(invoiceId));
+    }
+
+    /** Relances de ces échéances, par échéance (une échéance sans relance n'y figure pas). */
+    @Transactional(readOnly = true)
+    public Map<UUID, List<InvoiceReminder>> remindersOf(Collection<UUID> invoiceIds) {
+        TenantContext.require();
+        Map<UUID, List<InvoiceReminder>> byInvoice = new LinkedHashMap<>();
+        for (InvoiceReminder reminder : invoices.reminders(invoiceIds)) {
+            byInvoice.computeIfAbsent(reminder.invoiceId(), id -> new ArrayList<>()).add(reminder);
+        }
+        return byInvoice;
+    }
+
     /** Rattache le PDF de la quittance, dans la transaction de l'appelant. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void attachDocument(UUID invoiceId, UUID documentId) {
@@ -362,18 +436,42 @@ public class Invoices {
         invoices.attachDocument(invoiceId, documentId);
     }
 
-    private static Invoice premium(String subjectType, UUID subjectId, String subjectLabel, UUID partyId,
+    /** Échéances du prix {@code price}, à émettre sous le terme {@code term} (toute la prime sans échéancier). */
+    private static List<Invoice> drafts(String subjectType, UUID subjectId, String subjectLabel, UUID partyId, int term,
+            SalePrice price, LocalDate effectiveDate, Instant at, String by) {
+        List<SaleInstalment> schedule = price.schedule();
+        SaleInvoice whole = price.invoice();
+        List<Invoice> drafts = new ArrayList<>();
+        if (schedule.isEmpty()) {
+            BigDecimal taxes = whole.taxes().stream().map(SaleTax::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            drafts.add(premium(subjectType, subjectId, subjectLabel, partyId, term, 1, 1, effectiveDate,
+                    price.currency(), new Lines(whole.netPremium(), whole.policyFee(), taxes, whole.rounding(),
+                            whole.total()),
+                    whole.taxes(), at, by));
+        } else {
+            for (SaleInstalment instalment : schedule) {
+                drafts.add(premium(subjectType, subjectId, subjectLabel, partyId, term, instalment.number(),
+                        schedule.size(), instalment.dueDate(), price.currency(),
+                        new Lines(instalment.netPremium(), instalment.policyFee(), instalment.taxes(),
+                                instalment.rounding(), instalment.amount()),
+                        schedule.size() == 1 ? whole.taxes() : List.of(), at, by));
+            }
+        }
+        return drafts;
+    }
+
+    private static Invoice premium(String subjectType, UUID subjectId, String subjectLabel, UUID partyId, int term,
             int instalment, int instalments, LocalDate dueDate, String currency, Lines lines, List<SaleTax> taxLines,
             Instant at, String by) {
         return new Invoice(null, null, InvoiceKind.PREMIUM, subjectType, subjectId, subjectLabel, partyId, instalment,
-                instalments, null, dueDate, currency, lines.netPremium(), lines.policyFee(), lines.taxes(), taxLines,
+                instalments, null, term, dueDate, currency, lines.netPremium(), lines.policyFee(), lines.taxes(), taxLines,
                 lines.rounding(), lines.total(), InvoiceStatus.ISSUED, null, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, at, by, 0);
     }
 
     private Invoice numbered(Invoice draft, Instant at) {
         return new Invoice(null, invoices.nextNumber(year(at)), draft.kind(), draft.subjectType(), draft.subjectId(),
-                draft.subjectLabel(), draft.partyId(), draft.instalment(), draft.instalments(), draft.endorsement(),
+                draft.subjectLabel(), draft.partyId(), draft.instalment(), draft.instalments(), draft.endorsement(), draft.term(),
                 draft.dueDate(),
                 draft.currency(), draft.netPremium(), draft.policyFee(), draft.taxes(), draft.taxLines(),
                 draft.rounding(), draft.total(), draft.status(), null, null, null, null, null, null, null, null, null,

@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -45,6 +46,7 @@ final class PolicyDocuments {
     static final String SCHEDULE_DUPLICATE = "POLICY_SCHEDULE_DUPLICATE";
     static final String INSTALMENT_RECEIPT = "INSTALMENT_RECEIPT";
     static final String REFUND_RECEIPT = "REFUND_RECEIPT";
+    static final String FORMAL_NOTICE = "FORMAL_NOTICE";
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
@@ -65,6 +67,11 @@ final class PolicyDocuments {
     /** Nom du fichier de la quittance. */
     static String invoiceFileName(Invoice invoice, String language) {
         return invoice.number() + (english(language) ? "-premium-receipt.pdf" : "-quittance.pdf");
+    }
+
+    /** Nom du fichier de la mise en demeure d'une échéance impayée. */
+    static String formalNoticeFileName(Invoice invoice, String language) {
+        return invoice.number() + (english(language) ? "-formal-notice.pdf" : "-mise-en-demeure.pdf");
     }
 
     static String refundFileName(Invoice invoice, String language) {
@@ -154,6 +161,20 @@ final class PolicyDocuments {
                             + " (UTC) ; ses autres conditions sont inchangées.",
                     "Policy " + policy.number() + " is amended by endorsement from " + day + " at 00:00 (UTC); its"
                             + " other terms are unchanged.");
+            case RENEWAL -> t.of(
+                    "Le contrat " + policy.number() + " est renouvelé du " + day + " au "
+                            + DAY.format(transaction.endsOn()) + " inclus ; une nouvelle attestation d'assurance est"
+                            + " délivrée pour cette période.",
+                    "Policy " + policy.number() + " is renewed from " + day + " to "
+                            + DAY.format(transaction.endsOn()) + " inclusive; a new insurance certificate is issued for"
+                            + " that period.");
+            case NON_RENEWAL -> t.of(
+                    "Le contrat " + policy.number() + " n'est pas renouvelé : la garantie cesse à la fin du dernier"
+                            + " jour couvert, le " + DAY.format(transaction.endsOn()) + ", et le contrat expire le "
+                            + day + " à 00:00 (UTC).",
+                    "Policy " + policy.number() + " is not renewed: cover ends at the end of the last day covered, "
+                            + DAY.format(transaction.endsOn()) + ", and the policy expires on " + day + " at 00:00"
+                            + " (UTC).");
         }));
         return new DocumentContent(language, brand, endorsementTitle(language),
                 policy.number() + "-" + transaction.sequence(), blocks);
@@ -168,6 +189,8 @@ final class PolicyDocuments {
             case ANNULMENT -> t.of("Annulation", "Annulment");
             case DUPLICATE -> t.of("Duplicata", "Duplicate");
             case ENDORSEMENT -> t.of("Avenant", "Endorsement");
+            case RENEWAL -> t.of("Renouvellement", "Renewal");
+            case NON_RENEWAL -> t.of("Non-renouvellement", "Non-renewal");
         };
     }
 
@@ -196,6 +219,7 @@ final class PolicyDocuments {
             case "RISK_CHANGE" -> t.of("Modification du risque", "Change of risk");
             case "PLAN_CHANGE" -> t.of("Changement de formule", "Plan change");
             case "COVERAGE_CHANGE" -> t.of("Changement de garanties", "Coverage change");
+            case "INSURER_DECISION" -> t.of("Décision de l'assureur", "Insurer's decision");
             default -> code;
         };
     }
@@ -210,6 +234,26 @@ final class PolicyDocuments {
 
     static DocumentContent schedule(String brand, String language, Policy policy, Party party, Quote quote,
             Offer offer) {
+        return schedule(brand, language, policy, party, quote, offer, null);
+    }
+
+    /** Nom du fichier des conditions particulières d'un terme renouvelé. */
+    static String renewalScheduleFileName(Policy policy, int term, String language) {
+        return policy.number() + (english(language) ? "-policy-schedule-term-" : "-conditions-particulieres-terme-")
+                + term + ".pdf";
+    }
+
+    /**
+     * Conditions particulières d'un terme renouvelé (§5.7) : celles du contrat renouvelé, précédées du terme, de sa
+     * période, de son mode et des conditions de vente revues ; sans les déclarations du devis d'origine.
+     */
+    static DocumentContent renewalSchedule(String brand, String language, Policy policy, Party party, Offer offer,
+            PolicyRenewal renewal) {
+        return schedule(brand, language, policy, party, null, offer, renewal);
+    }
+
+    private static DocumentContent schedule(String brand, String language, Policy policy, Party party, Quote quote,
+            Offer offer, PolicyRenewal renewal) {
         Text t = new Text(language);
         SalePrice price = policy.price();
         OfferPlan plan = offer.plans().stream()
@@ -225,6 +269,9 @@ final class PolicyDocuments {
                         + " " + policy.versionNumber() + ")"),
                 new Fact(t.of("Formule", "Plan"), plan == null ? policy.plan() : plan.name().in(language)),
                 new Fact(t.of("Émis le", "Issued on"), dateTime(policy.issuedAt(), t)))));
+        if (renewal != null) {
+            blocks.addAll(renewal(renewal, offer, t));
+        }
         blocks.add(new Heading(t.of("Souscripteur et assuré", "Policyholder and insured")));
         List<Fact> insured = new ArrayList<>();
         insured.add(new Fact(t.of("Nom", "Name"), policy.partyName()));
@@ -237,7 +284,10 @@ final class PolicyDocuments {
         blocks.add(new Facts(insured));
         blocks.add(new Heading(t.of("Période de garantie", "Period of cover")));
         blocks.add(new Facts(List.of(
-                new Fact(t.of("Prise d'effet", "Start"), dateTime(policy.startsAt(), t)),
+                renewal == null
+                        ? new Fact(t.of("Prise d'effet", "Start"), dateTime(policy.startsAt(), t))
+                        : new Fact(t.of("Prise d'effet du terme", "Term start"),
+                                dateTime(PolicyActs.midnight(renewal.startsOn()), t)),
                 new Fact(t.of("Dernier jour couvert", "Last day covered"), DAY.format(policy.endsOn())),
                 new Fact(t.of("Durée", "Term"), price.termMonths() + t.of(" mois", " months")))));
         blocks.add(new Heading(t.of("Garanties", "Cover")));
@@ -275,7 +325,7 @@ final class PolicyDocuments {
                                     DAY.format(instalment.dueDate()), money(instalment.amount(), price.currency())))
                             .toList()));
         }
-        if (quote.declaration() != null && !quote.declaration().answers().isEmpty()) {
+        if (quote != null && quote.declaration() != null && !quote.declaration().answers().isEmpty()) {
             blocks.add(new Heading(t.of("Déclarations du souscripteur", "Policyholder's declarations")));
             blocks.add(new Table(
                     List.of(t.of("Question", "Question"), t.of("Réponse", "Answer")),
@@ -298,7 +348,33 @@ final class PolicyDocuments {
                 "This policy is governed by the general conditions of product " + policy.productCode()
                         + " version " + policy.versionNumber() + " and by this schedule, which prevails in case of"
                         + " conflict.")));
-        return new DocumentContent(language, brand, scheduleTitle(language), policy.number(), blocks);
+        String title = renewal == null ? scheduleTitle(language)
+                : scheduleTitle(language) + t.of(" — Renouvellement", " — Renewal");
+        return new DocumentContent(language, brand, title, policy.number(), blocks);
+    }
+
+    /** Terme renouvelé : numéro, période, mode, version et conditions de vente revues. */
+    private static List<DocumentBlock> renewal(PolicyRenewal renewal, Offer offer, Text t) {
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Heading(t.of("Renouvellement", "Renewal")));
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Terme n°", "Term no."), String.valueOf(renewal.term())),
+                new Fact(t.of("Période du terme", "Term period"), t.of("du ", "from ") + DAY.format(renewal.startsOn())
+                        + t.of(" au ", " to ") + DAY.format(renewal.endsOn()) + t.of(" inclus", " inclusive")),
+                new Fact(t.of("Mode", "Mode"), renewal.mode() == RenewalMode.TACIT
+                        ? t.of("Tacite reconduction", "Tacit renewal")
+                        : t.of("Contrat temporaire renouvelé par paiement", "Temporary policy renewed by payment")),
+                new Fact(t.of("Version du produit", "Product version"), renewal.versionNumber()))));
+        if (!renewal.changes().isEmpty()) {
+            blocks.add(new Table(List.of(t.of("Condition revue", "Revised condition"), t.of("Avant", "Before"),
+                            t.of("Après", "After")),
+                    renewal.changes().stream()
+                            .map(change -> List.of(questionLabel(offer, change.question(), t),
+                                    changedValue(offer, change.question(), change.before(), t),
+                                    changedValue(offer, change.question(), change.after(), t)))
+                            .toList()));
+        }
+        return blocks;
     }
 
     /**
@@ -426,6 +502,47 @@ final class PolicyDocuments {
                         + policy.number() + ", made under reference " + invoice.refundReference() + ".")));
         return new DocumentContent(language, brand, t.of("Quittance de remboursement", "Refund receipt"),
                 invoice.number(), blocks);
+    }
+
+    /**
+     * Mise en demeure d'une échéance impayée (art. 13 du Code CIMA, §5.8) : l'échéance due, la date de suspension de la
+     * garantie à défaut de paiement, puis la résiliation du contrat {@code cancellationAfterDays} jours après.
+     */
+    static DocumentContent formalNotice(String brand, String language, Invoice invoice, Policy policy,
+            LocalDate noticeOn, LocalDate suspensionOn, int cancellationAfterDays) {
+        Text t = new Text(language);
+        String currency = invoice.currency();
+        String instalment = PolicyReceivables.instalment(invoice);
+        String amount = money(invoice.total(), currency);
+        List<DocumentBlock> blocks = new ArrayList<>();
+        blocks.add(new Facts(List.of(
+                new Fact(t.of("Contrat", "Policy"), policy.number()),
+                new Fact(t.of("Assuré", "Insured"), policy.partyName()),
+                new Fact(t.of("Quittance n°", "Invoice no."), invoice.number()),
+                new Fact(t.of("Échéance", "Instalment"), instalment),
+                new Fact(t.of("Montant dû", "Amount due"), amount),
+                new Fact(t.of("Date d'échéance", "Due date"), DAY.format(invoice.dueDate())),
+                new Fact(t.of("Mise en demeure du", "Notice dated"), DAY.format(noticeOn)))));
+        blocks.add(new Heading(t.of("Mise en demeure", "Formal notice")));
+        blocks.add(new Paragraph(t.of(
+                "L'échéance " + instalment + " de votre contrat " + policy.number() + ", d'un montant de " + amount
+                        + ", était à payer le " + DAY.format(invoice.dueDate()) + " et reste impayée à ce jour. Nous"
+                        + " vous mettons en demeure de la payer.",
+                "Instalment " + instalment + " of your policy " + policy.number() + ", amounting to " + amount
+                        + ", was due on " + DAY.format(invoice.dueDate()) + " and is still unpaid. We hereby give you"
+                        + " formal notice to pay it.")));
+        blocks.add(new Paragraph(t.of(
+                "À défaut de paiement, la garantie sera suspendue le " + DAY.format(suspensionOn)
+                        + ", puis le contrat sera résilié " + cancellationAfterDays
+                        + " jours après la suspension (article 13 du Code des assurances CIMA). Le paiement de"
+                        + " l'échéance arrête la procédure ; payé après la suspension, il remet la garantie en vigueur"
+                        + " le lendemain.",
+                "Failing payment, cover will be suspended on " + DAY.format(suspensionOn)
+                        + ", then the policy will be cancelled " + cancellationAfterDays
+                        + " days after the suspension (article 13 of the CIMA Insurance Code). Paying the instalment"
+                        + " stops the procedure; paid after the suspension, it reinstates cover the next day.")));
+        return new DocumentContent(language, brand, t.of("Mise en demeure", "Formal notice"), invoice.number(),
+                blocks);
     }
 
     /** Blocs d'un avenant tarifé : déclaration modifiée, formule et garanties, prime. */

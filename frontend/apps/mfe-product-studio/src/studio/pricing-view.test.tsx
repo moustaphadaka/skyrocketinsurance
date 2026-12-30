@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, packHandler, renderStudio, VERSION_PATH } from './test-utils';
+import { API, GUINEA_PACK, packHandler, renderStudio, VERSION_PATH } from './test-utils';
 
 /** Le pack de développement est servi par défaut ; un test peut le remplacer (404, URL lues). */
 const server = setupServer(packHandler());
@@ -501,6 +501,17 @@ describe('atelier : quittance et pack juridictionnel', () => {
     expect(within(outcome).queryByRole('row', { name: /^Prime TTC/ })).not.toBeInTheDocument();
   });
 
+  it('un pack sans procédure de non-paiement le dit', async () => {
+    const { nonPayment: _nonPayment, ...withoutProcedure } = GUINEA_PACK;
+    server.use(packVersionHandler(), packHandler(withoutProcedure));
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tarification');
+
+    const pack = await within(panel).findByRole('region', { name: 'Pack juridictionnel' });
+    expect(text(pack)).toContain('Non-paiementaucune procédure : relances seulement');
+  });
+
   it('l’onglet Tarification montre le plancher du pack et le pack juridictionnel en vigueur', async () => {
     const urls: string[] = [];
     server.use(packVersionHandler(), packHandler(undefined, urls));
@@ -518,6 +529,9 @@ describe('atelier : quittance et pack juridictionnel', () => {
     expect(text(pack)).toContain('1 janv. 2026');
     expect(text(pack)).toContain('Valeurs fictives pour le développement.');
     expect(text(pack)).toContain('au plus proche multiple de 100');
+    expect(text(pack)).toContain(
+      'Non-paiementMise en demeure 10 jours après l’échéance, suspension 30 jours après, résiliation 10 jours après',
+    );
     const categories = within(pack).getByRole('table', { name: 'Catégories fiscales' });
     expect(within(categories).getByRole('row', { name: /^AUTO_RC/ })).toHaveTextContent('Responsabilité civile automobile');
     const taxes = within(pack).getByRole('table', { name: 'Taxes' });

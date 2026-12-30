@@ -46,6 +46,9 @@ public enum TaskKind {
     REFUND_PAYMENT(72, LocalizedMessage.of(
             "rembourser l'assuré puis enregistrer le remboursement de la quittance dans la souscription",
             "refund the policyholder then record the refund of the invoice in subscription")),
+    PREMIUM_FOLLOW_UP(48, LocalizedMessage.of(
+            "appeler l'assuré au sujet de l'échéance impayée puis l'encaisser depuis la page du contrat",
+            "call the policyholder about the unpaid instalment then collect it from the policy page")),
     DOCUMENT_AUDIT(168, LocalizedMessage.of(
             "confirmer ou infirmer la validation automatique de la pièce dans la console de revue des pièces",
             "confirm or overturn the automatic validation of the document in the document review console")),

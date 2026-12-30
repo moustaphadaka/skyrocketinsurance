@@ -17,15 +17,12 @@ import com.skyrocket.core.billing.InvoiceStatus;
 import com.skyrocket.core.billing.Invoices;
 import com.skyrocket.core.billing.RefundReason;
 import com.skyrocket.core.common.security.Actor;
-import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.document.Documents;
 import com.skyrocket.core.document.StoredDocument;
 import com.skyrocket.core.org.Branding;
-import com.skyrocket.core.org.PermissionAction;
-import com.skyrocket.core.org.PermissionDecision;
-import com.skyrocket.core.org.PermissionService;
 import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyService;
+import com.skyrocket.core.policy.PolicyActs.Recorded;
 import com.skyrocket.core.policy.PolicyTimeline.Reinstated;
 import com.skyrocket.core.policy.PolicyTimeline.Segment;
 import com.skyrocket.core.product.Offer;
@@ -84,13 +81,14 @@ public class PolicyLifecycle {
     static final String IMMATRICULATION = "immatriculation";
     private static final Set<String> BLOCKING_RULES = Set.of("EXCLUSION", "REFERRAL");
     private static final String WARNING = "WARNING";
-    static final int NOTE_MAX = 500;
+    static final int NOTE_MAX = PolicyActs.NOTE_MAX;
 
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final PolicyRepository policies;
     private final PolicyLedger ledger;
-    private final PermissionService permissions;
+    private final PolicyActs acts;
+    private final PolicyRenewals renewals;
     private final Attestations attestations;
     private final Documents documents;
     private final PartyService parties;
@@ -103,13 +101,14 @@ public class PolicyLifecycle {
     private final JurisdictionPacks packs;
     private final Clock clock = Clock.systemUTC();
 
-    PolicyLifecycle(PolicyRepository policies, PolicyLedger ledger, PermissionService permissions,
+    PolicyLifecycle(PolicyRepository policies, PolicyLedger ledger, PolicyActs acts, PolicyRenewals renewals,
             Attestations attestations, Documents documents, PartyService parties, Branding branding,
             ProductOffers offers, AuditTrail audit, ApplicationEventPublisher events, QuoteService quotes,
             Invoices invoices, JurisdictionPacks packs) {
         this.policies = policies;
         this.ledger = ledger;
-        this.permissions = permissions;
+        this.acts = acts;
+        this.renewals = renewals;
         this.attestations = attestations;
         this.documents = documents;
         this.parties = parties;
@@ -137,8 +136,9 @@ public class PolicyLifecycle {
         requireAfterLastEndorsement(policy, effectiveOn);
         List<Segment> next = PolicyTimeline.cancel(ledger.currentSegments(policyId), effectiveOn);
         Refund refund = refund(policy, effectiveOn, reason);
-        Settlement settlement = InvoiceSettlement.onCancellation(invoices.forSubject(OBJECT_TYPE, policyId),
-                effectiveOn, refund.amount(), rounding(policy));
+        Settlement settlement = InvoiceSettlement.onCancellation(
+                currentTerms(policy, invoices.forSubject(OBJECT_TYPE, policyId)), effectiveOn, refund.amount(),
+                rounding(policy));
         return new CancellationSimulation(effectiveOn, reason, refund, midnight(effectiveOn),
                 PolicyTimeline.statusOn(next, effectiveOn, policy.endsOn()), settlement.refund(),
                 settlement.toCancel().size());
@@ -162,16 +162,37 @@ public class PolicyLifecycle {
         if (reason.insurerInitiated()) {
             requireCancelPower(actor, policy, reasonLabel(reason.name()));
         }
+        return cancelled(actor, policy, effectiveOn, reason, remark);
+    }
+
+    /**
+     * Procédure de non-paiement (§5.8, art. 13 du Code CIMA) : résilie le contrat pour non-paiement à la date d'effet,
+     * sous l'acteur système, sans If-Match ni pouvoir de résilier, dans la transaction de l'appelant ; même ristourne
+     * (nulle), mêmes quittances, avenant, attestations, journal et événement que la résiliation par l'agent.
+     */
+    Policy cancelForNonPayment(UUID policyId, LocalDate effectiveOn, String invoiceNumber) {
+        Policy policy = existing(policyId);
+        requireTermDate(policy, effectiveOn);
+        requireAfterLastEndorsement(policy, effectiveOn);
+        return cancelled(PolicyReceivables.SYSTEM, policy, effectiveOn, CancellationReason.NON_PAYMENT,
+                dunningNote(invoiceNumber, "impayée"));
+    }
+
+    private Policy cancelled(Actor actor, Policy policy, LocalDate effectiveOn, CancellationReason reason,
+            String remark) {
+        UUID policyId = policy.id();
         lock(policy);
-        List<Segment> next = PolicyTimeline.cancel(ledger.currentSegments(policyId), effectiveOn);
-        Refund refund = refund(policy, effectiveOn, reason);
-        Settlement settlement = InvoiceSettlement.onCancellation(invoices.forSubjectLocked(OBJECT_TYPE, policyId),
-                effectiveOn, refund.amount(), rounding(policy));
         Instant now = clock.instant();
-        Recorded recorded = record(actor, policy, PolicyTransactionType.CANCELLATION, effectiveOn, reason.name(),
-                remark, refund.amount(), policy.endsOn(), next, now);
         String motive = "Résiliation du contrat " + policy.number() + " à compter du " + DAY.format(effectiveOn) + " ("
                 + reasonLabel(reason.name()).in("fr") + ").";
+        renewals.withdrawOpen(actor, policy, motive, now);
+        List<Segment> next = PolicyTimeline.cancel(ledger.currentSegments(policyId), effectiveOn);
+        Refund refund = refund(policy, effectiveOn, reason);
+        Settlement settlement = InvoiceSettlement.onCancellation(
+                currentTerms(policy, invoices.forSubjectLocked(OBJECT_TYPE, policyId)), effectiveOn, refund.amount(),
+                rounding(policy));
+        Recorded recorded = record(actor, policy, PolicyTransactionType.CANCELLATION, effectiveOn, reason.name(),
+                remark, refund.amount(), policy.endsOn(), next, now);
         attestations.revokeFrom(actor, policyId, midnight(effectiveOn), motive);
         Map<String, Object> details = details(recorded);
         settle(actor, policyId, settlement, RefundReason.CANCELLATION, motive, now, details);
@@ -196,7 +217,7 @@ public class PolicyLifecycle {
         Policy policy = existing(policyId);
         requireReason(reason);
         List<Segment> next = PolicyTimeline.annul(ledger.currentSegments(policyId), start(policy), today(), reason);
-        List<Invoice> current = invoices.forSubject(OBJECT_TYPE, policyId);
+        List<Invoice> current = currentTerms(policy, invoices.forSubject(OBJECT_TYPE, policyId));
         Settlement settlement = InvoiceSettlement.onAnnulment(current, reason.refundsPaid());
         return new AnnulmentSimulation(reason, reason.refund(paidTotal(policy, current)), policy.currency(),
                 clock.instant(), PolicyTimeline.statusOn(next, start(policy), policy.endsOn()), settlement.refund(),
@@ -220,16 +241,17 @@ public class PolicyLifecycle {
             requireCancelPower(actor, policy, reasonLabel(reason.name()));
         }
         lock(policy);
-        LocalDate start = start(policy);
-        List<Segment> next = PolicyTimeline.annul(ledger.currentSegments(policyId), start, today(), reason);
-        List<Invoice> current = invoices.forSubjectLocked(OBJECT_TYPE, policyId);
-        BigDecimal refund = reason.refund(paidTotal(policy, current));
-        Settlement settlement = InvoiceSettlement.onAnnulment(current, reason.refundsPaid());
         Instant now = clock.instant();
-        Recorded recorded = record(actor, policy, PolicyTransactionType.ANNULMENT, start, reason.name(), remark, refund,
-                policy.endsOn(), next, now);
         String motive = "Annulation du contrat " + policy.number() + " depuis son début ("
                 + reasonLabel(reason.name()).in("fr") + ").";
+        renewals.withdrawOpen(actor, policy, motive, now);
+        LocalDate start = start(policy);
+        List<Segment> next = PolicyTimeline.annul(ledger.currentSegments(policyId), start, today(), reason);
+        List<Invoice> current = currentTerms(policy, invoices.forSubjectLocked(OBJECT_TYPE, policyId));
+        BigDecimal refund = reason.refund(paidTotal(policy, current));
+        Settlement settlement = InvoiceSettlement.onAnnulment(current, reason.refundsPaid());
+        Recorded recorded = record(actor, policy, PolicyTransactionType.ANNULMENT, start, reason.name(), remark, refund,
+                policy.endsOn(), next, now);
         attestations.revokeFrom(actor, policyId, now, motive);
         Map<String, Object> details = details(recorded);
         settle(actor, policyId, settlement, RefundReason.ANNULMENT, motive, now, details);
@@ -321,9 +343,30 @@ public class PolicyLifecycle {
         if (reason.insurerInitiated()) {
             requireCancelPower(actor, policy, reasonLabel(reason.name()));
         }
+        return suspended(actor, policy, effectiveOn, reason, remark);
+    }
+
+    /**
+     * Procédure de non-paiement (§5.8, art. 13 du Code CIMA) : suspend la garantie pour prime impayée à la date d'effet,
+     * sous l'acteur système, sans If-Match ni pouvoir de résilier, dans la transaction de l'appelant ; mêmes avenant,
+     * attestations, journal et événement que la suspension par l'agent.
+     */
+    Policy suspendForNonPayment(UUID policyId, LocalDate effectiveOn, String invoiceNumber) {
+        Policy policy = existing(policyId);
+        requireTermDate(policy, effectiveOn);
+        requireAfterLastEndorsement(policy, effectiveOn);
+        return suspended(PolicyReceivables.SYSTEM, policy, effectiveOn, SuspensionReason.UNPAID_PREMIUM,
+                dunningNote(invoiceNumber, "impayée"));
+    }
+
+    private Policy suspended(Actor actor, Policy policy, LocalDate effectiveOn, SuspensionReason reason,
+            String remark) {
+        UUID policyId = policy.id();
         lock(policy);
         List<Segment> next = PolicyTimeline.suspend(ledger.currentSegments(policyId), effectiveOn, policy.endsOn());
         Instant now = clock.instant();
+        renewals.withdrawOpen(actor, policy, "Suspension du contrat " + policy.number() + " à compter du "
+                + DAY.format(effectiveOn) + " : la proposition de renouvellement est retirée.", now);
         Recorded recorded = record(actor, policy, PolicyTransactionType.SUSPENSION, effectiveOn, reason.name(), remark,
                 null, policy.endsOn(), next, now);
         attestations.revokeFrom(actor, policyId, midnight(effectiveOn), "Suspension du contrat " + policy.number()
@@ -346,6 +389,22 @@ public class PolicyLifecycle {
         Policy policy = existing(policyId);
         ifMatch.accept(policy.version());
         requireEffectiveDate(policy, effectiveOn);
+        return reinstated(actor, policy, effectiveOn, extendTerm, null);
+    }
+
+    /**
+     * Procédure de non-paiement (§5.8) : remet en vigueur, sans report du terme, le contrat qu'elle a suspendu, une fois
+     * l'échéance payée ; sous l'acteur système, sans If-Match, dans la transaction de l'appelant ; même avenant, même
+     * nouvelle attestation, même journal et même événement que la remise en vigueur par l'agent.
+     */
+    Policy reinstateAfterPayment(UUID policyId, LocalDate effectiveOn, String invoiceNumber) {
+        Policy policy = existing(policyId);
+        requireTermDate(policy, effectiveOn);
+        return reinstated(PolicyReceivables.SYSTEM, policy, effectiveOn, false, dunningNote(invoiceNumber, "payée"));
+    }
+
+    private Policy reinstated(Actor actor, Policy policy, LocalDate effectiveOn, boolean extendTerm, String remark) {
+        UUID policyId = policy.id();
         lock(policy);
         Reinstated reinstated = PolicyTimeline.reinstate(ledger.currentSegments(policyId), effectiveOn,
                 policy.endsOn(), extendTerm);
@@ -354,7 +413,7 @@ public class PolicyLifecycle {
             policies.extendTerm(policyId, endsOn);
         }
         Instant now = clock.instant();
-        Recorded recorded = record(actor, policy, PolicyTransactionType.REINSTATEMENT, effectiveOn, null, null, null,
+        Recorded recorded = record(actor, policy, PolicyTransactionType.REINSTATEMENT, effectiveOn, null, remark, null,
                 endsOn, reinstated.segments(), now);
         String plate = attestations.forPolicy(actor, policyId).map(Attestation::plate).orElse(null);
         Attestations.Issued attestation = attestations.issue(actor, new AttestationRequest(policyId, policy.number(),
@@ -419,6 +478,8 @@ public class PolicyLifecycle {
         lock(policy);
         Instant now = clock.instant();
         LocalDate effectiveOn = input.effectiveOn();
+        renewals.withdrawOpen(actor, policy, "Avenant du contrat " + policy.number() + " à compter du "
+                + DAY.format(effectiveOn) + " : la proposition de renouvellement est retirée.", now);
         EndorsementChanges.Result result = endorsement.result();
         EndorsementPremium.Lines premium = endorsement.premium();
         PolicyEndorsement draft = new PolicyEndorsement(null, ledger.nextSequence(policyId), input.reason(),
@@ -532,52 +593,24 @@ public class PolicyLifecycle {
                 actions.add(ENDORSE);
             }
         }
+        actions.addAll(renewals.allowedActions(actor, policy, segments));
         actions.addAll(List.of(SIMULATE_ANNULMENT, ANNUL, ISSUE_DUPLICATE));
         return actions;
     }
 
-    /** Transaction enregistrée, son avenant, et la langue et la marque dans lesquelles il est rendu. */
-    private record Recorded(PolicyTransaction transaction, StoredDocument endorsement, String language, String brand) {}
-
-    /**
-     * Numérote la transaction, rend son avenant dans la langue préférée du client, à la marque du locataire, puis
-     * l'enregistre avec la frise qu'elle laisse.
-     */
     private Recorded record(Actor actor, Policy policy, PolicyTransactionType type, LocalDate effectiveOn,
             String reason, String note, BigDecimal refund, LocalDate endsOn, List<Segment> next, Instant now) {
-        return record(actor, policy, type, effectiveOn, reason, note, refund, endsOn, next, now, null, null);
+        return acts.record(actor, policy, type, effectiveOn, reason, note, refund, endsOn, next, now, null, null);
     }
 
     private Recorded record(Actor actor, Policy policy, PolicyTransactionType type, LocalDate effectiveOn,
             String reason, String note, BigDecimal refund, LocalDate endsOn, List<Segment> next, Instant now,
             PolicyEndorsement amendment, Offer offer) {
-        String language = parties.find(actor, policy.partyId()).preferredLanguage();
-        String brand = branding.current().displayName();
-        PolicyTransaction transaction = new PolicyTransaction(null, policy.id(), ledger.nextSequence(policy.id()), type,
-                effectiveOn, now, actor.username(), reason, note, refund, refund == null ? null : policy.currency(),
-                endsOn, null, null);
-        StoredDocument endorsement = documents.generate(OBJECT_TYPE, policy.id(), PolicyDocuments.ENDORSEMENT,
-                PolicyDocuments.endorsementFileName(policy, transaction.sequence(), language),
-                PolicyDocuments.endorsement(brand, language, policy, transaction, amendment, offer), now,
-                actor.username());
-        PolicyTransaction recorded = ledger.record(policy, transaction.withDocument(endorsement.id()), next);
-        return new Recorded(recorded, endorsement, language, brand);
+        return acts.record(actor, policy, type, effectiveOn, reason, note, refund, endsOn, next, now, amendment, offer);
     }
 
     private static Map<String, Object> details(Recorded recorded) {
-        PolicyTransaction transaction = recorded.transaction();
-        Map<String, Object> details = new LinkedHashMap<>();
-        details.put("transaction", transaction.sequence());
-        details.put("effectiveOn", transaction.effectiveOn().toString());
-        if (transaction.reason() != null) {
-            details.put("reason", transaction.reason());
-        }
-        if (transaction.note() != null) {
-            details.put("note", transaction.note());
-        }
-        details.put("endsOn", transaction.endsOn().toString());
-        details.put("endorsement", recorded.endorsement().sha256());
-        return details;
+        return PolicyActs.details(recorded);
     }
 
     /** Avenant préparé et vérifié : offre, changements, prix re-tarifé, prime au prorata, avertissements. */
@@ -604,7 +637,7 @@ public class PolicyLifecycle {
         EndorsementChanges.Result result = EndorsementChanges.apply(offer, policy.plan(), policy.options(),
                 policy.inputs(), policy.answers(), input.plan(), input.options(), input.answers());
         SalePrice price = offers.reprice(policy.productCode(), policy.versionNumber(),
-                new SaleRequest(result.plan(), result.options(), result.inputs(), start(policy)));
+                new SaleRequest(result.plan(), result.options(), result.inputs(), policy.termStartsOn()));
         List<SalePrice.SaleRule> blocking = price.rules().stream()
                 .filter(rule -> BLOCKING_RULES.contains(rule.effect()))
                 .toList();
@@ -619,72 +652,52 @@ public class PolicyLifecycle {
                 .filter(rule -> WARNING.equals(rule.effect()))
                 .toList();
         EndorsementPremium.Lines premium = EndorsementPremium.prorata(policy.price().invoice(), price.invoice(),
-                start(policy), policy.endsOn(), effectiveOn, rounding(policy));
+                policy.termStartsOn(), policy.endsOn(), effectiveOn, rounding(policy));
         return new Endorsement(offer, result, price, premium, warnings, remark);
     }
 
     /**
-     * Aucune transaction datée ne prend effet avant le dernier avenant : le risque courant vaut à partir de sa date
-     * (409 {@code INVALID_STATE_TRANSITION}).
+     * Aucune transaction datée ne prend effet avant le dernier avenant ni le dernier renouvellement : le risque courant
+     * vaut à partir de sa date (409 {@code INVALID_STATE_TRANSITION}).
      */
     private void requireAfterLastEndorsement(Policy policy, LocalDate effectiveOn) {
         if (effectiveOn == null) {
             return;
         }
         ledger.transactions(policy.id()).stream()
-                .filter(transaction -> transaction.type() == PolicyTransactionType.ENDORSEMENT)
-                .map(PolicyTransaction::effectiveOn)
-                .max(LocalDate::compareTo)
-                .filter(effectiveOn::isBefore)
+                .filter(transaction -> transaction.type() == PolicyTransactionType.ENDORSEMENT
+                        || transaction.type() == PolicyTransactionType.RENEWAL)
+                .max(java.util.Comparator.comparing(PolicyTransaction::effectiveOn))
+                .filter(last -> effectiveOn.isBefore(last.effectiveOn()))
                 .ifPresent(last -> {
+                    boolean renewal = last.type() == PolicyTransactionType.RENEWAL;
                     throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
-                            "Le contrat " + policy.number() + " est modifié par avenant à compter du "
-                                    + DAY.format(last) + " : aucune opération ne peut prendre effet avant cette date.",
-                            "Policy " + policy.number() + " is amended by endorsement from " + DAY.format(last)
+                            "Le contrat " + policy.number() + (renewal ? " est renouvelé" : " est modifié par avenant")
+                                    + " à compter du " + DAY.format(last.effectiveOn())
+                                    + " : aucune opération ne peut prendre effet avant cette date.",
+                            "Policy " + policy.number() + (renewal ? " is renewed" : " is amended by endorsement")
+                                    + " from " + DAY.format(last.effectiveOn())
                                     + ": no operation can take effect before that date."));
                 });
     }
 
     private Policy existing(UUID policyId) {
-        TenantContext.require();
-        return policies.find(policyId).orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND,
-                LocalizedMessage.of("Aucun contrat " + policyId + " dans votre locataire.",
-                        "No policy " + policyId + " in your tenant.")));
+        return acts.existing(policyId);
+    }
+
+    private void lock(Policy policy) {
+        acts.lock(policy);
+    }
+
+    private void requireCancelPower(Actor actor, Policy policy, LocalizedMessage reason) {
+        acts.requireCancelPower(actor, policy, reason);
     }
 
     /**
-     * Verrouille l'en-tête du contrat en incrémentant sa version lue : de deux transactions concurrentes, la seconde
-     * attend la première puis est refusée (412 {@code PRECONDITION_FAILED}).
+     * Date d'effet obligatoire, du premier jour possible (aujourd'hui ou le début du terme courant) au dernier couvert.
      */
-    private void lock(Policy policy) {
-        if (!policies.touch(policy.id(), policy.version())) {
-            throw new BusinessException(ErrorCode.PRECONDITION_FAILED, LocalizedMessage.of(
-                    "Le contrat " + policy.number() + " a changé entre-temps : relisez-le avant de recommencer.",
-                    "Policy " + policy.number() + " changed in the meantime: read it again before retrying."));
-        }
-    }
-
-    /** Pouvoir de résilier de la délégation, pour un motif de l'assureur : 403 sinon. */
-    private void requireCancelPower(Actor actor, Policy policy, LocalizedMessage reason) {
-        PermissionDecision decision = permissions.check(TenantContext.require(), actor.username(), actor.roles(),
-                PermissionAction.CANCEL, policy.productCode(), null, today());
-        if (decision.allowed()) {
-            return;
-        }
-        throw new BusinessException(
-                decision.source() == PermissionDecision.DecisionSource.ROLE
-                        ? ErrorCode.ACCESS_DENIED
-                        : ErrorCode.DELEGATION_EXCEEDED,
-                LocalizedMessage.of(
-                        "Le motif « " + reason.in("fr") + " » relève de l'assureur et demande le pouvoir de résilier : "
-                                + decision.reason().in("fr"),
-                        "Reason \"" + reason.in("en") + "\" is the insurer's and needs the power to cancel: "
-                                + decision.reason().in("en")));
-    }
-
-    /** Date d'effet obligatoire, du premier jour possible (aujourd'hui ou le début de la garantie) au dernier couvert. */
     private void requireEffectiveDate(Policy policy, LocalDate effectiveOn) {
-        LocalDate start = policy.startsAt().atZone(ZoneOffset.UTC).toLocalDate();
+        LocalDate start = policy.termStartsOn();
         LocalDate first = today().isAfter(start) ? today() : start;
         if (effectiveOn != null && !effectiveOn.isBefore(first) && !effectiveOn.isAfter(policy.endsOn())) {
             return;
@@ -700,28 +713,25 @@ public class PolicyLifecycle {
                 List.of());
     }
 
-    private static void requireReason(Object reason) {
-        if (reason == null) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
-                    LocalizedMessage.of("Le motif est obligatoire.", "A reason is required."),
-                    List.of(new FieldViolation("/reason", "REQUIRED",
-                            LocalizedMessage.of("Choisissez un motif.", "Choose a reason."))),
-                    List.of());
+    /** Date d'effet d'un acte de la procédure de non-paiement : dans le terme courant du contrat. */
+    private static void requireTermDate(Policy policy, LocalDate effectiveOn) {
+        if (effectiveOn == null || effectiveOn.isBefore(policy.termStartsOn()) || effectiveOn.isAfter(policy.endsOn())) {
+            throw new IllegalArgumentException("Date d'effet " + effectiveOn + " hors du terme du contrat "
+                    + policy.number());
         }
     }
 
-    /** Note facultative, 500 caractères au plus ; vide → absente. */
+    /** Note des actes de la procédure de non-paiement : la quittance qui les fonde. */
+    private static String dunningNote(String invoiceNumber, String state) {
+        return "Procédure de non-paiement — quittance " + invoiceNumber + " " + state;
+    }
+
+    private static void requireReason(Object reason) {
+        PolicyActs.requireReason(reason);
+    }
+
     private static String note(String note) {
-        String stripped = note == null ? "" : note.strip();
-        if (stripped.length() > NOTE_MAX) {
-            throw new BusinessException(ErrorCode.VALIDATION_FAILED,
-                    LocalizedMessage.of("La note est trop longue.", "The note is too long."),
-                    List.of(new FieldViolation("/note", "TOO_LONG", LocalizedMessage.of(
-                            "Note de " + NOTE_MAX + " caractères au plus.",
-                            "Note of at most " + NOTE_MAX + " characters."))),
-                    List.of());
-        }
-        return stripped.isEmpty() ? null : stripped;
+        return PolicyActs.note(note);
     }
 
     /**
@@ -743,6 +753,14 @@ public class PolicyLifecycle {
                 .orElse(null);
     }
 
+    /**
+     * Quittances du contrat jusqu'à son terme courant : les échéances d'un terme proposé (non accepté) ne se règlent pas
+     * avec lui, elles s'annulent avec la proposition.
+     */
+    private static List<Invoice> currentTerms(Policy policy, List<Invoice> all) {
+        return all.stream().filter(invoice -> invoice.term() == null || invoice.term() <= policy.term()).toList();
+    }
+
     /** Prime TTC payée du contrat : le total de ses quittances de prime payées. */
     private static BigDecimal paidTotal(Policy policy, List<Invoice> invoices) {
         return invoices.stream()
@@ -753,12 +771,12 @@ public class PolicyLifecycle {
     }
 
     private static Refund refund(Policy policy, LocalDate effectiveOn, CancellationReason reason) {
-        return Refund.cancellation(policy.price().netPremium(), policy.currency(),
-                policy.startsAt().atZone(ZoneOffset.UTC).toLocalDate(), policy.endsOn(), effectiveOn, reason);
+        return Refund.cancellation(policy.price().netPremium(), policy.currency(), policy.termStartsOn(),
+                policy.endsOn(), effectiveOn, reason);
     }
 
     private static LocalizedMessage reasonLabel(String code) {
-        return LocalizedMessage.of(PolicyDocuments.reason(code, "fr"), PolicyDocuments.reason(code, "en"));
+        return PolicyActs.reasonLabel(code);
     }
 
     private static LocalDate start(Policy policy) {
@@ -766,7 +784,7 @@ public class PolicyLifecycle {
     }
 
     private static Instant midnight(LocalDate day) {
-        return day.atStartOfDay(ZoneOffset.UTC).toInstant();
+        return PolicyActs.midnight(day);
     }
 
     private LocalDate today() {

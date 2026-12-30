@@ -366,8 +366,8 @@ class PolicyAnnulmentTest extends IntegrationTest {
         Policy policy = issued.policy();
 
         assertThat(issued.as(() -> lifecycle.allowedActions(AGENT, policy))).containsExactlyInAnyOrder(
-                "simulateCancellation", "cancel", "suspend", "endorsePolicy", "simulateAnnulment", "annul",
-                "issueDuplicate");
+                "simulateCancellation", "cancel", "suspend", "endorsePolicy", "preparePolicyRenewal",
+                "declinePolicyRenewal", "simulateAnnulment", "annul", "issueDuplicate");
         issued.as(() -> lifecycle.cancel(AGENT, policy.id(), ANY, issued.start().plusDays(30),
                 CancellationReason.VEHICLE_SOLD, null));
         Policy cancelled = issued.as(() -> policies.find(AGENT, policy.id()));

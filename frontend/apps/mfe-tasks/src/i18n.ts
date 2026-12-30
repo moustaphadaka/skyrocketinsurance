@@ -49,6 +49,8 @@ const tasksResources = {
         CASH_CLOSING: 'Clôture de caisse',
         DOCUMENT_REVIEW: 'Pièce à vérifier',
         DOCUMENT_AUDIT: 'Validation à auditer',
+        REFUND_PAYMENT: 'Remboursement à effectuer',
+        PREMIUM_FOLLOW_UP: 'Prime à relancer',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -62,6 +64,9 @@ const tasksResources = {
         CLAIMED: 'Prise en charge',
         PROVIDED: 'Fourni',
         CANCELLED: 'Annulée',
+        PAID: 'Payée',
+        REFUNDED: 'Remboursée',
+        POLICY_ENDED: 'Contrat terminé',
       },
       roles: {
         UNDERWRITER: 'Souscripteur',
@@ -140,6 +145,8 @@ const tasksResources = {
         CASH_CLOSING: 'Cash desk closing',
         DOCUMENT_REVIEW: 'Document to check',
         DOCUMENT_AUDIT: 'Validation to audit',
+        REFUND_PAYMENT: 'Refund to make',
+        PREMIUM_FOLLOW_UP: 'Premium to chase',
         MANUAL: 'Free task',
       },
       outcomes: {
@@ -153,6 +160,9 @@ const tasksResources = {
         CLAIMED: 'Taken on',
         PROVIDED: 'Provided',
         CANCELLED: 'Cancelled',
+        PAID: 'Paid',
+        REFUNDED: 'Refunded',
+        POLICY_ENDED: 'Policy ended',
       },
       roles: {
         UNDERWRITER: 'Underwriter',

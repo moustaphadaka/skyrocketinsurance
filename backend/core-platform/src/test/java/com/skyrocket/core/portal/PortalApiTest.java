@@ -5,6 +5,7 @@ import static com.skyrocket.core.billing.BillingFixtures.ANY;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -16,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.skyrocket.core.billing.BillingFixtures;
 import com.skyrocket.core.billing.CashDesk;
+import com.skyrocket.core.billing.Invoice;
 import com.skyrocket.core.billing.PaymentInput;
 import com.skyrocket.core.billing.PaymentService;
 import com.skyrocket.core.messaging.internal.MemoryMessageBox;
@@ -24,6 +26,7 @@ import com.skyrocket.core.policy.DuplicateDocument;
 import com.skyrocket.core.policy.DuplicateReason;
 import com.skyrocket.core.policy.Policy;
 import com.skyrocket.core.policy.PolicyLifecycle;
+import com.skyrocket.core.policy.PolicyReceivables;
 import com.skyrocket.core.policy.PolicyService;
 import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteFixtures;
@@ -32,6 +35,7 @@ import com.skyrocket.core.support.IntegrationTest;
 import com.skyrocket.core.support.OwnerDatabase;
 import com.skyrocket.core.support.TestUsers;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.BeforeEach;
@@ -72,6 +76,9 @@ class PortalApiTest extends IntegrationTest {
 
     @Autowired
     PolicyLifecycle lifecycle;
+
+    @Autowired
+    PolicyReceivables receivables;
 
     BillingFixtures fixtures;
     Policy policy;
@@ -213,6 +220,23 @@ class PortalApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.invoices[1].dueDate").value(matchesPattern("^\\d{4}-\\d{2}-\\d{2}$")))
                 .andExpect(jsonPath("$.invoices[1].overdue").value(false))
                 .andExpect(jsonPath("$.invoices[1].paidAt").doesNotExist());
+    }
+
+    @Test
+    void le_client_voit_la_date_de_suspension_prevue() throws Exception {
+        fixtures = BillingFixtures.withInstalments(quotes, box, "TRIMESTRIEL");
+        Policy quarterly = issue();
+        Invoice second = fixtures.as(() -> policies.invoices(AGENT, quarterly.id())).get(1);
+        LocalDate notice = second.dueDate().plusDays(10);
+        fixtures.as(() -> receivables.dun(second.id(), notice));
+
+        mvc.perform(as(fixtures.phone, get("/api/v1/portal/policies/{id}", quarterly.id())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoices[1].formalNoticeOn").value(notice.toString()))
+                .andExpect(jsonPath("$.invoices[1].suspensionOn").value(notice.plusDays(30).toString()))
+                .andExpect(jsonPath("$.invoices[2].formalNoticeOn").doesNotExist())
+                .andExpect(jsonPath("$.invoices[2].suspensionOn").doesNotExist())
+                .andExpect(jsonPath("$.documents[?(@.kind == 'FORMAL_NOTICE')].title", hasItem("Mise en demeure")));
     }
 
     @Test

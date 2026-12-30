@@ -297,6 +297,21 @@ export type PolicyEndorsementChange = policy['schemas']['PolicyEndorsementChange
 export type PolicyEndorsementSimulation = policy['schemas']['PolicyEndorsementSimulation'];
 export type PolicyEndorsement = policy['schemas']['PolicyEndorsement'];
 export type PolicyRule = policy['schemas']['PolicyRule'];
+export type PolicyRenewalMode = policy['schemas']['PolicyRenewalMode'];
+export type PolicyRenewalState = policy['schemas']['PolicyRenewalState'];
+export type PolicyNonRenewalReason = policy['schemas']['PolicyNonRenewalReason'];
+export type PolicyRenewalInput = policy['schemas']['PolicyRenewalRequest'];
+export type PolicyNonRenewalInput = policy['schemas']['PolicyNonRenewalRequest'];
+export type PolicyRenewalSimulation = policy['schemas']['PolicyRenewalSimulation'];
+export type PolicyRenewalBrief = policy['schemas']['PolicyRenewalBrief'];
+export type PolicyRenewal = policy['schemas']['PolicyRenewal'];
+export type RenewalSummary = policy['schemas']['RenewalSummary'];
+export type RenewalPage = policy['schemas']['RenewalPage'];
+export type Receivable = policy['schemas']['Receivable'];
+export type ReceivablePage = policy['schemas']['ReceivablePage'];
+export type ReceivableStage = Receivable['stage'];
+export type PolicyInvoiceReminder = policy['schemas']['PolicyInvoiceReminder'];
+export type PolicyInvoiceDunning = policy['schemas']['PolicyInvoiceDunning'];
 
 /** Lecture bi-temporelle de la couverture : jour lu et instant de connaissance (par défaut, aujourd'hui et maintenant). */
 export interface PolicyCoverageQuery {
@@ -313,6 +328,12 @@ export interface PolicyQuery {
 /** Contrat et son ETag. */
 export interface PolicyWithEtag {
   policy: Policy;
+  etag: string;
+}
+
+/** Proposition de renouvellement et l'ETag du contrat, à renvoyer dans If-Match pour l'acte suivant. */
+export interface PolicyRenewalWithEtag {
+  renewal: PolicyRenewal;
   etag: string;
 }
 

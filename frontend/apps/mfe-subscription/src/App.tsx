@@ -13,6 +13,8 @@ import { PartyPage } from './clients/PartyPage';
 import { SearchPage } from './clients/SearchPage';
 import { PolicyListPage } from './policies/PolicyListPage';
 import { PolicyPage } from './policies/PolicyPage';
+import { RECEIVABLE_ROLES, ReceivablesPage } from './policies/ReceivablesPage';
+import { RENEWAL_ROLES, RenewalsPage } from './policies/RenewalsPage';
 import { QuoteListPage } from './quotes/QuoteListPage';
 import { NewQuotePage, QuotePage } from './quotes/QuotePage';
 import { createSubscriptionI18n } from './i18n';
@@ -22,7 +24,10 @@ import { DraftsPage, useDrafts } from './offline/DraftsPage';
 import { OfflineProvider, useOffline } from './offline/OfflineContext';
 import { OfflineSyncProvider } from './offline/OfflineSync';
 
-/** Navigation interne de la souscription : clients, devis, contrats et, pour qui encaisse, caisse. */
+/**
+ * Navigation interne de la souscription : clients, devis, contrats et, pour l'agent et l'administrateur, contrats à
+ * renouveler, impayés et caisse.
+ */
 function Navigation({ roles }: { roles: readonly string[] }) {
   const { t } = useTranslation();
   const { vault } = useOffline();
@@ -33,6 +38,12 @@ function Navigation({ roles }: { roles: readonly string[] }) {
       <NavLink to="/clients">{t('subscription.nav.clients')}</NavLink>
       <NavLink to="/devis">{t('subscription.nav.quotes')}</NavLink>
       <NavLink to="/contrats">{t('subscription.nav.policies')}</NavLink>
+      {roles.some((role) => RENEWAL_ROLES.includes(role)) ? (
+        <NavLink to="/renouvellements">{t('subscription.nav.renewals')}</NavLink>
+      ) : null}
+      {roles.some((role) => RECEIVABLE_ROLES.includes(role)) ? (
+        <NavLink to="/impayes">{t('subscription.nav.receivables')}</NavLink>
+      ) : null}
       {roles.some((role) => CASHIER_ROLES.includes(role)) ? (
         <NavLink to="/caisse">{t('subscription.nav.cash')}</NavLink>
       ) : null}
@@ -103,6 +114,8 @@ export default function SubscriptionApp(props: MicrofrontendProps) {
               <Route path="devis/:id" element={<QuotePage />} />
               <Route path="contrats" element={<PolicyListPage />} />
               <Route path="contrats/:id" element={<PolicyPage roles={roles} />} />
+              <Route path="renouvellements" element={<RenewalsPage />} />
+              <Route path="impayes" element={<ReceivablesPage />} />
               <Route path="caisse" element={<CashPage roles={roles} />} />
               <Route path="caisse/:id" element={<CashSessionPage />} />
               <Route path="brouillons" element={<DraftsPage />} />

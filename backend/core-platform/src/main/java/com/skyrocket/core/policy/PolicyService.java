@@ -80,12 +80,13 @@ public class PolicyService {
     private final DocumentPieces pieces;
     private final ApplicationEventPublisher events;
     private final PolicyLedger ledger;
+    private final ReceivablesPortfolio receivables;
     private final Clock clock = Clock.systemUTC();
 
     PolicyService(PolicyRepository policies, QuoteService quotes, PaymentService payments, Invoices invoices,
             PartyService parties, AuditTrail audit, Documents documents, EvidenceFiles evidence, Branding branding,
             ProductOffers offers, Attestations attestations, DocumentPieces pieces, ApplicationEventPublisher events,
-            PolicyLedger ledger) {
+            PolicyLedger ledger, ReceivablesPortfolio receivables) {
         this.policies = policies;
         this.quotes = quotes;
         this.payments = payments;
@@ -100,6 +101,7 @@ public class PolicyService {
         this.pieces = pieces;
         this.events = events;
         this.ledger = ledger;
+        this.receivables = receivables;
     }
 
     /**
@@ -140,7 +142,8 @@ public class PolicyService {
         String partyName = party.displayName();
         Policy policy = policies.insert(new Policy(null, policies.nextNumber(now.atZone(ZoneOffset.UTC).getYear()),
                 quote.id(), quote.reference(), quote.partyId(), partyName, quote.productCode(), quote.versionNumber(),
-                quote.plan(), quote.options(), quote.inputs(), quote.answers(), quote.price(), startsAt, endsOn, PolicyStatus.IN_FORCE,
+                quote.plan(), quote.options(), quote.inputs(), quote.answers(), quote.price(), startsAt, start, 1, endsOn,
+                PolicyStatus.IN_FORCE,
                 now, actor.username(), payment.id(), 0));
         ledger.record(policy, new PolicyTransaction(null, policy.id(), 1, PolicyTransactionType.NEW_BUSINESS, start, now,
                 actor.username(), null, null, null, policy.currency(), endsOn, null, null),
@@ -252,7 +255,8 @@ public class PolicyService {
      */
     @Transactional(readOnly = true)
     public PolicyInvoice invoice(Actor actor, UUID id, UUID invoiceId) {
-        return described(actor, invoiceOf(find(actor, id), invoiceId));
+        Policy policy = find(actor, id);
+        return described(actor, policy, invoiceOf(policy, invoiceId));
     }
 
     /**
@@ -265,12 +269,13 @@ public class PolicyService {
     @Transactional
     public PolicyInvoice recordInvoiceRefund(Actor actor, UUID id, UUID invoiceId, LongConsumer ifMatch, String method,
             String reference, String note) {
-        Invoice invoice = invoiceOf(find(actor, id), invoiceId);
-        return described(actor, invoices.recordRefund(actor, invoice.id(), ifMatch, method, reference, note,
+        Policy policy = find(actor, id);
+        Invoice invoice = invoiceOf(policy, invoiceId);
+        return described(actor, policy, invoices.recordRefund(actor, invoice.id(), ifMatch, method, reference, note,
                 clock.instant()));
     }
 
-    private PolicyInvoice described(Actor actor, Invoice invoice) {
+    private PolicyInvoice described(Actor actor, Policy policy, Invoice invoice) {
         Proposal proposal = payments.invoiceProposal(actor, invoice.id()).orElse(null);
         Set<String> actions = new LinkedHashSet<>();
         if (proposal != null) {
@@ -280,7 +285,8 @@ public class PolicyService {
                 && invoice.status() == InvoiceStatus.ISSUED) {
             actions.add(PolicyInvoice.RECORD_REFUND);
         }
-        return new PolicyInvoice(invoice, payments.listForInvoice(actor, invoice.id()), proposal, actions);
+        return new PolicyInvoice(invoice, payments.listForInvoice(actor, invoice.id()), proposal, actions,
+                receivables.followUps(policy, List.of(invoice)).get(invoice.id()));
     }
 
     private Invoice invoiceOf(Policy policy, UUID invoiceId) {
@@ -319,6 +325,16 @@ public class PolicyService {
     @Transactional(readOnly = true)
     public List<Invoice> invoicesForCustomer(CustomerScope scope, UUID id) {
         return invoices.forSubject(OBJECT_TYPE, owned(scope, id).id());
+    }
+
+    /**
+     * Suivi des échéances d'un contrat du client (relances, procédure de non-paiement et dates prévues), par
+     * quittance ; 404 pour le contrat d'un autre client.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, InvoiceFollowUp> invoiceFollowUpsForCustomer(CustomerScope scope, UUID id) {
+        Policy policy = owned(scope, id);
+        return receivables.followUps(policy, invoices.forSubject(OBJECT_TYPE, policy.id()));
     }
 
     /** Documents d'un contrat du client ; 404 pour le contrat d'un autre client. */

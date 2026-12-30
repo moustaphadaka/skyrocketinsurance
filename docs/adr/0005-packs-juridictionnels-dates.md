@@ -69,6 +69,11 @@ fictives sans jamais les laisser atteindre la production.
   le premier pack qu'un métier doit modifier sans déploiement, ou le premier client SaaS qui apporte le sien.
 - Le point d'accès au pack est public, comme le catalogue : un pack est une règle publique du pays. Un pack
   non encore en vigueur y est lisible dès son déploiement.
+- Le pack porte aussi, facultativement, la procédure de non-paiement du pays (`nonPayment` : délais de la mise en
+  demeure, de la suspension et de la résiliation, entiers ≥ 1 ; 3F, voir
+  [ADR-0048](0048-relances-non-paiement.md)). Le contrat suit celle du pack de son prix figé. Seul le pack de
+  développement GN la porte (10, 30 et 10 jours, art. 13 du Code CIMA) : sans validation de la Direction Juridique,
+  un contrat de production n'a que les relances.
 
 ## Options écartées
 

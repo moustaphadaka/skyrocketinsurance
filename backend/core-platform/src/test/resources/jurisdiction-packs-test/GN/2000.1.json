@@ -16,6 +16,7 @@
     "increment": "100",
     "mode": "HALF_UP"
   },
+  "nonPayment": { "formalNoticeAfterDays": 10, "suspensionAfterDays": 30, "cancellationAfterDays": 10 },
   "languages": [
     "fr",
     "en"

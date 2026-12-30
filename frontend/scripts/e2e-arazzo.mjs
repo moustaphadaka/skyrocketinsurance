@@ -14,10 +14,17 @@
 // en quatre échéances trimestrielles (ADR-0045), voit sa première payée par virement validé ; l'agent encaisse la
 // deuxième par virement, validé par un administrateur (quittance PAID et son PDF) ; il le modifie par avenant dès
 // aujourd'hui (7 → 9 CV, ADR-0046) : la prime complémentaire est émise, les échéances 3 et 4 ne changent pas, et elle
-// est encaissée par virement validé ; puis il le résilie dès aujourd'hui :
+// est encaissée par virement validé ; l'assuré ne veut pas le renouveler (ADR-0047) : le non-renouvellement est
+// enregistré, sans proposition ; puis il le résilie dès aujourd'hui :
 // les échéances 3 et 4 sont annulées et une quittance de remboursement est émise au montant simulé, que
-// l'administrateur solde avec la référence de son virement. Le courtier prépare, fait
-// accepter puis transmet son devis ; l'agent le prend en charge. Enfin, un workflow rejoué sur un devis déjà accepté
+// l'administrateur solde avec la référence de son virement. Un quatrième contrat, annuel, est renouvelé (ADR-0047) :
+// la proposition du terme 2, avec une remise de 5 %, émet son échéance ; payée par virement validé, elle renouvelle
+// le contrat (terme 2, période suivante, transaction RENEWAL, attestation de la nouvelle période, la première restant
+// valide jusqu'à l'échéance) et le portefeuille « À renouveler » ne le propose plus. Un cinquième contrat, trimestriel,
+// reste impayé (ADR-0048) : l'administrateur joue la passe des impayés à des dates futures par la route de dev ; la
+// relance J-30 prévient le client, la relance J+1 ouvre la tâche « Prime à relancer », J+10 met en demeure (avis PDF),
+// trente jours après la garantie est suspendue, dix jours encore et le contrat est résilié pour non-paiement, ses
+// échéances 3 et 4 annulées. Le courtier prépare, fait accepter puis transmet son devis ; l'agent le prend en charge. Enfin, un workflow rejoué sur un devis déjà accepté
 // s'arrête à l'étape fautive avec le statut HTTP et le détail RFC 9457 du cœur.
 //
 // Prérequis : la pile locale (cœur en profil dev, Keycloak), et `pnpm e2e:subscription` déjà passé (le client
@@ -187,7 +194,7 @@ async function until(path, ready, what, user = 'agent') {
   }
 }
 
-/** États des quittances d'un contrat, dans l'ordre : « 1/4 PAID », « REFUND ISSUED »… */
+/** États des quittances d'un contrat, dans l'ordre : « 1/4 PAID », « REFUND ISSUED », « T2 1/1 ISSUED »… */
 const invoiceStates = (policy) =>
   policy.invoices
     .map((invoice) =>
@@ -195,7 +202,7 @@ const invoiceStates = (policy) =>
         ? `avenant ${invoice.endorsement} ${invoice.kind} ${invoice.status}`
         : invoice.kind === 'REFUND'
           ? `REFUND ${invoice.status}`
-          : `${invoice.instalment}/${invoice.instalments} ${invoice.status}`,
+          : `${invoice.term > 1 ? `T${invoice.term} ` : ''}${invoice.instalment}/${invoice.instalments} ${invoice.status}`,
     )
     .join(', ');
 const journey = {};
@@ -206,6 +213,7 @@ await step('Le cœur sert le catalogue des workflows ; chaque document est cohé
   for (const expected of [
     'gestion-contrat.arazzo.yaml',
     'quittancement.arazzo.yaml',
+    'renouvellement.arazzo.yaml',
     'souscription-auto.arazzo.yaml',
     'transmission-courtier.arazzo.yaml',
   ]) {
@@ -234,6 +242,7 @@ const souscription = 'souscription-auto.arazzo.yaml';
 const transmission = 'transmission-courtier.arazzo.yaml';
 const gestion = 'gestion-contrat.arazzo.yaml';
 const quittancement = 'quittancement.arazzo.yaml';
+const renouvellement = 'renouvellement.arazzo.yaml';
 const preparation = () => ({
   client: PHONE,
   productCode: PRODUCT,
@@ -522,6 +531,22 @@ await step('agent : modifierContrat dès aujourd’hui (7 → 9 CV) ; prime comp
   console.log(`    avenant n°${additional.endorsement} : ${additional.number} ${additional.total.amount} ${additional.total.currency} payée`);
 });
 
+await step('agent : nePasRenouveler le contrat trimestriel à la demande de l’assuré ; NON_RENEWAL, sans proposition', async () => {
+  const path = `/api/v1/policies/${journey.quarterly}`;
+  const before = await read(path);
+  const { outputs } = await run(renouvellement, 'nePasRenouveler', 'agent', {
+    policyId: journey.quarterly,
+    reason: 'INSURED_REQUEST',
+    note: 'L’assuré vend le véhicule à l’échéance.',
+  });
+  check(outputs.status === 'IN_FORCE' && outputs.endsOn === before.endsOn, `contrat : ${outputs.status}, jusqu’au ${outputs.endsOn}`);
+  check(outputs.renewalState === undefined, `proposition : ${outputs.renewalState}`);
+  const history = await read(`${path}/transactions`);
+  check(history.items.some((transaction) => transaction.type === 'NON_RENEWAL'), `historique : ${history.items.map((item) => item.type).join(', ')}`);
+  const policy = await read(path);
+  check(policy._templates?.preparePolicyRenewal === undefined, 'le renouvellement reste proposé après le non-renouvellement');
+});
+
 await step('agent : resilierContrat dès aujourd’hui ; échéances 3 et 4 annulées, remboursement au montant simulé', async () => {
   const path = `/api/v1/policies/${journey.quarterly}`;
   const simulation = await post(`${path}/cancellation-simulations`, { effectiveOn: today, reason: 'VEHICLE_SOLD' });
@@ -557,6 +582,222 @@ await step('adm : rembourserAssure avec la référence de son virement ; quittan
   check(outputs.total === journey.refund.total.amount, `montant : ${outputs.total}`);
   const refunded = await read(`/api/v1/policies/${journey.quarterly}/invoices/${journey.refund.id}`);
   check(refunded.refundReference === reference && refunded.refundMethod === 'BANK_TRANSFER', `remboursement : ${JSON.stringify(refunded)}`);
+});
+
+/** Contrat émis pour Mamadou DIALLO : devis, acceptation par SMS, pièces, virement validé, émission. */
+async function souscrire(answers) {
+  const prepared = await run(souscription, 'preparerDevisAuto', 'agent', { ...preparation(), answers });
+  const quoteId = prepared.outputs.quoteId;
+  const before = await latestMessage('+224622123456');
+  const requested = await run(souscription, 'emettreEtDemanderAcceptation', 'agent', { quoteId, channel: 'SMS' });
+  const code = await nextCode(requested.outputs.recipient, before);
+  await run(souscription, 'accepterDevis', 'agent', { quoteId, code });
+  for (const [type, file] of PIECES) {
+    await upload(quoteId, type, file);
+  }
+  const payment = await run(souscription, 'demanderPaiementVirement', 'agent', {
+    quoteId,
+    externalReference: `VIR-E2E-${Date.now()}`,
+    payerName: CLIENT,
+  });
+  await run(souscription, 'validerVirement', 'adm', {
+    paymentRequestId: payment.outputs.paymentRequestId,
+    statementReference: `RELEVE-${Date.now()}`,
+  });
+  const { outputs } = await run(souscription, 'emettreContrat', 'agent', { quoteId });
+  return outputs;
+}
+
+await step('agent : quatrième contrat ANNUEL émis aujourd’hui (devis, acceptation, pièces, virement validé, émission)', async () => {
+  const outputs = await souscrire(ANSWERS);
+  const policy = await read(`/api/v1/policies/${outputs.policyId}`);
+  check(policy.term === 1 && policy.termStartsOn === today, `terme ${policy.term} depuis le ${policy.termStartsOn}`);
+  check(policy._templates?.preparePolicyRenewal, 'le renouvellement n’est pas proposé (fenêtre de 400 jours en dev)');
+  journey.annual = policy;
+  journey.attestation = outputs.attestationNumber;
+  console.log(`    contrat ${policy.number}, jusqu’au ${policy.endsOn} : ${policy.total.amount} ${policy.total.currency}`);
+});
+
+await step('agent : renouvelerContrat avec une remise de 5 % ; proposition PROPOSED, échéance du terme 2 émise', async () => {
+  const policy = journey.annual;
+  const { outputs } = await run(renouvellement, 'renouvelerContrat', 'agent', {
+    policyId: policy.id,
+    answers: { remise: -5 },
+    note: 'Fidélité : remise de 5 %.',
+  });
+  check(outputs.term === 2 && outputs.mode === 'TACIT' && outputs.state === 'PROPOSED', `proposition : ${JSON.stringify(outputs)}`);
+  check(outputs.startsOn === plusDays(policy.endsOn, 1), `terme 2 du ${outputs.startsOn} (échéance ${policy.endsOn})`);
+  check(Number(outputs.premiumAfter) < Number(policy.total.amount), `prime ${policy.total.amount} → ${outputs.premiumAfter}`);
+  const proposed = await read(`/api/v1/policies/${policy.id}`);
+  const states = invoiceStates(proposed);
+  check(states === '1/1 PAID, T2 1/1 ISSUED', `quittances : ${states}`);
+  check(proposed.renewal?.state === 'PROPOSED' && proposed.renewal.id === outputs.renewalId, `contrat : ${JSON.stringify(proposed.renewal)}`);
+  const renewals = await read('/api/v1/renewals?limit=200');
+  const listed = renewals.items.find((item) => item.id === policy.id);
+  check(listed?.renewal?.state === 'PROPOSED', `portefeuille à renouveler : ${JSON.stringify(listed)}`);
+  journey.renewal = outputs;
+  journey.renewalInvoice = proposed.invoices.find((invoice) => invoice.term === 2);
+  console.log(`    terme 2 du ${outputs.startsOn} au ${outputs.endsOn} : ${outputs.premiumAfter} ${outputs.currency}`);
+});
+
+await step('agent : encaisserEcheance du terme 2 par virement ; adm le valide ; contrat renouvelé, nouvelle attestation', async () => {
+  const path = `/api/v1/policies/${journey.annual.id}`;
+  const due = journey.renewalInvoice;
+  const { outputs } = await run(quittancement, 'encaisserEcheance', 'agent', {
+    policyId: journey.annual.id,
+    invoiceId: due.id,
+    method: 'BANK_TRANSFER',
+    externalReference: `VIR-E2E-${Date.now()}`,
+    payerName: CLIENT,
+  });
+  check(Number(outputs.amount) === Number(journey.renewal.premiumAfter), `virement ${outputs.amount} ; terme 2 : ${journey.renewal.premiumAfter}`);
+  await run(souscription, 'validerVirement', 'adm', {
+    paymentRequestId: outputs.paymentRequestId,
+    statementReference: `RELEVE-${Date.now()}`,
+  });
+  const renewed = await until(path, (policy) => policy.term === 2, 'contrat non renouvelé');
+  check(
+    renewed.termStartsOn === journey.renewal.startsOn && renewed.endsOn === journey.renewal.endsOn && renewed.status === 'IN_FORCE',
+    `période : ${renewed.termStartsOn} → ${renewed.endsOn} (${renewed.status})`,
+  );
+  check(renewed.renewal === undefined || renewed.renewal.state === 'ACCEPTED', `proposition : ${JSON.stringify(renewed.renewal)}`);
+  const history = await read(`${path}/transactions`);
+  const renewal = history.items.find((transaction) => transaction.type === 'RENEWAL');
+  check(renewal?.effectiveOn === journey.renewal.startsOn, `transaction RENEWAL : ${JSON.stringify(renewal)}`);
+  const attestation = await read(`${path}/attestation`);
+  check(attestation.number !== journey.attestation && attestation.endsOn === journey.renewal.endsOn, `attestation : ${attestation.number}`);
+  check(attestation.status === 'NOT_YET_VALID', `attestation de la nouvelle période : ${attestation.status}`);
+  const renewals = await read('/api/v1/renewals?limit=200');
+  check(!renewals.items.some((item) => item.id === journey.annual.id), 'le contrat renouvelé reste à renouveler');
+  console.log(`    attestation ${attestation.number} du ${journey.renewal.startsOn} ; ${journey.attestation} reste valide jusqu’au ${journey.annual.endsOn}`);
+});
+
+/** Passe des impayés jouée par l'administrateur à la date `on`, sur le seul contrat des impayés (route de dev). */
+async function sweep(on) {
+  const response = await fetch(`${API_URL}/dev/receivables/sweep?on=${on}&policyId=${journey.unpaid.id}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${tokens.adm}` },
+  });
+  const body = await response.json();
+  check(response.ok && body.failed === 0, `passe du ${on} : HTTP ${response.status} ${JSON.stringify(body)}`);
+  return body;
+}
+
+/** Attend dans la boîte de développement un nouveau message de `recipient` qui contient `fragment`. */
+async function messageWith(recipient, fragment, previous) {
+  const deadline = Date.now() + TIMEOUT;
+  for (;;) {
+    const text = await latestMessage(recipient);
+    if (text !== previous && text.includes(fragment)) {
+      return text;
+    }
+    check(Date.now() < deadline, `aucun message « ${fragment} » pour ${recipient} ; dernier : « ${text || '(aucun)'} »`);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+const unpaidPath = () => `/api/v1/policies/${journey.unpaid.id}`;
+const unpaidInvoice = async () => (await read(unpaidPath())).invoices.find((invoice) => invoice.id === journey.due2.id);
+
+await step('agent : cinquième contrat TRIMESTRIEL émis aujourd’hui ; échéance 2/4 émise, sans relance ni procédure', async () => {
+  const outputs = await souscrire({ ...ANSWERS, fractionnement: 'TRIMESTRIEL' });
+  const policy = await read(`/api/v1/policies/${outputs.policyId}`);
+  const states = invoiceStates(policy);
+  check(states === '1/4 PAID, 2/4 ISSUED, 3/4 ISSUED, 4/4 ISSUED', `quittances : ${states}`);
+  journey.unpaid = policy;
+  journey.due2 = policy.invoices.find((invoice) => invoice.instalment === 2);
+  check((journey.due2.reminders ?? []).length === 0 && journey.due2.dunning === undefined, `échéance 2/4 : ${JSON.stringify(journey.due2)}`);
+  console.log(`    contrat ${policy.number} : échéance 2/4 ${journey.due2.number} du ${journey.due2.dueDate}`);
+});
+
+await step('adm : passe des impayés à J-30 de l’échéance 2/4 ; relance -30 et message PREMIUM_DUE_SOON au client', async () => {
+  const on = plusDays(journey.due2.dueDate, -30);
+  const before = await latestMessage('+224622123456');
+  const result = await sweep(on);
+  check(result.reminded === 1 && result.noticed === 0, `bilan : ${JSON.stringify(result)}`);
+  const invoice = await unpaidInvoice();
+  check(JSON.stringify(invoice.reminders) === JSON.stringify([{ offsetDays: -30, remindedOn: on }]), `relances : ${JSON.stringify(invoice.reminders)}`);
+  const text = await messageWith('+224622123456', `est à payer au plus tard le`, before);
+  check(text.includes(journey.due2.number) && text.includes(journey.unpaid.number), `message : ${text}`);
+});
+
+await step('adm : passe à J+1 ; relance J+1 et tâche « Prime à relancer » dans la corbeille de l’agent', async () => {
+  const on = plusDays(journey.due2.dueDate, 1);
+  const before = await latestMessage('+224622123456');
+  const result = await sweep(on);
+  check(result.reminded === 1 && result.noticed === 0, `bilan : ${JSON.stringify(result)}`);
+  const invoice = await unpaidInvoice();
+  const offsets = invoice.reminders.map((reminder) => reminder.offsetDays).join(', ');
+  check(offsets === '-30, 1', `relances : ${offsets}`);
+  await messageWith('+224622123456', 'reste impayée', before);
+  const inbox = await read('/api/v1/tasks?limit=200');
+  const task = inbox.items.find((item) => item.kind === 'PREMIUM_FOLLOW_UP' && item.subject?.id === journey.due2.id);
+  check(task?.status === 'OPEN' && task.link === `/souscription/contrats/${journey.unpaid.id}`, `tâche d’appel : ${JSON.stringify(task)}`);
+  journey.followUp = task;
+  console.log(`    ${task.title}`);
+});
+
+await step('adm : passe à J+10 ; mise en demeure, avis FORMAL_NOTICE en PDF et message avec la date de suspension', async () => {
+  const on = plusDays(journey.due2.dueDate, 10);
+  const before = await latestMessage('+224622123456');
+  const result = await sweep(on);
+  check(result.noticed === 1 && result.suspended === 0, `bilan : ${JSON.stringify(result)}`);
+  const policy = await read(unpaidPath());
+  const invoice = policy.invoices.find((item) => item.id === journey.due2.id);
+  journey.suspensionOn = plusDays(on, 30);
+  check(
+    invoice.dunning?.stage === 'FORMAL_NOTICE' && invoice.dunning.formalNoticeOn === on && invoice.dunning.suspensionOn === journey.suspensionOn,
+    `procédure : ${JSON.stringify(invoice.dunning)}`,
+  );
+  const notice = policy.documents.find((document) => document.kind === 'FORMAL_NOTICE');
+  check(notice && invoice._links.formalNotice?.href.endsWith(`/documents/${notice.id}`), `avis : ${JSON.stringify(notice)}`);
+  const pdf = await fetch(`${API_URL}${invoice._links.formalNotice.href}`, { headers: { Authorization: `Bearer ${tokens.agent}` } });
+  const bytes = new Uint8Array(await pdf.arrayBuffer());
+  check(pdf.ok && String.fromCharCode(...bytes.slice(0, 4)) === '%PDF', `avis de mise en demeure : HTTP ${pdf.status}`);
+  await messageWith('+224622123456', 'mise en demeure', before);
+  // La passe est jouée à une date future : l'échéance n'est pas encore échue aujourd'hui, le portefeuille du jour ne
+  // la montre donc pas (son étape y est couverte par les tests d'API, échéances antidatées).
+  const portfolio = await read('/api/v1/receivables?limit=200');
+  check(!portfolio.items.some((item) => item.invoice.id === journey.due2.id), 'échéance future au portefeuille du jour');
+  console.log(`    ${notice.fileName}, suspension prévue le ${journey.suspensionOn}`);
+});
+
+await step('adm : passe à la date de suspension ; garantie SUSPENDED ce jour-là, transaction SUSPENSION UNPAID_PREMIUM', async () => {
+  const on = journey.suspensionOn;
+  const result = await sweep(on);
+  check(result.suspended === 1 && result.cancelled === 0, `bilan : ${JSON.stringify(result)}`);
+  const before = await read(`${unpaidPath()}/coverage?on=${plusDays(on, -1)}`);
+  const coverage = await read(`${unpaidPath()}/coverage?on=${on}`);
+  check(before.status === 'IN_FORCE' && coverage.status === 'SUSPENDED', `couverture : la veille ${before.status}, le ${on} ${coverage.status}`);
+  const history = await read(`${unpaidPath()}/transactions`);
+  const suspension = history.items.find((transaction) => transaction.type === 'SUSPENSION');
+  check(suspension?.reason === 'UNPAID_PREMIUM' && suspension.effectiveOn === on, `transaction : ${JSON.stringify(suspension)}`);
+  const invoice = await unpaidInvoice();
+  journey.cancellationOn = plusDays(on, 10);
+  check(
+    invoice.dunning?.stage === 'SUSPENDED' && invoice.dunning.suspendedOn === on && invoice.dunning.cancellationOn === journey.cancellationOn,
+    `procédure : ${JSON.stringify(invoice.dunning)}`,
+  );
+});
+
+await step('adm : passe à la date de résiliation ; contrat CANCELLED, transaction CANCELLATION NON_PAYMENT, échéances 3 et 4 annulées', async () => {
+  const on = journey.cancellationOn;
+  const result = await sweep(on);
+  check(result.cancelled === 1, `bilan : ${JSON.stringify(result)}`);
+  const coverage = await read(`${unpaidPath()}/coverage?on=${on}`);
+  check(coverage.status === 'CANCELLED', `couverture le ${on} : ${coverage.status}`);
+  const history = await read(`${unpaidPath()}/transactions`);
+  const types = history.items.map((transaction) => transaction.type).join(', ');
+  check(types === 'NEW_BUSINESS, SUSPENSION, CANCELLATION', `transactions : ${types}`);
+  const cancellation = history.items.find((transaction) => transaction.type === 'CANCELLATION');
+  check(cancellation.reason === 'NON_PAYMENT' && cancellation.effectiveOn === on, `transaction : ${JSON.stringify(cancellation)}`);
+  const policy = await read(unpaidPath());
+  const states = invoiceStates(policy);
+  check(states === '1/4 PAID, 2/4 ISSUED, 3/4 CANCELLED, 4/4 CANCELLED', `quittances : ${states}`);
+  const invoice = policy.invoices.find((item) => item.id === journey.due2.id);
+  check(invoice.dunning?.stage === 'CANCELLED' && invoice.dunning.outcome === 'POLICY_ENDED', `procédure : ${JSON.stringify(invoice.dunning)}`);
+  const task = await read(`/api/v1/tasks/${journey.followUp.id}`);
+  check(task.status === 'COMPLETED' && task.outcome === 'POLICY_ENDED', `tâche d’appel : ${JSON.stringify(task)}`);
 });
 
 await step('courtier : preparerDevisAuto, emettreEtDemanderAcceptation, accepterDevis puis transmettreDevis', async () => {

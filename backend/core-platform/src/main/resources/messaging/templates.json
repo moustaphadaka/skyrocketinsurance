@@ -66,5 +66,49 @@
       "name": "policy_issued",
       "parameters": ["policy", "start", "end", "verification"]
     }
+  },
+  {
+    "code": "PREMIUM_DUE_SOON",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : l'échéance {{instalment}} de votre contrat {{policy}}, {{amount}} {{currency}}, est à payer au plus tard le {{due}} (quittance {{invoice}}).",
+    "en": "SkyRocket: instalment {{instalment}} of your policy {{policy}}, {{amount}} {{currency}}, is due by {{due}} (invoice {{invoice}}).",
+    "whatsapp": {
+      "name": "premium_due_soon",
+      "parameters": ["policy", "instalment", "amount", "currency", "due", "invoice"]
+    }
+  },
+  {
+    "code": "PREMIUM_OVERDUE",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : l'échéance {{instalment}} de votre contrat {{policy}}, {{amount}} {{currency}}, était à payer le {{due}} et reste impayée (quittance {{invoice}}). Payez-la pour garder votre garantie.",
+    "en": "SkyRocket: instalment {{instalment}} of your policy {{policy}}, {{amount}} {{currency}}, was due on {{due}} and is still unpaid (invoice {{invoice}}). Pay it to keep your cover.",
+    "whatsapp": {
+      "name": "premium_overdue",
+      "parameters": ["policy", "instalment", "amount", "currency", "due", "invoice"]
+    }
+  },
+  {
+    "code": "FORMAL_NOTICE",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : mise en demeure. L'échéance {{instalment}} de votre contrat {{policy}}, {{amount}} {{currency}}, due le {{due}}, reste impayée (quittance {{invoice}}). Sans paiement, votre garantie sera suspendue le {{suspension}}.",
+    "en": "SkyRocket: formal notice. Instalment {{instalment}} of your policy {{policy}}, {{amount}} {{currency}}, due on {{due}}, is still unpaid (invoice {{invoice}}). Without payment, your cover will be suspended on {{suspension}}.",
+    "whatsapp": {
+      "name": "formal_notice",
+      "parameters": ["policy", "instalment", "amount", "currency", "due", "invoice", "suspension"]
+    }
+  },
+  {
+    "code": "POLICY_SUSPENDED_UNPAID",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : la garantie de votre contrat {{policy}} est suspendue depuis le {{suspended}} pour prime impayée (quittance {{invoice}}). Payez-la pour la remettre en vigueur le lendemain ; sans paiement, le contrat sera résilié le {{cancellation}}.",
+    "en": "SkyRocket: cover under your policy {{policy}} is suspended from {{suspended}} for unpaid premium (invoice {{invoice}}). Pay it to reinstate cover the next day; without payment, the policy will be cancelled on {{cancellation}}.",
+    "whatsapp": {
+      "name": "policy_suspended_unpaid",
+      "parameters": ["policy", "invoice", "suspended", "cancellation"]
+    }
   }
 ]

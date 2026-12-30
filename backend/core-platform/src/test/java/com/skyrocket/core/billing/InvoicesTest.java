@@ -229,7 +229,7 @@ class InvoicesTest extends IntegrationTest {
         assertThat(paid.transactionId()).isEqualTo(transfer.transactionId());
         assertThat(paid.paidAt()).isEqualTo(transfer.confirmedAt());
         assertThat(events.stream(InvoicePaid.class))
-                .containsExactly(new InvoicePaid(second.id(), scheduled.policy(), second.number(), 2));
+                .containsExactly(new InvoicePaid(second.id(), scheduled.policy(), second.number(), 2, 1));
         Throwable twice = catchThrowable(() -> inTransaction(fixtures, () -> invoices.markPaid(transfer, Instant.now())));
         assertThat(twice).isInstanceOf(BusinessException.class);
         assertThat(((BusinessException) twice).code()).isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);

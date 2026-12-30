@@ -44,6 +44,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/renewals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister le portefeuille à renouveler
+         * @description Portefeuille « À renouveler » de l'agent : contrats non annulés, en vigueur à leur dernier jour couvert, dont ce jour tombe dans la fenêtre de préavis (d'aujourd'hui à aujourd'hui plus le préavis, 30 jours par défaut), au terme commencé et sans non-renouvellement, ainsi que les contrats à proposition ouverte (PROPOSED). Chaque contrat porte son terme, ses jours restants, sa prime TTC du terme et sa proposition ouverte (absente, à proposer). Triés par jours restants, puis prime TTC décroissante ; paginés par curseur. Rôles UNDERWRITER ou TENANT_ADMIN.
+         */
+        get: operations["listRenewals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/receivables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister les impayés
+         * @description Portefeuille « Impayés » : échéances de prime émises (ISSUED) dont la date est passée, des contrats en vigueur ou suspendus aujourd'hui (ni résiliés, ni annulés, ni expirés), hors échéances d'une proposition de renouvellement. Chaque échéance porte son contrat, son client, son retard en jours, son montant, l'étape de la procédure de non-paiement du pack (OVERDUE en retard sans procédure, FORMAL_NOTICE mise en demeure, SUSPENDED garantie suspendue) et la prochaine étape avec sa date (absente quand le pack n'a pas de procédure ou que l'échéance attend la plus ancienne impayée du contrat). Triées par retard décroissant, puis montant décroissant ; paginées par curseur. Rôles UNDERWRITER ou TENANT_ADMIN.
+         */
+        get: operations["listReceivables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/policies/{id}": {
         parameters: {
             query?: never;
@@ -158,6 +198,86 @@ export interface paths {
          * @description Modifie le contrat, sous If-Match, à la date d'effet de la simulation : transaction ENDORSEMENT avec ce qui a changé et les primes avant et après, avenant PDF dans la langue du client, risque courant remplacé (formule, garanties, réponses, prix annuel). Une prime complémentaire s'émet en quittance PREMIUM à payer (numéro d'avenant, sans échéance) ; une ristourne en quittance REFUND (refundOf ENDORSEMENT) à rembourser ; les échéances restantes ne changent pas. Une immatriculation changée annule les attestations à minuit UTC de la date d'effet et en délivre une nouvelle. Mêmes règles et erreurs que la simulation ; de deux avenants simultanés, le second reçoit 412. Journalisé (policy.endorsed).
          */
         post: operations["endorsePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/renewal-simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Simuler le renouvellement
+         * @description Calcule, sans rien enregistrer, le renouvellement du contrat : terme suivant et sa période (du lendemain du dernier jour couvert), mode (TACIT pour un contrat annuel, renouvelé à l'échéance même impayé ; TEMPORARY pour un contrat plus court, renouvelé seulement s'il est payé), version de renouvellement (la version du contrat tant qu'elle est en vente, sinon sa remplaçante publiée), prime TTC du terme courant et du terme proposé re-tarifée sur cette version, conditions revues (réponses non contractuelles changées, avec leur libellé) et avertissements des règles de souscription. Dans la fenêtre de préavis seulement, pour un contrat en vigueur à son terme, ni refusé ni déjà renouvelé. Rôles UNDERWRITER ou TENANT_ADMIN. 400 pour une réponse contractuelle (NOT_ALLOWED sur /answers/<code>, elle change par avenant) ; 409 INVALID_STATE_TRANSITION hors de la fenêtre ou pour un contrat qui n'est pas en vigueur à son terme, PRODUCT_NOT_SELLABLE sans version en vente, UNDERWRITING_RULE pour une règle d'exclusion ou de renvoi déclenchée.
+         */
+        post: operations["simulatePolicyRenewal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/renewals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Proposer le renouvellement
+         * @description Propose, sous If-Match, le renouvellement de la simulation : la proposition (PROPOSED) remplace la proposition ouverte (WITHDRAWN, ses échéances annulées) et les échéances du terme suivant sont émises à payer (quittances du terme, term = n+1). Le contrat ne change pas encore ; son ETag avance. Le paiement de la première échéance du terme renouvelle le contrat ; sinon, au lendemain du terme, la tâche quotidienne le renouvelle impayé (TACIT) ou laisse la proposition expirer (TEMPORARY, LAPSED, échéances annulées). Un avenant, une suspension, une résiliation ou une annulation retire la proposition ouverte. Mêmes règles et erreurs que la simulation ; de deux propositions simultanées, la seconde reçoit 412. Journalisé (policy.renewal.prepared).
+         */
+        post: operations["preparePolicyRenewal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/renewal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire la proposition de renouvellement
+         * @description Proposition du terme suivant, quel que soit son état (PROPOSED, DECLINED, LAPSED, WITHDRAWN), ou, une fois le contrat renouvelé, la proposition acceptée (ACCEPTED) du terme courant. 404 sans proposition. Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
+         */
+        get: operations["getPolicyRenewal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/policies/{id}/non-renewal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ne pas renouveler le contrat
+         * @description Enregistre, sous If-Match, que le contrat ne sera pas renouvelé : transaction NON_RENEWAL datée du lendemain du dernier jour couvert, sans effet sur la garantie en cours, avec son avis PDF ; la proposition ouverte est refusée (DECLINED) et ses échéances annulées. Motif INSURED_REQUEST (demande de l'assuré) ou INSURER_DECISION (décision de l'assureur, qui demande le pouvoir de résilier de la délégation ; 403 DELEGATION_EXCEEDED sinon). Possible jusqu'au terme, pour un contrat ni annulé ni résilié, pas encore refusé ni renouvelé. 400 pour un motif absent ou inconnu ; 409 INVALID_STATE_TRANSITION sinon. Journalisé (policy.renewal.declined).
+         */
+        post: operations["declinePolicyRenewal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -389,7 +509,7 @@ export interface components {
             rounding: components["schemas"]["PolicyAmount"];
             total: components["schemas"]["PolicyAmount"];
         };
-        /** @description Quittance du contrat : une prime (échéance n/N et sa date, ou prime complémentaire d'un avenant) ou un remboursement (ristourne d'une résiliation ou d'un avenant, prime d'un contrat annulé), numéro QUI-année-n, montants, état — ISSUED (émise, à payer ou à rembourser), PAID (lettrée sur la demande de paiement confirmée), CANCELLED (échéance annulée par une résiliation ou une annulation), REFUNDED (remboursement effectué) — et overdue, vrai pour une prime émise dont la date est passée (une condition, pas un état). Dans la lecture de la quittance seule (getPolicyInvoice), payments, proposal et _templates s'ajoutent ; ils sont absents des quittances du contrat. */
+        /** @description Quittance du contrat : une prime (échéance n/N et sa date, ou prime complémentaire d'un avenant) ou un remboursement (ristourne d'une résiliation ou d'un avenant, prime d'un contrat annulé), numéro QUI-année-n, montants, état — ISSUED (émise, à payer ou à rembourser), PAID (lettrée sur la demande de paiement confirmée), CANCELLED (échéance annulée par une résiliation ou une annulation), REFUNDED (remboursement effectué) — et overdue, vrai pour une prime émise dont la date est passée (une condition, pas un état). reminders liste les relances envoyées pour l'échéance et dunning sa procédure de non-paiement, s'il y en a une. Dans la lecture de la quittance seule (getPolicyInvoice), payments, proposal et _templates s'ajoutent ; ils sont absents des quittances du contrat. */
         PolicyInvoice: {
             /** Format: uuid */
             id: string;
@@ -400,6 +520,8 @@ export interface components {
             instalment?: number;
             /** @description Nombre d'échéances du terme (une prime). */
             instalments?: number;
+            /** @description Terme du contrat dont la quittance est une échéance (1 à l'émission, n+1 pour les échéances d'une proposition de renouvellement) ; absent pour une prime d'avenant ou un remboursement. */
+            term?: number;
             /** @description Numéro d'ordre de l'avenant (sa transaction) pour une prime complémentaire ou une ristourne d'avenant ; instalment et instalments sont alors absents. */
             endorsement?: number;
             /**
@@ -447,16 +569,48 @@ export interface components {
             /** @description Demandes de paiement de l'échéance, les plus récentes d'abord (lecture seule de la quittance). */
             payments?: components["schemas"]["PolicyInvoicePayment"][];
             proposal?: components["schemas"]["PolicyInvoiceProposal"];
-            /** @description Lien de la quittance, de son contrat et de son PDF une fois rendu. */
+            /** @description Relances envoyées pour l'échéance, dans l'ordre de leur envoi (vide pour un remboursement). */
+            reminders?: components["schemas"]["PolicyInvoiceReminder"][];
+            dunning?: components["schemas"]["PolicyInvoiceDunning"];
+            /** @description Lien de la quittance, de son contrat, de son PDF une fois rendu et de l'avis de mise en demeure (formalNotice) quand la procédure en a émis un. */
             _links: {
                 self: components["schemas"]["Link"];
                 policy: components["schemas"]["Link"];
                 document?: components["schemas"]["Link"];
+                formalNotice?: components["schemas"]["Link"];
             };
             /** @description Actions permises maintenant (lecture seule de la quittance) : requestPayment (corps de POST /api/v1/payment-requests, avec l'invoiceId de la quittance) et recordInvoiceRefund. */
             _templates?: {
                 [key: string]: components["schemas"]["PolicyTemplate"];
             };
+        };
+        /** @description Relance envoyée pour une échéance : décalage de l'échéancier de relances (négatif avant la date de l'échéance, positif après) et jour de l'envoi. */
+        PolicyInvoiceReminder: {
+            offsetDays: number;
+            /** Format: date */
+            remindedOn: string;
+        };
+        /** @description Procédure de non-paiement de l'échéance (Code CIMA, art. 13) : étape (FORMAL_NOTICE mise en demeure, SUSPENDED garantie suspendue, CANCELLED contrat résilié, CLOSED close par le paiement ou la fin du contrat), dates faites et dates prévues. suspensionOn est la date de suspension prévue tant que la procédure en est à la mise en demeure ; cancellationOn la date de résiliation prévue tant que la garantie est suspendue. */
+        PolicyInvoiceDunning: {
+            /** @enum {string} */
+            stage: "FORMAL_NOTICE" | "SUSPENDED" | "CANCELLED" | "CLOSED";
+            /** Format: date */
+            formalNoticeOn: string;
+            /** Format: date */
+            suspensionOn?: string;
+            /** Format: date */
+            suspendedOn?: string;
+            /** Format: date */
+            cancellationOn?: string;
+            /** Format: date */
+            cancelledOn?: string;
+            /** Format: date */
+            closedOn?: string;
+            /**
+             * @description Issue d'une procédure close (CLOSED ou CANCELLED).
+             * @enum {string}
+             */
+            outcome?: "PAID" | "POLICY_ENDED";
         };
         /** @description Demande de paiement d'une échéance, avec son état du moment. */
         PolicyInvoicePayment: {
@@ -514,12 +668,12 @@ export interface components {
             rounding: components["schemas"]["PolicyAmount"];
             total: components["schemas"]["PolicyAmount"];
         };
-        /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION attestation d'assurance à QR code, ENDORSEMENT avenant d'une transaction de gestion, POLICY_SCHEDULE_DUPLICATE et ATTESTATION_DUPLICATE duplicatas), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
+        /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION attestation d'assurance à QR code, ENDORSEMENT avenant d'une transaction de gestion, POLICY_SCHEDULE_DUPLICATE et ATTESTATION_DUPLICATE duplicatas, INSTALMENT_RECEIPT et REFUND_RECEIPT quittances acquittées, FORMAL_NOTICE avis de mise en demeure de la procédure de non-paiement), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
         PolicyDocument: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION" | "ENDORSEMENT" | "POLICY_SCHEDULE_DUPLICATE" | "ATTESTATION_DUPLICATE" | "INSTALMENT_RECEIPT" | "REFUND_RECEIPT";
+            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION" | "ENDORSEMENT" | "POLICY_SCHEDULE_DUPLICATE" | "ATTESTATION_DUPLICATE" | "INSTALMENT_RECEIPT" | "REFUND_RECEIPT" | "FORMAL_NOTICE";
             fileName: string;
             /** @enum {string} */
             mediaType: "application/pdf";
@@ -555,14 +709,22 @@ export interface components {
              * @description Début de la garantie, au plus tôt au paiement confirmé.
              */
             startsAt: string;
+            /** @description Terme courant, 1 à l'émission, plus 1 à chaque renouvellement. */
+            term: number;
             /**
              * Format: date
-             * @description Dernier jour couvert (inclus).
+             * @description Premier jour couvert du terme courant.
+             */
+            termStartsOn: string;
+            /**
+             * Format: date
+             * @description Dernier jour couvert (inclus) du terme courant.
              */
             endsOn: string;
             termMonths: number;
             total: components["schemas"]["PolicyAmount"];
             premium: components["schemas"]["PolicyPremium"];
+            renewal?: components["schemas"]["PolicyRenewalBrief"];
             /** Format: date-time */
             issuedAt: string;
             issuedBy: string;
@@ -577,7 +739,7 @@ export interface components {
                 transactions?: components["schemas"]["Link"];
                 coverage?: components["schemas"]["Link"];
             };
-            /** @description Actions de gestion permises à l'appelant maintenant, par nom (endorsePolicy, simulateCancellation, cancel, suspend, reinstate, simulateAnnulment, annul, issueDuplicate) ; absente = non permise. Absent pour le courtier et pour un contrat annulé. endorsePolicy (« Modifier le contrat ») est offert pour un contrat en vigueur ; sa simulation se fait par simulatePolicyEndorsement avec le même corps. */
+            /** @description Actions de gestion permises à l'appelant maintenant, par nom (endorsePolicy, simulateCancellation, cancel, suspend, reinstate, simulateAnnulment, annul, issueDuplicate, preparePolicyRenewal, declinePolicyRenewal) ; absente = non permise. Absent pour le courtier et pour un contrat annulé. endorsePolicy (« Modifier le contrat ») est offert pour un contrat en vigueur ; sa simulation se fait par simulatePolicyEndorsement avec le même corps. preparePolicyRenewal (« Préparer le renouvellement ») est offert dans la fenêtre de préavis pour un contrat en vigueur à son terme ; declinePolicyRenewal (« Ne pas renouveler ») jusqu'au terme ; aucun des deux une fois le renouvellement refusé ou accepté, avant le début du nouveau terme. La simulation se fait par simulatePolicyRenewal. */
             _templates?: {
                 [key: string]: components["schemas"]["PolicyTemplate"];
             };
@@ -742,6 +904,191 @@ export interface components {
             premiumChange: components["schemas"]["PolicyPremium"];
             invoice?: components["schemas"]["Link"];
         };
+        /**
+         * @description Mode du renouvellement : TACIT (tacite reconduction d'un contrat annuel, renouvelé au terme même impayé) ou TEMPORARY (contrat plus court, renouvelé seulement si la première échéance du terme est payée).
+         * @enum {string}
+         */
+        PolicyRenewalMode: "TACIT" | "TEMPORARY";
+        /**
+         * @description État de la proposition : PROPOSED (ouverte, échéances du terme à payer), ACCEPTED (contrat renouvelé), DECLINED (non-renouvellement), LAPSED (contrat temporaire non payé au terme), WITHDRAWN (remplacée, ou retirée par un avenant, une suspension, une résiliation ou une annulation).
+         * @enum {string}
+         */
+        PolicyRenewalState: "PROPOSED" | "ACCEPTED" | "DECLINED" | "LAPSED" | "WITHDRAWN";
+        /**
+         * @description Motif du non-renouvellement : INSURED_REQUEST (demande de l'assuré) ou INSURER_DECISION (décision de l'assureur, qui demande le pouvoir de résilier).
+         * @enum {string}
+         */
+        PolicyNonRenewalReason: "INSURED_REQUEST" | "INSURER_DECISION";
+        /** @description Renouvellement à simuler ou à proposer : réponses non contractuelles revues (les autres restent ; une réponse contractuelle change par avenant), note facultative. */
+        PolicyRenewalRequest: {
+            /** @description Réponses revues par code de question ; null efface une réponse facultative. */
+            answers?: {
+                [key: string]: unknown;
+            };
+            /** @description Note facultative, gardée avec la proposition. */
+            note?: string;
+        };
+        /** @description Non-renouvellement à enregistrer, avec son motif et une note facultative reprise dans l'avis. */
+        PolicyNonRenewalRequest: {
+            reason: components["schemas"]["PolicyNonRenewalReason"];
+            note?: string;
+        };
+        /** @description Renouvellement simulé, rien n'est enregistré : terme, mode, période, version avant et après, prime TTC du terme courant et du terme proposé (avec son détail), conditions revues et avertissements. */
+        PolicyRenewalSimulation: {
+            term: number;
+            mode: components["schemas"]["PolicyRenewalMode"];
+            /**
+             * Format: date
+             * @description Premier jour couvert du terme proposé, le lendemain du dernier jour couvert.
+             */
+            startsOn: string;
+            /**
+             * Format: date
+             * @description Dernier jour couvert du terme proposé.
+             */
+            endsOn: string;
+            versionBefore: string;
+            /** @description Version de renouvellement, sur laquelle le terme est tarifé. */
+            versionAfter: string;
+            premiumBefore: components["schemas"]["PolicyAmount"];
+            premiumAfter: components["schemas"]["PolicyAmount"];
+            premium: components["schemas"]["PolicyPremium"];
+            changes: components["schemas"]["PolicyEndorsementChange"][];
+            warnings: components["schemas"]["PolicyRule"][];
+        };
+        /** @description Proposition de renouvellement en bref, dans le contrat et le portefeuille à renouveler. */
+        PolicyRenewalBrief: {
+            /** Format: uuid */
+            id: string;
+            term: number;
+            state: components["schemas"]["PolicyRenewalState"];
+            mode: components["schemas"]["PolicyRenewalMode"];
+            /** Format: date */
+            startsOn: string;
+            /** Format: date */
+            endsOn: string;
+            total: components["schemas"]["PolicyAmount"];
+        };
+        /** @description Proposition de renouvellement : terme, état, mode, période, version, formule, garanties, conditions revues, prime du terme, note, préparation et décision (absente tant qu'elle est ouverte). */
+        PolicyRenewal: {
+            /** Format: uuid */
+            id: string;
+            term: number;
+            state: components["schemas"]["PolicyRenewalState"];
+            mode: components["schemas"]["PolicyRenewalMode"];
+            /** Format: date */
+            startsOn: string;
+            /** Format: date */
+            endsOn: string;
+            versionNumber: string;
+            plan: string;
+            options: string[];
+            changes: components["schemas"]["PolicyEndorsementChange"][];
+            total: components["schemas"]["PolicyAmount"];
+            premium: components["schemas"]["PolicyPremium"];
+            note?: string;
+            /** Format: date-time */
+            preparedAt: string;
+            /** @description Agent qui l'a préparée, ou system:renewal pour la tâche quotidienne. */
+            preparedBy: string;
+            /** Format: date-time */
+            decidedAt?: string;
+            decidedBy?: string;
+            /** @description self (la proposition courante du contrat) et policy. */
+            _links: {
+                self: components["schemas"]["Link"];
+                policy: components["schemas"]["Link"];
+            };
+        };
+        /** @description Contrat du portefeuille à renouveler : terme courant, dernier jour couvert et jours restants, prime TTC du terme et proposition ouverte (absente, à proposer). */
+        RenewalSummary: {
+            /**
+             * Format: uuid
+             * @description Identifiant du contrat.
+             */
+            id: string;
+            number: string;
+            status: components["schemas"]["PolicyStatus"];
+            party: components["schemas"]["PolicyPartyRef"];
+            product: components["schemas"]["PolicyProductRef"];
+            plan: string;
+            term: number;
+            /** Format: date */
+            termStartsOn: string;
+            /** Format: date */
+            endsOn: string;
+            /** @description Jours d'ici au dernier jour couvert (négatif pour une proposition échue pas encore réglée). */
+            daysLeft: number;
+            total: components["schemas"]["PolicyAmount"];
+            renewal?: components["schemas"]["PolicyRenewalBrief"];
+            /** @description self (le contrat) ; renewal quand une proposition est ouverte. */
+            _links: {
+                self: components["schemas"]["Link"];
+                renewal?: components["schemas"]["Link"];
+            };
+        };
+        /** @description Page du portefeuille à renouveler. */
+        RenewalPage: {
+            items: components["schemas"]["RenewalSummary"][];
+            nextCursor?: string | null;
+            /** @description Lien self ; next quand une page suit. */
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
+            };
+        };
+        /** @description Échéance impayée du portefeuille : quittance, contrat et son état du jour, client, date, retard en jours, montant, étape de la procédure et prochaine étape prévue. */
+        Receivable: {
+            invoice: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+                instalment?: number;
+                instalments?: number;
+            };
+            policy: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+                status: components["schemas"]["PolicyStatus"];
+            };
+            party: components["schemas"]["PolicyPartyRef"];
+            /** Format: date */
+            dueDate: string;
+            /** @description Jours écoulés depuis la date de l'échéance. */
+            daysOverdue: number;
+            total: components["schemas"]["PolicyAmount"];
+            /**
+             * @description OVERDUE en retard sans procédure ouverte, FORMAL_NOTICE mise en demeure, SUSPENDED suspendue.
+             * @enum {string}
+             */
+            stage: "OVERDUE" | "FORMAL_NOTICE" | "SUSPENDED";
+            /**
+             * @description Prochaine étape de la procédure du pack ; absente quand le pack n'en a pas ou que l'échéance attend la plus ancienne impayée du contrat.
+             * @enum {string}
+             */
+            nextStep?: "FORMAL_NOTICE" | "SUSPENSION" | "CANCELLATION";
+            /**
+             * Format: date
+             * @description Jour où la tâche planifiée fera la prochaine étape (passé, elle la fera à sa prochaine passe).
+             */
+            nextStepOn?: string;
+            /** @description self (la quittance) et policy (le contrat). */
+            _links: {
+                self: components["schemas"]["Link"];
+                policy: components["schemas"]["Link"];
+            };
+        };
+        /** @description Page du portefeuille des impayés. */
+        ReceivablePage: {
+            items: components["schemas"]["Receivable"][];
+            nextCursor?: string | null;
+            /** @description Lien self ; next quand une page suit. */
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
+            };
+        };
         /** @description Résiliation à simuler. */
         PolicyCancellationSimulationRequest: {
             /**
@@ -813,13 +1160,13 @@ export interface components {
             /** @description Numéro d'ordre dans le contrat, 1 pour l'affaire nouvelle. */
             sequence: number;
             /** @enum {string} */
-            type: "NEW_BUSINESS" | "SUSPENSION" | "REINSTATEMENT" | "CANCELLATION" | "ANNULMENT" | "DUPLICATE" | "ENDORSEMENT";
+            type: "NEW_BUSINESS" | "SUSPENSION" | "REINSTATEMENT" | "CANCELLATION" | "ANNULMENT" | "DUPLICATE" | "ENDORSEMENT" | "RENEWAL" | "NON_RENEWAL";
             /** Format: date */
             effectiveOn: string;
             /** Format: date-time */
             recordedAt: string;
             recordedBy: string;
-            /** @description Motif de résiliation, de suspension, d'annulation, du duplicata ou de l'avenant (absent sinon). */
+            /** @description Motif de résiliation, de suspension, d'annulation, du duplicata, de l'avenant ou du non-renouvellement (absent sinon). */
             reason?: string;
             note?: string;
             refund?: components["schemas"]["PolicyAmount"];
@@ -1358,6 +1705,181 @@ export interface operations {
             403: components["responses"]["PolicyForbidden"];
         };
     };
+    listRenewals: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+                 */
+                cursor?: components["parameters"]["PolicyCursor"];
+                /** @description Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut). */
+                limit?: components["parameters"]["PolicyLimit"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page de contrats à renouveler. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *           "number": "POL-2027-000001",
+                     *           "status": "IN_FORCE",
+                     *           "party": {
+                     *             "id": "0194a1b2-0000-7000-8000-0000000000c1",
+                     *             "displayName": "Mamadou DIALLO"
+                     *           },
+                     *           "product": {
+                     *             "code": "AUTO-PART-GN",
+                     *             "name": "Auto Particulier Guinée",
+                     *             "version": "0.1"
+                     *           },
+                     *           "plan": "TIERS",
+                     *           "term": 1,
+                     *           "termStartsOn": "2027-01-15",
+                     *           "endsOn": "2028-01-14",
+                     *           "daysLeft": 21,
+                     *           "total": {
+                     *             "amount": "162000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "renewal": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000e1",
+                     *             "term": 2,
+                     *             "state": "PROPOSED",
+                     *             "mode": "TACIT",
+                     *             "startsOn": "2028-01-15",
+                     *             "endsOn": "2029-01-14",
+                     *             "total": {
+                     *               "amount": "162000",
+                     *               "currency": "GNF"
+                     *             }
+                     *           },
+                     *           "_links": {
+                     *             "self": {
+                     *               "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1"
+                     *             },
+                     *             "renewal": {
+                     *               "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/renewal"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/renewals"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RenewalPage"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+        };
+    };
+    listReceivables: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+                 */
+                cursor?: components["parameters"]["PolicyCursor"];
+                /** @description Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut). */
+                limit?: components["parameters"]["PolicyLimit"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page d'échéances impayées. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "invoice": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000c2",
+                     *             "number": "QUI-2027-000002",
+                     *             "instalment": 2,
+                     *             "instalments": 4
+                     *           },
+                     *           "policy": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *             "number": "POL-2027-000001",
+                     *             "status": "IN_FORCE"
+                     *           },
+                     *           "party": {
+                     *             "id": "0194a1b2-0000-7000-8000-0000000000c1",
+                     *             "displayName": "Mamadou DIALLO"
+                     *           },
+                     *           "dueDate": "2027-04-15",
+                     *           "daysOverdue": 12,
+                     *           "total": {
+                     *             "amount": "40000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "stage": "FORMAL_NOTICE",
+                     *           "nextStep": "SUSPENSION",
+                     *           "nextStepOn": "2027-05-25",
+                     *           "_links": {
+                     *             "self": {
+                     *               "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c2"
+                     *             },
+                     *             "policy": {
+                     *               "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/receivables"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReceivablePage"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+        };
+    };
     getPolicy: {
         parameters: {
             query?: never;
@@ -1738,6 +2260,362 @@ export interface operations {
         };
         responses: {
             /** @description Contrat modifié à la date d'effet, relu avec son nouvel ETag. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Policy"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+            412: components["responses"]["PolicyPreconditionFailed"];
+            428: components["responses"]["PolicyPreconditionRequired"];
+        };
+    };
+    simulatePolicyRenewal: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "answers": {
+                 *         "usage": "PROFESSIONNEL"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyRenewalRequest"];
+            };
+        };
+        responses: {
+            /** @description Renouvellement simulé. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "term": 2,
+                     *       "mode": "TACIT",
+                     *       "startsOn": "2028-01-15",
+                     *       "endsOn": "2029-01-14",
+                     *       "versionBefore": "0.1",
+                     *       "versionAfter": "0.1",
+                     *       "premiumBefore": {
+                     *         "amount": "162000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "premiumAfter": {
+                     *         "amount": "162000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "premium": {
+                     *         "netPremium": {
+                     *           "amount": "135000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "policyFee": {
+                     *           "amount": "2000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "taxes": {
+                     *           "amount": "24660",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "rounding": {
+                     *           "amount": "340",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "total": {
+                     *           "amount": "162000",
+                     *           "currency": "GNF"
+                     *         }
+                     *       },
+                     *       "changes": [
+                     *         {
+                     *           "question": "usage",
+                     *           "label": "Usage du véhicule",
+                     *           "before": "PRIVE",
+                     *           "after": "PROFESSIONNEL"
+                     *         }
+                     *       ],
+                     *       "warnings": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyRenewalSimulation"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+        };
+    };
+    preparePolicyRenewal: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du contrat ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["PolicyIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "note": "Renouvellement proposé au client par téléphone."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyRenewalRequest"];
+            };
+        };
+        responses: {
+            /** @description Proposition émise ; l'ETag est celui du contrat. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0194e5f6-0000-7000-8000-0000000000e1",
+                     *       "term": 2,
+                     *       "state": "PROPOSED",
+                     *       "mode": "TACIT",
+                     *       "startsOn": "2028-01-15",
+                     *       "endsOn": "2029-01-14",
+                     *       "versionNumber": "0.1",
+                     *       "plan": "TIERS",
+                     *       "options": [],
+                     *       "changes": [],
+                     *       "total": {
+                     *         "amount": "162000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "premium": {
+                     *         "netPremium": {
+                     *           "amount": "135000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "policyFee": {
+                     *           "amount": "2000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "taxes": {
+                     *           "amount": "24660",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "rounding": {
+                     *           "amount": "340",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "total": {
+                     *           "amount": "162000",
+                     *           "currency": "GNF"
+                     *         }
+                     *       },
+                     *       "preparedAt": "2027-12-15T09:00:00Z",
+                     *       "preparedBy": "agent",
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/renewal"
+                     *         },
+                     *         "policy": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyRenewal"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+            409: components["responses"]["PolicyConflict"];
+            412: components["responses"]["PolicyPreconditionFailed"];
+            428: components["responses"]["PolicyPreconditionRequired"];
+        };
+    };
+    getPolicyRenewal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Proposition de renouvellement. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "0194e5f6-0000-7000-8000-0000000000e1",
+                     *       "term": 2,
+                     *       "state": "PROPOSED",
+                     *       "mode": "TACIT",
+                     *       "startsOn": "2028-01-15",
+                     *       "endsOn": "2029-01-14",
+                     *       "versionNumber": "0.1",
+                     *       "plan": "TIERS",
+                     *       "options": [],
+                     *       "changes": [],
+                     *       "total": {
+                     *         "amount": "162000",
+                     *         "currency": "GNF"
+                     *       },
+                     *       "premium": {
+                     *         "netPremium": {
+                     *           "amount": "135000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "policyFee": {
+                     *           "amount": "2000",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "taxes": {
+                     *           "amount": "24660",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "rounding": {
+                     *           "amount": "340",
+                     *           "currency": "GNF"
+                     *         },
+                     *         "total": {
+                     *           "amount": "162000",
+                     *           "currency": "GNF"
+                     *         }
+                     *       },
+                     *       "preparedAt": "2027-12-15T09:00:00Z",
+                     *       "preparedBy": "agent",
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/renewal"
+                     *         },
+                     *         "policy": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyRenewal"];
+                };
+            };
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
+        };
+    };
+    declinePolicyRenewal: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description ETag de la version lue du contrat ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+                 * @example "0"
+                 */
+                "If-Match": components["parameters"]["PolicyIfMatch"];
+                /**
+                 * @description Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72 heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+                 * @example 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "INSURED_REQUEST",
+                 *       "note": "Le client vend son véhicule."
+                 *     }
+                 */
+                "application/json": components["schemas"]["PolicyNonRenewalRequest"];
+            };
+        };
+        responses: {
+            /** @description Non-renouvellement enregistré, contrat relu avec son nouvel ETag. */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];

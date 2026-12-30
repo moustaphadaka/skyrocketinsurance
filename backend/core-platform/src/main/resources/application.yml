@@ -173,6 +173,23 @@ skyrocket:
       max-tokens: 16000
       timeout: 60s
       max-retries: 2
+  # Renouvellements (§5.7) : la proposition se prépare dans les notice-days jours avant le terme, jusqu'au terme.
+  renewals:
+    notice-days: 30
+    # Tâche quotidienne (proposer, reconduire, laisser expirer), à activer par environnement ; heure en UTC.
+    sweep:
+      enabled: false
+      cron: "0 20 0 * * *"
+  # Relances et procédure de non-paiement (§5.8, §5.11) : avis d'échéance et relances à ces décalages en jours par
+  # rapport à l'échéance (le premier après l'échéance ouvre la tâche d'appel de l'agent).
+  receivables:
+    reminder-offsets: "-30,-7,-1,1"
+    # Tâche quotidienne (relancer, mettre en demeure, suspendre, résilier), à activer par environnement ; heure en UTC.
+    sweep:
+      enabled: false
+      cron: "0 40 0 * * *"
+    # Passe à la demande (POST /dev/receivables/sweep), réservée au développement.
+    dev-sweep: false
   tasks:
     due-hours:
       PRODUCT_LEGAL_REVIEW: 120

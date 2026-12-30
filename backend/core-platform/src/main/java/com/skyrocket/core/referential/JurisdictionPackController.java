@@ -77,6 +77,7 @@ class JurisdictionPackController {
             List<TaxView> taxes,
             List<ScaleView> policyFees,
             List<MinimumView> motorLiabilityMinimums,
+            JurisdictionPack.NonPayment nonPayment,
             Links _links) {
 
         static PackView of(JurisdictionPack pack, String self) {
@@ -104,6 +105,7 @@ class JurisdictionPackController {
                     pack.motorLiabilityMinimums().stream()
                             .map(m -> new MinimumView(m.linesOfBusiness(), TableView.of(m.table())))
                             .toList(),
+                    pack.nonPayment(),
                     new Links(new Link(self)));
         }
     }

@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,12 +22,12 @@ import tools.jackson.databind.ObjectMapper;
 class InvoiceRepository {
 
     private static final String COLUMNS = "id, number, kind, subject_type, subject_id, subject_label, party_id,"
-            + " instalment, instalments, endorsement, due_date, currency, net_premium, policy_fee, taxes,"
+            + " instalment, instalments, endorsement, term, due_date, currency, net_premium, policy_fee, taxes,"
             + " tax_lines::text as tax_lines, rounding, total, status, payment_request_id, payment_reference,"
             + " payment_method, transaction_id, paid_at, cancelled_at, cancelled_by, cancel_reason, refund_of,"
             + " refund_method, refund_reference, refunded_at, refunded_by, document_id, issued_at, issued_by, version";
-    /** Ordre d'un objet : les échéances, puis les remboursements, par émission. */
-    private static final String ORDER = " order by instalment nulls last, id";
+    /** Ordre d'un objet : les échéances par terme, puis les primes d'avenant et les remboursements, par émission. */
+    private static final String ORDER = " order by term nulls last, instalment nulls last, id";
     private static final TypeReference<List<SaleTax>> TAXES = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -52,11 +53,11 @@ class InvoiceRepository {
     Invoice insert(Invoice invoice) {
         UUID id = jdbc.sql("""
                         insert into billing.invoice (tenant_id, number, kind, subject_type, subject_id, subject_label,
-                          party_id, instalment, instalments, endorsement, due_date, currency, net_premium, policy_fee, taxes,
+                          party_id, instalment, instalments, endorsement, term, due_date, currency, net_premium, policy_fee, taxes,
                           tax_lines, rounding, total, status, payment_request_id, payment_reference, payment_method,
                           transaction_id, paid_at, refund_of, issued_at, issued_by)
                         values (:tenant, :number, :kind, :subjectType, :subjectId, :subjectLabel, :partyId,
-                          :instalment, :instalments, :endorsement, :dueDate, :currency, :netPremium, :policyFee, :taxes,
+                          :instalment, :instalments, :endorsement, :term, :dueDate, :currency, :netPremium, :policyFee, :taxes,
                           cast(:taxLines as jsonb), :rounding, :total, :status, :paymentRequestId, :paymentReference,
                           :paymentMethod, :transactionId, :paidAt, :refundOf, :issuedAt, :issuedBy)
                         returning id
@@ -71,6 +72,7 @@ class InvoiceRepository {
                 .param("instalment", invoice.instalment())
                 .param("instalments", invoice.instalments())
                 .param("endorsement", invoice.endorsement())
+                .param("term", invoice.term())
                 .param("dueDate", invoice.dueDate())
                 .param("currency", invoice.currency())
                 .param("netPremium", invoice.netPremium())
@@ -161,6 +163,14 @@ class InvoiceRepository {
                 .list();
     }
 
+    /** Quittances de l'objet {@code subjectId}, quel que soit son type d'objet. */
+    List<Invoice> forSubjectId(UUID subjectId) {
+        return jdbc.sql("select " + COLUMNS + " from billing.invoice where subject_id = :id" + ORDER)
+                .param("id", subjectId)
+                .query(this::map)
+                .list();
+    }
+
     /** Première quittance de l'objet {@code subjectId}, quel que soit son type d'objet. */
     Optional<Invoice> firstOf(UUID subjectId) {
         return jdbc.sql("select " + COLUMNS + " from billing.invoice where subject_id = :id" + ORDER + " limit 1")
@@ -179,6 +189,43 @@ class InvoiceRepository {
                 .list();
     }
 
+    /** Échéances émises ({@code PREMIUM}, {@code ISSUED}) des contrats, échues au plus tard le {@code dueBy}. */
+    List<Invoice> unpaidDueBy(LocalDate dueBy) {
+        return jdbc.sql("select " + COLUMNS + " from billing.invoice where kind = 'PREMIUM' and status = 'ISSUED'"
+                        + " and subject_type = 'POLICY' and due_date <= :dueBy order by due_date, subject_id, term,"
+                        + " instalment nulls last, id")
+                .param("dueBy", dueBy)
+                .query(this::map)
+                .list();
+    }
+
+    /** Enregistre la relance ; faux si l'échéance a déjà eu la relance de ce décalage. */
+    boolean insertReminder(UUID invoiceId, int offsetDays, LocalDate on) {
+        return jdbc.sql("""
+                        insert into billing.invoice_reminder (tenant_id, invoice_id, offset_days, reminded_on)
+                        values (:tenant, :invoice, :offset, :on)
+                        on conflict (invoice_id, offset_days) do nothing
+                        """)
+                .param("tenant", TenantContext.require())
+                .param("invoice", invoiceId)
+                .param("offset", offsetDays)
+                .param("on", on)
+                .update() == 1;
+    }
+
+    /** Relances de ces échéances, dans l'ordre des décalages. */
+    List<InvoiceReminder> reminders(Collection<UUID> invoiceIds) {
+        if (invoiceIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("select invoice_id, offset_days, reminded_on from billing.invoice_reminder"
+                        + " where invoice_id = any(:invoices) order by invoice_id, offset_days")
+                .param("invoices", invoiceIds.toArray(UUID[]::new))
+                .query((rs, row) -> new InvoiceReminder(rs.getObject("invoice_id", UUID.class),
+                        rs.getInt("offset_days"), rs.getObject("reminded_on", LocalDate.class)))
+                .list();
+    }
+
     private Invoice map(ResultSet rs, int row) throws SQLException {
         return new Invoice(
                 rs.getObject("id", UUID.class),
@@ -191,6 +238,7 @@ class InvoiceRepository {
                 rs.getObject("instalment", Integer.class),
                 rs.getObject("instalments", Integer.class),
                 rs.getObject("endorsement", Integer.class),
+                rs.getObject("term", Integer.class),
                 rs.getObject("due_date", LocalDate.class),
                 rs.getString("currency"),
                 rs.getBigDecimal("net_premium"),

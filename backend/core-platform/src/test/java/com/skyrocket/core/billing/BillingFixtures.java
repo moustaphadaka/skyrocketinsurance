@@ -90,11 +90,19 @@ public final class BillingFixtures {
      * et bancaire.
      */
     public static BillingFixtures withInstalments(QuoteService quotes, MemoryMessageBox box, String instalments) {
+        return withTerm(quotes, box, 12, instalments);
+    }
+
+    /**
+     * Comme {@link #withInstalments}, pour des devis de {@code months} mois (1 à 12) : un contrat de moins de 12 mois est
+     * temporaire au renouvellement.
+     */
+    public static BillingFixtures withTerm(QuoteService quotes, MemoryMessageBox box, int months, String instalments) {
         UUID tenant = PublishedProducts.newTenant();
         PublishedProducts.auto(tenant, "PUBLISHED", Fixtures.autoParticulierWithTerm());
         Map<String, JsonNode> inputs = new LinkedHashMap<>(QuoteFixtures.tiersConakry());
         inputs.put("remise", JsonNodeFactory.instance.numberNode(0));
-        inputs.put("dureeMois", JsonNodeFactory.instance.numberNode(12));
+        inputs.put("dureeMois", JsonNodeFactory.instance.numberNode(months));
         inputs.put("fractionnement", JsonNodeFactory.instance.stringNode(instalments));
         BillingFixtures fixtures = reachable(tenant, quotes, box, null, Map.copyOf(inputs));
         merchant(tenant);
@@ -118,15 +126,7 @@ public final class BillingFixtures {
     public static BillingFixtures withQuestionnaire(QuoteService quotes, MemoryMessageBox box, String plate,
             boolean rules) {
         UUID tenant = PublishedProducts.newTenant();
-        ObjectNode definition = Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing());
-        if (rules) {
-            Fixtures.withRules(definition);
-        }
-        ObjectNode question = ((ArrayNode) definition.get("questionnaire").get("questions")).addObject()
-                .put("code", "immatriculation").put("step", "VEHICULE").put("type", "TEXT")
-                .put("required", false).put("contractual", true).put("maxLength", 20);
-        question.putObject("label").put("fr", "Immatriculation").put("en", "Registration number");
-        PublishedProducts.auto(tenant, "PUBLISHED", definition);
+        PublishedProducts.auto(tenant, "PUBLISHED", questionnaireDefinition(rules));
         Map<String, JsonNode> answers = new LinkedHashMap<>();
         answers.put("usage", JsonNodeFactory.instance.stringNode("PRIVE"));
         answers.put("puissanceFiscale", JsonNodeFactory.instance.numberNode(7));
@@ -142,6 +142,22 @@ public final class BillingFixtures {
         merchant(tenant);
         bank(tenant);
         return fixtures;
+    }
+
+    /**
+     * Définition d'« Auto Particulier Guinée » déclarée par son questionnaire, augmenté de la question facultative
+     * {@code immatriculation} (texte, contractuelle) et, si {@code rules}, des règles de {@link Fixtures#withRules}.
+     */
+    public static ObjectNode questionnaireDefinition(boolean rules) {
+        ObjectNode definition = Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing());
+        if (rules) {
+            Fixtures.withRules(definition);
+        }
+        ObjectNode question = ((ArrayNode) definition.get("questionnaire").get("questions")).addObject()
+                .put("code", "immatriculation").put("step", "VEHICULE").put("type", "TEXT")
+                .put("required", false).put("contractual", true).put("maxLength", 20);
+        question.putObject("label").put("fr", "Immatriculation").put("en", "Registration number");
+        return definition;
     }
 
     private static BillingFixtures reachable(UUID tenant, QuoteService quotes, MemoryMessageBox box,
