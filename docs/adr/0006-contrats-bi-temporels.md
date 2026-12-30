@@ -21,8 +21,8 @@ rien de son histoire.
 ## Décision
 
 - **Le contrat est une suite de transactions immuables** (`policy.transaction`) : affaire nouvelle, suspension,
-  remise en vigueur, résiliation ; annulation et duplicata (3B), avenants tarifés (3D), voir les amendements ; plus
-  tard le renouvellement. Chaque
+  remise en vigueur, résiliation ; annulation et duplicata (3B), avenants tarifés (3D), renouvellement et
+  non-renouvellement (3E), voir les amendements. Chaque
   transaction est numérotée par contrat et porte sa date d'effet, son instant d'enregistrement, son auteur, son motif,
   sa note, sa ristourne et le dernier jour couvert qu'elle laisse. La table est en ajout seul (droits `select, insert`).
 - **L'état du contrat vit dans des versions bi-temporelles** (`policy.version`) : un état (IN_FORCE, SUSPENDED,
@@ -106,14 +106,31 @@ IN_FORCE telle que connue avant la résiliation).
   `PolicyEndorsementTest`, `PolicyEndorsementApiTest`, les tests de l'écran Contrat, et le workflow `modifierContrat` joué par
   `pnpm e2e:arazzo`.
 
+## Amendement 3E — renouvellements (2026-12-30)
+
+- **Renouvellement** (transaction `RENEWAL`, voir [ADR-0047](0047-renouvellements.md)) : datée du début du terme
+  suivant, elle ajoute à la frise la période en vigueur suivante (`PolicyTimeline.renew`) et porte le nouveau dernier
+  jour couvert. Elle est enregistrée quand la première échéance du terme proposé est payée, ou par la tâche planifiée
+  à l'échéance (tacite reconduction). L'en-tête du contrat porte alors le terme courant (`term`, `termStartsOn`), la
+  période, la version, le risque et le prix du nouveau terme.
+- **Non-renouvellement** (transaction `NON_RENEWAL`) : datée du lendemain du dernier jour couvert, elle ne change pas
+  la frise ; le contrat se lit `EXPIRED` après son terme.
+- **Ordre des dates** : la règle de l'amendement 3D s'étend au renouvellement : aucune transaction datée ne prend effet
+  avant le dernier avenant ou renouvellement. La résiliation, l'avenant et la date d'effet possible partent du début du
+  terme courant (`termStartsOn`) ; l'annulation part toujours du début d'origine.
+- Vérifications : `RenewalTermsTest`, `RenewalChangesTest`, `PolicyTimelineTest`, `PolicyRenewalPersistenceTest`,
+  `PolicyRenewalTest`, `PolicyRenewalAcceptanceTest`,
+  `RenewalSweepTest`, `PolicyRenewalApiTest`, les tests de l'écran Contrat, et les workflows `renouvelerContrat` et
+  `nePasRenouveler` joués par `pnpm e2e:arazzo`.
+
 ## Conséquences
 
 - La question du sinistre a une réponse exacte : `getPolicyCoverage?on=<jour du sinistre>&asOf=<déclaration>`.
 - Chaque acte laisse une trace lisible (historique et avenants) et prouvable (journal d'audit chaîné, qui porte l'empreinte SHA-256 de chaque avenant).
 - Lire l'état d'un contrat coûte une sous-requête sur les versions courantes (index partiel `version_current`) ; les
   listes de contrats la paient par ligne.
-- Les renouvellements s'ajouteront comme un nouveau type de transaction sur la même frise ; l'annulation et le
-  duplicata (3B), puis l'avenant tarifé (3D), l'ont fait sans changer le modèle des versions.
+- L'annulation et le duplicata (3B), l'avenant tarifé (3D) puis le renouvellement (3E) se sont ajoutés comme de
+  nouveaux types de transaction sur la même frise, sans changer le modèle des versions.
 - Le dénominateur de la ristourne, la résiliation rétroactive et la procédure de non-paiement (mise en demeure,
   suspension automatique, préavis du pack) sont à valider avec la direction juridique et la finance ⚠️ ; le signal de
   réouverture serait une règle du pack qui impose un autre calcul ou une date d'effet passée.

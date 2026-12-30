@@ -1,5 +1,5 @@
 import type { PortalPolicyDetail, PortalPolicyPage } from '@skyrocket/api-client';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -321,6 +321,62 @@ describe('contrats du client', () => {
     expect(row('QUI-2027-000002')).toMatch(/20\s500/);
     expect(row('QUI-2027-000003')).toContain('Ristourne — avenant n°3');
     expect(row('QUI-2027-000003')).toContain('À rembourser');
+  });
+
+  it('une_echeance_de_renouvellement_dit_quoi_payer', async () => {
+    signedIn();
+    const proposed = {
+      ...DETAIL,
+      invoices: [
+        ...DETAIL.invoices,
+        {
+          number: 'QUI-2027-000007',
+          kind: 'PREMIUM',
+          term: 2,
+          instalment: 1,
+          instalments: 1,
+          dueDate: '2028-01-15',
+          status: 'ISSUED',
+          overdue: false,
+          total: '145800',
+          currency: 'GNF',
+        },
+        {
+          number: 'QUI-2027-000008',
+          kind: 'PREMIUM',
+          term: 2,
+          instalment: 1,
+          instalments: 4,
+          dueDate: '2028-01-15',
+          status: 'CANCELLED',
+          overdue: false,
+          total: '40500',
+          currency: 'GNF',
+        },
+      ],
+    };
+    server.use(brandHandler, http.get(`${PORTAL}/policies/${ID}`, () => HttpResponse.json(proposed)));
+
+    renderAt(`/${TENANT}/contrats/${ID}`);
+
+    const invoices = await screen.findByRole('table', { name: 'Quittances' });
+    const row = (number: string) => text(within(invoices).getByText(number).closest('tr') as HTMLElement);
+    expect(row('QUI-2027-000007')).toContain('Renouvellement — prime à payer avant le 15 janv. 2028');
+    expect(row('QUI-2027-000007')).toMatch(/145\s800/);
+    expect(row('QUI-2027-000008')).toContain('Renouvellement — échéance 1/4');
+    expect(row('QUI-2027-000001')).toContain('Prime du contrat');
+    cleanup();
+
+    // Une fois renouvelé, la période est celle du terme en cours, et le client voit depuis quand il est assuré.
+    server.use(
+      http.get(`${PORTAL}/policies/${ID}`, () =>
+        HttpResponse.json({ ...DETAIL, term: 2, termStartsOn: '2028-01-15', endsOn: '2029-01-14' }),
+      ),
+    );
+    renderAt(`/${TENANT}/contrats/${ID}`);
+    const contract = await screen.findByRole('region', { name: 'Contrat' });
+    expect(text(contract)).toContain('Du 15 janv. 2028 au 14 janv. 2029');
+    expect(text(contract)).toContain('Assuré depuis le 15 janv. 2027');
   });
 
   it('la_session_expiree_revient_a_la_connexion', async () => {

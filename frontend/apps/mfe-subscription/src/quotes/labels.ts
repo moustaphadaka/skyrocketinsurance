@@ -84,10 +84,11 @@ export function invoiceTone(invoice: Pick<PolicyInvoice, 'status' | 'overdue'>):
 
 /**
  * Objet d'une quittance, en clé sous « subscription.policy.invoice » et ses paramètres : prime complémentaire ou
- * ristourne d'un avenant (par son numéro), remboursement, sinon échéance « k sur n ».
+ * ristourne d'un avenant (par son numéro), remboursement, échéance « k sur n » d'un terme renouvelé, sinon échéance
+ * « k sur n ».
  */
 export function invoiceSubject(
-  invoice: Pick<PolicyInvoice, 'kind' | 'endorsement' | 'instalment' | 'instalments'>,
+  invoice: Pick<PolicyInvoice, 'kind' | 'endorsement' | 'instalment' | 'instalments' | 'term'>,
 ): [key: string, params: Record<string, number | undefined>] {
   const refund = invoice.kind === 'REFUND';
   if (invoice.endorsement !== undefined) {
@@ -96,5 +97,6 @@ export function invoiceSubject(
   if (refund) {
     return ['refundKind', {}];
   }
-  return ['instalmentOf', { instalment: invoice.instalment, instalments: invoice.instalments }];
+  const renewed = invoice.term !== undefined && invoice.term > 1;
+  return [renewed ? 'renewalInstalmentOf' : 'instalmentOf', { instalment: invoice.instalment, instalments: invoice.instalments }];
 }

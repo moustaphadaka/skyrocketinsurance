@@ -7,10 +7,14 @@ import type {
   PolicyAnnulmentSimulation,
   PolicyCancellationSimulation,
   PolicyPage,
+  PolicyRenewal,
+  PolicyRenewalSimulation,
   PolicySummary,
   PolicyTransaction,
   PolicyTransactionPage,
   Quote,
+  RenewalPage,
+  RenewalSummary,
 } from '@skyrocket/api-client';
 import { DIALLO } from '../clients/test-support';
 import { offline, READY_TO_BIND } from '../quotes/fixtures';
@@ -159,6 +163,8 @@ export function templates(
     | 'simulateAnnulment'
     | 'annul'
     | 'issueDuplicate'
+    | 'preparePolicyRenewal'
+    | 'declinePolicyRenewal'
   )[]
 ): NonNullable<Policy['_templates']> {
   const date = { name: 'effectiveOn', required: true, type: 'date' };
@@ -188,6 +194,8 @@ export function templates(
       title: 'Délivrer un duplicata',
       properties: [{ name: 'document', required: true, type: 'text' }, reason, note],
     },
+    preparePolicyRenewal: { method: 'POST', target: `${SELF}/renewals`, title: 'Préparer le renouvellement', properties: [note] },
+    declinePolicyRenewal: { method: 'POST', target: `${SELF}/non-renewal`, title: 'Ne pas renouveler', properties: [reason, note] },
   };
   return Object.fromEntries(names.map((name) => [name, all[name]!]));
 }
@@ -533,3 +541,100 @@ export const ENDORSEMENT_REFUND: PolicyInvoice = (() => {
     total: gnf('8000'),
   };
 })();
+
+export const RENEWAL_ID = '0194e5f6-0000-7000-8000-0000000000d1';
+export const RENEWAL_INVOICE_ID = '0194e5f6-0000-7000-8000-0000000000c7';
+
+/** Prime TTC du terme proposé, avec sa remise de 10 % : 145 800 FG. */
+const RENEWAL_PREMIUM = {
+  netPremium: gnf('121500'),
+  policyFee: gnf('2000'),
+  taxes: gnf('22230'),
+  rounding: gnf('70'),
+  total: gnf('145800'),
+};
+
+/** Renouvellement simulé du contrat annuel : terme 2 du 15/01/2028 au 14/01/2029, remise portée à 10 %. */
+export const RENEWAL_SIMULATION: PolicyRenewalSimulation = {
+  term: 2,
+  mode: 'TACIT',
+  startsOn: '2028-01-15',
+  endsOn: '2029-01-14',
+  versionBefore: '0.1',
+  versionAfter: '0.1',
+  premiumBefore: gnf('162000'),
+  premiumAfter: gnf('145800'),
+  premium: RENEWAL_PREMIUM,
+  changes: [{ question: 'remise', label: 'Remise commerciale (%)', before: -5, after: -10 }],
+  warnings: [],
+};
+
+/** Proposition de renouvellement du terme 2, ouverte. */
+export const RENEWAL: PolicyRenewal = {
+  id: RENEWAL_ID,
+  term: 2,
+  state: 'PROPOSED',
+  mode: 'TACIT',
+  startsOn: '2028-01-15',
+  endsOn: '2029-01-14',
+  versionNumber: '0.1',
+  plan: 'TIERS',
+  options: [],
+  changes: RENEWAL_SIMULATION.changes,
+  total: gnf('145800'),
+  premium: RENEWAL_PREMIUM,
+  preparedAt: '2027-12-20T09:00:00Z',
+  preparedBy: 'agent',
+  _links: { self: { href: `${SELF}/renewal` }, policy: { href: SELF } },
+};
+
+/** Échéance unique du terme 2, émise avec la proposition. */
+export const RENEWAL_INVOICE: PolicyInvoice = {
+  ...invoice(1),
+  id: RENEWAL_INVOICE_ID,
+  number: 'QUI-2027-000007',
+  instalment: 1,
+  instalments: 1,
+  term: 2,
+  dueDate: '2028-01-15',
+  netPremium: RENEWAL_PREMIUM.netPremium,
+  policyFee: RENEWAL_PREMIUM.policyFee,
+  taxes: RENEWAL_PREMIUM.taxes,
+  rounding: RENEWAL_PREMIUM.rounding,
+  total: RENEWAL_PREMIUM.total,
+  issuedAt: '2027-12-20T09:00:00Z',
+  _links: { self: { href: `${SELF}/invoices/${RENEWAL_INVOICE_ID}` }, policy: { href: SELF } },
+};
+
+/** Contrat du portefeuille à renouveler : n jours restants, prime TTC, proposition éventuelle. */
+export function renewalCandidate(
+  n: number,
+  daysLeft: number,
+  total: string,
+  renewal?: RenewalSummary['renewal'],
+): RenewalSummary {
+  const id = `0194e5f6-0000-7000-8000-00000000010${n}`;
+  return {
+    id,
+    number: `POL-2027-00000${n}`,
+    status: 'IN_FORCE',
+    party: { id: DIALLO.id, displayName: `Client ${n}` },
+    product: { code: 'AUTO-PART-GN', name: 'Auto Particulier Guinée', version: '0.1' },
+    plan: 'TIERS',
+    term: 1,
+    termStartsOn: '2027-01-15',
+    endsOn: '2028-01-14',
+    daysLeft,
+    total: gnf(total),
+    ...(renewal ? { renewal } : {}),
+    _links: {
+      self: { href: `/api/v1/policies/${id}` },
+      ...(renewal ? { renewal: { href: `/api/v1/policies/${id}/renewal` } } : {}),
+    },
+  };
+}
+
+/** Page du portefeuille à renouveler. */
+export function renewalPage(items: RenewalSummary[], nextCursor: string | null = null): RenewalPage {
+  return { items, nextCursor, _links: { self: { href: '/api/v1/renewals' } } };
+}

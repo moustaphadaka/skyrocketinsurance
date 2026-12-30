@@ -12,10 +12,11 @@ import { AttestationPanel } from './AttestationPanel';
 import { savePdf } from './download';
 import { InvoicesSection } from './InvoicesSection';
 import { annulmentOf, cancellationOf, PolicyHistory, PolicyManagement, usePolicyTransactions } from './PolicyManagement';
+import { RenewalSection } from './RenewalSection';
 
 /**
- * Page d'un contrat (/contrats/:id) : contrat, période, attestation, gestion (suspension, remise en vigueur,
- * résiliation), historique, prime, quittances et documents à télécharger.
+ * Page d'un contrat (/contrats/:id) : contrat, période et terme courant, attestation, gestion (suspension, remise en
+ * vigueur, résiliation, avenant), renouvellement, historique, prime, quittances et documents à télécharger.
  */
 /** Types de document que cet écran sait nommer. */
 const DOCUMENT_KINDS: readonly PolicyDocument['kind'][] = [
@@ -106,6 +107,10 @@ function PolicyView({ policy, etag, roles }: { policy: Policy; etag: string; rol
         <Facts
           facts={[
             [t('subscription.policy.startsAt'), dateTime(policy.startsAt, locale)],
+            [
+              t('subscription.policy.currentTerm'),
+              t('subscription.policy.currentTermValue', { term: policy.term, date: day(policy.termStartsOn, locale) }),
+            ],
             [t('subscription.policy.endsOn'), day(policy.endsOn, locale)],
             [t('subscription.policy.term'), t('subscription.policy.months', { count: policy.termMonths })],
           ]}
@@ -113,6 +118,7 @@ function PolicyView({ policy, etag, roles }: { policy: Policy; etag: string; rol
       </Section>
       <AttestationPanel policyId={policy.id} />
       <PolicyManagement policy={policy} etag={etag} onRecorded={setNotice} />
+      <RenewalSection policy={policy} etag={etag} onRecorded={setNotice} />
       <PolicyHistory policyId={policy.id} offer={offer.data} />
       <Section title={t('subscription.policy.premium')}>
         <Facts

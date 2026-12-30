@@ -65,6 +65,10 @@ remboursement effectué.
   d'une échéance passée impayée reste due au lieu d'être effacée.
 - L'avenant tarifé (3D) émet ses quittances de prime complémentaire ou de ristourne sur ce même socle (voir
   [ADR-0046](0046-avenants-tarifes.md)).
+- Le renouvellement (3E) émet les échéances du terme suivant avec sa proposition : ce sont des quittances `PREMIUM`
+  ordinaires, numérotées par terme (`term`), et le lettrage de la première accepte la proposition et renouvelle le
+  contrat (voir [ADR-0047](0047-renouvellements.md)). La résiliation et l'annulation ne règlent que les échéances
+  des termes jusqu'au terme courant ; une proposition retirée ou refusée annule ses échéances non payées.
 - Hors périmètre de cet incrément : avis d'échéance et relances (J-30, J-7, J-1, J+1), procédure de non-paiement du
   pack, paiement depuis l'espace client, lettrage partiel et compensation, commissions, reversements, écritures
   Odoo.
