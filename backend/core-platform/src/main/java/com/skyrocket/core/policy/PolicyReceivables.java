@@ -12,8 +12,6 @@ import com.skyrocket.core.billing.ReminderSchedule;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.document.StoredDocument;
 import com.skyrocket.core.messaging.MessageFormats;
-import com.skyrocket.core.referential.JurisdictionPack;
-import com.skyrocket.core.referential.JurisdictionPacks;
 import com.skyrocket.core.task.OpenTask;
 import com.skyrocket.core.task.TaskKind;
 import com.skyrocket.core.task.Tasks;
@@ -60,14 +58,14 @@ public class PolicyReceivables {
     private final ReceivablesProperties properties;
     private final PolicyLifecycle lifecycle;
     private final DunningRepository dunnings;
-    private final JurisdictionPacks packs;
+    private final DunningProcedures procedures;
     private final FormalNotices notices;
     private final AuditTrail audit;
     private final TransactionTemplate savepoint;
 
     PolicyReceivables(Invoices invoices, PolicyActs acts, PolicyLedger ledger, Tasks tasks,
             ApplicationEventPublisher events, ReceivablesProperties properties, PolicyLifecycle lifecycle,
-            DunningRepository dunnings, JurisdictionPacks packs, FormalNotices notices, AuditTrail audit,
+            DunningRepository dunnings, DunningProcedures procedures, FormalNotices notices, AuditTrail audit,
             PlatformTransactionManager transactionManager) {
         this.invoices = invoices;
         this.acts = acts;
@@ -77,7 +75,7 @@ public class PolicyReceivables {
         this.properties = properties;
         this.lifecycle = lifecycle;
         this.dunnings = dunnings;
-        this.packs = packs;
+        this.procedures = procedures;
         this.notices = notices;
         this.audit = audit;
         this.savepoint = new TransactionTemplate(transactionManager);
@@ -275,14 +273,7 @@ public class PolicyReceivables {
 
     /** Délais de la procédure du pack du prix figé du contrat, s'il en porte une. */
     private Optional<DunningSteps.Procedure> procedure(Policy policy) {
-        var pack = policy.price().pack();
-        if (pack == null) {
-            return Optional.empty();
-        }
-        return packs.find(pack.jurisdiction(), pack.version())
-                .flatMap(JurisdictionPack::nonPaymentProcedure)
-                .map(rules -> new DunningSteps.Procedure(rules.formalNoticeAfterDays(), rules.suspensionAfterDays(),
-                        rules.cancellationAfterDays()));
+        return procedures.of(policy);
     }
 
     private UUID lastTransaction(Policy policy) {

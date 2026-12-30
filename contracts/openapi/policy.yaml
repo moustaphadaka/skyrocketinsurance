@@ -204,6 +204,62 @@ paths:
           $ref: '#/components/responses/PolicyUnauthorized'
         '403':
           $ref: '#/components/responses/PolicyForbidden'
+  /api/v1/receivables:
+    get:
+      operationId: listReceivables
+      summary: Lister les impayés
+      description: >-
+        Portefeuille « Impayés » : échéances de prime émises (ISSUED) dont la date est passée, des contrats en
+        vigueur ou suspendus aujourd'hui (ni résiliés, ni annulés, ni expirés), hors échéances d'une proposition de
+        renouvellement. Chaque échéance porte son contrat, son client, son retard en jours, son montant, l'étape de la
+        procédure de non-paiement du pack (OVERDUE en retard sans procédure, FORMAL_NOTICE mise en demeure,
+        SUSPENDED garantie suspendue) et la prochaine étape avec sa date (absente quand le pack n'a pas de procédure
+        ou que l'échéance attend la plus ancienne impayée du contrat). Triées par retard décroissant, puis montant
+        décroissant ; paginées par curseur. Rôles UNDERWRITER ou TENANT_ADMIN.
+      tags: [policies]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PolicyCursor'
+        - $ref: '#/components/parameters/PolicyLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page d'échéances impayées.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceivablePage'
+              example:
+                items:
+                  - invoice:
+                      id: 0194e5f6-0000-7000-8000-0000000000c2
+                      number: QUI-2027-000002
+                      instalment: 2
+                      instalments: 4
+                    policy:
+                      id: 0194e5f6-0000-7000-8000-0000000000a1
+                      number: POL-2027-000001
+                      status: IN_FORCE
+                    party: { id: 0194a1b2-0000-7000-8000-0000000000c1, displayName: Mamadou DIALLO }
+                    dueDate: '2027-04-15'
+                    daysOverdue: 12
+                    total: { amount: '40000', currency: GNF }
+                    stage: FORMAL_NOTICE
+                    nextStep: SUSPENSION
+                    nextStepOn: '2027-05-25'
+                    _links:
+                      self:
+                        href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c2
+                      policy: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1 }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/receivables }
+        '400':
+          $ref: '#/components/responses/PolicyBadRequest'
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
   /api/v1/policies/{id}:
     get:
       operationId: getPolicy
@@ -1756,8 +1812,9 @@ components:
         remboursement (ristourne d'une résiliation ou d'un avenant, prime d'un contrat annulé), numéro QUI-année-n, montants, état — ISSUED (émise, à payer ou à rembourser), PAID
         (lettrée sur la demande de paiement confirmée), CANCELLED (échéance annulée par une résiliation ou une
         annulation), REFUNDED (remboursement effectué) — et overdue, vrai pour une prime émise dont la date est passée
-        (une condition, pas un état). Dans la lecture de la quittance seule (getPolicyInvoice), payments, proposal et
-        _templates s'ajoutent ; ils sont absents des quittances du contrat.
+        (une condition, pas un état). reminders liste les relances envoyées pour l'échéance et dunning sa procédure
+        de non-paiement, s'il y en a une. Dans la lecture de la quittance seule (getPolicyInvoice), payments, proposal
+        et _templates s'ajoutent ; ils sont absents des quittances du contrat.
       required: [id, number, kind, dueDate, status, overdue, netPremium, policyFee, taxes, rounding, total, issuedAt,
                  version, _links]
       properties:
@@ -1857,9 +1914,18 @@ components:
             $ref: '#/components/schemas/PolicyInvoicePayment'
         proposal:
           $ref: '#/components/schemas/PolicyInvoiceProposal'
+        reminders:
+          type: array
+          description: Relances envoyées pour l'échéance, dans l'ordre de leur envoi (vide pour un remboursement).
+          items:
+            $ref: '#/components/schemas/PolicyInvoiceReminder'
+        dunning:
+          $ref: '#/components/schemas/PolicyInvoiceDunning'
         _links:
           type: object
-          description: Lien de la quittance, de son contrat et de son PDF une fois rendu.
+          description: >-
+            Lien de la quittance, de son contrat, de son PDF une fois rendu et de l'avis de mise en demeure
+            (formalNotice) quand la procédure en a émis un.
           required: [self, policy]
           properties:
             self:
@@ -1868,6 +1934,8 @@ components:
               $ref: '#/components/schemas/Link'
             document:
               $ref: '#/components/schemas/Link'
+            formalNotice:
+              $ref: '#/components/schemas/Link'
         _templates:
           type: object
           description: >-
@@ -1875,6 +1943,52 @@ components:
             /api/v1/payment-requests, avec l'invoiceId de la quittance) et recordInvoiceRefund.
           additionalProperties:
             $ref: '#/components/schemas/PolicyTemplate'
+    PolicyInvoiceReminder:
+      type: object
+      description: >-
+        Relance envoyée pour une échéance : décalage de l'échéancier de relances (négatif avant la date de
+        l'échéance, positif après) et jour de l'envoi.
+      required: [offsetDays, remindedOn]
+      properties:
+        offsetDays:
+          type: integer
+        remindedOn:
+          type: string
+          format: date
+    PolicyInvoiceDunning:
+      type: object
+      description: >-
+        Procédure de non-paiement de l'échéance (Code CIMA, art. 13) : étape (FORMAL_NOTICE mise en demeure,
+        SUSPENDED garantie suspendue, CANCELLED contrat résilié, CLOSED close par le paiement ou la fin du contrat),
+        dates faites et dates prévues. suspensionOn est la date de suspension prévue tant que la procédure en est à
+        la mise en demeure ; cancellationOn la date de résiliation prévue tant que la garantie est suspendue.
+      required: [stage, formalNoticeOn]
+      properties:
+        stage:
+          type: string
+          enum: [FORMAL_NOTICE, SUSPENDED, CANCELLED, CLOSED]
+        formalNoticeOn:
+          type: string
+          format: date
+        suspensionOn:
+          type: string
+          format: date
+        suspendedOn:
+          type: string
+          format: date
+        cancellationOn:
+          type: string
+          format: date
+        cancelledOn:
+          type: string
+          format: date
+        closedOn:
+          type: string
+          format: date
+        outcome:
+          type: string
+          enum: [PAID, POLICY_ENDED]
+          description: Issue d'une procédure close (CLOSED ou CANCELLED).
     PolicyInvoicePayment:
       type: object
       description: Demande de paiement d'une échéance, avec son état du moment.
@@ -1990,7 +2104,9 @@ components:
       description: >-
         Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION
         attestation d'assurance à QR code, ENDORSEMENT avenant d'une transaction de gestion, POLICY_SCHEDULE_DUPLICATE
-        et ATTESTATION_DUPLICATE duplicatas), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement.
+        et ATTESTATION_DUPLICATE duplicatas, INSTALMENT_RECEIPT et REFUND_RECEIPT quittances acquittées,
+        FORMAL_NOTICE avis de mise en demeure de la procédure de non-paiement), nom de fichier, taille, empreinte
+        SHA-256 et lien de téléchargement.
       required: [id, kind, fileName, mediaType, size, sha256, createdAt, _links]
       properties:
         id:
@@ -1999,7 +2115,7 @@ components:
         kind:
           type: string
           enum: [POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT, POLICY_SCHEDULE_DUPLICATE, ATTESTATION_DUPLICATE,
-                 INSTALMENT_RECEIPT, REFUND_RECEIPT]
+                 INSTALMENT_RECEIPT, REFUND_RECEIPT, FORMAL_NOTICE]
         fileName:
           type: string
         mediaType:
@@ -2636,6 +2752,95 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RenewalSummary'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    Receivable:
+      type: object
+      description: >-
+        Échéance impayée du portefeuille : quittance, contrat et son état du jour, client, date, retard en jours,
+        montant, étape de la procédure et prochaine étape prévue.
+      required: [invoice, policy, party, dueDate, daysOverdue, total, stage, _links]
+      properties:
+        invoice:
+          type: object
+          required: [id, number]
+          properties:
+            id:
+              type: string
+              format: uuid
+            number:
+              type: string
+              pattern: '^QUI-\d{4}-\d{6}$'
+            instalment:
+              type: integer
+              minimum: 1
+            instalments:
+              type: integer
+              minimum: 1
+        policy:
+          type: object
+          required: [id, number, status]
+          properties:
+            id:
+              type: string
+              format: uuid
+            number:
+              type: string
+              pattern: '^POL-\d{4}-\d{6}$'
+            status:
+              $ref: '#/components/schemas/PolicyStatus'
+        party:
+          $ref: '#/components/schemas/PolicyPartyRef'
+        dueDate:
+          type: string
+          format: date
+        daysOverdue:
+          type: integer
+          minimum: 1
+          description: Jours écoulés depuis la date de l'échéance.
+        total:
+          $ref: '#/components/schemas/PolicyAmount'
+        stage:
+          type: string
+          enum: [OVERDUE, FORMAL_NOTICE, SUSPENDED]
+          description: OVERDUE en retard sans procédure ouverte, FORMAL_NOTICE mise en demeure, SUSPENDED suspendue.
+        nextStep:
+          type: string
+          enum: [FORMAL_NOTICE, SUSPENSION, CANCELLATION]
+          description: >-
+            Prochaine étape de la procédure du pack ; absente quand le pack n'en a pas ou que l'échéance attend la
+            plus ancienne impayée du contrat.
+        nextStepOn:
+          type: string
+          format: date
+          description: Jour où la tâche planifiée fera la prochaine étape (passé, elle la fera à sa prochaine passe).
+        _links:
+          type: object
+          description: self (la quittance) et policy (le contrat).
+          required: [self, policy]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            policy:
+              $ref: '#/components/schemas/Link'
+    ReceivablePage:
+      type: object
+      description: Page du portefeuille des impayés.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Receivable'
         nextCursor:
           type: [string, 'null']
         _links:

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.skyrocket.core.common.web.Link;
 import com.skyrocket.core.billing.Invoice;
 import com.skyrocket.core.billing.InvoiceKind;
+import com.skyrocket.core.policy.InvoiceFollowUp;
 import com.skyrocket.core.billing.PaymentRequest;
 import com.skyrocket.core.document.StoredDocument;
 import java.time.Instant;
@@ -70,6 +71,7 @@ final class PortalViews {
                 case "ENDORSEMENT" -> en ? "Endorsement" : "Avenant";
                 case "INSTALMENT_RECEIPT" -> en ? "Instalment receipt" : "Quittance d'échéance";
                 case "REFUND_RECEIPT" -> en ? "Refund receipt" : "Quittance de remboursement";
+                case "FORMAL_NOTICE" -> en ? "Formal notice" : "Mise en demeure";
                 case "POLICY_SCHEDULE_DUPLICATE" -> en ? "Policy schedule (duplicate)"
                         : "Conditions particulières (duplicata)";
                 case "ATTESTATION_DUPLICATE" -> en ? "Insurance certificate (duplicate)"
@@ -81,7 +83,8 @@ final class PortalViews {
 
     /**
      * Quittance : numéro, nature (prime ou remboursement), échéance n/N et sa date (une prime), numéro d'avenant (une
-     * prime complémentaire ou une ristourne d'avenant), état, retard, total et date de paiement.
+     * prime complémentaire ou une ristourne d'avenant), état, retard, total et date de paiement ; pour une échéance
+     * sous procédure de non-paiement, la date de la mise en demeure et celle de la suspension (prévue, puis faite).
      */
     record InvoiceView(String number, String kind,
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer instalment,
@@ -90,13 +93,18 @@ final class PortalViews {
             @JsonInclude(JsonInclude.Include.NON_NULL) Integer endorsement,
             @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate dueDate,
             String status, boolean overdue, String total, String currency,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Instant paidAt) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Instant paidAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate formalNoticeOn,
+            @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate suspensionOn) {
 
-        static InvoiceView of(Invoice invoice, LocalDate today) {
+        /** Quittance, avec la mise en demeure et la suspension d'une procédure de non-paiement ouverte. */
+        static InvoiceView of(Invoice invoice, LocalDate today, InvoiceFollowUp followUp) {
             boolean premium = invoice.kind() == InvoiceKind.PREMIUM;
+            boolean open = followUp != null && followUp.dunning() != null && followUp.dunning().open();
             return new InvoiceView(invoice.number(), invoice.kind().name(), invoice.instalment(),
                     invoice.instalments(), invoice.term(), invoice.endorsement(), premium ? invoice.dueDate() : null, invoice.status().name(),
-                    invoice.overdue(today), amount(invoice.total()), invoice.currency(), invoice.paidAt());
+                    invoice.overdue(today), amount(invoice.total()), invoice.currency(), invoice.paidAt(),
+                    open ? followUp.dunning().noticeOn() : null, open ? followUp.customerSuspensionOn() : null);
         }
     }
 

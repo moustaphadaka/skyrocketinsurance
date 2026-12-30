@@ -1,5 +1,6 @@
 package com.skyrocket.core.policy;
 
+import com.skyrocket.core.billing.Invoice;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.web.EntityTags;
@@ -42,13 +43,15 @@ class PolicyController {
     private final PolicyLifecycle lifecycle;
     private final PolicyRenewals renewals;
     private final ProductOffers offers;
+    private final ReceivablesPortfolio portfolio;
 
     PolicyController(PolicyService service, PolicyLifecycle lifecycle, PolicyRenewals renewals,
-            ProductOffers offers) {
+            ProductOffers offers, ReceivablesPortfolio portfolio) {
         this.service = service;
         this.lifecycle = lifecycle;
         this.renewals = renewals;
         this.offers = offers;
+        this.portfolio = portfolio;
     }
 
     /** Renouvellement à simuler ou à proposer : réponses contractuelles revues (les autres restent), note. */
@@ -258,6 +261,22 @@ class PolicyController {
                 candidates._links()));
     }
 
+    @GetMapping(path = "/api/v1/receivables", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<CursorPage<PolicyViews.ReceivableView>> listReceivables(
+            @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) Integer limit,
+            HttpServletRequest request) {
+        CursorPage.Request page = CursorPage.Request.of(cursor, limit, DEFAULT_LIMIT, MAX_LIMIT);
+        Receivable.Key after = page.afterAs(Receivable.Key::parse);
+        List<Receivable> rows = portfolio.portfolio(Actor.current(), page.fetchSize(), after);
+        CursorPage<Receivable> receivables = CursorPage.of(rows, page,
+                receivable -> Receivable.Key.of(receivable).encode(), request);
+        return ResponseEntity.ok(new CursorPage<>(
+                receivables.items().stream().map(PolicyViews.ReceivableView::of).toList(),
+                receivables.nextCursor(),
+                receivables._links()));
+    }
+
     @PostMapping(path = PolicyViews.POLICIES + "/{id}/cancellation-simulations",
             produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PolicyViews.CancellationSimulationView> simulatePolicyCancellation(
@@ -382,9 +401,10 @@ class PolicyController {
     }
 
     private PolicyViews.PolicyView view(Actor actor, Policy policy, String language) {
+        List<Invoice> invoices = service.invoices(actor, policy.id());
         return PolicyViews.PolicyView.of(policy, policy.effectiveStatus(service.today()),
                 productName(policy.productCode(), policy.versionNumber(), language, new HashMap<>()),
-                service.invoices(actor, policy.id()), service.documents(actor, policy.id()),
+                invoices, portfolio.followUps(policy, invoices), service.documents(actor, policy.id()),
                 lifecycle.allowedActions(actor, policy), renewals.current(actor, policy.id()).orElse(null), language,
                 service.today());
     }

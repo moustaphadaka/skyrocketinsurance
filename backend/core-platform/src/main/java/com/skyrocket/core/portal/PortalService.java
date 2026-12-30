@@ -7,6 +7,7 @@ import com.skyrocket.core.common.web.Link;
 import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.policy.CustomerScope;
+import com.skyrocket.core.policy.InvoiceFollowUp;
 import com.skyrocket.core.policy.Policy;
 import com.skyrocket.core.policy.PolicyDocument;
 import com.skyrocket.core.policy.PolicyService;
@@ -85,9 +86,15 @@ class PortalService {
                 policies.documentsForCustomer(scope, id).stream()
                         .map(document -> PortalViews.DocumentView.of(policy.id(), document, language))
                         .toList(),
-                policies.invoicesForCustomer(scope, id).stream()
-                        .map(invoice -> PortalViews.InvoiceView.of(invoice, policies.today())).toList(),
+                invoices(scope, id),
                 payments.confirmedForCustomer(policy.quoteId()).stream().map(PortalViews.PaymentView::of).toList());
+    }
+
+    private List<PortalViews.InvoiceView> invoices(CustomerScope scope, UUID id) {
+        Map<UUID, InvoiceFollowUp> followUps = policies.invoiceFollowUpsForCustomer(scope, id);
+        return policies.invoicesForCustomer(scope, id).stream()
+                .map(invoice -> PortalViews.InvoiceView.of(invoice, policies.today(), followUps.get(invoice.id())))
+                .toList();
     }
 
     /** Document d'un contrat du client, avec ses octets ; 404 pour un autre contrat ou un autre client. */

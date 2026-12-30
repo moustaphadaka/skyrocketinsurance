@@ -94,12 +94,14 @@ final class PolicyViews {
             long version,
             List<InvoicePaymentView> payments,
             InvoiceProposalView proposal,
+            List<InvoiceReminderView> reminders,
+            InvoiceDunningView dunning,
             Map<String, Link> _links,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, HalFormsTemplate> _templates) {
 
-        /** Quittance dans la liste du contrat, sans ses demandes ni ses gabarits. */
-        static InvoiceView of(Invoice invoice, LocalDate today) {
-            return of(invoice, today, null, null, Map.of());
+        /** Quittance dans la liste du contrat, avec son suivi, sans ses demandes ni ses gabarits. */
+        static InvoiceView of(Invoice invoice, LocalDate today, InvoiceFollowUp followUp) {
+            return of(invoice, today, null, null, followUp, Map.of());
         }
 
         /** Quittance lue seule, avec ses demandes de paiement, le paiement proposé et les gabarits permis. */
@@ -107,19 +109,23 @@ final class PolicyViews {
             Invoice invoice = detail.invoice();
             return of(invoice, today,
                     detail.payments().stream().map(payment -> InvoicePaymentView.of(payment, now)).toList(),
-                    detail.proposal() == null ? null : InvoiceProposalView.of(detail.proposal()),
+                    detail.proposal() == null ? null : InvoiceProposalView.of(detail.proposal()), detail.followUp(),
                     invoiceTemplates(invoice, detail.actions(), language));
         }
 
         private static InvoiceView of(Invoice invoice, LocalDate today, List<InvoicePaymentView> payments,
-                InvoiceProposalView proposal, Map<String, HalFormsTemplate> templates) {
+                InvoiceProposalView proposal, InvoiceFollowUp followUp, Map<String, HalFormsTemplate> templates) {
             String currency = invoice.currency();
             UUID policyId = invoice.subjectId();
+            InvoiceFollowUp tracked = followUp == null ? InvoiceFollowUp.NONE : followUp;
             Map<String, Link> links = new LinkedHashMap<>();
             links.put("self", new Link(invoice(policyId, invoice.id())));
             links.put("policy", new Link(policy(policyId)));
             if (invoice.documentId() != null) {
                 links.put("document", new Link(document(policyId, invoice.documentId())));
+            }
+            if (tracked.dunning() != null && tracked.dunning().noticeDocumentId() != null) {
+                links.put("formalNotice", new Link(document(policyId, tracked.dunning().noticeDocumentId())));
             }
             return new InvoiceView(invoice.id(), invoice.number(), invoice.kind().name(), invoice.instalment(),
                     invoice.instalments(), invoice.term(), invoice.endorsement(), invoice.dueDate(), invoice.status().name(), invoice.overdue(today),
@@ -129,9 +135,78 @@ final class PolicyViews {
                     invoice.transactionId(), invoice.paidAt(), invoice.cancelledAt(), invoice.cancelReason(),
                     invoice.refundOf() == null ? null : invoice.refundOf().name(), invoice.refundMethod(),
                     invoice.refundReference(), invoice.refundedAt(), invoice.refundedBy(), invoice.issuedAt(),
-                    invoice.version(), payments, proposal, links, templates);
+                    invoice.version(), payments, proposal,
+                    tracked.reminders().stream().map(InvoiceReminderView::of).toList(),
+                    InvoiceDunningView.of(tracked), links, templates);
         }
     }
+
+    /** Relance envoyée pour une échéance : décalage de l'échéancier et jour de l'envoi. */
+    record InvoiceReminderView(int offsetDays, LocalDate remindedOn) {
+
+        static InvoiceReminderView of(com.skyrocket.core.billing.InvoiceReminder reminder) {
+            return new InvoiceReminderView(reminder.offsetDays(), reminder.remindedOn());
+        }
+    }
+
+    /**
+     * Procédure de non-paiement d'une échéance : étape, dates faites, dates prévues tant qu'elle est ouverte (la
+     * suspension après la mise en demeure, la résiliation après la suspension) et issue une fois close.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record InvoiceDunningView(String stage, LocalDate formalNoticeOn, LocalDate suspensionOn, LocalDate suspendedOn,
+            LocalDate cancellationOn, LocalDate cancelledOn, LocalDate closedOn, String outcome) {
+
+        /** Procédure du suivi ; {@code null} sans procédure. */
+        static InvoiceDunningView of(InvoiceFollowUp followUp) {
+            Dunning dunning = followUp.dunning();
+            if (dunning == null) {
+                return null;
+            }
+            return new InvoiceDunningView(followUp.stage().name(), dunning.noticeOn(), followUp.suspensionOn(),
+                    dunning.suspendedOn(), followUp.cancellationOn(), dunning.cancelledOn(), dunning.closedOn(),
+                    dunning.outcome());
+        }
+    }
+
+    /**
+     * Échéance du portefeuille « Impayés » : quittance, contrat et état du jour, client, date, retard, montant, étape
+     * de la procédure et prochaine étape prévue.
+     */
+    record ReceivableView(
+            ReceivableInvoiceRef invoice,
+            ReceivablePolicyRef policy,
+            PartyRef party,
+            LocalDate dueDate,
+            int daysOverdue,
+            Amount total,
+            String stage,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String nextStep,
+            @JsonInclude(JsonInclude.Include.NON_NULL) LocalDate nextStepOn,
+            Map<String, Link> _links) {
+
+        static ReceivableView of(Receivable receivable) {
+            Map<String, Link> links = new LinkedHashMap<>();
+            links.put("self", new Link(PolicyViews.invoice(receivable.policyId(), receivable.invoiceId())));
+            links.put("policy", new Link(PolicyViews.policy(receivable.policyId())));
+            return new ReceivableView(
+                    new ReceivableInvoiceRef(receivable.invoiceId(), receivable.invoiceNumber(),
+                            receivable.instalment(), receivable.instalments()),
+                    new ReceivablePolicyRef(receivable.policyId(), receivable.policyNumber(),
+                            receivable.policyStatus().name()),
+                    new PartyRef(receivable.partyId(), receivable.partyName()), receivable.dueDate(),
+                    receivable.daysOverdue(), Amount.of(receivable.total(), receivable.currency()),
+                    receivable.stage().name(), receivable.nextStep() == null ? null : receivable.nextStep().name(),
+                    receivable.nextStepOn(), links);
+        }
+    }
+
+    /** Quittance d'une échéance impayée : identifiant, numéro, rang et nombre d'échéances. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record ReceivableInvoiceRef(UUID id, String number, Integer instalment, Integer instalments) {}
+
+    /** Contrat d'une échéance impayée : identifiant, numéro et état du jour. */
+    record ReceivablePolicyRef(UUID id, String number, String status) {}
 
     /** Demande de paiement d'une échéance : moyen, état du moment, montant et lien vers la demande. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -241,8 +316,8 @@ final class PolicyViews {
             @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, HalFormsTemplate> _templates) {
 
         static PolicyView of(Policy policy, PolicyStatus status, String productName, List<Invoice> invoices,
-                List<StoredDocument> documents, Set<String> actions, PolicyRenewal renewal, String language,
-                LocalDate today) {
+                Map<UUID, InvoiceFollowUp> followUps, List<StoredDocument> documents, Set<String> actions,
+                PolicyRenewal renewal, String language, LocalDate today) {
             Map<String, Link> links = new LinkedHashMap<>();
             links.put("self", new Link(policy(policy.id())));
             links.put("quote", new Link("/api/v1/quotes/" + policy.quoteId()));
@@ -256,7 +331,8 @@ final class PolicyViews {
                     policy.plan(), policy.options(), policy.inputs(), policy.answers(), policy.startsAt(),
                     policy.term(), policy.termStartsOn(), policy.endsOn(), policy.price().termMonths(),
                     Amount.of(policy.total(), policy.currency()), premiumOf(policy.price()),
-                    renewal == null ? null : RenewalSummaryView.of(renewal), policy.issuedAt(), policy.issuedBy(), invoices.stream().map(item -> InvoiceView.of(item, today)).toList(),
+                    renewal == null ? null : RenewalSummaryView.of(renewal), policy.issuedAt(), policy.issuedBy(), invoices.stream()
+                            .map(item -> InvoiceView.of(item, today, followUps.get(item.id()))).toList(),
                     documents.stream().map(document -> DocumentView.of(policy.id(), document)).toList(),
                     policy.version(), links, templates(policy.id(), actions, language));
         }

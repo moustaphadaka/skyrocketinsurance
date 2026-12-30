@@ -22,6 +22,7 @@ import {
   type PolicyTransaction,
   type PolicyStatus,
   type PolicyInvoice,
+  type ReceivablePage,
   type PolicyDocument,
   type PolicySummary,
   type PaymentRequest,
@@ -2499,5 +2500,47 @@ describe('console de revue des pièces', () => {
     expect(audited.piece.audit).toEqual(audit);
     expect(audited.etag).toBe('"2"');
     expect(seen).toEqual([{ ifMatch: '"1"', body: { outcome: 'OVERTURNED', reason: 'Photo d’une autre personne' } }]);
+  });
+});
+
+describe('impayés', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+  it('listReceivables_passe_le_curseur', async () => {
+    const searches: string[] = [];
+    const receivables: ReceivablePage = {
+      items: [
+        {
+          invoice: { id: '0194e5f6-0000-7000-8000-0000000000c2', number: 'QUI-2027-000002', instalment: 2, instalments: 4 },
+          policy: { id: '0194e5f6-0000-7000-8000-0000000000a1', number: 'POL-2027-000001', status: 'IN_FORCE' },
+          party: { id: '0194a1b2-0000-7000-8000-0000000000c1', displayName: 'Mamadou DIALLO' },
+          dueDate: '2027-04-15',
+          daysOverdue: 12,
+          total: { amount: '40000', currency: 'GNF' },
+          stage: 'FORMAL_NOTICE',
+          nextStep: 'SUSPENSION',
+          nextStepOn: '2027-05-25',
+          _links: {
+            self: { href: '/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c2' },
+            policy: { href: '/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1' },
+          },
+        },
+      ],
+      nextCursor: 'c2',
+      _links: { self: { href: '/api/v1/receivables' }, next: { href: '/api/v1/receivables?cursor=c2' } },
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/receivables`, ({ request }) => {
+        searches.push(new URL(request.url).search);
+        return HttpResponse.json(receivables);
+      }),
+    );
+
+    const first = await client().listReceivables({ limit: 50 });
+    await client().listReceivables({ cursor: first.nextCursor ?? '', limit: 50 });
+
+    expect(first.items[0]?.stage).toBe('FORMAL_NOTICE');
+    expect(first.items[0]?.nextStep).toBe('SUSPENSION');
+    expect(searches).toEqual(['?limit=50', '?cursor=c2&limit=50']);
   });
 });

@@ -64,6 +64,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receivables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lister les impayés
+         * @description Portefeuille « Impayés » : échéances de prime émises (ISSUED) dont la date est passée, des contrats en vigueur ou suspendus aujourd'hui (ni résiliés, ni annulés, ni expirés), hors échéances d'une proposition de renouvellement. Chaque échéance porte son contrat, son client, son retard en jours, son montant, l'étape de la procédure de non-paiement du pack (OVERDUE en retard sans procédure, FORMAL_NOTICE mise en demeure, SUSPENDED garantie suspendue) et la prochaine étape avec sa date (absente quand le pack n'a pas de procédure ou que l'échéance attend la plus ancienne impayée du contrat). Triées par retard décroissant, puis montant décroissant ; paginées par curseur. Rôles UNDERWRITER ou TENANT_ADMIN.
+         */
+        get: operations["listReceivables"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/policies/{id}": {
         parameters: {
             query?: never;
@@ -489,7 +509,7 @@ export interface components {
             rounding: components["schemas"]["PolicyAmount"];
             total: components["schemas"]["PolicyAmount"];
         };
-        /** @description Quittance du contrat : une prime (échéance n/N et sa date, ou prime complémentaire d'un avenant) ou un remboursement (ristourne d'une résiliation ou d'un avenant, prime d'un contrat annulé), numéro QUI-année-n, montants, état — ISSUED (émise, à payer ou à rembourser), PAID (lettrée sur la demande de paiement confirmée), CANCELLED (échéance annulée par une résiliation ou une annulation), REFUNDED (remboursement effectué) — et overdue, vrai pour une prime émise dont la date est passée (une condition, pas un état). Dans la lecture de la quittance seule (getPolicyInvoice), payments, proposal et _templates s'ajoutent ; ils sont absents des quittances du contrat. */
+        /** @description Quittance du contrat : une prime (échéance n/N et sa date, ou prime complémentaire d'un avenant) ou un remboursement (ristourne d'une résiliation ou d'un avenant, prime d'un contrat annulé), numéro QUI-année-n, montants, état — ISSUED (émise, à payer ou à rembourser), PAID (lettrée sur la demande de paiement confirmée), CANCELLED (échéance annulée par une résiliation ou une annulation), REFUNDED (remboursement effectué) — et overdue, vrai pour une prime émise dont la date est passée (une condition, pas un état). reminders liste les relances envoyées pour l'échéance et dunning sa procédure de non-paiement, s'il y en a une. Dans la lecture de la quittance seule (getPolicyInvoice), payments, proposal et _templates s'ajoutent ; ils sont absents des quittances du contrat. */
         PolicyInvoice: {
             /** Format: uuid */
             id: string;
@@ -549,16 +569,48 @@ export interface components {
             /** @description Demandes de paiement de l'échéance, les plus récentes d'abord (lecture seule de la quittance). */
             payments?: components["schemas"]["PolicyInvoicePayment"][];
             proposal?: components["schemas"]["PolicyInvoiceProposal"];
-            /** @description Lien de la quittance, de son contrat et de son PDF une fois rendu. */
+            /** @description Relances envoyées pour l'échéance, dans l'ordre de leur envoi (vide pour un remboursement). */
+            reminders?: components["schemas"]["PolicyInvoiceReminder"][];
+            dunning?: components["schemas"]["PolicyInvoiceDunning"];
+            /** @description Lien de la quittance, de son contrat, de son PDF une fois rendu et de l'avis de mise en demeure (formalNotice) quand la procédure en a émis un. */
             _links: {
                 self: components["schemas"]["Link"];
                 policy: components["schemas"]["Link"];
                 document?: components["schemas"]["Link"];
+                formalNotice?: components["schemas"]["Link"];
             };
             /** @description Actions permises maintenant (lecture seule de la quittance) : requestPayment (corps de POST /api/v1/payment-requests, avec l'invoiceId de la quittance) et recordInvoiceRefund. */
             _templates?: {
                 [key: string]: components["schemas"]["PolicyTemplate"];
             };
+        };
+        /** @description Relance envoyée pour une échéance : décalage de l'échéancier de relances (négatif avant la date de l'échéance, positif après) et jour de l'envoi. */
+        PolicyInvoiceReminder: {
+            offsetDays: number;
+            /** Format: date */
+            remindedOn: string;
+        };
+        /** @description Procédure de non-paiement de l'échéance (Code CIMA, art. 13) : étape (FORMAL_NOTICE mise en demeure, SUSPENDED garantie suspendue, CANCELLED contrat résilié, CLOSED close par le paiement ou la fin du contrat), dates faites et dates prévues. suspensionOn est la date de suspension prévue tant que la procédure en est à la mise en demeure ; cancellationOn la date de résiliation prévue tant que la garantie est suspendue. */
+        PolicyInvoiceDunning: {
+            /** @enum {string} */
+            stage: "FORMAL_NOTICE" | "SUSPENDED" | "CANCELLED" | "CLOSED";
+            /** Format: date */
+            formalNoticeOn: string;
+            /** Format: date */
+            suspensionOn?: string;
+            /** Format: date */
+            suspendedOn?: string;
+            /** Format: date */
+            cancellationOn?: string;
+            /** Format: date */
+            cancelledOn?: string;
+            /** Format: date */
+            closedOn?: string;
+            /**
+             * @description Issue d'une procédure close (CLOSED ou CANCELLED).
+             * @enum {string}
+             */
+            outcome?: "PAID" | "POLICY_ENDED";
         };
         /** @description Demande de paiement d'une échéance, avec son état du moment. */
         PolicyInvoicePayment: {
@@ -616,12 +668,12 @@ export interface components {
             rounding: components["schemas"]["PolicyAmount"];
             total: components["schemas"]["PolicyAmount"];
         };
-        /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION attestation d'assurance à QR code, ENDORSEMENT avenant d'une transaction de gestion, POLICY_SCHEDULE_DUPLICATE et ATTESTATION_DUPLICATE duplicatas), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
+        /** @description Document PDF du contrat : nature (POLICY_SCHEDULE conditions particulières, INVOICE quittance, ATTESTATION attestation d'assurance à QR code, ENDORSEMENT avenant d'une transaction de gestion, POLICY_SCHEDULE_DUPLICATE et ATTESTATION_DUPLICATE duplicatas, INSTALMENT_RECEIPT et REFUND_RECEIPT quittances acquittées, FORMAL_NOTICE avis de mise en demeure de la procédure de non-paiement), nom de fichier, taille, empreinte SHA-256 et lien de téléchargement. */
         PolicyDocument: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION" | "ENDORSEMENT" | "POLICY_SCHEDULE_DUPLICATE" | "ATTESTATION_DUPLICATE" | "INSTALMENT_RECEIPT" | "REFUND_RECEIPT";
+            kind: "POLICY_SCHEDULE" | "INVOICE" | "ATTESTATION" | "ENDORSEMENT" | "POLICY_SCHEDULE_DUPLICATE" | "ATTESTATION_DUPLICATE" | "INSTALMENT_RECEIPT" | "REFUND_RECEIPT" | "FORMAL_NOTICE";
             fileName: string;
             /** @enum {string} */
             mediaType: "application/pdf";
@@ -978,6 +1030,58 @@ export interface components {
         /** @description Page du portefeuille à renouveler. */
         RenewalPage: {
             items: components["schemas"]["RenewalSummary"][];
+            nextCursor?: string | null;
+            /** @description Lien self ; next quand une page suit. */
+            _links: {
+                self: components["schemas"]["Link"];
+                next?: components["schemas"]["Link"];
+            };
+        };
+        /** @description Échéance impayée du portefeuille : quittance, contrat et son état du jour, client, date, retard en jours, montant, étape de la procédure et prochaine étape prévue. */
+        Receivable: {
+            invoice: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+                instalment?: number;
+                instalments?: number;
+            };
+            policy: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+                status: components["schemas"]["PolicyStatus"];
+            };
+            party: components["schemas"]["PolicyPartyRef"];
+            /** Format: date */
+            dueDate: string;
+            /** @description Jours écoulés depuis la date de l'échéance. */
+            daysOverdue: number;
+            total: components["schemas"]["PolicyAmount"];
+            /**
+             * @description OVERDUE en retard sans procédure ouverte, FORMAL_NOTICE mise en demeure, SUSPENDED suspendue.
+             * @enum {string}
+             */
+            stage: "OVERDUE" | "FORMAL_NOTICE" | "SUSPENDED";
+            /**
+             * @description Prochaine étape de la procédure du pack ; absente quand le pack n'en a pas ou que l'échéance attend la plus ancienne impayée du contrat.
+             * @enum {string}
+             */
+            nextStep?: "FORMAL_NOTICE" | "SUSPENSION" | "CANCELLATION";
+            /**
+             * Format: date
+             * @description Jour où la tâche planifiée fera la prochaine étape (passé, elle la fera à sa prochaine passe).
+             */
+            nextStepOn?: string;
+            /** @description self (la quittance) et policy (le contrat). */
+            _links: {
+                self: components["schemas"]["Link"];
+                policy: components["schemas"]["Link"];
+            };
+        };
+        /** @description Page du portefeuille des impayés. */
+        ReceivablePage: {
+            items: components["schemas"]["Receivable"][];
             nextCursor?: string | null;
             /** @description Lien self ; next quand une page suit. */
             _links: {
@@ -1686,6 +1790,89 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["RenewalPage"];
+                };
+            };
+            400: components["responses"]["PolicyBadRequest"];
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+        };
+    };
+    listReceivables: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
+                 * @example MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGEx
+                 */
+                cursor?: components["parameters"]["PolicyCursor"];
+                /** @description Nombre maximal de contrats renvoyés (1 à 200, 50 par défaut). */
+                limit?: components["parameters"]["PolicyLimit"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page d'échéances impayées. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "invoice": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000c2",
+                     *             "number": "QUI-2027-000002",
+                     *             "instalment": 2,
+                     *             "instalments": 4
+                     *           },
+                     *           "policy": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *             "number": "POL-2027-000001",
+                     *             "status": "IN_FORCE"
+                     *           },
+                     *           "party": {
+                     *             "id": "0194a1b2-0000-7000-8000-0000000000c1",
+                     *             "displayName": "Mamadou DIALLO"
+                     *           },
+                     *           "dueDate": "2027-04-15",
+                     *           "daysOverdue": 12,
+                     *           "total": {
+                     *             "amount": "40000",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "stage": "FORMAL_NOTICE",
+                     *           "nextStep": "SUSPENSION",
+                     *           "nextStepOn": "2027-05-25",
+                     *           "_links": {
+                     *             "self": {
+                     *               "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/invoices/0194e5f6-0000-7000-8000-0000000000c2"
+                     *             },
+                     *             "policy": {
+                     *               "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1"
+                     *             }
+                     *           }
+                     *         }
+                     *       ],
+                     *       "nextCursor": null,
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/receivables"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReceivablePage"];
                 };
             };
             400: components["responses"]["PolicyBadRequest"];

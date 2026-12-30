@@ -356,7 +356,7 @@ export interface components {
             documents: {
                 /** Format: uuid */
                 id: string;
-                /** @description POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT (avenant), POLICY_SCHEDULE_DUPLICATE ou ATTESTATION_DUPLICATE (duplicatas), INSTALMENT_RECEIPT (quittance d'échéance) ou REFUND_RECEIPT (quittance de remboursement). */
+                /** @description POLICY_SCHEDULE, INVOICE, ATTESTATION, ENDORSEMENT (avenant), POLICY_SCHEDULE_DUPLICATE ou ATTESTATION_DUPLICATE (duplicatas), INSTALMENT_RECEIPT (quittance d'échéance), REFUND_RECEIPT (quittance de remboursement) ou FORMAL_NOTICE (avis de mise en demeure). */
                 kind: string;
                 /** @description Intitulé du document dans la langue de la réponse. */
                 title: string;
@@ -366,7 +366,7 @@ export interface components {
                 /** @description Lien de téléchargement dans l'espace client. */
                 href: string;
             }[];
-            /** @description Quittances du contrat : primes (échéance n/N, date, en retard si elle reste à payer après cette date, ou prime complémentaire d'un avenant) et remboursements (dont la ristourne d'un avenant). */
+            /** @description Quittances du contrat : primes (échéance n/N, date, en retard si elle reste à payer après cette date, ou prime complémentaire d'un avenant) et remboursements (dont la ristourne d'un avenant). Une échéance sous procédure de non-paiement porte la date de sa mise en demeure et celle de la suspension de la garantie. */
             invoices: {
                 number: string;
                 /** @enum {string} */
@@ -389,6 +389,16 @@ export interface components {
                 currency: string;
                 /** Format: date-time */
                 paidAt?: string;
+                /**
+                 * Format: date
+                 * @description Date de la mise en demeure, tant que la procédure de non-paiement est ouverte.
+                 */
+                formalNoticeOn?: string;
+                /**
+                 * Format: date
+                 * @description Date de la suspension de la garantie, tant que la procédure est ouverte : prévue après la mise en demeure, faite une fois la garantie suspendue.
+                 */
+                suspensionOn?: string;
             }[];
             /** @description Paiements confirmés du devis d'origine. */
             payments: {

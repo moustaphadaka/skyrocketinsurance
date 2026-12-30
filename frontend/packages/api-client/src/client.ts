@@ -113,6 +113,7 @@ import type {
   PolicyRenewalSimulation,
   PolicyRenewalWithEtag,
   RenewalPage,
+  ReceivablePage,
   PolicyCancellationSimulationInput,
   PolicyDuplicateInput,
   PolicyCoverage,
@@ -361,6 +362,8 @@ export interface ApiClient {
   ): Promise<PolicyWithEtag>;
   /** Portefeuille « À renouveler » : contrats à décider, par jours restants puis prime décroissante. */
   listRenewals(page?: PageRequest): Promise<RenewalPage>;
+  /** Portefeuille « Impayés » : échéances émises en retard, par retard décroissant puis montant décroissant. */
+  listReceivables(page?: PageRequest): Promise<ReceivablePage>;
   /** Simule la résiliation (ristourne, annulation de l'attestation, état après) sans rien enregistrer. */
   simulatePolicyCancellation(
     policyId: string,
@@ -983,6 +986,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         await send(`${policyPath(policyId)}/non-renewal`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
       ),
     listRenewals: (page = {}) => get<RenewalPage>('/api/v1/renewals', { cursor: page.cursor, limit: page.limit }),
+    listReceivables: (page = {}) =>
+      get<ReceivablePage>('/api/v1/receivables', { cursor: page.cursor, limit: page.limit }),
     simulatePolicyCancellation: (policyId, input, idempotencyKey) =>
       post<PolicyCancellationSimulation>(`${policyPath(policyId)}/cancellation-simulations`, input, idempotencyKey),
     cancelPolicy: async (policyId, etag, input, idempotencyKey = newIdempotencyKey()) =>

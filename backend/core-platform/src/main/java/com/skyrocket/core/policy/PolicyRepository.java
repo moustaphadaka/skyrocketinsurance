@@ -255,6 +255,59 @@ class PolicyRepository {
                 .list();
     }
 
+    /**
+     * Échéance impayée lue pour le portefeuille : quittance, contrat et état du jour, pack du prix figé, procédure
+     * ouverte sur l'échéance (dates de mise en demeure et de suspension) et si l'échéance attend : une plus ancienne
+     * impayée du contrat, ou une procédure ouverte sur une autre échéance.
+     */
+    record ReceivableRow(UUID invoiceId, String invoiceNumber, Integer instalment, Integer instalments, UUID policyId,
+            String policyNumber, PolicyStatus status, UUID partyId, String partyName, LocalDate dueDate,
+            java.math.BigDecimal total, String currency, String jurisdiction, String packVersion, LocalDate noticeOn,
+            LocalDate suspendedOn, boolean waiting) {}
+
+    /**
+     * Portefeuille « Impayés » au jour {@code today} (§5.11) : primes émises ({@code ISSUED}) des termes acquis dont la
+     * date est passée, des contrats en vigueur ou suspendus ce jour, triées par date (retard décroissant), montant
+     * décroissant puis quittance, après la clé {@code after}.
+     */
+    List<ReceivableRow> receivables(LocalDate today, int limit, Receivable.Key after) {
+        return jdbc.sql("select * from (select i.id as invoice_id, i.number as invoice_number, i.instalment,"
+                        + " i.instalments, i.due_date, i.total as invoice_total, i.currency as invoice_currency,"
+                        + " p.id as policy_id, p.number as policy_number, p.party_id, p.party_name, " + STATUS + ","
+                        + " p.price -> 'pack' ->> 'jurisdiction' as jurisdiction,"
+                        + " p.price -> 'pack' ->> 'version' as pack_version, d.notice_on, d.suspended_on,"
+                        + " (exists (select 1 from billing.invoice o where o.subject_type = 'POLICY'"
+                        + "   and o.subject_id = p.id and o.kind = 'PREMIUM' and o.status = 'ISSUED'"
+                        + "   and (o.term is null or o.term <= p.term) and o.due_date < i.due_date)"
+                        + "  or exists (select 1 from policy.dunning o where o.policy_id = p.id and o.closed_on is null"
+                        + "   and o.invoice_id <> i.id)) as waiting"
+                        + " from billing.invoice i join policy.policy p on p.id = i.subject_id"
+                        + " left join policy.dunning d on d.invoice_id = i.id and d.closed_on is null"
+                        + " where i.subject_type = 'POLICY' and i.kind = 'PREMIUM' and i.status = 'ISSUED'"
+                        + "   and i.due_date < cast(:today as date) and (i.term is null or i.term <= p.term)) r"
+                        + " where r.status in ('IN_FORCE', 'SUSPENDED')"
+                        + "   and (cast(:afterDue as date) is null or r.due_date > cast(:afterDue as date)"
+                        + "        or (r.due_date = cast(:afterDue as date) and (r.invoice_total < cast(:afterTotal as numeric)"
+                        + "        or (r.invoice_total = cast(:afterTotal as numeric)"
+                        + "            and r.invoice_id > cast(:afterId as uuid)))))"
+                        + " order by r.due_date, r.invoice_total desc, r.invoice_id limit :limit")
+                .param("today", today)
+                .param("afterDue", after == null ? null : after.dueDate())
+                .param("afterTotal", after == null ? null : after.total())
+                .param("afterId", after == null ? null : after.invoiceId())
+                .param("limit", limit)
+                .query((rs, row) -> new ReceivableRow(rs.getObject("invoice_id", UUID.class),
+                        rs.getString("invoice_number"), (Integer) rs.getObject("instalment"),
+                        (Integer) rs.getObject("instalments"), rs.getObject("policy_id", UUID.class),
+                        rs.getString("policy_number"), PolicyStatus.valueOf(rs.getString("status")),
+                        rs.getObject("party_id", UUID.class), rs.getString("party_name"),
+                        rs.getObject("due_date", LocalDate.class), rs.getBigDecimal("invoice_total"),
+                        rs.getString("invoice_currency"), rs.getString("jurisdiction"), rs.getString("pack_version"),
+                        rs.getObject("notice_on", LocalDate.class), rs.getObject("suspended_on", LocalDate.class),
+                        rs.getBoolean("waiting")))
+                .list();
+    }
+
     /** Contrats du locataire courant dont le dernier jour couvert tombe du {@code from} au {@code to} inclus. */
     List<UUID> endingBetween(LocalDate from, LocalDate to) {
         return jdbc.sql("select id from policy.policy where ends_on between :from and :to order by ends_on, id")

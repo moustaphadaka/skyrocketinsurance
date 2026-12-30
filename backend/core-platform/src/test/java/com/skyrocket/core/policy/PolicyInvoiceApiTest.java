@@ -61,6 +61,9 @@ class PolicyInvoiceApiTest extends IntegrationTest {
     @Autowired
     MemoryMessageBox box;
 
+    @Autowired
+    PolicyReceivables receivables;
+
     BillingFixtures fixtures;
 
     JwtRequestPostProcessor agent() {
@@ -101,6 +104,53 @@ class PolicyInvoiceApiTest extends IntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(REFUND_BODY);
         return etag == null ? request : request.header("If-Match", etag);
+    }
+
+    @Test
+    void la_quittance_dit_ses_relances_et_sa_procedure() throws Exception {
+        Policy policy = issued();
+        Invoice second = invoicesOf(policy).get(1);
+        LocalDate notice = second.dueDate().plusDays(10);
+        fixtures.as(() -> receivables.remind(second.id(), second.dueDate().minusDays(30)));
+        fixtures.as(() -> receivables.dun(second.id(), notice));
+
+        mvc.perform(get(path(policy, second.id())).with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reminders", hasSize(1)))
+                .andExpect(jsonPath("$.reminders[0].offsetDays").value(-30))
+                .andExpect(jsonPath("$.reminders[0].remindedOn").value(second.dueDate().minusDays(30).toString()))
+                .andExpect(jsonPath("$.dunning.stage").value("FORMAL_NOTICE"))
+                .andExpect(jsonPath("$.dunning.formalNoticeOn").value(notice.toString()))
+                .andExpect(jsonPath("$.dunning.suspensionOn").value(notice.plusDays(30).toString()))
+                .andExpect(jsonPath("$.dunning.suspendedOn").doesNotExist())
+                .andExpect(jsonPath("$.dunning.cancellationOn").doesNotExist())
+                .andExpect(jsonPath("$.dunning.outcome").doesNotExist())
+                .andExpect(jsonPath("$._links.formalNotice.href").value(matchesPattern(
+                        "^/api/v1/policies/" + policy.id() + "/documents/[0-9a-f-]{36}$")));
+        mvc.perform(get("/api/v1/policies/" + policy.id()).with(agent()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.invoices[1].reminders[0].offsetDays").value(-30))
+                .andExpect(jsonPath("$.invoices[1].dunning.stage").value("FORMAL_NOTICE"))
+                .andExpect(jsonPath("$.invoices[2].reminders", hasSize(0)))
+                .andExpect(jsonPath("$.invoices[2].dunning").doesNotExist());
+    }
+
+    @Test
+    void l_avis_de_mise_en_demeure_est_un_document_du_contrat() throws Exception {
+        Policy policy = issued();
+        Invoice second = invoicesOf(policy).get(1);
+        fixtures.as(() -> receivables.dun(second.id(), second.dueDate().plusDays(10)));
+
+        String body = mvc.perform(get("/api/v1/policies/" + policy.id()).with(broker()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.documents[*].kind", hasItem("FORMAL_NOTICE")))
+                .andReturn().getResponse().getContentAsString();
+        List<String> links = com.jayway.jsonpath.JsonPath.read(body,
+                "$.documents[?(@.kind == 'FORMAL_NOTICE')]._links.download.href");
+
+        mvc.perform(get(links.getFirst()).with(broker()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"));
     }
 
     @Test
