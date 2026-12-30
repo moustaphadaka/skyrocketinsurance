@@ -2,7 +2,7 @@ import { ApiProblemError, type PortalDocument, type PortalPolicyDetail } from '@
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { formatAmount, formatDate } from './format';
+import { formatAmount, formatDate, todayIso } from './format';
 import { usePortal } from './portal';
 
 type State = { kind: 'loading' } | { kind: 'ready'; policy: PortalPolicyDetail } | { kind: 'missing' } | { kind: 'failed' };
@@ -102,6 +102,16 @@ export function ContractPage() {
       return invoice.overdue ? t('contract.invoiceStatuses.OVERDUE') : t('contract.invoiceStatuses.ISSUED');
     }
     return t(`contract.invoiceStatuses.${invoice.status}`, { defaultValue: invoice.status });
+  };
+  // Échéance mise en demeure : la date à laquelle la garantie sera suspendue sans paiement, ou depuis laquelle elle
+  // l'est (contrat suspendu et date atteinte : une suspension pour une autre cause ne compte pas), et comment la
+  // rétablir.
+  const invoiceNotice = (invoice: Invoice): string | null => {
+    if (!invoice.formalNoticeOn || !invoice.suspensionOn) return null;
+    const date = formatDate(invoice.suspensionOn, locale);
+    return policy.status === 'SUSPENDED' && invoice.suspensionOn <= todayIso()
+      ? t('contract.invoiceSuspended', { date })
+      : t('contract.invoiceNotice', { date });
   };
 
   async function download(document: PortalDocument) {
@@ -209,15 +219,21 @@ export function ContractPage() {
             </tr>
           </thead>
           <tbody>
-            {policy.invoices.map((invoice) => (
-              <tr key={invoice.number}>
-                <td>{invoice.number}</td>
-                <td>{invoiceSubject(invoice)}</td>
-                <td>{invoiceStatus(invoice)}</td>
-                <td>{formatAmount(invoice.total, invoice.currency, locale)}</td>
-                <td>{invoice.paidAt ? formatDate(invoice.paidAt, locale) : none}</td>
-              </tr>
-            ))}
+            {policy.invoices.map((invoice) => {
+              const notice = invoiceNotice(invoice);
+              return (
+                <tr key={invoice.number}>
+                  <td>{invoice.number}</td>
+                  <td>{invoiceSubject(invoice)}</td>
+                  <td>
+                    {invoiceStatus(invoice)}
+                    {notice ? <p className="portal-hint">{notice}</p> : null}
+                  </td>
+                  <td>{formatAmount(invoice.total, invoice.currency, locale)}</td>
+                  <td>{invoice.paidAt ? formatDate(invoice.paidAt, locale) : none}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </Section>

@@ -33,14 +33,63 @@ function useStatusLabel() {
   };
 }
 
-/** Identifiant du PDF d'une quittance réglée : dernier segment de son lien `document`. */
-function documentIdOf(invoice: PolicyInvoice): string | undefined {
-  const href = invoice._links.document?.href;
-  return href ? href.slice(href.lastIndexOf('/') + 1) : undefined;
+/** Identifiant d'un document du contrat : dernier segment de son lien (PDF de la quittance, avis de mise en demeure). */
+function documentIdOf(link: { href: string } | undefined): string | undefined {
+  return link ? link.href.slice(link.href.lastIndexOf('/') + 1) : undefined;
+}
+
+/** Ligne de la procédure de non-paiement d'une quittance : étape, date et suite prévue. */
+function useDunningLabel() {
+  const { t, locale } = useTranslation();
+  const on = (date: string | undefined) => (date ? day(date, locale) : '');
+  return (dunning: NonNullable<PolicyInvoice['dunning']>): string => {
+    const key = 'subscription.policy.invoice.followUp';
+    switch (dunning.stage) {
+      case 'FORMAL_NOTICE':
+        return dunning.suspensionOn
+          ? t(`${key}.noticeUntil`, { notice: on(dunning.formalNoticeOn), suspension: on(dunning.suspensionOn) })
+          : t(`${key}.notice`, { notice: on(dunning.formalNoticeOn) });
+      case 'SUSPENDED':
+        return dunning.cancellationOn
+          ? t(`${key}.suspendedUntil`, { suspended: on(dunning.suspendedOn), cancellation: on(dunning.cancellationOn) })
+          : t(`${key}.suspended`, { suspended: on(dunning.suspendedOn) });
+      case 'CANCELLED':
+        return t(`${key}.cancelled`, { cancelled: on(dunning.cancelledOn) });
+      case 'CLOSED':
+        return t(dunning.outcome === 'PAID' ? `${key}.lifted` : `${key}.ended`, {
+          notice: on(dunning.formalNoticeOn),
+          closed: on(dunning.closedOn),
+        });
+    }
+  };
+}
+
+/** Relances envoyées pour une quittance et étape de sa procédure, sous son statut. */
+function FollowUp({ invoice }: { invoice: PolicyInvoice }) {
+  const { t, locale } = useTranslation();
+  const dunningOf = useDunningLabel();
+  const key = 'subscription.policy.invoice.followUp';
+  const reminders = invoice.reminders ?? [];
+  const offset = (days: number) => t(`${key}.offset`, { days: days > 0 ? `+${days}` : days < 0 ? String(days) : '' });
+  return (
+    <>
+      {reminders.length > 0 ? (
+        <p className="subscription-hint">
+          {t(`${key}.reminded`, {
+            list: reminders
+              .map((item) => t(`${key}.reminderAt`, { date: day(item.remindedOn, locale), offset: offset(item.offsetDays) }))
+              .join(t(`${key}.separator`)),
+          })}
+        </p>
+      ) : null}
+      {invoice.dunning ? <p className="subscription-hint">{dunningOf(invoice.dunning)}</p> : null}
+    </>
+  );
 }
 
 /**
- * Quittances du contrat (§5.1) : échéances et remboursements avec leur état, leur règlement et leur PDF ;
+ * Quittances du contrat (§5.1) : échéances et remboursements avec leur état, leur règlement et leur PDF, les
+ * relances envoyées et l'étape de la procédure de non-paiement avec l'avis de mise en demeure (§5.7) ;
  * l'encaissement d'une échéance émise (rôles de caisse) et l'enregistrement d'un remboursement (administrateur)
  * s'ouvrent sous le tableau.
  */
@@ -104,7 +153,8 @@ export function InvoicesSection({
             const method = refund ? invoice.refundMethod : invoice.paymentMethod;
             const reference = refund ? invoice.refundReference : invoice.paymentReference;
             const settledAt = refund ? invoice.refundedAt : invoice.paidAt;
-            const documentId = documentIdOf(invoice);
+            const documentId = documentIdOf(invoice._links.document);
+            const noticeId = documentIdOf(invoice._links.formalNotice);
             const open = invoice.status === 'ISSUED';
             const subject = invoiceSubject(invoice);
             return (
@@ -117,6 +167,7 @@ export function InvoicesSection({
                 </td>
                 <td>
                   <StatusBadge tone={invoiceTone(invoice)}>{statusOf(invoice)}</StatusBadge>
+                  <FollowUp invoice={invoice} />
                 </td>
                 <td>{method ? t(`subscription.quote.payment.methods.${method}`) : t('subscription.none')}</td>
                 <td>{reference ?? t('subscription.none')}</td>
@@ -145,6 +196,11 @@ export function InvoicesSection({
                       onClick={() => void download(invoice, documentId)}
                     >
                       {t('subscription.policy.invoice.downloadAction')}
+                    </Button>
+                  ) : null}
+                  {noticeId ? (
+                    <Button variant="secondary" disabled={busy !== null} onClick={() => void download(invoice, noticeId)}>
+                      {t('subscription.policy.invoice.followUp.formalNotice')}
                     </Button>
                   ) : null}
                 </td>

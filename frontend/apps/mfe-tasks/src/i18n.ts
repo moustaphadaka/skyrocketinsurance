@@ -66,6 +66,7 @@ const tasksResources = {
         CANCELLED: 'Annulée',
         PAID: 'Payée',
         REFUNDED: 'Remboursée',
+        POLICY_ENDED: 'Contrat terminé',
       },
       roles: {
         UNDERWRITER: 'Souscripteur',
@@ -161,6 +162,7 @@ const tasksResources = {
         CANCELLED: 'Cancelled',
         PAID: 'Paid',
         REFUNDED: 'Refunded',
+        POLICY_ENDED: 'Policy ended',
       },
       roles: {
         UNDERWRITER: 'Underwriter',

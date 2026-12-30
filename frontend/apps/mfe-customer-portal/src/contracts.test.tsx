@@ -379,6 +379,62 @@ describe('contrats du client', () => {
     expect(text(contract)).toContain('Assuré depuis le 15 janv. 2027');
   });
 
+  it('une_mise_en_demeure_dit_la_date_de_suspension', async () => {
+    signedIn();
+    const overdue = (n: number, extra: Record<string, unknown> = {}) => ({
+      number: `QUI-2027-00000${n}`,
+      kind: 'PREMIUM',
+      instalment: n,
+      instalments: 4,
+      dueDate: ['2027-01-15', '2027-04-15', '2027-07-15'][n - 1],
+      status: 'ISSUED',
+      overdue: true,
+      total: '40500',
+      currency: 'GNF',
+      ...extra,
+    });
+    const dunned = {
+      ...DETAIL,
+      invoices: [overdue(2, { formalNoticeOn: '2027-04-25', suspensionOn: '2027-05-25' }), overdue(3)],
+    };
+    server.use(brandHandler, http.get(`${PORTAL}/policies/${ID}`, () => HttpResponse.json(dunned)));
+
+    renderAt(`/${TENANT}/contrats/${ID}`);
+
+    const invoices = await screen.findByRole('table', { name: 'Quittances' });
+    const row = (number: string) => text(within(invoices).getByText(number).closest('tr') as HTMLElement);
+    expect(row('QUI-2027-000002')).toContain('Mise en demeure : votre garantie sera suspendue le 25 mai 2027 sans paiement');
+    expect(row('QUI-2027-000003')).not.toContain('Mise en demeure');
+    cleanup();
+
+    // Une fois la garantie suspendue, le client lit depuis quand et comment la rétablir.
+    server.use(
+      http.get(`${PORTAL}/policies/${ID}`, () => HttpResponse.json({ ...dunned, status: 'SUSPENDED' })),
+    );
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2027-05-26T09:00:00Z'));
+      signedIn();
+      renderAt(`/${TENANT}/contrats/${ID}`);
+      const suspended = await screen.findByRole('table', { name: 'Quittances' });
+      expect(text(within(suspended).getByText('QUI-2027-000002').closest('tr') as HTMLElement)).toContain(
+        'Garantie suspendue le 25 mai 2027 faute de paiement : réglez cette échéance pour la rétablir',
+      );
+      cleanup();
+
+      // Suspendu pour une autre cause avant la date prévue : la suspension faute de paiement reste à venir.
+      vi.setSystemTime(new Date('2027-05-01T09:00:00Z'));
+      signedIn();
+      renderAt(`/${TENANT}/contrats/${ID}`);
+      const before = await screen.findByRole('table', { name: 'Quittances' });
+      expect(text(within(before).getByText('QUI-2027-000002').closest('tr') as HTMLElement)).toContain(
+        'Mise en demeure : votre garantie sera suspendue le 25 mai 2027 sans paiement',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('la_session_expiree_revient_a_la_connexion', async () => {
     signedIn();
     server.use(brandHandler, http.get(`${PORTAL}/policies`, () => problem(401, 'AUTHENTICATION_REQUIRED')));

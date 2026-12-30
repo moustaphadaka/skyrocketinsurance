@@ -13,6 +13,8 @@ import type {
   PolicyTransaction,
   PolicyTransactionPage,
   Quote,
+  Receivable,
+  ReceivablePage,
   RenewalPage,
   RenewalSummary,
 } from '@skyrocket/api-client';
@@ -637,4 +639,37 @@ export function renewalCandidate(
 /** Page du portefeuille à renouveler. */
 export function renewalPage(items: RenewalSummary[], nextCursor: string | null = null): RenewalPage {
   return { items, nextCursor, _links: { self: { href: '/api/v1/renewals' } } };
+}
+
+/**
+ * Échéance n du portefeuille des impayés : quittance 2/4 du contrat n, payable le 15 avril 2027, en retard de
+ * `daysOverdue` jours, à l'étape `stage`, avec sa prochaine étape éventuelle.
+ */
+export function receivable(
+  n: number,
+  daysOverdue: number,
+  stage: Receivable['stage'],
+  next?: { step: NonNullable<Receivable['nextStep']>; on: string },
+): Receivable {
+  const policyId = `0194e5f6-0000-7000-8000-00000000020${n}`;
+  const invoiceId = `0194e5f6-0000-7000-8000-00000000030${n}`;
+  return {
+    invoice: { id: invoiceId, number: `QUI-2027-00010${n}`, instalment: 2, instalments: 4 },
+    policy: { id: policyId, number: `POL-2027-00010${n}`, status: stage === 'SUSPENDED' ? 'SUSPENDED' : 'IN_FORCE' },
+    party: { id: DIALLO.id, displayName: `Client ${n}` },
+    dueDate: '2027-04-15',
+    daysOverdue,
+    total: gnf('40500'),
+    stage,
+    ...(next ? { nextStep: next.step, nextStepOn: next.on } : {}),
+    _links: {
+      self: { href: `/api/v1/policies/${policyId}/invoices/${invoiceId}` },
+      policy: { href: `/api/v1/policies/${policyId}` },
+    },
+  };
+}
+
+/** Page du portefeuille des impayés. */
+export function receivablePage(items: Receivable[], nextCursor: string | null = null): ReceivablePage {
+  return { items, nextCursor, _links: { self: { href: '/api/v1/receivables' } } };
 }

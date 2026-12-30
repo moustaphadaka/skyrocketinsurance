@@ -297,3 +297,129 @@ describe('simulations et quittances', () => {
     expect(fact(result, 'Échéances annulées')).toBe('3');
   });
 });
+
+const NOTICE_ID = '0194e5f6-0000-7000-8000-0000000000b8';
+
+/** Avis de mise en demeure de l'échéance 2, classé dans les documents du contrat. */
+const NOTICE_DOCUMENT: Policy['documents'][number] = {
+  id: NOTICE_ID,
+  kind: 'FORMAL_NOTICE',
+  fileName: 'QUI-2027-000002-mise-en-demeure.pdf',
+  mediaType: 'application/pdf',
+  size: 18432,
+  sha256: 'f'.repeat(64),
+  createdAt: '2027-04-25T06:00:00Z',
+  _links: { download: { href: `${SELF}/documents/${NOTICE_ID}` } },
+};
+
+/** Le contrat trimestriel dont les quittances 2 et 3 sont remplacées. */
+function withInvoices(second: PolicyInvoice, third: PolicyInvoice = invoice(3, { overdue: true })): Policy {
+  const base = quarterly();
+  return {
+    ...base,
+    invoices: base.invoices.map((item) => (item.instalment === 2 ? second : item.instalment === 3 ? third : item)),
+    documents: [...base.documents, NOTICE_DOCUMENT],
+  };
+}
+
+describe('relances et procédure de non-paiement', () => {
+  it('une_quittance_dit_ses_relances', async () => {
+    servePolicy(() =>
+      withInvoices(
+        invoice(2, {
+          reminders: [
+            { offsetDays: -30, remindedOn: '2027-03-16' },
+            { offsetDays: -7, remindedOn: '2027-04-08' },
+          ],
+        }),
+        invoice(3, { overdue: true, reminders: [{ offsetDays: 3, remindedOn: '2027-07-18' }] }),
+      ),
+    );
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    await screen.findByRole('table', { name: 'Quittances' });
+    expect(text(row('QUI-2027-000002'))).toContain('Relancée le 16 mars 2027 (J-30), le 8 avril 2027 (J-7)');
+    expect(text(row('QUI-2027-000003'))).toContain('Relancée le 18 juillet 2027 (J+3)');
+    expect(text(row('QUI-2027-000001'))).not.toContain('Relancée');
+  });
+
+  it('une_quittance_en_procedure_dit_l_etape_et_la_suite', async () => {
+    servePolicy(() =>
+      withInvoices(
+        invoice(2, {
+          overdue: true,
+          dunning: { stage: 'FORMAL_NOTICE', formalNoticeOn: '2027-04-25', suspensionOn: '2027-05-25' },
+          _links: {
+            self: { href: `${SELF}/invoices/${INVOICE_IDS[1]}` },
+            policy: { href: SELF },
+            formalNotice: { href: `${SELF}/documents/${NOTICE_ID}` },
+          },
+        }),
+      ),
+    );
+    server.use(
+      http.get(`${POLICY}/documents/${NOTICE_ID}`, () =>
+        new HttpResponse(new Uint8Array([37, 80, 68, 70]), { headers: { 'Content-Type': 'application/pdf' } }),
+      ),
+    );
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.download).toBe('QUI-2027-000002-mise-en-demeure.pdf');
+    });
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    await screen.findByRole('table', { name: 'Quittances' });
+    const second = row('QUI-2027-000002');
+    expect(text(second)).toContain('Mise en demeure le 25 avril 2027 — suspension le 25 mai 2027 sans paiement');
+    expect(within(row('QUI-2027-000003')).queryByRole('button', { name: 'Avis de mise en demeure' })).toBeNull();
+    await userEvent.click(within(second).getByRole('button', { name: 'Avis de mise en demeure' }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    click.mockRestore();
+  });
+
+  it('un_contrat_suspendu_faute_de_paiement_le_dit', async () => {
+    servePolicy(() => ({
+      ...withInvoices(
+        invoice(2, {
+          overdue: true,
+          dunning: {
+            stage: 'SUSPENDED',
+            formalNoticeOn: '2027-04-25',
+            suspendedOn: '2027-05-25',
+            cancellationOn: '2027-06-04',
+          },
+        }),
+      ),
+      status: 'SUSPENDED',
+    }));
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    await screen.findByRole('table', { name: 'Quittances' });
+    expect(text(row('QUI-2027-000002'))).toContain('Suspendu le 25 mai 2027 faute de paiement — résiliation le 4 juin 2027');
+  });
+
+  it('une_procedure_levee_ou_menee_a_terme_le_dit', async () => {
+    servePolicy(() =>
+      withInvoices(
+        paidInvoice(2, INSTALMENT_2_RECEIPT_ID, {
+          dunning: { stage: 'CLOSED', formalNoticeOn: '2027-04-25', closedOn: '2027-05-02', outcome: 'PAID' },
+        }),
+        invoice(3, {
+          overdue: true,
+          dunning: {
+            stage: 'CANCELLED',
+            formalNoticeOn: '2027-07-25',
+            suspendedOn: '2027-08-24',
+            cancelledOn: '2027-09-03',
+            closedOn: '2027-09-03',
+            outcome: 'POLICY_ENDED',
+          },
+        }),
+      ),
+    );
+    renderSubscription(`/souscription/contrats/${POLICY_ID}`);
+
+    await screen.findByRole('table', { name: 'Quittances' });
+    expect(text(row('QUI-2027-000002'))).toContain('Mise en demeure du 25 avril 2027 levée le 2 mai 2027 par le paiement');
+    expect(text(row('QUI-2027-000003'))).toContain('Résilié le 3 septembre 2027 faute de paiement');
+  });
+});
