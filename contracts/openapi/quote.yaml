@@ -551,7 +551,10 @@ paths:
         Accorde le renvoi d'un devis REFERRED, sous If-Match, avec un commentaire facultatif : le devis redevient
         tarifé (PRICED), émettable, et la tâche d'arbitrage se ferme. L'appelant doit pouvoir arbitrer au niveau
         demandé (« puis-je ? » ARBITRATE_REFERRAL) : sinon 403 DELEGATION_EXCEEDED avec la raison (ACCESS_DENIED
-        pour un rôle qui n'arbitre pas). Hors REFERRED, 409. Journalisé (quote.referral_approved).
+        pour un rôle qui n'arbitre pas). Hors REFERRED, 409. Au nom de la souscription (onBehalf, lien
+        approveReferralOnBehalf, ADR-0049), un administrateur que l'arbitrage refuse accorde avec son motif et son
+        code personnel (409 ON_BEHALF_NOT_NEEDED s'il pouvait arbitrer) ; la tâche se ferme en APPROVED_ON_BEHALF et
+        la file UNDERWRITER est prévenue. Journalisé (quote.referral_approved).
       tags: [quotes]
       x-agent-risk: high
       parameters:
@@ -592,6 +595,10 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/referral-rejection:
     post:
       operationId: rejectQuoteReferral
@@ -599,7 +606,8 @@ paths:
       description: >-
         Refuse le renvoi d'un devis REFERRED, sous If-Match, avec un motif obligatoire (400 sous /comment s'il
         manque) : le devis est refusé (DECLINED) définitivement et la tâche d'arbitrage se ferme. Même contrôle de
-        délégation que l'accord (403 DELEGATION_EXCEEDED). Hors REFERRED, 409. Journalisé
+        délégation que l'accord (403 DELEGATION_EXCEEDED). Hors REFERRED, 409. Au nom de la souscription (onBehalf,
+        lien rejectReferralOnBehalf, ADR-0049), comme l'accord : la tâche se ferme en REJECTED_ON_BEHALF. Journalisé
         (quote.referral_rejected).
       tags: [quotes]
       x-agent-risk: high
@@ -643,6 +651,10 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/acceptance-request:
     post:
       operationId: requestQuoteAcceptance
@@ -772,6 +784,8 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
         '503':
           $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/transfer:
@@ -936,7 +950,10 @@ paths:
         Prend en charge, sous If-Match, le dossier d'un devis TRANSFERRED sans complément attendu (409 sinon). Rôle
         UNDERWRITER, pas l'auteur de la transmission (403). Le devis passe READY_TO_BIND, prêt à émettre, et la tâche
         QUOTE_TRANSFER se ferme (CLAIMED). Deux prises en charge simultanées : une seule réussit, l'autre reçoit 412
-        ou 409. Journalisé (quote.transfer_claimed).
+        ou 409. Au nom de la souscription (onBehalf, lien claimTransferOnBehalf, ADR-0049), un administrateur qui
+        n'est pas agent souscripteur, ou qui a transmis le dossier (quatre yeux levés), le prend en charge avec son
+        motif et son code personnel ; la tâche se ferme en CLAIMED_ON_BEHALF et la file UNDERWRITER est prévenue.
+        Journalisé (quote.transfer_claimed).
       tags: [quotes]
       x-agent-risk: high
       parameters:
@@ -944,6 +961,16 @@ paths:
         - $ref: '#/components/parameters/QuoteIfMatch'
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteTransferClaim'
+            example:
+              onBehalf:
+                reason: Agents souscripteurs absents ce jour
+                code: '48213907'
       responses:
         '200':
           description: Dossier pris en charge, devis prêt à émettre.
@@ -971,6 +998,10 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/final-check:
     post:
       operationId: completeQuoteFinalCheck
@@ -1022,7 +1053,8 @@ paths:
         Refuse, sous If-Match, le dossier d'un devis TRANSFERRED avec un motif obligatoire (400 sous /reason ; 1000
         caractères au plus). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis est refusé (DECLINED)
         définitivement ; la tâche QUOTE_TRANSFER se ferme (REJECTED), celle d'un complément attendu aussi (WITHDRAWN).
-        Journalisé (quote.transfer_rejected).
+        Au nom de la souscription (onBehalf, lien rejectTransferOnBehalf, ADR-0049), comme la prise en charge : la
+        tâche se ferme en REJECTED_ON_BEHALF. Journalisé (quote.transfer_rejected).
       tags: [quotes]
       x-agent-risk: high
       parameters:
@@ -1065,6 +1097,10 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/evidence:
     get:
       operationId: getQuoteEvidence
@@ -1905,6 +1941,25 @@ components:
             errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteAdminCodeLocked:
+      description: >-
+        Code de validation de l'administrateur bloqué après cinq codes faux de suite (ADMIN_CODE_LOCKED, ADR-0049) ;
+        il se débloque seul à la fin du blocage, indiquée dans le détail.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/admin-code-locked
+            title: Code de validation bloqué
+            status: 429
+            detail: Code de validation bloqué après 5 codes faux, jusqu'au 2026-12-31T09:30:00Z.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/referral-approval
+            code: ADMIN_CODE_LOCKED
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     QuoteTooManyRequests:
       description: >-
         Trop de demandes (TOO_MANY_REQUESTS) : un code par minute et trois par heure au plus pour un devis ;
@@ -2298,7 +2353,11 @@ components:
               $ref: '#/components/schemas/Link'
             approveReferral:
               $ref: '#/components/schemas/Link'
+            approveReferralOnBehalf:
+              $ref: '#/components/schemas/Link'
             rejectReferral:
+              $ref: '#/components/schemas/Link'
+            rejectReferralOnBehalf:
               $ref: '#/components/schemas/Link'
             requestAcceptance:
               $ref: '#/components/schemas/Link'
@@ -2314,7 +2373,11 @@ components:
               $ref: '#/components/schemas/Link'
             claimTransfer:
               $ref: '#/components/schemas/Link'
+            claimTransferOnBehalf:
+              $ref: '#/components/schemas/Link'
             rejectTransfer:
+              $ref: '#/components/schemas/Link'
+            rejectTransferOnBehalf:
               $ref: '#/components/schemas/Link'
             bind:
               $ref: '#/components/schemas/Link'
@@ -2402,6 +2465,15 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
+    QuoteTransferClaim:
+      type: object
+      description: Prise en charge au nom de la souscription par un administrateur (ADR-0049) ; corps facultatif.
+      additionalProperties: false
+      properties:
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
     AcceptanceChannel:
       type: string
       description: >-
@@ -2674,6 +2746,8 @@ components:
           type: string
           maxLength: 1000
           example: Véhicule expertisé, antivol posé.
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
     QuoteSummary:
       type: object
       required: [id, number, revision, reference, status, party, product, plan, createdAt, createdBy, _links]

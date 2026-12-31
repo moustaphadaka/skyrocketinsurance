@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.support.IntegrationTest;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -31,6 +33,9 @@ class QuoteTransferApiTest extends IntegrationTest {
     @Autowired
     MockMvc mvc;
 
+    @Autowired
+    com.skyrocket.core.org.AdminCodeService adminCodes;
+
     UUID tenant;
     UUID diallo;
     String phone;
@@ -49,6 +54,10 @@ class QuoteTransferApiTest extends IntegrationTest {
 
     JwtRequestPostProcessor agent() {
         return user("agent", tenant, "UNDERWRITER");
+    }
+
+    JwtRequestPostProcessor admin() {
+        return user("awa", tenant, "TENANT_ADMIN");
     }
 
     static MockHttpServletRequestBuilder action(String path, String etag, String body) {
@@ -171,6 +180,27 @@ class QuoteTransferApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$._links.finalCheck").doesNotExist());
         mvc.perform(get(quote[0] + "/history").with(agent()))
                 .andExpect(jsonPath("$.items[-1].action").value("QUOTE_FINAL_CHECKED"));
+    }
+
+    @Test
+    void le_refus_au_nom_de_passe_par_le_meme_point() throws Exception {
+        TenantContext.callAs(tenant, () -> adminCodes.define(
+                new Actor("sub-awa", "awa", java.util.Set.of("TENANT_ADMIN")), "48213907", null));
+        String[] quote = transferred();
+        mvc.perform(get(quote[0]).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._links.rejectTransferOnBehalf.href").value(endsWith("/transfer-rejection")))
+                .andExpect(jsonPath("$._links.claimTransferOnBehalf.href").value(endsWith("/transfer-claim")))
+                .andExpect(jsonPath("$._links.rejectTransfer").doesNotExist());
+
+        mvc.perform(action(quote[0] + "/transfer-rejection", quote[1], """
+                        {"reason": "Pièces illisibles.",
+                         "onBehalf": {"reason": "Agents souscripteurs absents ce jour", "code": "48213907"}}
+                        """).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DECLINED"))
+                .andExpect(jsonPath("$.transfer.rejectedBy").value("awa"))
+                .andExpect(jsonPath("$.transfer.reason").value("Pièces illisibles."));
     }
 
     @Test

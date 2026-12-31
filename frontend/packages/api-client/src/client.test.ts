@@ -1309,6 +1309,32 @@ describe('devis', () => {
     expect(calls.every((call) => (call.key ?? '').length > 0)).toBe(true);
   });
 
+  it('decide_au_nom_de_la_souscription_avec_le_motif_et_le_code', async () => {
+    const quote = quoteFixture({ status: 'REFERRED', referral: { level: 2 } });
+    const onBehalf = { reason: 'Souscripteur du siège absent', code: '48213907' };
+    const calls: { path: string; body: unknown }[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/:action`, async ({ request }) => {
+        const text = await request.text();
+        calls.push({ path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
+        return HttpResponse.json(quote, { headers: { ETag: '"4"' } });
+      }),
+    );
+
+    await client().approveQuoteReferral(quote.id, '"1"', 'Véhicule expertisé.', onBehalf);
+    await client().rejectQuoteReferral(quote.id, '"1"', 'Risque trop élevé.', onBehalf);
+    await client().claimQuoteTransfer(quote.id, '"2"', onBehalf);
+    await client().rejectQuoteTransfer(quote.id, '"3"', 'Pièces illisibles.', onBehalf);
+
+    const base = `/api/v1/quotes/${quote.id}`;
+    expect(calls).toEqual([
+      { path: `${base}/referral-approval`, body: { comment: 'Véhicule expertisé.', onBehalf } },
+      { path: `${base}/referral-rejection`, body: { comment: 'Risque trop élevé.', onBehalf } },
+      { path: `${base}/transfer-claim`, body: { onBehalf } },
+      { path: `${base}/transfer-rejection`, body: { reason: 'Pièces illisibles.', onBehalf } },
+    ]);
+  });
+
   it('fait_le_controle_final', async () => {
     const accepted = quoteFixture({ status: 'ACCEPTED' });
     const calls: { path: string; ifMatch: string | null; key: string | null }[] = [];

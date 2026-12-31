@@ -11,6 +11,7 @@ import com.skyrocket.core.evidence.EvidenceFiles;
 import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.org.AdminValidation;
 import com.skyrocket.core.org.OnBehalfGrant;
+import com.skyrocket.core.org.OnBehalfNotice;
 import com.skyrocket.core.org.OnBehalfRequest;
 import com.skyrocket.core.org.PermissionAction;
 import com.skyrocket.core.org.PermissionDecision;
@@ -251,16 +252,19 @@ public class QuoteService {
      * redevient {@code PRICED}, émettable, et la tâche se ferme ({@code APPROVED}).
      */
     @Transactional
-    public Quote approveReferral(Actor actor, UUID id, String comment, LongConsumer precondition) {
+    public Quote approveReferral(
+            Actor actor, UUID id, String comment, OnBehalfRequest onBehalf, LongConsumer precondition) {
         actor.requireAnyRole(ROLES);
+        OnBehalfGrant grant = onBehalf == null ? null : adminValidation.authorize(actor, onBehalf);
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, "approveReferral", QuoteStatus.REFERRED);
-        requireArbitrator(actor, current);
+        arbitrate(actor, current, grant);
         String text = comment(comment, false);
         Quote approved = save(current.approved(actor.username(), Instant.now(clock), text), current);
-        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), "APPROVED", actor);
-        record("quote.referral_approved", approved, actor, decisionDetails(approved));
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), outcome("APPROVED", grant), actor);
+        record("quote.referral_approved", approved, actor, onBehalfDetails(decisionDetails(approved), grant, false));
+        noticeUnderwriters(actor, grant, approved, LocalizedMessage.of("Renvoi accordé", "Referral approved"));
         return approved;
     }
 
@@ -269,16 +273,19 @@ public class QuoteService {
      * définitivement, et la tâche se ferme ({@code REJECTED}).
      */
     @Transactional
-    public Quote rejectReferral(Actor actor, UUID id, String comment, LongConsumer precondition) {
+    public Quote rejectReferral(
+            Actor actor, UUID id, String comment, OnBehalfRequest onBehalf, LongConsumer precondition) {
         actor.requireAnyRole(ROLES);
+        OnBehalfGrant grant = onBehalf == null ? null : adminValidation.authorize(actor, onBehalf);
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, "rejectReferral", QuoteStatus.REFERRED);
-        requireArbitrator(actor, current);
+        arbitrate(actor, current, grant);
         String text = comment(comment, true);
         Quote rejected = save(current.rejected(actor.username(), Instant.now(clock), text), current);
-        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), "REJECTED", actor);
-        record("quote.referral_rejected", rejected, actor, decisionDetails(rejected));
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_REFERRAL), outcome("REJECTED", grant), actor);
+        record("quote.referral_rejected", rejected, actor, onBehalfDetails(decisionDetails(rejected), grant, false));
+        noticeUnderwriters(actor, grant, rejected, LocalizedMessage.of("Renvoi refusé", "Referral rejected"));
         return rejected;
     }
 
@@ -322,7 +329,7 @@ public class QuoteService {
      */
     @Transactional
     public Quote requestComplement(Actor actor, UUID id, String message, LongConsumer precondition) {
-        Quote current = transferHandled(actor, id, "requestComplement", precondition);
+        Quote current = transferHandled(actor, id, "requestComplement", null, precondition);
         if (current.transfer().complementRequested()) {
             throw complementPending(current, LocalizedMessage.of(
                     "attend déjà un complément du courtier", "is already waiting for a complement from the broker"));
@@ -377,17 +384,23 @@ public class QuoteService {
      * émettre ({@code READY_TO_BIND}) et la tâche {@code QUOTE_TRANSFER} se ferme ({@code CLAIMED}).
      */
     @Transactional
-    public Quote claimTransfer(Actor actor, UUID id, LongConsumer precondition) {
-        Quote current = transferHandled(actor, id, "claimTransfer", precondition);
+    public Quote claimTransfer(Actor actor, UUID id, OnBehalfRequest onBehalf, LongConsumer precondition) {
+        OnBehalfGrant grant = onBehalf == null ? null : adminValidation.authorize(actor, onBehalf);
+        Quote current = transferHandled(actor, id, "claimTransfer", grant, precondition);
         if (current.transfer().complementRequested()) {
             throw complementPending(current, LocalizedMessage.of(
                     "attend le complément demandé au courtier : il ne peut pas être pris en charge",
                     "is waiting for the complement requested from the broker: it cannot be taken on"));
         }
+        boolean fourEyesLifted = onBehalfOnTransfer(actor, current, grant);
         Quote.Transfer transfer = current.transfer().claimed(Instant.now(clock), actor.username());
         Quote claimed = save(current.transferClaimed(transfer, actor.username()), current);
-        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_TRANSFER), "CLAIMED", actor);
-        record("quote.transfer_claimed", claimed, actor, Map.of("transferredBy", transfer.transferredBy()));
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_TRANSFER), outcome("CLAIMED", grant), actor);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("transferredBy", transfer.transferredBy());
+        record("quote.transfer_claimed", claimed, actor, onBehalfDetails(details, grant, fourEyesLifted));
+        noticeUnderwriters(actor, grant, claimed,
+                LocalizedMessage.of("Dossier transmis pris en charge", "Transferred file taken on"));
         return claimed;
     }
 
@@ -397,14 +410,21 @@ public class QuoteService {
      * ({@code WITHDRAWN}).
      */
     @Transactional
-    public Quote rejectTransfer(Actor actor, UUID id, String reason, LongConsumer precondition) {
-        Quote current = transferHandled(actor, id, "rejectTransfer", precondition);
+    public Quote rejectTransfer(
+            Actor actor, UUID id, String reason, OnBehalfRequest onBehalf, LongConsumer precondition) {
+        OnBehalfGrant grant = onBehalf == null ? null : adminValidation.authorize(actor, onBehalf);
+        Quote current = transferHandled(actor, id, "rejectTransfer", grant, precondition);
+        boolean fourEyesLifted = onBehalfOnTransfer(actor, current, grant);
         String text = text(reason, "/reason", true);
         Quote.Transfer transfer = current.transfer().rejected(Instant.now(clock), actor.username(), text);
         Quote rejected = save(current.transferRejected(transfer, actor.username()), current);
-        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_TRANSFER), "REJECTED", actor);
+        tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_TRANSFER), outcome("REJECTED", grant), actor);
         tasks.closeFor(OBJECT_TYPE, current.id(), Set.of(TaskKind.QUOTE_COMPLEMENT), "WITHDRAWN", actor);
-        record("quote.transfer_rejected", rejected, actor, Map.of("reason", text));
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("reason", text);
+        record("quote.transfer_rejected", rejected, actor, onBehalfDetails(details, grant, fourEyesLifted));
+        noticeUnderwriters(actor, grant, rejected,
+                LocalizedMessage.of("Dossier transmis refusé", "Transferred file rejected"));
         return rejected;
     }
 
@@ -443,13 +463,19 @@ public class QuoteService {
         return bound;
     }
 
-    /** Devis transmis traité par un agent : rôle UNDERWRITER, pas l'auteur de la transmission, état TRANSFERRED. */
-    private Quote transferHandled(Actor actor, UUID id, String action, LongConsumer precondition) {
-        actor.requireAnyRole(UNDERWRITER);
+    /**
+     * Devis transmis traité par un agent : rôle UNDERWRITER, pas l'auteur de la transmission, état TRANSFERRED. Au nom
+     * de la souscription ({@code grant}), le rôle et la règle de l'auteur sont levés, l'état et la version restent.
+     */
+    private Quote transferHandled(
+            Actor actor, UUID id, String action, OnBehalfGrant grant, LongConsumer precondition) {
+        if (grant == null) {
+            actor.requireAnyRole(UNDERWRITER);
+        }
         Quote current = existing(id);
         precondition.accept(current.version());
         requireState(current, action, QuoteStatus.TRANSFERRED);
-        if (actor.username().equals(current.transfer().transferredBy())) {
+        if (grant == null && actor.username().equals(current.transfer().transferredBy())) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED, LocalizedMessage.of(
                     "Vous avez transmis le devis " + current.reference() + " : un autre agent traite le dossier.",
                     "You transferred quote " + current.reference() + ": another agent handles the file."));
@@ -604,7 +630,9 @@ public class QuoteService {
             case PRICED -> Set.of("update", "price", "compare", "issue", "cancel");
             case REFERRED -> arbitration(actor, quote).allowed()
                     ? Set.of("update", "compare", "cancel", "approveReferral", "rejectReferral")
-                    : Set.of("update", "compare", "cancel");
+                    : actor.has(TENANT_ADMIN)
+                            ? Set.of("update", "compare", "cancel", "approveReferralOnBehalf", "rejectReferralOnBehalf")
+                            : Set.of("update", "compare", "cancel");
             case DECLINED -> quote.declinedByArbitrator() || quote.transferRejected()
                     ? Set.of()
                     : Set.of("update", "compare");
@@ -633,6 +661,13 @@ public class QuoteService {
         }
         if (transmits(actor) && pending) {
             actions.add("sendComplement");
+        }
+        boolean author = actor.username().equals(quote.transfer().transferredBy());
+        if (actor.has(TENANT_ADMIN) && (!actor.has(UNDERWRITER) || author)) {
+            actions.add("rejectTransferOnBehalf");
+            if (!pending) {
+                actions.add("claimTransferOnBehalf");
+            }
         }
         return Set.copyOf(actions);
     }
@@ -827,6 +862,53 @@ public class QuoteService {
         return permissions.check(TenantContext.require(), actor.username(), actor.roles(),
                 PermissionAction.ARBITRATE_REFERRAL, quote.productCode(), BigDecimal.valueOf(quote.referral().level()),
                 today());
+    }
+
+    /** Arbitre le renvoi ; au nom de la souscription, le recours n'est permis que si l'arbitrage normal est refusé. */
+    private void arbitrate(Actor actor, Quote quote, OnBehalfGrant grant) {
+        if (grant == null) {
+            requireArbitrator(actor, quote);
+        } else {
+            AdminValidation.requireNeeded(arbitration(actor, quote).allowed());
+        }
+    }
+
+    /**
+     * Au nom de la souscription sur un dossier transmis : le recours sert si l'administrateur n'est pas agent
+     * souscripteur ou s'il a lui-même transmis le dossier (les quatre yeux sont alors levés). Rend
+     * {@code fourEyesLifted}.
+     */
+    private static boolean onBehalfOnTransfer(Actor actor, Quote quote, OnBehalfGrant grant) {
+        if (grant == null) {
+            return false;
+        }
+        boolean fourEyesLifted = actor.username().equals(quote.transfer().transferredBy());
+        AdminValidation.requireNeeded(actor.has(UNDERWRITER) && !fourEyesLifted);
+        return fourEyesLifted;
+    }
+
+    /** Issue de la tâche fermée : {@code <ISSUE>_ON_BEHALF} au nom de la souscription. */
+    private static String outcome(String issue, OnBehalfGrant grant) {
+        return grant == null ? issue : issue + "_ON_BEHALF";
+    }
+
+    /** Détails d'audit, complétés de la trace du recours ({@code onBehalfOf} UNDERWRITER) s'il y en a un. */
+    private static Map<String, Object> onBehalfDetails(
+            Map<String, Object> details, OnBehalfGrant grant, boolean fourEyesLifted) {
+        if (grant == null) {
+            return details;
+        }
+        Map<String, Object> all = new LinkedHashMap<>(details);
+        all.putAll(grant.details(UNDERWRITER, fourEyesLifted));
+        return all;
+    }
+
+    /** Prévient la file des agents souscripteurs qu'un administrateur a décidé à leur place. */
+    private void noticeUnderwriters(Actor actor, OnBehalfGrant grant, Quote quote, LocalizedMessage action) {
+        if (grant != null) {
+            adminValidation.notice(actor, grant, new OnBehalfNotice(UNDERWRITER, action, OBJECT_TYPE, quote.id(),
+                    quote.reference(), "/souscription/devis/" + quote.id()));
+        }
     }
 
     /** 403 si l'appelant ne peut pas arbitrer : {@code ACCESS_DENIED} pour son rôle, sinon {@code DELEGATION_EXCEEDED}. */

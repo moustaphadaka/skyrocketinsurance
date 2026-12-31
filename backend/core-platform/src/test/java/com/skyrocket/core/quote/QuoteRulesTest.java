@@ -102,11 +102,11 @@ class QuoteRulesTest extends IntegrationTest {
     void un_arbitre_sans_le_niveau_est_refuse() {
         Quote referred = priced(AGENT, 7, 200_000_000L, 0);
 
-        BusinessException beyond = refusal(() -> service.approveReferral(AGENT, referred.id(), null, ANY));
+        BusinessException beyond = refusal(() -> service.approveReferral(AGENT, referred.id(), null, null, ANY));
         assertThat(beyond.code()).isEqualTo(ErrorCode.DELEGATION_EXCEEDED);
         assertThat(beyond.detail().in("fr")).contains("niveau 2");
 
-        BusinessException broker = refusal(() -> service.rejectReferral(BROKER, referred.id(), "Non", ANY));
+        BusinessException broker = refusal(() -> service.rejectReferral(BROKER, referred.id(), "Non", null, ANY));
         assertThat(broker.code()).isEqualTo(ErrorCode.ACCESS_DENIED);
 
         assertThat(as(() -> service.find(AGENT, referred.id())).status()).isEqualTo(QuoteStatus.REFERRED);
@@ -117,7 +117,7 @@ class QuoteRulesTest extends IntegrationTest {
     void accorder_le_renvoi_rend_le_devis_emettable() {
         Quote referred = priced(AGENT, 7, 200_000_000L, 0);
 
-        Quote approved = as(() -> service.approveReferral(UNDERWRITER, referred.id(), " Véhicule expertisé. ", ANY));
+        Quote approved = as(() -> service.approveReferral(UNDERWRITER, referred.id(), " Véhicule expertisé. ", null, ANY));
 
         assertThat(approved.status()).isEqualTo(QuoteStatus.PRICED);
         assertThat(approved.referral().level()).isEqualTo(2);
@@ -142,12 +142,12 @@ class QuoteRulesTest extends IntegrationTest {
     void refuser_le_renvoi_demande_un_motif_et_termine_le_devis() {
         Quote referred = priced(AGENT, 7, 200_000_000L, 0);
 
-        BusinessException blank = refusal(() -> service.rejectReferral(UNDERWRITER, referred.id(), "  ", ANY));
+        BusinessException blank = refusal(() -> service.rejectReferral(UNDERWRITER, referred.id(), "  ", null, ANY));
         assertThat(blank.code()).isEqualTo(ErrorCode.VALIDATION_FAILED);
         assertThat(blank.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
                 .containsExactly(tuple("/comment", "REQUIRED"));
 
-        Quote declined = as(() -> service.rejectReferral(UNDERWRITER, referred.id(), "Risque trop élevé.", ANY));
+        Quote declined = as(() -> service.rejectReferral(UNDERWRITER, referred.id(), "Risque trop élevé.", null, ANY));
 
         assertThat(declined.status()).isEqualTo(QuoteStatus.DECLINED);
         assertThat(declined.referral().decidedBy()).isEqualTo("souscripteur");

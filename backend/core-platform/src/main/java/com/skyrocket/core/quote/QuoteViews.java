@@ -41,7 +41,9 @@ final class QuoteViews {
             Map.entry("revise", "/revisions"),
             Map.entry("cancel", "/cancellation"),
             Map.entry("approveReferral", "/referral-approval"),
+            Map.entry("approveReferralOnBehalf", "/referral-approval"),
             Map.entry("rejectReferral", "/referral-rejection"),
+            Map.entry("rejectReferralOnBehalf", "/referral-rejection"),
             Map.entry("requestAcceptance", "/acceptance-request"),
             Map.entry("accept", "/acceptance"),
             Map.entry("acceptOnBehalf", "/acceptance"),
@@ -49,9 +51,11 @@ final class QuoteViews {
             Map.entry("requestComplement", "/complement-request"),
             Map.entry("sendComplement", "/complement"),
             Map.entry("claimTransfer", "/transfer-claim"),
+            Map.entry("claimTransferOnBehalf", "/transfer-claim"),
             Map.entry("finalCheck", "/final-check"),
             Map.entry("bind", "/bind"),
-            Map.entry("rejectTransfer", "/transfer-rejection"));
+            Map.entry("rejectTransfer", "/transfer-rejection"),
+            Map.entry("rejectTransferOnBehalf", "/transfer-rejection"));
 
     /**
      * Acceptation vue de l'appelant : code en attente (s'il y en a un), canaux joignables (devis émis seulement) et

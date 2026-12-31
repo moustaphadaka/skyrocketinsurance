@@ -128,13 +128,15 @@ class QuoteController {
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/referral-approval", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<QuoteViews.QuoteView> approveQuoteReferral(
             @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
-        return ok(service.approveReferral(Actor.current(), id, comment(body), ifMatch(request, id)), request);
+        return ok(service.approveReferral(Actor.current(), id, comment(body), OnBehalfRequest.from(body),
+                ifMatch(request, id)), request);
     }
 
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/referral-rejection", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<QuoteViews.QuoteView> rejectQuoteReferral(
             @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
-        return ok(service.rejectReferral(Actor.current(), id, comment(body), ifMatch(request, id)), request);
+        return ok(service.rejectReferral(Actor.current(), id, comment(body), OnBehalfRequest.from(body),
+                ifMatch(request, id)), request);
     }
 
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/transfer", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -156,8 +158,10 @@ class QuoteController {
     }
 
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/transfer-claim", produces = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<QuoteViews.QuoteView> claimQuoteTransfer(@PathVariable UUID id, HttpServletRequest request) {
-        return ok(service.claimTransfer(Actor.current(), id, ifMatch(request, id)), request);
+    ResponseEntity<QuoteViews.QuoteView> claimQuoteTransfer(
+            @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        return ok(service.claimTransfer(Actor.current(), id, OnBehalfRequest.from(body), ifMatch(request, id)),
+                request);
     }
 
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/final-check", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -168,7 +172,8 @@ class QuoteController {
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/transfer-rejection", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<QuoteViews.QuoteView> rejectQuoteTransfer(
             @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
-        return ok(service.rejectTransfer(Actor.current(), id, text(body, "reason"), ifMatch(request, id)), request);
+        return ok(service.rejectTransfer(Actor.current(), id, text(body, "reason"), OnBehalfRequest.from(body),
+                ifMatch(request, id)), request);
     }
 
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/revisions", produces = MediaType.APPLICATION_JSON_VALUE)
