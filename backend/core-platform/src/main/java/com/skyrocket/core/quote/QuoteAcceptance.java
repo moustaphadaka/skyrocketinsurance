@@ -9,6 +9,7 @@ import com.skyrocket.core.messaging.MessageChannel;
 import com.skyrocket.core.messaging.MessageFormats;
 import com.skyrocket.core.messaging.OutboundMessages;
 import com.skyrocket.core.messaging.TemplatedMessage;
+import com.skyrocket.core.org.OnBehalfGrant;
 import com.skyrocket.core.party.ContactKind;
 import com.skyrocket.core.party.Party;
 import com.skyrocket.core.party.PartyContact;
@@ -27,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -207,6 +209,30 @@ class QuoteAcceptance {
         details.put("partyName", party.displayName());
         details.put("codeSentAt", code.sentAt().toString());
         evidence.record(record(accepted, "CONSENT_GIVEN", actor, context, List.of(), details));
+    }
+
+    /**
+     * Remplace le code d'acceptation en attente du devis, s'il y en a un : l'administrateur accepte au nom du client.
+     */
+    void replacePending(UUID quoteId) {
+        codes.replacePending(quoteId);
+    }
+
+    /**
+     * Verse au dossier le consentement consigné par un administrateur au nom du client (ADR-0049) : aucun code saisi
+     * par le client, l'administrateur et son motif ; les documents du devis s'y ajoutent si aucun code n'a été demandé
+     * avant (le dossier n'existe pas encore).
+     */
+    void consentOnBehalf(Actor actor, Quote accepted, Party party, OnBehalfGrant grant, ClientContext context) {
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("method", "ADMIN_ON_BEHALF");
+        details.put("admin", grant.admin());
+        details.put("onBehalfReason", grant.reason());
+        details.put("partyName", party.displayName());
+        List<EvidenceDocument> documents = evidence.exists(QuoteService.OBJECT_TYPE, accepted.id())
+                ? List.of()
+                : documents(accepted);
+        evidence.record(record(accepted, "CONSENT_GIVEN", actor, context, documents, details));
     }
 
     private static EvidenceRecord record(Quote quote, String step, Actor actor, ClientContext context,

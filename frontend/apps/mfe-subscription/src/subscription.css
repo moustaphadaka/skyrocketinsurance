@@ -39,6 +39,12 @@
   font-size: var(--sr-font-size-sm);
   color: var(--sr-color-text-muted);
 }
+
+/* Trace d'une action faite au nom d'une autre personne, dans l'historique (ADR-0049). */
+.subscription-on-behalf {
+  font-size: var(--sr-font-size-sm);
+  color: var(--sr-color-text-muted);
+}
 .subscription-table {
   width: 100%;
   border-collapse: collapse;

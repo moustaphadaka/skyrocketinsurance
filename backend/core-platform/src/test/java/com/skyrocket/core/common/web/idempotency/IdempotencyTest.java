@@ -275,4 +275,21 @@ class IdempotencyTest extends IntegrationTest {
         mvc.perform(post(ECHO).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void l_empreinte_de_la_requete_ignore_le_code_de_l_administrateur() {
+        String withCode = "{\"comment\":\"ok\",\"onBehalf\":{\"reason\":\"motif valable\",\"code\":\"%s\"}}";
+        org.springframework.mock.web.MockHttpServletRequest request =
+                new org.springframework.mock.web.MockHttpServletRequest("POST", "/api/v1/quotes/x/acceptance");
+
+        String first = IdempotencyFilter.requestHash(request, withCode.formatted("48213907").getBytes());
+        String second = IdempotencyFilter.requestHash(request, withCode.formatted("11111111").getBytes());
+        String otherReason = IdempotencyFilter.requestHash(request,
+                withCode.replace("motif valable", "autre motif").formatted("48213907").getBytes());
+        String unreadable = IdempotencyFilter.requestHash(request, "{\"onBehalf\": ".getBytes());
+
+        assertThat(first).isEqualTo(second);
+        assertThat(first).isNotEqualTo(otherReason);
+        assertThat(unreadable).hasSize(64);
+    }
 }

@@ -176,6 +176,52 @@ describe('délégations', () => {
     expect(approved).toBe(true);
   });
 
+  it('le_proposant_approuve_sa_delegation_au_nom_d_un_autre_administrateur', async () => {
+    const reason = 'Alseny en mission, accord donné par téléphone';
+    const mine = {
+      ...PENDING,
+      _links: {
+        self: { href: `/api/v1/delegations/${PENDING.id}` },
+        approveOnBehalf: { href: `/api/v1/delegations/${PENDING.id}/approve` },
+        rejectOnBehalf: { href: `/api/v1/delegations/${PENDING.id}/reject` },
+      },
+    } as Delegation;
+    let history: Delegation[] = [mine, REJECTED, APPROVED];
+    const sent: unknown[] = [];
+    server.use(
+      // Placée avant les autres, cette lecture de l'historique l'emporte sur celle de delegationsApi.
+      http.get(`${API}/api/v1/delegations`, () => HttpResponse.json(page(history))),
+      ...delegationsApi({ me: 'adm2' }),
+      http.post(`${API}/api/v1/delegations/${PENDING.id}/approve`, async ({ request }) => {
+        sent.push(await request.json());
+        const decided: Delegation = { ...PENDING, status: 'APPROVED', decidedBy: 'adm2', onBehalfReason: reason };
+        history = [decided, REJECTED, APPROVED];
+        return HttpResponse.json(decided);
+      }),
+    );
+    renderAdmin(HOLDER);
+    await screen.findByRole('table', { name: 'Historique' });
+
+    const pending = historyRow('En attente');
+    expect(within(pending).queryByRole('button', { name: 'Approuver la délégation du 01/01/2027' })).not.toBeInTheDocument();
+    await userEvent.click(
+      await within(pending).findByRole('button', {
+        name: 'Approuver au nom d’un autre administrateur la délégation du 01/01/2027',
+      }),
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Approuver la délégation au nom d’un autre administrateur' });
+    expect(dialog).toHaveTextContent('Vous agissez au nom de : un autre administrateur');
+    await userEvent.type(within(dialog).getByLabelText('Motif du recours'), reason);
+    await userEvent.type(within(dialog).getByLabelText('Votre code de validation'), '482913');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Valider au nom de' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Délégation approuvée au nom d’un autre administrateur.');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sent).toEqual([{ onBehalf: { reason, code: '482913' } }]);
+    const approved = await screen.findByText(`approuvée au nom d’un autre administrateur — motif : ${reason}`);
+    expect(approved.closest('tr')).toHaveTextContent('adm2');
+  });
+
   it('rejeter_demande_un_motif', async () => {
     let sent: unknown;
     server.use(

@@ -1,3 +1,4 @@
+import type { QuoteHistoryEntry } from '@skyrocket/api-client';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../api';
@@ -32,13 +33,40 @@ export function QuoteHistory({ quoteId }: { quoteId: string }) {
               <tr key={entry.sequence}>
                 <td>{dateTime(entry.occurredAt, locale)}</td>
                 <td>{t(`subscription.quote.history.actions.${entry.action}`)}</td>
-                <td>{entry.actorName}</td>
+                <td>
+                  {entry.actorName}
+                  <OnBehalfNote details={entry.details} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : null}
     </Section>
+  );
+}
+
+/**
+ * Trace d'une action faite au nom d'une autre personne (ADR-0049) : au nom de qui, pourquoi, et si le contrôle à
+ * quatre yeux a été levé.
+ */
+function OnBehalfNote({ details }: { details: QuoteHistoryEntry['details'] }) {
+  const { t } = useTranslation();
+  if (details['onBehalf'] !== true) {
+    return null;
+  }
+  const role = typeof details['onBehalfOf'] === 'string' ? details['onBehalfOf'] : '';
+  const reason = typeof details['onBehalfReason'] === 'string' ? details['onBehalfReason'] : '';
+  const of = t(`subscription.onBehalf.of.${role}`, { defaultValue: role });
+  const lifted = details['fourEyesLifted'] === true ? ` ${t('subscription.quote.history.fourEyesLifted')}` : '';
+  return (
+    <>
+      {' '}
+      <span className="subscription-on-behalf">
+        {t('subscription.quote.history.onBehalf', { of, reason })}
+        {lifted}
+      </span>
+    </>
   );
 }
 

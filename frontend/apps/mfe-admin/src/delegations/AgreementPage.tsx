@@ -38,8 +38,8 @@ export function AgreementPage({ locale }: { locale: Locale }) {
     [t('admin.agreement.remittance'), t('admin.agreement.days', { count: data.remittanceDays })],
     [t('admin.agreement.bordereaux'), t(`admin.agreement.frequency.${data.bordereauFrequency}`)],
   ];
-  const decided = (decision: Decision) =>
-    setMessage(decision === 'approved' ? t('admin.delegations.approved') : t('admin.delegations.rejected'));
+  const decided = (decision: Decision, onBehalf: boolean) =>
+    setMessage(t(`admin.delegations.${decision}${onBehalf ? 'OnBehalf' : ''}`));
 
   return (
     <section>

@@ -16,6 +16,7 @@ import { DocumentsPanel } from './DocumentsPanel';
 import { getDraft, newDraft, type OfflineDraft, resumeDraft, saveDraft } from '../offline/drafts';
 import { isNetworkFailure, keptRead, NotKeptOfflineError } from '../offline/offline-cache';
 import { useOffline } from '../offline/OfflineContext';
+import { useQuoteOnBehalf } from '../onBehalf';
 import { EvidencePanel } from './EvidencePanel';
 import { PaymentPanel } from './PaymentPanel';
 import { coverageName, planName, quoteIdOf, quoteTone, variableLabel } from './labels';
@@ -431,6 +432,7 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
   const [confirming, setConfirming] = useState(false);
   const key = ['quote', quote.id];
   const formId = useId();
+  const saveOnBehalf = useQuoteOnBehalf(quote.id);
 
   const action = useMutation({
     mutationFn: async ({ kind, comment }: ActionRequest): Promise<Outcome> => {
@@ -655,12 +657,20 @@ function QuoteView({ quote, etag }: QuoteWithEtag) {
       )}
       <NoticeLine notice={notice} onReload={() => void reload()} />
       {actions}
-      {links.approveReferral || links.rejectReferral ? (
+      {links.approveReferral || links.rejectReferral || links.approveReferralOnBehalf || links.rejectReferralOnBehalf ? (
         <ReferralDecision
           pending={pending}
           dirty={dirty}
+          links={links}
           onApprove={(comment) => run('approveReferral', comment)}
           onReject={(reason) => run('rejectReferral', reason)}
+          onBehalf={(verdict, comment, onBehalf) =>
+            saveOnBehalf(() =>
+              verdict === 'approve'
+                ? api.approveQuoteReferral(quote.id, etag, comment, onBehalf)
+                : api.rejectQuoteReferral(quote.id, etag, comment ?? '', onBehalf),
+            )
+          }
           onReload={() => void reload()}
         />
       ) : null}

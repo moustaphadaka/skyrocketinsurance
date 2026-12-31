@@ -7,6 +7,7 @@ const shellResources = {
       modulesNav: 'Modules',
       switchLanguage: 'English',
       switchLanguageLang: 'en',
+      shortcuts: { validationCode: 'Mon code de validation' },
       modules: { tasks: 'Tâches', tasksCount: 'Tâches ({{count}})', subscription: 'Souscription', docaiReview: 'Revue des pièces', productStudio: 'Usine à produits', admin: 'Administration' },
       home: {
         title: 'Bienvenue sur SkyRocket',
@@ -30,6 +31,7 @@ const shellResources = {
       modulesNav: 'Modules',
       switchLanguage: 'Français',
       switchLanguageLang: 'fr',
+      shortcuts: { validationCode: 'My validation code' },
       modules: { tasks: 'Tasks', tasksCount: 'Tasks ({{count}})', subscription: 'Underwriting', docaiReview: 'Document review', productStudio: 'Product studio', admin: 'Administration' },
       home: {
         title: 'Welcome to SkyRocket',

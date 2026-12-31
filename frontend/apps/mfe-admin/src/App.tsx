@@ -14,6 +14,7 @@ import { OrganizationPage } from './organization/OrganizationPage';
 import { ReferentialPage } from './referentials/ReferentialPage';
 import { ReferentialsPage } from './referentials/ReferentialsPage';
 import { UsersPage } from './users/UsersPage';
+import { ValidationCodePage } from './users/ValidationCodePage';
 
 const NO_ROLES: readonly string[] = [];
 
@@ -28,6 +29,7 @@ function AdminNav({ tenantAdmin }: { tenantAdmin: boolean }) {
           <NavLink to="/marque">{t('admin.nav.brand')}</NavLink>
           <NavLink to="/utilisateurs">{t('admin.nav.users')}</NavLink>
           <NavLink to="/delegations">{t('admin.nav.delegations')}</NavLink>
+          <NavLink to="/code-de-validation">{t('admin.nav.validationCode')}</NavLink>
         </>
       ) : null}
       <NavLink to="/referentiels">{t('admin.nav.referentials')}</NavLink>
@@ -73,6 +75,7 @@ export default function AdminApp({ apiBaseUrl, locale, getAccessToken, basePath,
               <Route path="organisation" element={<OrganizationPage />} />
               <Route path="marque" element={<BrandPage />} />
               <Route path="utilisateurs" element={<UsersPage />} />
+              <Route path="code-de-validation" element={<ValidationCodePage locale={locale} />} />
               <Route path="delegations" element={<DelegationsPage locale={locale} />} />
               <Route path="convention/:code" element={<AgreementPage locale={locale} />} />
               <Route path="referentiels" element={<ReferentialsPage locale={locale} />} />

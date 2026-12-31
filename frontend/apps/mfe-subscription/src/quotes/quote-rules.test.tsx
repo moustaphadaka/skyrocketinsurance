@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, DIALLO, renderSubscription } from '../clients/test-support';
+import { ADMIN_CODE, API, DIALLO, renderSubscription, validateOnBehalf } from '../clients/test-support';
 import {
   CATALOG,
   DRAFT,
@@ -61,6 +61,19 @@ function referred(arbitrator: boolean): Quote {
             rejectReferral: { href: `${SELF}/referral-rejection` },
           }
         : {}),
+    },
+  };
+}
+
+/** Devis renvoyé vu d'un administrateur sans délégation : arbitrage au nom de la souscription seulement. */
+function referredOnBehalf(): Quote {
+  const quote = referred(false);
+  return {
+    ...quote,
+    _links: {
+      ...quote._links,
+      approveReferralOnBehalf: { href: `${SELF}/referral-approval` },
+      rejectReferralOnBehalf: { href: `${SELF}/referral-rejection` },
     },
   };
 }
@@ -225,5 +238,79 @@ describe('règles et renvois du devis', () => {
     expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
       'Remise de 12 % refusée : au-delà du plafond de 10 % de votre délégation (organisation AG-KALOUM).',
     );
+  });
+
+  it('le_renvoi_s_accorde_au_nom_de_la_souscription', async () => {
+    const reason = 'Arbitre absent, client en attente au guichet';
+    let current = { quote: referredOnBehalf(), etag: '"1"' };
+    const calls: { ifMatch: string | null; body: unknown }[] = [];
+    serve(() => current);
+    server.use(
+      http.post(`${QUOTE}/referral-approval`, async ({ request }) => {
+        calls.push({ ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        current = {
+          quote: {
+            ...referred(false),
+            status: 'PRICED',
+            referral: { level: 2, decidedBy: 'awa', decidedAt: '2027-01-09T11:05:00Z', comment: 'Véhicule expertisé.' },
+            _links: { ...BASE_LINKS, update: { href: SELF } },
+          },
+          etag: '"2"',
+        };
+        return HttpResponse.json(current.quote, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    renderSubscription(PAGE, ['TENANT_ADMIN']);
+    const decision = await screen.findByRole('region', { name: 'Arbitrage du renvoi' });
+    expect(within(decision).queryByRole('button', { name: 'Accorder le renvoi' })).not.toBeInTheDocument();
+    await userEvent.type(within(decision).getByLabelText('Commentaire'), 'Véhicule expertisé.');
+    await userEvent.click(within(decision).getByRole('button', { name: 'Accorder au nom de la souscription…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Accorder le renvoi au nom de la souscription' });
+    expect(text(dialog)).toContain('Vous agissez au nom de : les agents souscripteurs');
+    await validateOnBehalf(dialog, reason);
+
+    expect(await screen.findByText(/Renvoi de niveau 2 accordé par awa le 9 janv. 2027/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(calls).toEqual([
+      { ifMatch: '"1"', body: { comment: 'Véhicule expertisé.', onBehalf: { reason, code: ADMIN_CODE } } },
+    ]);
+  });
+
+  it('le_renvoi_se_refuse_au_nom_de_la_souscription_avec_un_motif', async () => {
+    const reason = 'Arbitre absent, client en attente au guichet';
+    let current = { quote: referredOnBehalf(), etag: '"1"' };
+    const calls: { ifMatch: string | null; body: unknown }[] = [];
+    serve(() => current);
+    server.use(
+      http.post(`${QUOTE}/referral-rejection`, async ({ request }) => {
+        calls.push({ ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        current = {
+          quote: {
+            ...referred(false),
+            status: 'DECLINED',
+            referral: { level: 2, decidedBy: 'awa', decidedAt: '2027-01-09T11:05:00Z', comment: 'Risque hors appétit.' },
+            _links: BASE_LINKS,
+          },
+          etag: '"2"',
+        };
+        return HttpResponse.json(current.quote, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    renderSubscription(PAGE, ['TENANT_ADMIN']);
+    const decision = await screen.findByRole('region', { name: 'Arbitrage du renvoi' });
+    await userEvent.click(within(decision).getByRole('button', { name: 'Refuser au nom de la souscription…' }));
+    await userEvent.click(within(decision).getByRole('button', { name: 'Confirmer le refus au nom de la souscription…' }));
+    expect(within(decision).getByText('Indiquez le motif du refus.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.type(within(decision).getByLabelText('Motif du refus'), 'Risque hors appétit.');
+    await userEvent.click(within(decision).getByRole('button', { name: 'Confirmer le refus au nom de la souscription…' }));
+    await validateOnBehalf(screen.getByRole('dialog', { name: 'Refuser le renvoi au nom de la souscription' }), reason);
+
+    expect(await screen.findByText(/Renvoi refusé par awa le 9 janv. 2027/)).toBeInTheDocument();
+    expect(calls).toEqual([
+      { ifMatch: '"1"', body: { comment: 'Risque hors appétit.', onBehalf: { reason, code: ADMIN_CODE } } },
+    ]);
   });
 });

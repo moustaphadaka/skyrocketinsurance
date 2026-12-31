@@ -124,6 +124,45 @@ export function NewUserForm({
   );
 }
 
+/**
+ * Remise à zéro du code de validation d'un autre administrateur (ADR-0049) : il devra en définir un nouveau avant
+ * d'agir au nom d'un autre. Une confirmation est demandée avant l'envoi.
+ */
+function ResetValidationCode({ username }: { username: string }) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const [confirming, setConfirming] = useState(false);
+  const reset = useMutation({ mutationFn: () => api.resetValidationCode(username) });
+  const problem = problemOf(reset.error);
+  if (reset.isSuccess) {
+    return <p role="status">{t('admin.validationCode.resetDone', { username })}</p>;
+  }
+  return (
+    <div className="admin-field">
+      <ProblemAlert problem={problem} shown={NOTHING_SHOWN} title={t('admin.form.failed')} />
+      {confirming ? (
+        <>
+          <p className="admin-hint">{t('admin.validationCode.resetWarning', { username })}</p>
+          <div className="admin-actions">
+            <Button variant="secondary" disabled={reset.isPending} onClick={() => reset.mutate()}>
+              {t('admin.validationCode.resetConfirm', { username })}
+            </Button>
+            <Button variant="ghost" onClick={() => setConfirming(false)}>
+              {t('admin.form.cancel')}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button variant="secondary" onClick={() => setConfirming(true)}>
+          {t('admin.validationCode.reset')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+const NOTHING_SHOWN: ReadonlySet<string> = new Set();
+
 /** Accès d'un utilisateur : organisation, rôles et état ; pour soi-même, l'administration et l'état sont figés. */
 export function AccessForm({
   user,
@@ -179,6 +218,7 @@ export function AccessForm({
         hint={self ? t('admin.users.selfLock') : undefined}
         error={errors.get('/enabled')}
       />
+      {!self && user.roles.includes('TENANT_ADMIN') ? <ResetValidationCode username={user.username} /> : null}
       <div className="admin-actions">
         <Button type="submit" disabled={save.isPending}>
           {t('admin.form.save')}

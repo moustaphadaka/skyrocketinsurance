@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canOpen, MODULES, modulesFor } from './navigation';
+import { canOpen, MODULES, modulesFor, shortcutsFor } from './navigation';
 
 describe('modulesFor', () => {
   it('ouvre l’usine à produits aux profils produit', () => {
@@ -47,6 +47,15 @@ describe('modulesFor', () => {
       expect(canOpen('docaiReview', [role])).toBe(false);
     }
     expect(MODULES.find((module) => module.key === 'docaiReview')?.labelKey).toBe('shell.modules.docaiReview');
+  });
+
+  it('le_code_de_validation_est_propose_a_l_administrateur_du_locataire', () => {
+    expect(shortcutsFor(['TENANT_ADMIN'])).toEqual([
+      { key: 'validationCode', labelKey: 'shell.shortcuts.validationCode', path: '/administration/code-de-validation' },
+    ]);
+    for (const role of ['PLATFORM_ADMIN', 'UNDERWRITER', 'LEGAL_REVIEWER']) {
+      expect(shortcutsFor([role])).toEqual([]);
+    }
   });
 
   it('ne propose rien sans rôle métier', () => {

@@ -37,6 +37,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingResponseWrapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Idempotence des {@code POST} de l'API (§9.6) : l'en-tête {@code Idempotency-Key} est obligatoire ; la
@@ -54,6 +58,7 @@ public class IdempotencyFilter extends OncePerRequestFilter {
 
     private static final String POINTER = "/headers/" + HEADER;
     private static final Pattern VALID_KEY = Pattern.compile("[\\x20-\\x7E]{1,255}");
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final IdempotencyStore store;
     private final ProblemFactory problems;
@@ -145,9 +150,30 @@ public class IdempotencyFilter extends OncePerRequestFilter {
                 sha256.update(part.getBytes(StandardCharsets.UTF_8));
                 sha256.update((byte) '\n');
             }
-            return HexFormat.of().formatHex(sha256.digest(body));
+            return HexFormat.of().formatHex(sha256.digest(withoutAdminCode(body)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 indisponible", e);
+        }
+    }
+
+    /**
+     * Corps sans le code de l'administrateur ({@code onBehalf.code}, validation « au nom de ») : l'empreinte,
+     * conservée, ne doit pas permettre de retrouver ce code par essais. Un corps illisible est gardé tel quel.
+     */
+    static byte[] withoutAdminCode(byte[] body) {
+        if (body.length == 0 || !new String(body, StandardCharsets.UTF_8).contains("\"onBehalf\"")) {
+            return body;
+        }
+        try {
+            JsonNode root = JSON.readTree(body);
+            JsonNode onBehalf = root == null ? null : root.get("onBehalf");
+            if (onBehalf instanceof ObjectNode object && object.has("code")) {
+                object.remove("code");
+                return JSON.writeValueAsBytes(root);
+            }
+            return body;
+        } catch (JacksonException unreadable) {
+            return body;
         }
     }
 

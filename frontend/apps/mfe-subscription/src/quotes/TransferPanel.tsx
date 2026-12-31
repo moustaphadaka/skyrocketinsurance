@@ -5,13 +5,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { useApi } from '../api';
 import { dateTime, messageOf, problemOf } from '../format';
+import { OnBehalfButton, OnBehalfStep, type OnBehalfRequest, useQuoteOnBehalf } from '../onBehalf';
 import { Section } from '../sections';
 
 /** Longueur maximale d'un mot, d'un message ou d'un motif (contrat). */
 const MAX_TEXT = 1000;
 
-/** Saisie en cours : mot de transmission, demande ou réponse de complément, motif de refus. */
-type Mode = 'transfer' | 'request' | 'response' | 'reject';
+/** Saisie en cours : mot de transmission, demande ou réponse de complément, motif de refus (au nom de ou non). */
+type Mode = 'transfer' | 'request' | 'response' | 'reject' | 'rejectOnBehalf';
 
 /** Champ du corps de chaque saisie, tel que l'API le nomme dans ses erreurs (`/comment`, `/message`, `/reason`). */
 const POINTER: Record<Mode, string> = {
@@ -19,9 +20,10 @@ const POINTER: Record<Mode, string> = {
   request: '/message',
   response: '/message',
   reject: '/reason',
+  rejectOnBehalf: '/reason',
 };
 
-type Command = { kind: 'claim' } | { kind: Mode; text: string };
+type Command = { kind: 'claim' } | { kind: Exclude<Mode, 'rejectOnBehalf'>; text: string };
 
 /** Le panneau a quelque chose à montrer : une transmission en cours ou passée, ou un devis à transmettre. */
 export function showsTransfer(quote: Quote): boolean {
@@ -105,6 +107,8 @@ function TransferActions({ quote, etag }: QuoteWithEtag) {
   const [text, setText] = useState('');
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [alert, setAlert] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<OnBehalfRequest | null>(null);
+  const saveOnBehalf = useQuoteOnBehalf(quote.id);
   const key = ['quote', quote.id];
 
   const action = useMutation({
@@ -152,7 +156,13 @@ function TransferActions({ quote, etag }: QuoteWithEtag) {
     },
   });
   const busy = action.isPending;
-  const canHandle = links.claimTransfer || links.requestComplement || links.rejectTransfer;
+  const canHandle =
+    links.claimTransfer ||
+    links.requestComplement ||
+    links.rejectTransfer ||
+    links.claimTransferOnBehalf ||
+    links.rejectTransferOnBehalf;
+  const actingFor = t('subscription.onBehalf.who.UNDERWRITER');
   if (!mode && !canHandle) {
     return alert ? <p role="alert">{alert}</p> : null;
   }
@@ -164,6 +174,18 @@ function TransferActions({ quote, etag }: QuoteWithEtag) {
     const value = text.trim();
     if (value === '' && mode !== 'transfer') {
       setFieldError(t(`subscription.quote.transfer.required.${mode}`));
+      return;
+    }
+    if (mode === 'rejectOnBehalf') {
+      setDialog({
+        title: t('subscription.quote.transfer.rejectOnBehalfTitle'),
+        actingFor,
+        run: async (onBehalf) => {
+          await saveOnBehalf(() => api.rejectQuoteTransfer(quote.id, etag, value, onBehalf));
+          setText('');
+          setChosen(null);
+        },
+      });
       return;
     }
     action.mutate({ kind: mode, text: value });
@@ -243,8 +265,25 @@ function TransferActions({ quote, etag }: QuoteWithEtag) {
               {t('subscription.quote.transfer.reject')}
             </Button>
           ) : null}
+          {links.claimTransferOnBehalf ? (
+            <OnBehalfButton
+              label={t('subscription.quote.transfer.claimOnBehalf')}
+              disabled={busy}
+              request={{
+                title: t('subscription.quote.transfer.claimOnBehalfTitle'),
+                actingFor,
+                run: (onBehalf) => saveOnBehalf(() => api.claimQuoteTransfer(quote.id, etag, onBehalf)),
+              }}
+            />
+          ) : null}
+          {links.rejectTransferOnBehalf ? (
+            <Button variant="secondary" disabled={busy} onClick={() => setChosen('rejectOnBehalf')}>
+              {t('subscription.quote.transfer.rejectOnBehalf')}
+            </Button>
+          ) : null}
         </div>
       )}
+      <OnBehalfStep request={dialog} onClose={() => setDialog(null)} />
       {alert ? <p role="alert">{alert}</p> : null}
     </>
   );

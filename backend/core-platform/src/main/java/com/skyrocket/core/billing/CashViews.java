@@ -13,7 +13,8 @@ import java.util.UUID;
 final class CashViews {
 
     static final String SESSIONS = "/api/v1/cash-sessions";
-    private static final Map<String, String> ACTION_PATHS = Map.of("close", "/closure", "approve", "/approval");
+    private static final Map<String, String> ACTION_PATHS = Map.of("close", "/closure", "approve", "/approval",
+            "approveOnBehalf", "/approval");
 
     private CashViews() {}
 
@@ -40,6 +41,7 @@ final class CashViews {
             Instant approvedAt,
             String approvedBy,
             String approvalComment,
+            String onBehalfReason,
             long version,
             List<CashReceiptView> receipts,
             Map<String, Link> _links) {
@@ -55,7 +57,7 @@ final class CashViews {
                     session.openingFloat(), session.openedAt(), session.cashTotal(), session.receiptCount(), expected,
                     session.closedAt(), session.countedAmount(), session.discrepancy(), session.justification(),
                     session.depositReference(), session.approvedAt(), session.approvedBy(), session.approvalComment(),
-                    session.version(), receipts == null ? null : receipts.stream().map(CashReceiptView::of).toList(),
+                    session.onBehalfReason(), session.version(), receipts == null ? null : receipts.stream().map(CashReceiptView::of).toList(),
                     links);
         }
     }

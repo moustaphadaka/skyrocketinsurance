@@ -28,7 +28,7 @@ class PaymentRequestRepository {
             + " merchant_account_code, status, created_at, created_by, expires_at, notified_at, confirmed_at,"
             + " transaction_id, failed_at, failure_reason, cancelled_at, cancelled_by, expired_at, anomaly,"
             + " last_checked_at, updated_at, version, payer_name, external_reference, bank_name, receipt_number,"
-            + " cash_session_id, confirmed_by";
+            + " cash_session_id, confirmed_by, on_behalf_reason";
 
     private final JdbcClient jdbc;
 
@@ -101,8 +101,8 @@ class PaymentRequestRepository {
         int updated = jdbc.sql("update billing.payment_request set status = :status, notified_at = :notifiedAt,"
                         + " confirmed_at = :confirmedAt, transaction_id = :transactionId, failed_at = :failedAt,"
                         + " failure_reason = :failureReason, cancelled_at = :cancelledAt, cancelled_by = :cancelledBy,"
-                        + " expired_at = :expiredAt, anomaly = :anomaly, confirmed_by = :confirmedBy, updated_at = now(),"
-                        + " version = version + 1"
+                        + " expired_at = :expiredAt, anomaly = :anomaly, confirmed_by = :confirmedBy,"
+                        + " on_behalf_reason = :onBehalfReason, updated_at = now(), version = version + 1"
                         + " where id = :id and version = :version")
                 .param("status", request.status().name())
                 .param("notifiedAt", timestamp(request.notifiedAt()))
@@ -115,6 +115,7 @@ class PaymentRequestRepository {
                 .param("expiredAt", timestamp(request.expiredAt()))
                 .param("anomaly", request.anomaly())
                 .param("confirmedBy", request.details().confirmedBy())
+                .param("onBehalfReason", request.details().onBehalfReason())
                 .param("id", request.id())
                 .param("version", expectedVersion)
                 .update();
@@ -275,7 +276,8 @@ class PaymentRequestRepository {
                         rs.getString("merchant_account_code")),
                 new PaymentDetails(rs.getString("payer_name"), rs.getString("external_reference"),
                         rs.getString("bank_name"), rs.getString("receipt_number"),
-                        rs.getObject("cash_session_id", UUID.class), rs.getString("confirmed_by")),
+                        rs.getObject("cash_session_id", UUID.class), rs.getString("confirmed_by"),
+                        rs.getString("on_behalf_reason")),
                 PaymentStatus.valueOf(rs.getString("status")),
                 instant(rs.getTimestamp("created_at")),
                 rs.getString("created_by"),

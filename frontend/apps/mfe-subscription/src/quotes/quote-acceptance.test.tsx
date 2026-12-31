@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, DIALLO, renderSubscription } from '../clients/test-support';
+import { ADMIN_CODE, API, DIALLO, renderSubscription, validateOnBehalf } from '../clients/test-support';
 import {
   ACCEPTABLE,
   ACCEPTED,
@@ -206,6 +206,29 @@ describe('acceptation du devis par code', () => {
     expect(text(file)).toContain('Cachet Ed25519, clé 4f1c2a9b8e7d6c5b');
   });
 
+  it('un_devis_accepte_au_nom_du_client_dit_par_qui_et_pourquoi', async () => {
+    const onBehalf: Quote = {
+      ...ACCEPTED,
+      acceptance: {
+        method: 'ADMIN_ON_BEHALF',
+        acceptedAt: '2027-01-11T09:03:00Z',
+        acceptedBy: 'awa',
+        onBehalfReason: 'Client en zone sans réseau, accord donné au guichet',
+      },
+    };
+    serve(() => ({ quote: onBehalf, etag: '"5"' }));
+
+    renderSubscription(PAGE);
+    const panel = await screen.findByRole('region', { name: 'Acceptation du client' });
+
+    expect(
+      await within(panel).findByText(
+        /^Accepté le 11 janv\. 2027.* par awa au nom du client — motif : Client en zone sans réseau, accord donné au guichet\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(text(panel)).not.toContain('par code envoyé');
+  });
+
   it('un_dossier_altere_signale_l_etape_rompue', async () => {
     serve(() => ({ quote: ACCEPTED, etag: '"5"' }));
     server.use(
@@ -218,5 +241,41 @@ describe('acceptation du devis par code', () => {
     const file = await screen.findByRole('region', { name: 'Dossier de preuve' });
 
     expect(await within(file).findByText('Intégrité rompue à l’étape 2')).toBeInTheDocument();
+  });
+
+  it('l_administrateur_accepte_au_nom_du_client', async () => {
+    const reason = 'Client en zone sans réseau, accord donné au guichet';
+    let current: { quote: Quote; etag: string } = {
+      quote: { ...ISSUED, _links: { ...ISSUED._links, acceptOnBehalf: { href: `/api/v1/quotes/${ISSUED.id}/acceptance` } } },
+      etag: '"3"',
+    };
+    const calls: { ifMatch: string | null; body: unknown }[] = [];
+    serve(() => current);
+    server.use(
+      http.post(`${QUOTE}/acceptance`, async ({ request }) => {
+        calls.push({ ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        current = {
+          quote: {
+            ...ACCEPTED,
+            acceptance: { method: 'ADMIN_ON_BEHALF', acceptedAt: '2027-01-11T09:03:00Z', acceptedBy: 'awa', onBehalfReason: reason },
+          },
+          etag: '"4"',
+        };
+        return HttpResponse.json(current.quote, { headers: { ETag: '"4"' } });
+      }),
+    );
+
+    renderSubscription(PAGE, ['TENANT_ADMIN']);
+    const panel = await screen.findByRole('region', { name: 'Acceptation du client' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Valider au nom du client…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Accepter le devis au nom du client' });
+    expect(text(dialog)).toContain('Vous agissez au nom de : Mamadou DIALLO');
+    await validateOnBehalf(dialog, reason);
+
+    expect(
+      await within(panel).findByText(/par awa au nom du client — motif : Client en zone sans réseau, accord donné au guichet\.$/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(calls).toEqual([{ ifMatch: '"3"', body: { onBehalf: { reason, code: ADMIN_CODE } } }]);
   });
 });

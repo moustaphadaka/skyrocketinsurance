@@ -167,7 +167,7 @@ export interface paths {
         put?: never;
         /**
          * Accorder le renvoi d'un devis
-         * @description Accorde le renvoi d'un devis REFERRED, sous If-Match, avec un commentaire facultatif : le devis redevient tarifé (PRICED), émettable, et la tâche d'arbitrage se ferme. L'appelant doit pouvoir arbitrer au niveau demandé (« puis-je ? » ARBITRATE_REFERRAL) : sinon 403 DELEGATION_EXCEEDED avec la raison (ACCESS_DENIED pour un rôle qui n'arbitre pas). Hors REFERRED, 409. Journalisé (quote.referral_approved).
+         * @description Accorde le renvoi d'un devis REFERRED, sous If-Match, avec un commentaire facultatif : le devis redevient tarifé (PRICED), émettable, et la tâche d'arbitrage se ferme. L'appelant doit pouvoir arbitrer au niveau demandé (« puis-je ? » ARBITRATE_REFERRAL) : sinon 403 DELEGATION_EXCEEDED avec la raison (ACCESS_DENIED pour un rôle qui n'arbitre pas). Hors REFERRED, 409. Au nom de la souscription (onBehalf, lien approveReferralOnBehalf, ADR-0049), un administrateur que l'arbitrage refuse accorde avec son motif et son code personnel (409 ON_BEHALF_NOT_NEEDED s'il pouvait arbitrer) ; la tâche se ferme en APPROVED_ON_BEHALF et la file UNDERWRITER est prévenue. Journalisé (quote.referral_approved).
          */
         post: operations["approveQuoteReferral"];
         delete?: never;
@@ -187,7 +187,7 @@ export interface paths {
         put?: never;
         /**
          * Refuser le renvoi d'un devis
-         * @description Refuse le renvoi d'un devis REFERRED, sous If-Match, avec un motif obligatoire (400 sous /comment s'il manque) : le devis est refusé (DECLINED) définitivement et la tâche d'arbitrage se ferme. Même contrôle de délégation que l'accord (403 DELEGATION_EXCEEDED). Hors REFERRED, 409. Journalisé (quote.referral_rejected).
+         * @description Refuse le renvoi d'un devis REFERRED, sous If-Match, avec un motif obligatoire (400 sous /comment s'il manque) : le devis est refusé (DECLINED) définitivement et la tâche d'arbitrage se ferme. Même contrôle de délégation que l'accord (403 DELEGATION_EXCEEDED). Hors REFERRED, 409. Au nom de la souscription (onBehalf, lien rejectReferralOnBehalf, ADR-0049), comme l'accord : la tâche se ferme en REJECTED_ON_BEHALF. Journalisé (quote.referral_rejected).
          */
         post: operations["rejectQuoteReferral"];
         delete?: never;
@@ -227,7 +227,7 @@ export interface paths {
         put?: never;
         /**
          * Accepter un devis avec le code du client
-         * @description Accepte le devis émis, sous If-Match, avec le code que le client a reçu et dicte à l'intermédiaire. Un code faux compte un essai (400 VALIDATION_FAILED sous /code, INVALID_CODE, avec les essais restants) ; le cinquième essai faux verrouille le code. Sans code valable (aucun, expiré, verrouillé ou déjà utilisé) : 409 ACCEPTANCE_CODE_EXPIRED, demander un nouveau code. Le bon code est consommé : le devis passe ACCEPTED (même validité), son acceptation est tracée (canal, numéro, envoi, saisie, auteur) et le consentement entre au dossier de preuve. Journalisé (quote.acceptance_failed, quote.accepted) ; le code n'est jamais journalisé.
+         * @description Accepte le devis émis, sous If-Match, avec le code que le client a reçu et dicte à l'intermédiaire. Un code faux compte un essai (400 VALIDATION_FAILED sous /code, INVALID_CODE, avec les essais restants) ; le cinquième essai faux verrouille le code. Sans code valable (aucun, expiré, verrouillé ou déjà utilisé) : 409 ACCEPTANCE_CODE_EXPIRED, demander un nouveau code. Le bon code est consommé : le devis passe ACCEPTED (même validité), son acceptation est tracée (canal, numéro, envoi, saisie, auteur) et le consentement entre au dossier de preuve. Avec onBehalf à la place de code (lien acceptOnBehalf, ADR-0049), un administrateur (TENANT_ADMIN, 403 sinon) accepte au nom du client avec un motif de 10 à 500 caractères (400 sous /onBehalf/reason) et son code personnel (409 ADMIN_CODE_NOT_SET, 429 ADMIN_CODE_LOCKED, 400 INVALID_CODE sous /onBehalf/code) ; le code d'acceptation en attente est remplacé, le dossier de preuve dit qu'aucun code n'a été saisi par le client, et le client est prévenu (QUOTE_ACCEPTED_ON_BEHALF, sans le motif). Journalisé (quote.acceptance_failed, quote.accepted avec onBehalf, onBehalfOf CLIENT, onBehalfReason et clientReachable) ; aucun code n'est jamais journalisé.
          */
         post: operations["acceptQuote"];
         delete?: never;
@@ -307,7 +307,7 @@ export interface paths {
         put?: never;
         /**
          * Prendre en charge un dossier transmis
-         * @description Prend en charge, sous If-Match, le dossier d'un devis TRANSFERRED sans complément attendu (409 sinon). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis passe READY_TO_BIND, prêt à émettre, et la tâche QUOTE_TRANSFER se ferme (CLAIMED). Deux prises en charge simultanées : une seule réussit, l'autre reçoit 412 ou 409. Journalisé (quote.transfer_claimed).
+         * @description Prend en charge, sous If-Match, le dossier d'un devis TRANSFERRED sans complément attendu (409 sinon). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis passe READY_TO_BIND, prêt à émettre, et la tâche QUOTE_TRANSFER se ferme (CLAIMED). Deux prises en charge simultanées : une seule réussit, l'autre reçoit 412 ou 409. Au nom de la souscription (onBehalf, lien claimTransferOnBehalf, ADR-0049), un administrateur qui n'est pas agent souscripteur, ou qui a transmis le dossier (quatre yeux levés), le prend en charge avec son motif et son code personnel ; la tâche se ferme en CLAIMED_ON_BEHALF et la file UNDERWRITER est prévenue. Journalisé (quote.transfer_claimed).
          */
         post: operations["claimQuoteTransfer"];
         delete?: never;
@@ -347,7 +347,7 @@ export interface paths {
         put?: never;
         /**
          * Refuser un dossier transmis
-         * @description Refuse, sous If-Match, le dossier d'un devis TRANSFERRED avec un motif obligatoire (400 sous /reason ; 1000 caractères au plus). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis est refusé (DECLINED) définitivement ; la tâche QUOTE_TRANSFER se ferme (REJECTED), celle d'un complément attendu aussi (WITHDRAWN). Journalisé (quote.transfer_rejected).
+         * @description Refuse, sous If-Match, le dossier d'un devis TRANSFERRED avec un motif obligatoire (400 sous /reason ; 1000 caractères au plus). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis est refusé (DECLINED) définitivement ; la tâche QUOTE_TRANSFER se ferme (REJECTED), celle d'un complément attendu aussi (WITHDRAWN). Au nom de la souscription (onBehalf, lien rejectTransferOnBehalf, ADR-0049), comme la prise en charge : la tâche se ferme en REJECTED_ON_BEHALF. Journalisé (quote.transfer_rejected).
          */
         post: operations["rejectQuoteTransfer"];
         delete?: never;
@@ -572,14 +572,19 @@ export interface components {
                 revise?: components["schemas"]["Link"];
                 cancel?: components["schemas"]["Link"];
                 approveReferral?: components["schemas"]["Link"];
+                approveReferralOnBehalf?: components["schemas"]["Link"];
                 rejectReferral?: components["schemas"]["Link"];
+                rejectReferralOnBehalf?: components["schemas"]["Link"];
                 requestAcceptance?: components["schemas"]["Link"];
                 accept?: components["schemas"]["Link"];
+                acceptOnBehalf?: components["schemas"]["Link"];
                 transfer?: components["schemas"]["Link"];
                 requestComplement?: components["schemas"]["Link"];
                 sendComplement?: components["schemas"]["Link"];
                 claimTransfer?: components["schemas"]["Link"];
+                claimTransferOnBehalf?: components["schemas"]["Link"];
                 rejectTransfer?: components["schemas"]["Link"];
+                rejectTransferOnBehalf?: components["schemas"]["Link"];
                 bind?: components["schemas"]["Link"];
                 policy?: components["schemas"]["Link"];
                 finalCheck?: components["schemas"]["Link"];
@@ -625,6 +630,11 @@ export interface components {
         /** @description Motif du refus du dossier transmis. */
         QuoteTransferRejection: {
             reason: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
+        };
+        /** @description Prise en charge au nom de la souscription par un administrateur (ADR-0049) ; corps facultatif. */
+        QuoteTransferClaim: {
+            onBehalf?: components["schemas"]["OnBehalf"];
         };
         /**
          * @description Canal du code d'acceptation : SMS (téléphone principal) ou WHATSAPP (premier téléphone WhatsApp).
@@ -635,17 +645,38 @@ export interface components {
         QuoteAcceptanceRequest: {
             channel: components["schemas"]["AcceptanceChannel"];
         };
+        /** @description Acceptation au nom du client par un administrateur (ADR-0049). */
+        QuoteAcceptanceOnBehalf: {
+            onBehalf: components["schemas"]["OnBehalf"];
+        };
+        /** @description Validation au nom d'une autre personne (ADR-0049) : motif et code personnel de l'administrateur du locataire. Le code n'est ni conservé, ni journalisé, ni pris dans l'empreinte d'idempotence. */
+        OnBehalf: {
+            /** @description Motif du recours, de 10 à 500 caractères. */
+            reason: string;
+            /**
+             * Format: password
+             * @description Code personnel de validation de l'administrateur.
+             */
+            code: string;
+        };
         /** @description Code à 6 chiffres reçu par le client. */
         QuoteAcceptanceCode: {
             code: string;
         };
-        /** @description Acceptation du client : canal et numéro du code, envoi du code, saisie du bon code et auteur de la saisie (l'intermédiaire qui a recueilli le code dicté par le client). */
+        /** @description Acceptation du client : par code (CODE : canal et numéro du code, envoi du code, saisie du bon code et auteur de la saisie, l'intermédiaire qui a recueilli le code dicté par le client), ou par un administrateur au nom du client (ADR-0049, ADMIN_ON_BEHALF : l'administrateur en auteur et son motif, sans code). */
         QuoteAcceptance: {
-            channel: components["schemas"]["AcceptanceChannel"];
+            /**
+             * @description Code saisi par le client, ou acceptation au nom du client par un administrateur.
+             * @enum {string}
+             */
+            method: "CODE" | "ADMIN_ON_BEHALF";
+            /** @description Motif de l'administrateur (ADMIN_ON_BEHALF seulement). */
+            onBehalfReason?: string;
+            channel?: components["schemas"]["AcceptanceChannel"];
             /** @description Numéro E.164 qui a reçu le code. */
-            recipient: string;
+            recipient?: string;
             /** Format: date-time */
-            codeSentAt: string;
+            codeSentAt?: string;
             /** Format: date-time */
             acceptedAt: string;
             acceptedBy: string;
@@ -755,6 +786,7 @@ export interface components {
         QuoteReferralDecision: {
             /** @example Véhicule expertisé, antivol posé. */
             comment?: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
         };
         QuoteSummary: {
             /** Format: uuid */
@@ -1045,6 +1077,29 @@ export interface components {
                  *       "instance": "/api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/pricing",
                  *       "code": "PRECONDITION_REQUIRED",
                  *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code de validation de l'administrateur bloqué après cinq codes faux de suite (ADMIN_CODE_LOCKED, ADR-0049) ; il se débloque seul à la fin du blocage, indiquée dans le détail. */
+        QuoteAdminCodeLocked: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/admin-code-locked",
+                 *       "title": "Code de validation bloqué",
+                 *       "status": 429,
+                 *       "detail": "Code de validation bloqué après 5 codes faux, jusqu'au 2026-12-31T09:30:00Z.",
+                 *       "instance": "/api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/referral-approval",
+                 *       "code": "ADMIN_CODE_LOCKED",
+                 *       "retryable": true,
                  *       "errors": [],
                  *       "remediation": [],
                  *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -1821,6 +1876,8 @@ export interface operations {
             409: components["responses"]["QuoteConflict"];
             412: components["responses"]["QuotePreconditionFailed"];
             428: components["responses"]["QuotePreconditionRequired"];
+            429: components["responses"]["QuoteAdminCodeLocked"];
+            503: components["responses"]["QuoteUnavailable"];
         };
     };
     rejectQuoteReferral: {
@@ -1880,6 +1937,8 @@ export interface operations {
             409: components["responses"]["QuoteConflict"];
             412: components["responses"]["QuotePreconditionFailed"];
             428: components["responses"]["QuotePreconditionRequired"];
+            429: components["responses"]["QuoteAdminCodeLocked"];
+            503: components["responses"]["QuoteUnavailable"];
         };
     };
     requestQuoteAcceptance: {
@@ -1974,12 +2033,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "code": "482915"
-                 *     }
-                 */
-                "application/json": components["schemas"]["QuoteAcceptanceCode"];
+                "application/json": components["schemas"]["QuoteAcceptanceCode"] | components["schemas"]["QuoteAcceptanceOnBehalf"];
             };
         };
         responses: {
@@ -2000,6 +2054,7 @@ export interface operations {
             409: components["responses"]["QuoteConflict"];
             412: components["responses"]["QuotePreconditionFailed"];
             428: components["responses"]["QuotePreconditionRequired"];
+            429: components["responses"]["QuoteAdminCodeLocked"];
             503: components["responses"]["QuoteUnavailable"];
         };
     };
@@ -2209,7 +2264,19 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "onBehalf": {
+                 *         "reason": "Agents souscripteurs absents ce jour",
+                 *         "code": "48213907"
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["QuoteTransferClaim"];
+            };
+        };
         responses: {
             /** @description Dossier pris en charge, devis prêt à émettre. */
             200: {
@@ -2228,6 +2295,8 @@ export interface operations {
             409: components["responses"]["QuoteConflict"];
             412: components["responses"]["QuotePreconditionFailed"];
             428: components["responses"]["QuotePreconditionRequired"];
+            429: components["responses"]["QuoteAdminCodeLocked"];
+            503: components["responses"]["QuoteUnavailable"];
         };
     };
     completeQuoteFinalCheck: {
@@ -2337,6 +2406,8 @@ export interface operations {
             409: components["responses"]["QuoteConflict"];
             412: components["responses"]["QuotePreconditionFailed"];
             428: components["responses"]["QuotePreconditionRequired"];
+            429: components["responses"]["QuoteAdminCodeLocked"];
+            503: components["responses"]["QuoteUnavailable"];
         };
     };
     getQuoteEvidence: {

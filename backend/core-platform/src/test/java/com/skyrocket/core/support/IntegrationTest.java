@@ -72,6 +72,7 @@ public abstract class IntegrationTest {
         registry.add("skyrocket.messaging.whatsapp.verify-token", () -> "jeton-de-verification-de-test");
         registry.add("skyrocket.messaging.orange.webhook-token", () -> "jeton-des-accuses-orange-de-test");
         registry.add("skyrocket.acceptance.code-key", () -> "0gBKKwEn3NR71bUVAQAgTaa96bE2mPOHCKr7nQYPki0=");
+        registry.add("skyrocket.admin-validation.code-key", () -> "s3A46qZIkUg7YT0vrpWPY9XT7jJENWHqu6lKenlBaSk=");
         // Clés de l'espace client (codes de connexion et jetons du client), générées pour les tests.
         registry.add("skyrocket.portal.code-key", () -> "WpLmHl1pZ86BIbN+BVH8Y3HzijzYbYr8OVMt28WdHxM=");
         registry.add("skyrocket.portal.token-key", () -> "BuLi4/2zvuIL4sQLDcRwNzr9HK0BNClDCDFVfYbaIP8=");

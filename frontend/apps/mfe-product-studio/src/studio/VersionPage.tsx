@@ -285,6 +285,7 @@ export function VersionPage({ locale }: { locale: Locale }) {
       </div>
       {template ? (
         <ActionDialog
+          name={openTemplate ?? undefined}
           template={template}
           etag={etag}
           onDone={done}

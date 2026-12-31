@@ -69,20 +69,26 @@ class DelegationController {
             String decidedBy,
             Instant decidedAt,
             String reason,
+            String onBehalfReason,
             Map<String, Link> _links) {
 
-        static DelegationView of(Delegation delegation) {
+        /**
+         * Délégation vue par l'acteur : en attente, {@code approve} et {@code reject} pour un autre administrateur que
+         * le proposant, {@code approveOnBehalf} et {@code rejectOnBehalf} pour le proposant (ADR-0049).
+         */
+        static DelegationView of(Delegation delegation, Actor actor) {
             String self = DELEGATIONS + "/" + delegation.id();
             Map<String, Link> links = new LinkedHashMap<>();
             links.put("self", new Link(self));
             if (delegation.status() == DelegationStatus.PENDING) {
-                links.put("approve", new Link(self + "/approve"));
-                links.put("reject", new Link(self + "/reject"));
+                String suffix = delegation.proposedBy().equals(actor.username()) ? "OnBehalf" : "";
+                links.put("approve" + suffix, new Link(self + "/approve"));
+                links.put("reject" + suffix, new Link(self + "/reject"));
             }
             return new DelegationView(delegation.id(), delegation.holderType(), delegation.holder(),
                     delegation.validFrom(), PowersView.of(delegation.powers()), delegation.status(),
                     delegation.proposedBy(), delegation.proposedAt(), delegation.decidedBy(), delegation.decidedAt(),
-                    delegation.reason(), links);
+                    delegation.reason(), delegation.onBehalfReason(), links);
         }
     }
 
@@ -100,12 +106,14 @@ class DelegationController {
             List<DelegationView> pending,
             Map<String, Link> _links) {
 
-        static AgreementView of(DelegationAgreement agreement, Delegation effective, List<Delegation> pending) {
+        static AgreementView of(DelegationAgreement agreement, Delegation effective, List<Delegation> pending,
+                Actor actor) {
             return new AgreementView(agreement.code(), agreement.reference(), agreement.carrier(),
                     agreement.distributor(), agreement.signedOn(), agreement.commissionPercent().toPlainString(),
                     agreement.remittanceDays(), agreement.bordereauFrequency(),
-                    effective == null ? null : DelegationView.of(effective),
-                    pending == null ? null : pending.stream().map(DelegationView::of).toList(),
+                    effective == null ? null : DelegationView.of(effective, actor),
+                    pending == null ? null : pending.stream().map(delegation -> DelegationView.of(delegation, actor))
+                            .toList(),
                     Map.of("self", new Link(AGREEMENTS + "/" + agreement.code()),
                             "delegations", new Link(DELEGATIONS + "?holderType=AGREEMENT&holder=" + agreement.code())));
         }
@@ -116,14 +124,16 @@ class DelegationController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit,
             HttpServletRequest request) {
-        return ok(request, OrganizationController.page(service.agreements(Actor.current()),
-                agreement -> AgreementView.of(agreement, null, null), cursor, limit, request));
+        Actor actor = Actor.current();
+        return ok(request, OrganizationController.page(service.agreements(actor),
+                agreement -> AgreementView.of(agreement, null, null, actor), cursor, limit, request));
     }
 
     @GetMapping(path = AGREEMENTS + "/{code}", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<AgreementView> getDelegationAgreement(@PathVariable String code, HttpServletRequest request) {
-        DelegationService.AgreementDetails details = service.agreement(Actor.current(), code);
-        return ok(request, AgreementView.of(details.agreement(), details.effective(), details.pending()));
+        Actor actor = Actor.current();
+        DelegationService.AgreementDetails details = service.agreement(actor, code);
+        return ok(request, AgreementView.of(details.agreement(), details.effective(), details.pending(), actor));
     }
 
     @GetMapping(path = DELEGATIONS, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -133,21 +143,24 @@ class DelegationController {
             @RequestParam(required = false) String cursor,
             @RequestParam(required = false) Integer limit,
             HttpServletRequest request) {
-        return ok(request, OrganizationController.page(service.list(Actor.current(), holderType, holder),
-                DelegationView::of, cursor, limit, request));
+        Actor actor = Actor.current();
+        return ok(request, OrganizationController.page(service.list(actor, holderType, holder),
+                delegation -> DelegationView.of(delegation, actor), cursor, limit, request));
     }
 
     @GetMapping(path = DELEGATIONS + "/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<DelegationView> getDelegation(@PathVariable UUID id, HttpServletRequest request) {
-        return ok(request, DelegationView.of(service.find(Actor.current(), id)));
+        Actor actor = Actor.current();
+        return ok(request, DelegationView.of(service.find(actor, id), actor));
     }
 
     @PostMapping(path = DELEGATIONS, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<DelegationView> submitDelegation(@RequestBody SubmitDelegationRequest body, HttpServletRequest request) {
-        Delegation proposed = service.submit(Actor.current(), body);
+        Actor actor = Actor.current();
+        Delegation proposed = service.submit(actor, body);
         return ResponseEntity.created(URI.create(DELEGATIONS + "/" + proposed.id()))
                 .header(HttpHeaders.CONTENT_LANGUAGE, Languages.resolve(request))
-                .body(DelegationView.of(proposed));
+                .body(DelegationView.of(proposed, actor));
     }
 
     @PostMapping(
@@ -156,7 +169,8 @@ class DelegationController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<DelegationView> approveDelegation(
             @PathVariable UUID id, @RequestBody(required = false) DecisionRequest body, HttpServletRequest request) {
-        return ok(request, DelegationView.of(service.decide(Actor.current(), id, DelegationStatus.APPROVED, body)));
+        Actor actor = Actor.current();
+        return ok(request, DelegationView.of(service.decide(actor, id, DelegationStatus.APPROVED, body), actor));
     }
 
     @PostMapping(
@@ -165,7 +179,8 @@ class DelegationController {
             produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<DelegationView> rejectDelegation(
             @PathVariable UUID id, @RequestBody DecisionRequest body, HttpServletRequest request) {
-        return ok(request, DelegationView.of(service.decide(Actor.current(), id, DelegationStatus.REJECTED, body)));
+        Actor actor = Actor.current();
+        return ok(request, DelegationView.of(service.decide(actor, id, DelegationStatus.REJECTED, body), actor));
     }
 
     private static <T> ResponseEntity<T> ok(HttpServletRequest request, T body) {

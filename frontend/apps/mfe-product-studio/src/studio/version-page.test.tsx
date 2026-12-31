@@ -358,4 +358,95 @@ describe('atelier : page d’une version', () => {
     expect(within(plans).getByRole('row', { name: /Responsabilité civile/ })).toHaveTextContent('Incluse');
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Actions' })).not.toBeInTheDocument());
   });
+  it('le_visa_au_nom_de_la_dj_envoie_le_commentaire_et_onBehalf', async () => {
+    const title = 'Donner le visa juridique au nom de la Direction juridique…';
+    const forAdmin = studioVersion({
+      status: 'SUBMITTED',
+      checksPassed: true,
+      _templates: {
+        approveLegalOnBehalf: template('legal-review/approve', title, [
+          { name: 'comment', required: false, type: 'textarea', maxLength: 2000 },
+          { name: 'onBehalf', required: true, type: 'object' },
+        ]),
+      },
+    });
+    let current = forAdmin;
+    const sent: { ifMatch: string | null; key: string | null; body: unknown }[] = [];
+    server.use(
+      http.get(`${API}${VERSION_PATH}`, () => HttpResponse.json(current, { headers: { ETag: '"3"' } })),
+      http.post(`${API}${VERSION_PATH}/legal-review/approve`, async ({ request }) => {
+        sent.push({
+          ifMatch: request.headers.get('if-match'),
+          key: request.headers.get('idempotency-key'),
+          body: await request.json(),
+        });
+        current = studioVersion({ status: 'LEGALLY_APPROVED' });
+        return HttpResponse.json(current, { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const button = within(await actionsBar()).getByRole('button', { name: title });
+    expect(button).toHaveAttribute('data-variant', 'secondary');
+    await userEvent.click(button);
+    const form = screen.getByRole('dialog', { name: title });
+    expect(within(form).queryByRole('textbox', { name: /onBehalf/ })).not.toBeInTheDocument();
+    await userEvent.type(within(form).getByRole('textbox', { name: /Commentaire/ }), 'Clauses conformes.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Continuer' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Donner le visa juridique au nom de la Direction juridique' });
+    expect(dialog).toHaveTextContent('Vous agissez au nom de : la Direction juridique');
+    await userEvent.type(within(dialog).getByLabelText('Motif du recours'), 'DJ en congé, visa donné par téléphone');
+    await userEvent.type(within(dialog).getByLabelText('Votre code de validation'), '482913');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Valider au nom de' }));
+
+    expect(await screen.findByText('Visa juridique donné')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.ifMatch).toBe('"3"');
+    expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(sent[0]?.body).toEqual({
+      comment: 'Clauses conformes.',
+      onBehalf: { reason: 'DJ en congé, visa donné par téléphone', code: '482913' },
+    });
+  });
+
+  it('l_historique_de_la_version_montre_le_recours', async () => {
+    const history: HistoryPage = {
+      items: [
+        {
+          sequence: 21,
+          occurredAt: '2027-11-04T08:30:00Z',
+          action: 'VERSION_APPROVE_LEGAL',
+          actorName: 'awa',
+          details: {
+            from: 'SUBMITTED',
+            to: 'LEGALLY_APPROVED',
+            comment: 'Clauses conformes.',
+            onBehalf: true,
+            onBehalfOf: 'LEGAL_REVIEWER',
+            onBehalfReason: 'DJ en congé, visa donné par téléphone',
+            fourEyesLifted: true,
+          },
+        },
+      ],
+      nextCursor: null,
+      _links: { self: { href: `${VERSION_PATH}/history` } },
+    };
+    server.use(
+      versionApi(() => submitted()).handler,
+      http.get(`${API}${VERSION_PATH}/history`, () => HttpResponse.json(history)),
+    );
+    renderStudio('fr', PAGE);
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Historique' }));
+
+    const panel = await screen.findByRole('tabpanel', { name: 'Historique' });
+    const [, entry] = within(await within(panel).findByRole('table')).getAllByRole('row');
+    expect(entry).toHaveTextContent('Visa juridique donné');
+    expect(entry).toHaveTextContent(
+      'awa au nom de la Direction juridique — motif : DJ en congé, visa donné par téléphone (contrôle à quatre yeux levé)',
+    );
+    expect(entry).toHaveTextContent('« Clauses conformes. »');
+  });
 });

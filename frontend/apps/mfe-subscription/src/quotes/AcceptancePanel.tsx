@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useApi } from '../api';
 import { dateTime, messageOf, phone, problemOf } from '../format';
+import { OnBehalfButton, useQuoteOnBehalf } from '../onBehalf';
 import { Section } from '../sections';
 
 /** Longueur du code d'acceptation (contrat : six chiffres). */
@@ -40,17 +41,48 @@ export function AcceptancePanel({ quote, etag }: QuoteWithEtag) {
     <Section title={t('subscription.quote.acceptance.title')}>
       {quote.status === 'ACCEPTED' && acceptance ? (
         <p className="subscription-accepted">
-          {t('subscription.quote.acceptance.accepted', {
-            date: dateTime(acceptance.acceptedAt, locale),
-            channel: channelName(acceptance.channel),
-            recipient: phone(acceptance.recipient),
-            user: acceptance.acceptedBy,
-          })}
+          {acceptance.method === 'ADMIN_ON_BEHALF'
+            ? t('subscription.quote.acceptance.acceptedOnBehalf', {
+                date: dateTime(acceptance.acceptedAt, locale),
+                user: acceptance.acceptedBy,
+                reason: acceptance.onBehalfReason ?? '',
+              })
+            : t('subscription.quote.acceptance.accepted', {
+                date: dateTime(acceptance.acceptedAt, locale),
+                channel: channelName(acceptance.channel ?? ''),
+                recipient: phone(acceptance.recipient ?? ''),
+                user: acceptance.acceptedBy,
+              })}
         </p>
       ) : (
-        <AcceptanceForm quote={quote} etag={etag} channelName={channelName} />
+        <>
+          <AcceptanceForm quote={quote} etag={etag} channelName={channelName} />
+          {quote.status === 'ISSUED' && quote._links.acceptOnBehalf ? <AcceptOnBehalf quote={quote} etag={etag} /> : null}
+        </>
       )}
     </Section>
+  );
+}
+
+/** Repli de l'administrateur (lien acceptOnBehalf) : il accepte au nom du client, motif et code personnel. */
+function AcceptOnBehalf({ quote, etag }: QuoteWithEtag) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const save = useQuoteOnBehalf(quote.id);
+  return (
+    <>
+      <p className="subscription-hint">{t('subscription.quote.acceptance.onBehalfHelp')}</p>
+      <div className="subscription-actions">
+        <OnBehalfButton
+          label={t('subscription.quote.acceptance.onBehalf')}
+          request={{
+            title: t('subscription.quote.acceptance.onBehalfTitle'),
+            actingFor: quote.party.displayName,
+            run: (onBehalf) => save(() => api.acceptQuote(quote.id, etag, { onBehalf })),
+          }}
+        />
+      </div>
+    </>
   );
 }
 
@@ -222,5 +254,8 @@ function AcceptanceForm({
 
 /** Le devis appelle-t-il le panneau d'acceptation : émis avec ses canaux connus, ou accepté. */
 export function showsAcceptance(quote: Quote): boolean {
-  return (quote.status === 'ISSUED' && quote.acceptanceChannels !== undefined) || quote.status === 'ACCEPTED';
+  return (
+    (quote.status === 'ISSUED' && (quote.acceptanceChannels !== undefined || quote._links.acceptOnBehalf !== undefined)) ||
+    quote.status === 'ACCEPTED'
+  );
 }

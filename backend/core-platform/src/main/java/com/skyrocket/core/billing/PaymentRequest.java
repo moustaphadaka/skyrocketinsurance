@@ -66,6 +66,14 @@ public record PaymentRequest(
                 lastCheckedAt, updatedAt, version);
     }
 
+    /** Même demande, validée au nom d'un autre administrateur avec ce motif (ADR-0049). */
+    PaymentRequest onBehalf(String reason) {
+        return new PaymentRequest(id, reference, subjectType, subjectId, subjectLabel, method, provider, amount,
+                currency, instalment, instalments, payerPhone, merchant, details.onBehalf(reason), status, createdAt,
+                createdBy, expiresAt, notifiedAt, confirmedAt, transactionId, failedAt, failureReason, cancelledAt,
+                cancelledBy, expiredAt, anomaly, lastCheckedAt, updatedAt, version);
+    }
+
     PaymentRequest pending(Instant at) {
         return with(PaymentStatus.PENDING, at, confirmedAt, transactionId, failedAt, failureReason, cancelledAt,
                 cancelledBy, expiredAt, anomaly);

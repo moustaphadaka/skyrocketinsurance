@@ -60,14 +60,16 @@ export function TextField({
   type = 'text',
   disabled,
   inputMode,
+  autoComplete,
 }: FieldProps & {
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
   maxLength?: number;
-  type?: 'text' | 'email' | 'date';
+  type?: 'text' | 'email' | 'date' | 'password';
   disabled?: boolean;
   inputMode?: 'decimal' | 'numeric';
+  autoComplete?: string;
 }) {
   const field = useField(error, hint);
   return (
@@ -81,6 +83,7 @@ export function TextField({
         maxLength={maxLength}
         disabled={disabled}
         inputMode={inputMode}
+        autoComplete={autoComplete}
         onChange={(event) => onChange(event.target.value)}
         {...field.aria}
       />

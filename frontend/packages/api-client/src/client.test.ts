@@ -4,6 +4,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   ApiProblemError,
   createApiClient,
+  type AdminCodeInput,
+  type AdminCodeStatus,
+  type OnBehalf,
   type AcceptanceChannel,
   type Attestation,
   type CheckPreview,
@@ -747,6 +750,50 @@ describe('organisation, utilisateurs et délégations', () => {
   });
 });
 
+describe('code de validation de l’administrateur', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+  it('lit, définit et remet à zéro le code par les bons chemins', async () => {
+    const calls: string[] = [];
+    let body: unknown;
+    server.use(
+      http.get(`${BASE}/api/v1/me/validation-code`, () => {
+        calls.push('GET /api/v1/me/validation-code');
+        return HttpResponse.json({ defined: false } satisfies AdminCodeStatus);
+      }),
+      http.put(`${BASE}/api/v1/me/validation-code`, async ({ request }) => {
+        calls.push('PUT /api/v1/me/validation-code');
+        body = await request.json();
+        return HttpResponse.json({ defined: true, updatedAt: '2026-12-31T09:15:00Z' } satisfies AdminCodeStatus);
+      }),
+      http.delete(`${BASE}/api/v1/users/:username/validation-code`, ({ params }) => {
+        calls.push(`DELETE /api/v1/users/${String(params.username)}/validation-code`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const before = await client().getMyValidationCode();
+    const input: AdminCodeInput = { code: '48213907', currentCode: '61537204' };
+    const after = await client().setMyValidationCode(input);
+    const reset: void = await client().resetValidationCode('awa.diallo');
+
+    expect(before.defined).toBe(false);
+    expect(after).toEqual({ defined: true, updatedAt: '2026-12-31T09:15:00Z' });
+    expect(body).toEqual({ code: '48213907', currentCode: '61537204' });
+    expect(reset).toBeUndefined();
+    expect(calls).toEqual([
+      'GET /api/v1/me/validation-code',
+      'PUT /api/v1/me/validation-code',
+      'DELETE /api/v1/users/awa.diallo/validation-code',
+    ]);
+  });
+
+  it('expose le type de la demande au nom d’un autre', () => {
+    const onBehalf: OnBehalf = { reason: 'DJ en congé, visa par téléphone', code: '48213907' };
+    expect(Object.keys(onBehalf)).toEqual(['reason', 'code']);
+  });
+});
+
 describe('tâches', () => {
   const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
   const task: Task = {
@@ -1151,6 +1198,7 @@ describe('devis', () => {
       attemptsLeft: 5,
     };
     const acceptance: QuoteAcceptance = {
+      method: 'CODE',
       channel: 'SMS',
       recipient: '+224621000012',
       codeSentAt: '2027-01-11T09:00:00Z',
@@ -1259,6 +1307,32 @@ describe('devis', () => {
       { path: `${base}/transfer`, body: '{}', ifMatch: '"10"' },
     ]);
     expect(calls.every((call) => (call.key ?? '').length > 0)).toBe(true);
+  });
+
+  it('decide_au_nom_de_la_souscription_avec_le_motif_et_le_code', async () => {
+    const quote = quoteFixture({ status: 'REFERRED', referral: { level: 2 } });
+    const onBehalf = { reason: 'Souscripteur du siège absent', code: '48213907' };
+    const calls: { path: string; body: unknown }[] = [];
+    server.use(
+      http.post(`${BASE}/api/v1/quotes/:id/:action`, async ({ request }) => {
+        const text = await request.text();
+        calls.push({ path: new URL(request.url).pathname, body: text ? JSON.parse(text) : undefined });
+        return HttpResponse.json(quote, { headers: { ETag: '"4"' } });
+      }),
+    );
+
+    await client().approveQuoteReferral(quote.id, '"1"', 'Véhicule expertisé.', onBehalf);
+    await client().rejectQuoteReferral(quote.id, '"1"', 'Risque trop élevé.', onBehalf);
+    await client().claimQuoteTransfer(quote.id, '"2"', onBehalf);
+    await client().rejectQuoteTransfer(quote.id, '"3"', 'Pièces illisibles.', onBehalf);
+
+    const base = `/api/v1/quotes/${quote.id}`;
+    expect(calls).toEqual([
+      { path: `${base}/referral-approval`, body: { comment: 'Véhicule expertisé.', onBehalf } },
+      { path: `${base}/referral-rejection`, body: { comment: 'Risque trop élevé.', onBehalf } },
+      { path: `${base}/transfer-claim`, body: { onBehalf } },
+      { path: `${base}/transfer-rejection`, body: { reason: 'Pièces illisibles.', onBehalf } },
+    ]);
   });
 
   it('fait_le_controle_final', async () => {
@@ -1528,6 +1602,42 @@ describe('devis', () => {
       { path: `/api/v1/payment-requests/${id}/confirmation`, ifMatch: '"0"', body: { statementReference: 'REL-1' } },
       { path: `/api/v1/payment-requests/${id}/rejection`, ifMatch: '"0"', body: { reason: 'Chèque sans provision' } },
       { path: `/api/v1/payment-requests/${id}/confirmation`, ifMatch: '"0"', body: {} },
+    ]);
+  });
+
+  it('valide_au_nom_d_un_autre_administrateur_avec_le_motif_et_le_code', async () => {
+    const onBehalf: OnBehalf = { reason: 'Seul administrateur en poste cette semaine', code: '48213907' };
+    const calls: { path: string; ifMatch: string | null; body: unknown }[] = [];
+    const record = async (request: Request) =>
+      calls.push({ path: new URL(request.url).pathname, ifMatch: request.headers.get('If-Match'), body: await request.json() });
+    server.use(
+      http.post(`${BASE}/api/v1/delegations/:id/:decision`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ id: 'd1', status: 'APPROVED', _links: { self: { href: '/api/v1/delegations/d1' } } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests/:id/:decision`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ id: 'p1', status: 'CONFIRMED', version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/cash-sessions/:id/approval`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ id: 'c1', status: 'APPROVED', version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    await client().approveDelegation('d1', undefined, onBehalf);
+    await client().rejectDelegation('d1', 'Remise trop large', onBehalf);
+    await client().confirmPaymentRequest('p1', '"0"', undefined, onBehalf);
+    await client().rejectPaymentRequest('p1', '"0"', 'Chèque sans provision', onBehalf);
+    const approved = await client().approveCashSession('c1', '"1"', 'Écart nul.', onBehalf);
+
+    expect(approved.etag).toBe('"2"');
+    expect(calls).toEqual([
+      { path: '/api/v1/delegations/d1/approve', ifMatch: null, body: { onBehalf } },
+      { path: '/api/v1/delegations/d1/reject', ifMatch: null, body: { reason: 'Remise trop large', onBehalf } },
+      { path: '/api/v1/payment-requests/p1/confirmation', ifMatch: '"0"', body: { onBehalf } },
+      { path: '/api/v1/payment-requests/p1/rejection', ifMatch: '"0"', body: { reason: 'Chèque sans provision', onBehalf } },
+      { path: '/api/v1/cash-sessions/c1/approval', ifMatch: '"1"', body: { comment: 'Écart nul.', onBehalf } },
     ]);
   });
 

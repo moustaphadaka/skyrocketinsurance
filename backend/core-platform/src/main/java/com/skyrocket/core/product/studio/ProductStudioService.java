@@ -11,6 +11,9 @@ import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.common.web.CursorPage;
+import com.skyrocket.core.org.AdminValidation;
+import com.skyrocket.core.org.OnBehalfGrant;
+import com.skyrocket.core.org.OnBehalfNotice;
 import com.skyrocket.core.product.LocalizedText;
 import com.skyrocket.core.product.studio.StudioRepository.Position;
 import com.skyrocket.core.product.studio.StudioRepository.VersionRow;
@@ -28,6 +31,7 @@ import com.skyrocket.core.product.studio.definition.TableRow;
 import com.skyrocket.core.product.studio.definition.TableSheet;
 import com.skyrocket.core.product.studio.lifecycle.Decision;
 import com.skyrocket.core.product.studio.lifecycle.LifecyclePolicy;
+import com.skyrocket.core.product.studio.lifecycle.OnBehalfDecision;
 import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import com.skyrocket.core.product.studio.lifecycle.VersionStatus;
 import com.skyrocket.core.product.studio.pricing.CompiledPricing;
@@ -85,6 +89,7 @@ class ProductStudioService {
     private final PricingCache pricing;
     private final JurisdictionPacks packs;
     private final StudioTasks tasks;
+    private final AdminValidation adminValidation;
     private final Clock clock = Clock.systemUTC();
 
     ProductStudioService(
@@ -93,13 +98,15 @@ class ProductStudioService {
             ObjectMapper json,
             PricingCache pricing,
             JurisdictionPacks packs,
-            StudioTasks tasks) {
+            StudioTasks tasks,
+            AdminValidation adminValidation) {
         this.repository = repository;
         this.audit = audit;
         this.json = json;
         this.pricing = pricing;
         this.packs = packs;
         this.tasks = tasks;
+        this.adminValidation = adminValidation;
     }
 
     static boolean canCreate(Actor actor) {
@@ -567,21 +574,35 @@ class ProductStudioService {
      * {@code precondition} vérifie l'ETag, puis le corps est validé ; la mise à jour ne passe que si la
      * version n'a pas changé depuis la lecture (sinon 412). Journalisé dans la même transaction, qui ferme et
      * ouvre aussi les tâches de la corbeille ({@link StudioTasks}).
+     *
+     * <p>Avec {@code onBehalf} (ADR-0049), un administrateur agit au nom du valideur attendu : son motif et son code
+     * sont vérifiés d'abord ; le recours ne lève que le rôle de la transition et la séparation des tâches
+     * ({@link LifecyclePolicy#decideOnBehalf}), puis l'ETag est vérifié, et 409 {@code ON_BEHALF_NOT_NEEDED} si
+     * l'action normale suffit. Les tâches fermées portent {@code <ISSUE>_ON_BEHALF}, l'audit porte le recours et la
+     * file du rôle remplacé est prévenue.
      */
     @Transactional
     StudioSnapshot transition(
             Actor actor, String code, String number, StudioAction action, ActionInput input, LongConsumer precondition) {
         actor.requireAnyRole(READERS);
+        ActionInput body = input == null ? ActionInput.EMPTY : input;
+        OnBehalfGrant grant = body.onBehalf() == null ? null : adminValidation.authorize(actor, body.onBehalf());
         UUID tenant = TenantContext.require();
         StudioSnapshot current = snapshot(find(tenant, code, number));
         Decision decision = LifecyclePolicy.decide(action, current.state(), actor);
-        if (!decision.allowed()) {
-            throw decision.reason() == ErrorCode.PRODUCT_CHECKS_FAILED
-                    ? checksFailed(decision, current)
-                    : new BusinessException(decision.reason(), decision.explanation());
+        OnBehalfDecision onBehalf = null;
+        if (grant == null) {
+            requireAllowed(decision, current);
+        } else if (!decision.allowed()) {
+            onBehalf = LifecyclePolicy.decideOnBehalf(action, current.state(), actor);
+            if (!onBehalf.allowed()) {
+                requireAllowed(LifecyclePolicy.onBehalfRefusal(action, current.state(), actor), current);
+            }
         }
         precondition.accept(current.row().version());
-        ActionInput body = input == null ? ActionInput.EMPTY : input;
+        if (grant != null) {
+            AdminValidation.requireNeeded(decision.allowed());
+        }
         requireValid(body.violations(action, LocalDate.now(clock)));
 
         VersionStatus target = LifecyclePolicy.target(action);
@@ -603,9 +624,39 @@ class ProductStudioService {
         if (commercialStart != null) {
             details.put("commercialStart", commercialStart.toString());
         }
+        if (onBehalf != null) {
+            details.putAll(grant.details(onBehalf.onBehalfOf(), onBehalf.fourEyesLifted()));
+        }
         record(StudioEvent.of(action), current.row().id(), current.row().label(), actor, details);
-        tasks.after(action, current.row(), actor);
+        tasks.after(action, current.row(), actor, onBehalf != null);
+        if (onBehalf != null) {
+            adminValidation.notice(actor, grant, new OnBehalfNotice(onBehalf.onBehalfOf(), noticeAction(action),
+                    StudioEvent.OBJECT_TYPE, current.row().id(), current.row().label(), StudioTasks.link(current.row())));
+        }
         return snapshot(find(tenant, code, number));
+    }
+
+    /** Refus de la politique : constats des contrôles pour une soumission, sinon le code et l'explication. */
+    private static void requireAllowed(Decision decision, StudioSnapshot current) {
+        if (!decision.allowed()) {
+            throw decision.reason() == ErrorCode.PRODUCT_CHECKS_FAILED
+                    ? checksFailed(decision, current)
+                    : new BusinessException(decision.reason(), decision.explanation());
+        }
+    }
+
+    /** Action nommée dans l'avis à la file remplacée : « Visa juridique au nom de la Direction juridique : … ». */
+    private static LocalizedMessage noticeAction(StudioAction action) {
+        return switch (action) {
+            case APPROVE_LEGAL -> LocalizedMessage.of("Visa juridique", "Legal approval");
+            case REQUEST_LEGAL_CHANGES -> LocalizedMessage.of("Corrections demandées", "Changes requested");
+            case REJECT -> LocalizedMessage.of("Rejet", "Rejection");
+            case APPROVE_CARRIER -> LocalizedMessage.of("Visa du porteur", "Carrier approval");
+            case REQUEST_CARRIER_CHANGES ->
+                LocalizedMessage.of("Corrections demandées (porteur)", "Changes requested (carrier)");
+            case PUBLISH -> LocalizedMessage.of("Publication", "Publication");
+            default -> LocalizedMessage.of(action.templateName(), action.templateName());
+        };
     }
 
     /** Ne journalise que le texte attendu par l'action (commentaire ou motif). */

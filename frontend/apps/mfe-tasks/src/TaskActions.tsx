@@ -10,7 +10,7 @@ import { messageOf } from './format';
 type Action = { kind: 'claim' } | { kind: 'release' } | { kind: 'complete'; comment: string };
 
 /** Tâches qui se terminent dans la corbeille, après traitement, et non depuis l'objet qu'elles concernent. */
-const MANUAL_KINDS: ReadonlySet<Task['kind']> = new Set(['MANUAL', 'PAYMENT_ANOMALY']);
+const MANUAL_KINDS: ReadonlySet<Task['kind']> = new Set(['MANUAL', 'PAYMENT_ANOMALY', 'INFORMATION_NOTICE']);
 
 /**
  * Actions permises sur une tâche, d'après ses liens : prendre, rendre, terminer (tâche libre, avec un

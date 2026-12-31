@@ -432,7 +432,11 @@ class ProductStudioController {
                 row.publishedAt(),
                 row.statusChangedAt(),
                 links,
-                ActionTemplates.forAllowed(LifecyclePolicy.decideAll(snapshot.state(), actor), self, language));
+                ActionTemplates.forAllowed(
+                        LifecyclePolicy.decideAll(snapshot.state(), actor),
+                        LifecyclePolicy.decideAllOnBehalf(snapshot.state(), actor),
+                        self,
+                        language));
     }
 
     private static StudioVersionSummary summary(StudioSnapshot snapshot, Actor actor, String language) {
@@ -447,7 +451,11 @@ class ProductStudioController {
                 row.status().name(),
                 row.statusChangedAt(),
                 Map.of("self", new Link(self)),
-                ActionTemplates.forAllowed(LifecyclePolicy.decideAll(snapshot.state(), actor), self, language));
+                ActionTemplates.forAllowed(
+                        LifecyclePolicy.decideAll(snapshot.state(), actor),
+                        LifecyclePolicy.decideAllOnBehalf(snapshot.state(), actor),
+                        self,
+                        language));
     }
 
     private static StudioVersion.Approval approval(Approval approval) {

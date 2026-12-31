@@ -60,6 +60,22 @@ class ErrorCodeTest {
     }
 
     @Test
+    void codes_de_la_validation_au_nom_d_un_autre() {
+        assertThat(ErrorCode.ADMIN_CODE_NOT_SET.status()).isEqualTo(409);
+        assertThat(ErrorCode.ADMIN_CODE_NOT_SET.retryable()).isFalse();
+        assertThat(ErrorCode.ADMIN_CODE_NOT_SET.slug()).isEqualTo("admin-code-not-set");
+        assertThat(ErrorCode.ADMIN_CODE_LOCKED.status()).isEqualTo(429);
+        assertThat(ErrorCode.ADMIN_CODE_LOCKED.retryable()).isTrue();
+        assertThat(ErrorCode.ADMIN_CODE_LOCKED.slug()).isEqualTo("admin-code-locked");
+        assertThat(ErrorCode.ON_BEHALF_NOT_NEEDED.status()).isEqualTo(409);
+        assertThat(ErrorCode.ON_BEHALF_NOT_NEEDED.retryable()).isFalse();
+        assertThat(ErrorCode.ON_BEHALF_NOT_NEEDED.slug()).isEqualTo("on-behalf-not-needed");
+        assertThat(ErrorCode.ADMIN_VALIDATION_UNAVAILABLE.status()).isEqualTo(503);
+        assertThat(ErrorCode.ADMIN_VALIDATION_UNAVAILABLE.retryable()).isTrue();
+        assertThat(ErrorCode.ADMIN_VALIDATION_UNAVAILABLE.slug()).isEqualTo("admin-validation-unavailable");
+    }
+
+    @Test
     void un_message_se_lit_en_francais_ou_en_anglais() {
         var message = LocalizedMessage.of("Limite invalide", "Invalid limit");
 

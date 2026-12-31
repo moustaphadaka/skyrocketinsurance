@@ -119,6 +119,17 @@ export type CreateUserRequest = organization['schemas']['CreateUserRequest'];
 export type CreatedUser = organization['schemas']['CreatedUser'];
 export type UserAccessRequest = organization['schemas']['UserAccessRequest'];
 export type Me = organization['schemas']['Me'];
+export type AdminCodeStatus = organization['schemas']['AdminCodeStatus'];
+export type AdminCodeInput = organization['schemas']['AdminCodeInput'];
+
+/**
+ * Validation « au nom de » (ADR-0049) : motif et code personnel de l'administrateur, ajoutés au corps d'une
+ * action qu'il fait au nom d'une autre personne. Le code n'est jamais gardé côté écran.
+ */
+export interface OnBehalf {
+  reason: string;
+  code: string;
+}
 export type HolderType = organization['schemas']['HolderType'];
 export type DelegationPowers = organization['schemas']['Powers'];
 export type Delegation = organization['schemas']['Delegation'];

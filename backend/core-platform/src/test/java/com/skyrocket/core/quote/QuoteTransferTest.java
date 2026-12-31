@@ -176,7 +176,9 @@ class QuoteTransferTest extends IntegrationTest {
                 "QUOTE_TRANSFER OPEN - UNDERWRITER - [adm] /souscription/devis/" + accepted.id());
 
         Quote asked = as(() -> service.requestComplement(AGENT, accepted.id(), "Carte grise ?", ANY));
-        assertThat(as(() -> service.allowedActions(admin, asked))).containsExactly("sendComplement");
+        // L'administrateur, qui n'est pas agent souscripteur, n'a que le refus au nom de la souscription (ADR-0049).
+        assertThat(as(() -> service.allowedActions(admin, asked)))
+                .containsExactlyInAnyOrder("sendComplement", "rejectTransferOnBehalf");
         Quote answered = as(() -> service.sendComplement(admin, accepted.id(), "Jointe.", ANY));
         assertThat(answered.transfer().exchanges()).extracting(Quote.Transfer.Exchange::by)
                 .containsExactly("agent", "adm");
@@ -244,7 +246,7 @@ class QuoteTransferTest extends IntegrationTest {
         Quote transferred = transferred();
         as(() -> service.requestComplement(AGENT, transferred.id(), "Permis de conduire ?", ANY));
 
-        BusinessException claim = refusal(() -> service.claimTransfer(AGENT2, transferred.id(), ANY));
+        BusinessException claim = refusal(() -> service.claimTransfer(AGENT2, transferred.id(), null, ANY));
         assertThat(claim.code()).isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
         assertThat(claim.detail().in("fr")).contains("complément");
         assertThat(refusal(() -> service.requestComplement(AGENT2, transferred.id(), "Et aussi ?", ANY)).code())
@@ -258,10 +260,10 @@ class QuoteTransferTest extends IntegrationTest {
     @Test
     void l_agent_prend_en_charge_le_dossier() {
         Quote transferred = transferred();
-        assertThat(refusal(() -> service.claimTransfer(BROKER, transferred.id(), ANY)).code())
+        assertThat(refusal(() -> service.claimTransfer(BROKER, transferred.id(), null, ANY)).code())
                 .isEqualTo(ErrorCode.ACCESS_DENIED);
 
-        Quote claimed = as(() -> service.claimTransfer(AGENT, transferred.id(), ANY));
+        Quote claimed = as(() -> service.claimTransfer(AGENT, transferred.id(), null, ANY));
 
         assertThat(claimed.status()).isEqualTo(QuoteStatus.READY_TO_BIND);
         assertThat(claimed.transfer().claimedBy()).isEqualTo("agent");
@@ -272,7 +274,7 @@ class QuoteTransferTest extends IntegrationTest {
         assertThat(QuoteFixtures.auditActions(tenant)).contains("quote.transfer_claimed:" + transferred.reference());
         assertThat(as(() -> service.allowedActions(AGENT, claimed))).containsExactly("bind");
         assertThat(as(() -> service.allowedActions(BROKER, claimed))).isEmpty();
-        assertThat(refusal(() -> service.claimTransfer(AGENT2, transferred.id(), ANY)).code())
+        assertThat(refusal(() -> service.claimTransfer(AGENT2, transferred.id(), null, ANY)).code())
                 .isEqualTo(ErrorCode.INVALID_STATE_TRANSITION);
     }
 
@@ -280,13 +282,13 @@ class QuoteTransferTest extends IntegrationTest {
     void le_refus_motive_ferme_les_taches_et_retire_les_actions() {
         Quote transferred = transferred();
         as(() -> service.requestComplement(AGENT, transferred.id(), "Attestation de l'ancien assureur ?", ANY));
-        BusinessException blank = refusal(() -> service.rejectTransfer(AGENT, transferred.id(), " ", ANY));
+        BusinessException blank = refusal(() -> service.rejectTransfer(AGENT, transferred.id(), " ", null, ANY));
         assertThat(blank.violations()).extracting(FieldViolation::pointer, FieldViolation::code)
                 .containsExactly(tuple("/reason", "REQUIRED"));
-        assertThat(refusal(() -> service.rejectTransfer(BROKER, transferred.id(), "Non.", ANY)).code())
+        assertThat(refusal(() -> service.rejectTransfer(BROKER, transferred.id(), "Non.", null, ANY)).code())
                 .isEqualTo(ErrorCode.ACCESS_DENIED);
 
-        Quote rejected = as(() -> service.rejectTransfer(AGENT, transferred.id(), "Risque hors délégation.", ANY));
+        Quote rejected = as(() -> service.rejectTransfer(AGENT, transferred.id(), "Risque hors délégation.", null, ANY));
 
         assertThat(rejected.status()).isEqualTo(QuoteStatus.DECLINED);
         assertThat(rejected.transfer().rejectedBy()).isEqualTo("agent");
@@ -317,7 +319,7 @@ class QuoteTransferTest extends IntegrationTest {
             attempts.add(() -> {
                 start.await();
                 try {
-                    as(() -> service.claimTransfer(agent, transferred.id(), sameEtag));
+                    as(() -> service.claimTransfer(agent, transferred.id(), null, sameEtag));
                     return true;
                 } catch (RuntimeException refused) {
                     return false;
@@ -349,11 +351,11 @@ class QuoteTransferTest extends IntegrationTest {
         Quote transferred = as(() -> service.transfer(both, accepted.id(), null, ANY));
         assertThat(as(() -> service.allowedActions(both, transferred))).isEmpty();
 
-        BusinessException own = refusal(() -> service.claimTransfer(both, transferred.id(), ANY));
+        BusinessException own = refusal(() -> service.claimTransfer(both, transferred.id(), null, ANY));
 
         assertThat(own.code()).isEqualTo(ErrorCode.ACCESS_DENIED);
         assertThat(own.detail().in("fr")).contains("transmis");
-        assertThat(refusal(() -> service.rejectTransfer(both, transferred.id(), "Non.", ANY)).code())
+        assertThat(refusal(() -> service.rejectTransfer(both, transferred.id(), "Non.", null, ANY)).code())
                 .isEqualTo(ErrorCode.ACCESS_DENIED);
         assertThat(refusal(() -> service.requestComplement(both, transferred.id(), "?", ANY)).code())
                 .isEqualTo(ErrorCode.ACCESS_DENIED);
@@ -370,7 +372,7 @@ class QuoteTransferTest extends IntegrationTest {
         assertThat(read.effectiveStatus(LocalDate.now(ZoneOffset.UTC))).isEqualTo(QuoteStatus.TRANSFERRED);
         assertThat(as(() -> service.allowedActions(AGENT, read))).contains("claimTransfer");
 
-        Quote claimed = as(() -> service.claimTransfer(AGENT, transferred.id(), ANY));
+        Quote claimed = as(() -> service.claimTransfer(AGENT, transferred.id(), null, ANY));
         assertThat(claimed.effectiveStatus(LocalDate.now(ZoneOffset.UTC))).isEqualTo(QuoteStatus.READY_TO_BIND);
     }
 }

@@ -130,8 +130,8 @@ function HolderDelegations({
   }
   const items = history.data.items;
   const effective = effectiveOf(items, today());
-  const decided = (decision: Decision) =>
-    setMessage(decision === 'approved' ? t('admin.delegations.approved') : t('admin.delegations.rejected'));
+  const decided = (decision: Decision, onBehalf: boolean) =>
+    setMessage(t(`admin.delegations.${decision}${onBehalf ? 'OnBehalf' : ''}`));
 
   return (
     <>
@@ -203,6 +203,16 @@ function HolderDelegations({
                 <td>{delegation.proposedBy}</td>
                 <td>
                   {delegation.decidedBy ?? ''}
+                  {delegation.onBehalfReason ? (
+                    <>
+                      {' '}
+                      <span className="admin-hint">
+                        {t(`admin.delegations.decidedOnBehalf.${delegation.status}`, {
+                          reason: delegation.onBehalfReason,
+                        })}
+                      </span>
+                    </>
+                  ) : null}
                   {delegation.reason ? <span className="admin-hint"> — {delegation.reason}</span> : null}
                 </td>
                 <td>

@@ -152,7 +152,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             channel: components["schemas"]["MessageChannel"];
-            /** @description Modèle du message (QUOTE_ACCEPTANCE_CODE, QUOTE_ISSUED, DOCUMENT_REJECTED, PAYMENT_CONFIRMED, POLICY_ISSUED). */
+            /** @description Modèle du message (QUOTE_ACCEPTANCE_CODE, QUOTE_ISSUED, QUOTE_ACCEPTED_ON_BEHALF, DOCUMENT_REJECTED, PAYMENT_CONFIRMED, POLICY_ISSUED…). */
             template?: string;
             /** @description Raison de l'envoi (QUOTE_ACCEPTANCE, CLIENT_NOTIFICATION). */
             purpose: string;

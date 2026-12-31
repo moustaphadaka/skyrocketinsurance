@@ -23,6 +23,9 @@ import type {
   HolderType,
   LegalEntityPage,
   Me,
+  OnBehalf,
+  AdminCodeInput,
+  AdminCodeStatus,
   Organization,
   OrganizationPage,
   OrganizationWithEtag,
@@ -207,14 +210,22 @@ export interface ApiClient {
   createUser(request: CreateUserRequest, idempotencyKey?: string): Promise<CreatedUser>;
   updateUserAccess(username: string, request: UserAccessRequest): Promise<DirectoryUser>;
   getMe(): Promise<Me>;
+  /** État de mon code de validation « au nom de » (TENANT_ADMIN). */
+  getMyValidationCode(): Promise<AdminCodeStatus>;
+  /** Définit ou change mon code de validation ; le code actuel est exigé pour un changement. */
+  setMyValidationCode(input: AdminCodeInput): Promise<AdminCodeStatus>;
+  /** Remet à zéro le code de validation d'un autre administrateur. */
+  resetValidationCode(username: string): Promise<void>;
   listDelegationAgreements(page?: PageRequest): Promise<DelegationAgreementPage>;
   /** Convention, délégation en vigueur et propositions en attente. */
   getDelegationAgreement(code: string): Promise<DelegationAgreement>;
   /** Délégations, les plus récentes d'abord ; avec un titulaire, son historique. */
   listDelegations(holderType?: HolderType, holder?: string, page?: PageRequest): Promise<DelegationPage>;
   submitDelegation(request: SubmitDelegationRequest, idempotencyKey?: string): Promise<Delegation>;
-  approveDelegation(id: string, reason?: string, idempotencyKey?: string): Promise<Delegation>;
-  rejectDelegation(id: string, reason: string, idempotencyKey?: string): Promise<Delegation>;
+  /** Approuve une délégation ; `onBehalf` : le proposant, au nom d'un autre administrateur (motif et code). */
+  approveDelegation(id: string, reason?: string, onBehalf?: OnBehalf, idempotencyKey?: string): Promise<Delegation>;
+  /** Rejette une délégation, motif obligatoire ; `onBehalf` : le proposant, au nom d'un autre administrateur. */
+  rejectDelegation(id: string, reason: string, onBehalf?: OnBehalf, idempotencyKey?: string): Promise<Delegation>;
   /** « Puis-je ? » : décision, contrainte déterminante et plafond. */
   checkPermission(query: PermissionQuery): Promise<PermissionDecision>;
   /** Corbeille : par défaut les tâches attribuées et celles à prendre, par échéance. */
@@ -257,10 +268,25 @@ export interface ApiClient {
   createQuoteRevision(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   getQuoteRevisions(id: string): Promise<QuoteSummaryList>;
   cancelQuote(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
-  /** Accorde le renvoi d'un devis REFERRED (commentaire facultatif) ; 403 DELEGATION_EXCEEDED hors délégation. */
-  approveQuoteReferral(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
-  /** Refuse le renvoi d'un devis REFERRED, motif obligatoire : le devis est refusé définitivement. */
-  rejectQuoteReferral(id: string, etag: string, comment: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /**
+   * Accorde le renvoi d'un devis REFERRED (commentaire facultatif) ; 403 DELEGATION_EXCEEDED hors délégation. Avec
+   * `onBehalf`, un administrateur accorde au nom de la souscription (motif et code personnel).
+   */
+  approveQuoteReferral(
+    id: string,
+    etag: string,
+    comment?: string,
+    onBehalf?: OnBehalf,
+    idempotencyKey?: string,
+  ): Promise<QuoteWithEtag>;
+  /** Refuse le renvoi d'un devis REFERRED, motif obligatoire ; `onBehalf` : au nom de la souscription. */
+  rejectQuoteReferral(
+    id: string,
+    etag: string,
+    comment: string,
+    onBehalf?: OnBehalf,
+    idempotencyKey?: string,
+  ): Promise<QuoteWithEtag>;
   getQuoteHistory(id: string): Promise<QuoteHistory>;
   /**
    * Envoie au client un code d'acceptation du devis émis (SMS ou WhatsApp) ; 429 avec retryAfterSeconds si un code
@@ -273,7 +299,13 @@ export interface ApiClient {
     idempotencyKey?: string,
   ): Promise<QuoteWithEtag>;
   /** Accepte le devis avec le code dicté par le client ; 400 sous /code si le code est faux (un essai compté). */
-  acceptQuote(id: string, etag: string, request: QuoteAcceptanceCode, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Accepte avec le code dicté par le client, ou au nom du client avec le motif et le code de l'administrateur. */
+  acceptQuote(
+    id: string,
+    etag: string,
+    request: QuoteAcceptanceCode | { onBehalf: OnBehalf },
+    idempotencyKey?: string,
+  ): Promise<QuoteWithEtag>;
   /** Dossier de preuve de l'acceptation : étapes chaînées et cachetées, intégrité recalculée. */
   getQuoteEvidence(id: string): Promise<EvidenceFile>;
   /** Transmet un devis accepté à la corbeille des agents (courtier), avec un mot facultatif. */
@@ -283,11 +315,17 @@ export interface ApiClient {
   /** Répond à la demande de complément (courtier) ; message obligatoire. */
   sendQuoteComplement(id: string, etag: string, message: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
   /** Prend en charge le dossier transmis (agent) : le devis est prêt à émettre ; 409 pendant un complément. */
-  claimQuoteTransfer(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  claimQuoteTransfer(id: string, etag: string, onBehalf?: OnBehalf, idempotencyKey?: string): Promise<QuoteWithEtag>;
   /** Contrôle final d'un devis accepté par l'agent qui travaille seul : le devis devient prêt à émettre. */
   completeQuoteFinalCheck(id: string, etag: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
-  /** Refuse le dossier transmis (agent), motif obligatoire : le devis est refusé définitivement. */
-  rejectQuoteTransfer(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Refuse le dossier transmis (agent), motif obligatoire ; `onBehalf` : au nom de la souscription. */
+  rejectQuoteTransfer(
+    id: string,
+    etag: string,
+    reason: string,
+    onBehalf?: OnBehalf,
+    idempotencyKey?: string,
+  ): Promise<QuoteWithEtag>;
   /** Demandes de paiement du devis, les plus récentes d'abord, et paiement que l'appelant peut demander. */
   getQuotePaymentRequests(quoteId: string): Promise<PaymentRequestList>;
   /** Envoie au téléphone du payeur la demande de paiement d'un devis prêt à émettre (agent, administrateur). */
@@ -297,15 +335,25 @@ export interface ApiClient {
   cancelPaymentRequest(id: string, etag: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
   /** Interroge l'opérateur sur une demande en attente et applique sa réponse. */
   checkPaymentRequest(id: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
-  /** Confirme un virement ou un chèque reçu (administrateur qui ne l'a pas déclaré), référence du relevé facultative. */
+  /**
+   * Confirme un virement ou un chèque reçu (administrateur qui ne l'a pas déclaré), référence du relevé facultative ;
+   * `onBehalf` : le déclarant, au nom d'un autre administrateur.
+   */
   confirmPaymentRequest(
     id: string,
     etag: string,
     statementReference?: string,
+    onBehalf?: OnBehalf,
     idempotencyKey?: string,
   ): Promise<PaymentRequestWithEtag>;
-  /** Rejette un virement ou un chèque (administrateur qui ne l'a pas déclaré), motif obligatoire. */
-  rejectPaymentRequest(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  /** Rejette un virement ou un chèque, motif obligatoire ; `onBehalf` : le déclarant, au nom d'un autre administrateur. */
+  rejectPaymentRequest(
+    id: string,
+    etag: string,
+    reason: string,
+    onBehalf?: OnBehalf,
+    idempotencyKey?: string,
+  ): Promise<PaymentRequestWithEtag>;
   /** Ouvre la caisse de l'appelant avec son fonds de caisse. */
   createCashSession(openingFloat: number, idempotencyKey?: string): Promise<CashSessionWithEtag>;
   /** Sessions de caisse visibles, les plus récentes d'abord. */
@@ -314,8 +362,14 @@ export interface ApiClient {
   getCashSession(id: string): Promise<CashSessionWithEtag>;
   /** Clôture sa caisse avec le montant compté ; l'écart est calculé par le serveur. */
   closeCashSession(id: string, etag: string, input: CashClosureInput, idempotencyKey?: string): Promise<CashSessionWithEtag>;
-  /** Approuve une clôture de caisse (administrateur qui n'est pas le caissier). */
-  approveCashSession(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<CashSessionWithEtag>;
+  /** Approuve une clôture de caisse (administrateur qui n'est pas le caissier) ; `onBehalf` : le caissier administrateur. */
+  approveCashSession(
+    id: string,
+    etag: string,
+    comment?: string,
+    onBehalf?: OnBehalf,
+    idempotencyKey?: string,
+  ): Promise<CashSessionWithEtag>;
   /** Émet, sous If-Match du devis, le contrat d'un devis prêt à émettre et payé (agent, administrateur). */
   bindQuote(quoteId: string, etag: string, idempotencyKey?: string): Promise<PolicyWithEtag>;
   /** Contrats, les plus récents d'abord, d'un client ou d'un devis. */
@@ -447,7 +501,7 @@ export interface ApiClient {
 type Query = Record<string, string | number | readonly string[] | undefined>;
 
 interface SendOptions {
-  method?: 'GET' | 'POST' | 'PUT';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   query?: Query;
   /** Corps JSON, ou contenu brut (Blob ou octets) envoyé tel quel avec {@link SendOptions.contentType}. */
   body?: unknown;
@@ -591,14 +645,18 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return quoteOf(await send(path, { method: 'POST', headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }));
   }
 
-  /** Décision d'arbitrage d'un renvoi : corps { comment } (vide sans commentaire), If-Match et clé d'idempotence. */
+  /**
+   * Décision sur un devis : corps { comment, onBehalf } (vide sans commentaire ni recours), If-Match et clé
+   * d'idempotence.
+   */
   async function quoteDecision(
     path: string,
     etag: string,
     comment: string | undefined,
     idempotencyKey: string,
+    onBehalf?: OnBehalf,
   ): Promise<QuoteWithEtag> {
-    const body = comment === undefined ? {} : { comment };
+    const body = { ...(comment === undefined ? {} : { comment }), ...(onBehalf ? { onBehalf } : {}) };
     return quoteOf(
       await send(path, { method: 'POST', body, headers: { 'If-Match': etag, 'Idempotency-Key': idempotencyKey } }),
     );
@@ -607,7 +665,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   async function quoteMessage(
     path: string,
     etag: string,
-    body: Record<string, string>,
+    body: Record<string, string | OnBehalf>,
     idempotencyKey: string,
   ): Promise<QuoteWithEtag> {
     return quoteOf(
@@ -782,6 +840,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         await send(`/api/v1/users/${encodeURIComponent(username)}/access`, { method: 'PUT', body: request })
       ).json()) as DirectoryUser,
     getMe: () => get<Me>('/api/v1/me'),
+    getMyValidationCode: () => get<AdminCodeStatus>('/api/v1/me/validation-code'),
+    setMyValidationCode: async (input) =>
+      (await (await send('/api/v1/me/validation-code', { method: 'PUT', body: input })).json()) as AdminCodeStatus,
+    resetValidationCode: async (username) => {
+      await send(`/api/v1/users/${encodeURIComponent(username)}/validation-code`, { method: 'DELETE' });
+    },
     listDelegationAgreements: (page = {}) =>
       get<DelegationAgreementPage>('/api/v1/delegation-agreements', { cursor: page.cursor, limit: page.limit }),
     getDelegationAgreement: (code) =>
@@ -789,10 +853,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     listDelegations: (holderType, holder, page = {}) =>
       get<DelegationPage>('/api/v1/delegations', { holderType, holder, cursor: page.cursor, limit: page.limit }),
     submitDelegation: (request, idempotencyKey) => post<Delegation>('/api/v1/delegations', request, idempotencyKey),
-    approveDelegation: (id, reason, idempotencyKey) =>
-      post<Delegation>(`${delegationPath(id)}/approve`, reason ? { reason } : {}, idempotencyKey),
-    rejectDelegation: (id, reason, idempotencyKey) =>
-      post<Delegation>(`${delegationPath(id)}/reject`, { reason }, idempotencyKey),
+    approveDelegation: (id, reason, onBehalf, idempotencyKey) =>
+      post<Delegation>(
+        `${delegationPath(id)}/approve`,
+        { ...(reason ? { reason } : {}), ...(onBehalf ? { onBehalf } : {}) },
+        idempotencyKey,
+      ),
+    rejectDelegation: (id, reason, onBehalf, idempotencyKey) =>
+      post<Delegation>(`${delegationPath(id)}/reject`, onBehalf ? { reason, onBehalf } : { reason }, idempotencyKey),
     checkPermission: (query) =>
       get<PermissionDecision>(
         '/api/v1/permissions/check',
@@ -856,10 +924,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     cancelQuote: (id, etag, idempotencyKey = newIdempotencyKey()) =>
       quoteAction(`${quotePath(id)}/cancellation`, etag, idempotencyKey),
     getQuoteHistory: (id) => get<QuoteHistory>(`${quotePath(id)}/history`),
-    approveQuoteReferral: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
-      quoteDecision(`${quotePath(id)}/referral-approval`, etag, comment, idempotencyKey),
-    rejectQuoteReferral: (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
-      quoteDecision(`${quotePath(id)}/referral-rejection`, etag, comment, idempotencyKey),
+    approveQuoteReferral: (id, etag, comment, onBehalf, idempotencyKey = newIdempotencyKey()) =>
+      quoteDecision(`${quotePath(id)}/referral-approval`, etag, comment, idempotencyKey, onBehalf),
+    rejectQuoteReferral: (id, etag, comment, onBehalf, idempotencyKey = newIdempotencyKey()) =>
+      quoteDecision(`${quotePath(id)}/referral-rejection`, etag, comment, idempotencyKey, onBehalf),
     requestQuoteAcceptance: async (id, etag, request, idempotencyKey = newIdempotencyKey()) =>
       quoteOf(
         await send(`${quotePath(id)}/acceptance-request`, {
@@ -883,12 +951,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       quoteMessage(`${quotePath(id)}/complement-request`, etag, { message }, idempotencyKey),
     sendQuoteComplement: (id, etag, message, idempotencyKey = newIdempotencyKey()) =>
       quoteMessage(`${quotePath(id)}/complement`, etag, { message }, idempotencyKey),
-    claimQuoteTransfer: (id, etag, idempotencyKey = newIdempotencyKey()) =>
-      quoteAction(`${quotePath(id)}/transfer-claim`, etag, idempotencyKey),
+    claimQuoteTransfer: (id, etag, onBehalf, idempotencyKey = newIdempotencyKey()) =>
+      onBehalf
+        ? quoteMessage(`${quotePath(id)}/transfer-claim`, etag, { onBehalf }, idempotencyKey)
+        : quoteAction(`${quotePath(id)}/transfer-claim`, etag, idempotencyKey),
     completeQuoteFinalCheck: (id, etag, idempotencyKey = newIdempotencyKey()) =>
       quoteAction(`${quotePath(id)}/final-check`, etag, idempotencyKey),
-    rejectQuoteTransfer: (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
-      quoteMessage(`${quotePath(id)}/transfer-rejection`, etag, { reason }, idempotencyKey),
+    rejectQuoteTransfer: (id, etag, reason, onBehalf, idempotencyKey = newIdempotencyKey()) =>
+      quoteMessage(
+        `${quotePath(id)}/transfer-rejection`,
+        etag,
+        onBehalf ? { reason, onBehalf } : { reason },
+        idempotencyKey,
+      ),
     getQuotePaymentRequests: (quoteId) => get<PaymentRequestList>(PAYMENTS, { quoteId }),
     requestPayment: async (request, idempotencyKey = newIdempotencyKey()) =>
       paymentOf(await send(PAYMENTS, { method: 'POST', body: request, headers: { 'Idempotency-Key': idempotencyKey } })),
@@ -904,17 +979,24 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       paymentOf(
         await send(`${paymentPath(id)}/status-check`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } }),
       ),
-    confirmPaymentRequest: async (id, etag, statementReference, idempotencyKey = newIdempotencyKey()) =>
+    confirmPaymentRequest: async (id, etag, statementReference, onBehalf, idempotencyKey = newIdempotencyKey()) =>
       paymentOf(
         await send(`${paymentPath(id)}/confirmation`, {
           method: 'POST',
-          body: statementReference === undefined ? {} : { statementReference },
+          body: {
+            ...(statementReference === undefined ? {} : { statementReference }),
+            ...(onBehalf ? { onBehalf } : {}),
+          },
           headers: guarded(etag, idempotencyKey),
         }),
       ),
-    rejectPaymentRequest: async (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
+    rejectPaymentRequest: async (id, etag, reason, onBehalf, idempotencyKey = newIdempotencyKey()) =>
       paymentOf(
-        await send(`${paymentPath(id)}/rejection`, { method: 'POST', body: { reason }, headers: guarded(etag, idempotencyKey) }),
+        await send(`${paymentPath(id)}/rejection`, {
+          method: 'POST',
+          body: onBehalf ? { reason, onBehalf } : { reason },
+          headers: guarded(etag, idempotencyKey),
+        }),
       ),
     createCashSession: async (openingFloat, idempotencyKey = newIdempotencyKey()) =>
       cashOf(
@@ -930,11 +1012,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getCashSession: async (id) => cashOf(await send(cashPath(id), {})),
     closeCashSession: async (id, etag, input, idempotencyKey = newIdempotencyKey()) =>
       cashOf(await send(`${cashPath(id)}/closure`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) })),
-    approveCashSession: async (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+    approveCashSession: async (id, etag, comment, onBehalf, idempotencyKey = newIdempotencyKey()) =>
       cashOf(
         await send(`${cashPath(id)}/approval`, {
           method: 'POST',
-          body: comment === undefined ? {} : { comment },
+          body: { ...(comment === undefined ? {} : { comment }), ...(onBehalf ? { onBehalf } : {}) },
           headers: guarded(etag, idempotencyKey),
         }),
       ),

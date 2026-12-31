@@ -303,7 +303,7 @@ export interface paths {
         put?: never;
         /**
          * Demander des corrections juridiques
-         * @description La Direction Juridique (LEGAL_REVIEWER) renvoie une version soumise (SUBMITTED) à la conception, avec un commentaire obligatoire qui dit quoi corriger. Les visas déjà donnés sont effacés. Statut d'arrivée : CHANGES_REQUESTED ; la conception modifie la définition puis soumet de nouveau.
+         * @description La Direction Juridique (LEGAL_REVIEWER) renvoie une version soumise (SUBMITTED) à la conception, avec un commentaire obligatoire qui dit quoi corriger. Les visas déjà donnés sont effacés. Statut d'arrivée : CHANGES_REQUESTED ; la conception modifie la définition puis soumet de nouveau. Au nom de la Direction juridique (onBehalf, gabarit requestLegalChangesOnBehalf, ADR-0049) : tâche fermée en CHANGES_REQUESTED_ON_BEHALF, file LEGAL_REVIEWER prévenue.
          */
         post: operations["requestLegalChanges"];
         delete?: never;
@@ -323,7 +323,7 @@ export interface paths {
         put?: never;
         /**
          * Donner le visa juridique
-         * @description La Direction Juridique (LEGAL_REVIEWER) vise une version soumise (SUBMITTED) : le visa enregistre son auteur, sa date et l'empreinte exacte de la définition visée. Refusé à l'auteur et au soumissionnaire de la version (403 SEPARATION_OF_DUTIES). Statut d'arrivée : LEGALLY_APPROVED.
+         * @description La Direction Juridique (LEGAL_REVIEWER) vise une version soumise (SUBMITTED) : le visa enregistre son auteur, sa date et l'empreinte exacte de la définition visée. Refusé à l'auteur et au soumissionnaire de la version (403 SEPARATION_OF_DUTIES). Statut d'arrivée : LEGALLY_APPROVED. Au nom de la Direction juridique (onBehalf, gabarit approveLegalOnBehalf, ADR-0049), un administrateur vise avec son motif et son code personnel ; le recours lève le rôle et la séparation des tâches (fourEyesLifted), pas le statut. La tâche se ferme en APPROVED_ON_BEHALF et la file LEGAL_REVIEWER est prévenue.
          */
         post: operations["approveLegalReview"];
         delete?: never;
@@ -343,7 +343,7 @@ export interface paths {
         put?: never;
         /**
          * Rejeter une version
-         * @description La Direction Juridique (LEGAL_REVIEWER) rejette définitivement une version soumise (SUBMITTED), avec un motif obligatoire. Une version rejetée n'offre plus aucune action ; la conception reprend dans une nouvelle version (createProductVersion). Statut d'arrivée : REJECTED.
+         * @description La Direction Juridique (LEGAL_REVIEWER) rejette définitivement une version soumise (SUBMITTED), avec un motif obligatoire. Une version rejetée n'offre plus aucune action ; la conception reprend dans une nouvelle version (createProductVersion). Statut d'arrivée : REJECTED. Au nom de la Direction juridique (onBehalf, gabarit rejectOnBehalf, ADR-0049), le motif reste obligatoire : tâche fermée en REJECTED_ON_BEHALF, file LEGAL_REVIEWER prévenue.
          */
         post: operations["rejectProductVersion"];
         delete?: never;
@@ -363,7 +363,7 @@ export interface paths {
         put?: never;
         /**
          * Donner le visa de l'assureur porteur
-         * @description L'assureur porteur (RISK_CARRIER) vise une version visée par le juridique (LEGALLY_APPROVED) d'un produit porté par un tiers : le visa enregistre son auteur, sa date et l'empreinte visée. Refusé à l'auteur, au soumissionnaire et à l'auteur du visa juridique ; sans assureur tiers, 409 INVALID_STATE_TRANSITION. Statut d'arrivée : CARRIER_APPROVED.
+         * @description L'assureur porteur (RISK_CARRIER) vise une version visée par le juridique (LEGALLY_APPROVED) d'un produit porté par un tiers : le visa enregistre son auteur, sa date et l'empreinte visée. Refusé à l'auteur, au soumissionnaire et à l'auteur du visa juridique ; sans assureur tiers, 409 INVALID_STATE_TRANSITION. Statut d'arrivée : CARRIER_APPROVED. Au nom de l'assureur porteur (onBehalf, gabarit approveCarrierOnBehalf, ADR-0049) : le recours lève le rôle et la séparation des tâches, pas le portage par un tiers ; tâche fermée en APPROVED_ON_BEHALF, file RISK_CARRIER prévenue.
          */
         post: operations["approveCarrierReview"];
         delete?: never;
@@ -383,7 +383,7 @@ export interface paths {
         put?: never;
         /**
          * Demander des corrections pour l'assureur porteur
-         * @description L'assureur porteur (RISK_CARRIER) renvoie à la conception une version visée par le juridique (LEGALLY_APPROVED), avec un commentaire obligatoire. Les visas déjà donnés, juridique compris, sont effacés : la version repassera par le juridique. Statut d'arrivée : CHANGES_REQUESTED.
+         * @description L'assureur porteur (RISK_CARRIER) renvoie à la conception une version visée par le juridique (LEGALLY_APPROVED), avec un commentaire obligatoire. Les visas déjà donnés, juridique compris, sont effacés : la version repassera par le juridique. Statut d'arrivée : CHANGES_REQUESTED. Au nom de l'assureur porteur (onBehalf, gabarit requestCarrierChangesOnBehalf, ADR-0049) : file RISK_CARRIER prévenue.
          */
         post: operations["requestCarrierChanges"];
         delete?: never;
@@ -403,7 +403,7 @@ export interface paths {
         put?: never;
         /**
          * Publier une version au catalogue
-         * @description L'Administration (TENANT_ADMIN) publie une version visée par l'assureur porteur (CARRIER_APPROVED), ou par le juridique (LEGALLY_APPROVED) si le produit n'a pas d'assureur tiers, à une date de début de commercialisation qui n'est pas passée. L'empreinte courante doit égaler celle des visas (sinon 409 APPROVAL_FINGERPRINT_MISMATCH) ; publication refusée aux auteurs des visas. La version entre au catalogue et le nom du produit devient celui de la version. Interdite aux agents IA au P0 : un humain habilité publie. Statut d'arrivée : PUBLISHED.
+         * @description L'Administration (TENANT_ADMIN) publie une version visée par l'assureur porteur (CARRIER_APPROVED), ou par le juridique (LEGALLY_APPROVED) si le produit n'a pas d'assureur tiers, à une date de début de commercialisation qui n'est pas passée. L'empreinte courante doit égaler celle des visas (sinon 409 APPROVAL_FINGERPRINT_MISMATCH) ; publication refusée aux auteurs des visas. La version entre au catalogue et le nom du produit devient celui de la version. Interdite aux agents IA au P0 : un humain habilité publie. Statut d'arrivée : PUBLISHED. Un administrateur auteur d'un visa (donné au nom d'un valideur) publie au nom d'un autre administrateur (onBehalf, gabarit publishOnBehalf, ADR-0049) : quatre yeux levés (fourEyesLifted), empreintes toujours exigées ; tâche fermée en PUBLISHED_ON_BEHALF, file TENANT_ADMIN prévenue.
          */
         post: operations["publishProductVersion"];
         delete?: never;
@@ -733,7 +733,29 @@ export interface components {
                 maxLength?: number;
             }[];
         };
-        /** @description Actions permises, par nom (updateDefinition, submit, approveLegal…) ; absente = non permise. */
+        /**
+         * @description Actions permises, par nom (updateDefinition, submit, approveLegal…) ; absente = non permise. Un administrateur à qui une action du circuit est refusée pour son rôle ou la séparation des tâches voit aussi le recours <action>OnBehalf (ADR-0049) : même cible, mêmes champs et le champ onBehalf (motif et code).
+         * @example {
+         *       "approveLegalOnBehalf": {
+         *         "method": "POST",
+         *         "target": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/legal-review/approve",
+         *         "title": "Donner le visa juridique au nom de la Direction juridique…",
+         *         "properties": [
+         *           {
+         *             "name": "comment",
+         *             "required": false,
+         *             "type": "textarea",
+         *             "maxLength": 2000
+         *           },
+         *           {
+         *             "name": "onBehalf",
+         *             "required": true,
+         *             "type": "object"
+         *           }
+         *         ]
+         *       }
+         *     }
+         */
         Templates: {
             [key: string]: components["schemas"]["HalFormsTemplate"];
         };
@@ -832,15 +854,18 @@ export interface components {
         ChangesRequest: {
             /** @description Ce qu'il faut corriger, lu par la conception. */
             comment: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
         };
         /** @description Visa, avec un commentaire facultatif. */
         ApprovalRequest: {
             comment?: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
         };
         /** @description Rejet, suspension ou retrait. */
         ReasonRequest: {
             /** @description Motif, inscrit au journal d'audit. */
             reason: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
         };
         PublishRequest: {
             /**
@@ -848,6 +873,17 @@ export interface components {
              * @description Date de début de commercialisation (au plus tôt la date du jour, UTC).
              */
             commercialStart: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
+        };
+        /** @description Validation au nom d'une autre personne (ADR-0049) : motif et code personnel de l'administrateur du locataire. Le code n'est ni conservé, ni journalisé, ni pris dans l'empreinte d'idempotence. */
+        OnBehalf: {
+            /** @description Motif du recours, de 10 à 500 caractères. */
+            reason: string;
+            /**
+             * Format: password
+             * @description Code personnel de validation de l'administrateur.
+             */
+            code: string;
         };
         ChecksReport: {
             passed: boolean;
@@ -1392,6 +1428,52 @@ export interface components {
                  *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/pricing/tables/RC_BASE",
                  *       "code": "UNSUPPORTED_MEDIA_TYPE",
                  *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code de validation de l'administrateur bloqué après cinq codes faux de suite (ADMIN_CODE_LOCKED, ADR-0049) ; il se débloque seul à la fin du blocage, indiquée dans le détail. */
+        StudioAdminCodeLocked: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/admin-code-locked",
+                 *       "title": "Code de validation bloqué",
+                 *       "status": 429,
+                 *       "detail": "Code de validation bloqué après 5 codes faux, jusqu'au 2026-12-31T09:30:00Z.",
+                 *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/legal-review/approve",
+                 *       "code": "ADMIN_CODE_LOCKED",
+                 *       "retryable": true,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Validation au nom d'un autre non configurée : clé des empreintes des codes absente (ADMIN_VALIDATION_UNAVAILABLE, ADR-0049). */
+        StudioAdminValidationUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/admin-validation-unavailable",
+                 *       "title": "Validation au nom d'un autre indisponible",
+                 *       "status": 503,
+                 *       "detail": "La validation au nom d'un autre n'est pas configurée sur ce serveur.",
+                 *       "instance": "/api/v1/product-studio/products/AUTO-PART-GN/versions/1.0/legal-review/approve",
+                 *       "code": "ADMIN_VALIDATION_UNAVAILABLE",
+                 *       "retryable": true,
                  *       "errors": [],
                  *       "remediation": [],
                  *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -3019,6 +3101,8 @@ export interface operations {
             412: components["responses"]["StudioPreconditionFailed"];
             422: components["responses"]["StudioIdempotencyKeyReused"];
             428: components["responses"]["StudioPreconditionRequired"];
+            429: components["responses"]["StudioAdminCodeLocked"];
+            503: components["responses"]["StudioAdminValidationUnavailable"];
         };
     };
     approveLegalReview: {
@@ -3085,6 +3169,8 @@ export interface operations {
             412: components["responses"]["StudioPreconditionFailed"];
             422: components["responses"]["StudioIdempotencyKeyReused"];
             428: components["responses"]["StudioPreconditionRequired"];
+            429: components["responses"]["StudioAdminCodeLocked"];
+            503: components["responses"]["StudioAdminValidationUnavailable"];
         };
     };
     rejectProductVersion: {
@@ -3151,6 +3237,8 @@ export interface operations {
             412: components["responses"]["StudioPreconditionFailed"];
             422: components["responses"]["StudioIdempotencyKeyReused"];
             428: components["responses"]["StudioPreconditionRequired"];
+            429: components["responses"]["StudioAdminCodeLocked"];
+            503: components["responses"]["StudioAdminValidationUnavailable"];
         };
     };
     approveCarrierReview: {
@@ -3217,6 +3305,8 @@ export interface operations {
             412: components["responses"]["StudioPreconditionFailed"];
             422: components["responses"]["StudioIdempotencyKeyReused"];
             428: components["responses"]["StudioPreconditionRequired"];
+            429: components["responses"]["StudioAdminCodeLocked"];
+            503: components["responses"]["StudioAdminValidationUnavailable"];
         };
     };
     requestCarrierChanges: {
@@ -3283,6 +3373,8 @@ export interface operations {
             412: components["responses"]["StudioPreconditionFailed"];
             422: components["responses"]["StudioIdempotencyKeyReused"];
             428: components["responses"]["StudioPreconditionRequired"];
+            429: components["responses"]["StudioAdminCodeLocked"];
+            503: components["responses"]["StudioAdminValidationUnavailable"];
         };
     };
     publishProductVersion: {
@@ -3349,6 +3441,8 @@ export interface operations {
             412: components["responses"]["StudioPreconditionFailed"];
             422: components["responses"]["StudioIdempotencyKeyReused"];
             428: components["responses"]["StudioPreconditionRequired"];
+            429: components["responses"]["StudioAdminCodeLocked"];
+            503: components["responses"]["StudioAdminValidationUnavailable"];
         };
     };
     suspendProductVersion: {

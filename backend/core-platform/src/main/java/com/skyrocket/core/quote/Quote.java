@@ -80,10 +80,18 @@ public record Quote(
      * commentaire (motif obligatoire d'un refus).
      */
     /**
-     * Acceptation du client par code à usage unique : canal et numéro du code, envoi du code, saisie du bon code et
-     * auteur de la saisie (l'intermédiaire qui recueille le code dicté par le client).
+     * Acceptation du client : par code à usage unique (canal et numéro du code, envoi du code, saisie du bon code et
+     * auteur de la saisie, l'intermédiaire qui recueille le code dicté par le client), ou par un administrateur au nom
+     * du client (ADR-0049) : pas de code, l'administrateur en auteur et son motif.
      */
-    public record Acceptance(String channel, String recipient, Instant codeSentAt, Instant acceptedAt, String acceptedBy) {}
+    public record Acceptance(String channel, String recipient, Instant codeSentAt, Instant acceptedAt, String acceptedBy,
+            String onBehalfReason) {
+
+        /** Vrai si un administrateur a accepté au nom du client, sans code saisi par le client. */
+        public boolean onBehalf() {
+            return onBehalfReason != null;
+        }
+    }
 
     /**
      * Transmission du devis accepté à l'agent (§5.1 étape 9) : auteur, date et mot du courtier, échanges de compléments

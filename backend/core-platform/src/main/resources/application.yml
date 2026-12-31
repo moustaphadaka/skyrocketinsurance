@@ -129,6 +129,12 @@ skyrocket:
   portal:
     code-key: ${SKYROCKET_PORTAL_CODE_KEY:}
     token-key: ${SKYROCKET_PORTAL_TOKEN_KEY:}
+  # Validation « au nom de » (ADR-0049) : clé HMAC des empreintes des codes des administrateurs (base64, 32 octets au
+  # moins ; vide, la validation au nom d'un autre répond 503), codes faux de suite avant blocage et durée du blocage.
+  admin-validation:
+    code-key: ${SKYROCKET_ADMIN_CODE_KEY:}
+    max-attempts: 5
+    lock-duration: 15m
   acceptance:
     code-key: ${SKYROCKET_ACCEPTANCE_CODE_KEY:}
     code-validity: 10m

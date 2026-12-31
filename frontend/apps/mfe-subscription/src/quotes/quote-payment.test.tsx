@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, DIALLO, renderSubscription } from '../clients/test-support';
+import { ADMIN_CODE, API, DIALLO, renderSubscription, validateOnBehalf } from '../clients/test-support';
 import {
   ALL_METHODS,
   CATALOG,
@@ -383,5 +383,78 @@ describe('espèces, virement et chèque', () => {
 
     expect(await within(region).findByText(/Paiement rejeté le .* : Chèque sans provision/)).toBeInTheDocument();
     expect(calls.map((call) => [call.ifMatch, JSON.parse(call.body)])).toEqual([['"0"', { reason: 'Chèque sans provision' }]]);
+  });
+
+  it('le_virement_se_valide_au_nom_d_un_autre_administrateur', async () => {
+    const self = '/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e3';
+    const reason = 'Seul administrateur présent, relevé vérifié avec la banque';
+    const transfer = offline('BANK_TRANSFER', {
+      externalReference: 'VIR-2027-0042',
+      _links: {
+        self: { href: self },
+        quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` },
+        cancel: { href: `${self}/cancellation` },
+        confirmOnBehalf: { href: `${self}/confirmation` },
+        rejectOnBehalf: { href: `${self}/rejection` },
+      },
+    });
+    const confirmed = offline('BANK_TRANSFER', {
+      externalReference: 'VIR-2027-0042',
+      status: 'CONFIRMED',
+      confirmedAt: '2027-01-12T10:05:00Z',
+      confirmedBy: 'adm',
+      transactionId: 'REL-1',
+      onBehalfReason: reason,
+      version: 1,
+      _links: { self: { href: self }, quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` } },
+    });
+    let done = false;
+    const calls: Call[] = [];
+    serve(() => payments([done ? confirmed : transfer]));
+    server.use(post(`${self}/confirmation`, calls, () => ((done = true), confirmed)));
+
+    renderSubscription(PAGE, ['TENANT_ADMIN']);
+    const region = await panel();
+    expect(await within(region).findByText(/Virement VIR-2027-0042 déclaré le/)).toBeInTheDocument();
+    expect(within(region).queryByRole('button', { name: 'Confirmer la réception' })).not.toBeInTheDocument();
+    expect(within(region).getByRole('button', { name: 'Rejeter au nom d’un autre administrateur…' })).toBeInTheDocument();
+    await userEvent.click(within(region).getByRole('button', { name: 'Confirmer au nom d’un autre administrateur…' }));
+    await userEvent.type(within(region).getByLabelText('Référence du relevé bancaire (facultatif)'), 'REL-1');
+    await userEvent.click(within(region).getByRole('button', { name: 'Confirmer au nom d’un autre administrateur…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Confirmer la réception au nom d’un autre administrateur' });
+    expect(text(dialog)).toContain('Vous agissez au nom de : un autre administrateur');
+    await validateOnBehalf(dialog, reason);
+
+    expect(await within(region).findByText(/Réception confirmée le .* par adm/)).toBeInTheDocument();
+    expect(text(region)).toContain(`Validé au nom d’un autre administrateur — motif : ${reason}.`);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(calls.map((call) => [call.ifMatch, JSON.parse(call.body)])).toEqual([
+      ['"0"', { statementReference: 'REL-1', onBehalf: { reason, code: ADMIN_CODE } }],
+    ]);
+  });
+
+  it('le_paiement_valide_au_nom_de_montre_son_motif', async () => {
+    const self = '/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e3';
+    const reason = 'Seul administrateur présent, chèque vu sur le relevé';
+    serve(() =>
+      payments([
+        offline('CHEQUE', {
+          externalReference: '0012345',
+          bankName: 'Ecobank Guinée',
+          status: 'FAILED',
+          failedAt: '2027-01-12T10:05:00Z',
+          failureReason: 'Chèque sans provision',
+          onBehalfReason: reason,
+          version: 1,
+          _links: { self: { href: self }, quote: { href: `/api/v1/quotes/${READY_TO_BIND.id}` } },
+        }),
+      ]),
+    );
+
+    renderSubscription(PAGE);
+    const region = await panel();
+
+    expect(await within(region).findByText(/Paiement rejeté le .* : Chèque sans provision/)).toBeInTheDocument();
+    expect(text(region)).toContain(`Rejeté au nom d’un autre administrateur — motif : ${reason}.`);
   });
 });

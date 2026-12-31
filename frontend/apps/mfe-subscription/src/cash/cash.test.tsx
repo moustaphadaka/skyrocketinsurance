@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, renderSubscription } from '../clients/test-support';
+import { ADMIN_CODE, API, renderSubscription, validateOnBehalf } from '../clients/test-support';
 import { READY_TO_BIND, text } from '../quotes/fixtures';
 
 const server = setupServer();
@@ -206,5 +206,53 @@ describe('caisse agence', () => {
       'href',
       '/souscription/caisse',
     );
+  });
+
+  it('la_caisse_s_approuve_au_nom_d_un_autre_administrateur', async () => {
+    const reason = 'Seul administrateur de l’agence, écart vérifié au coffre';
+    let current: CashSession = { ...CLOSED, _links: { self: { href: SELF }, approveOnBehalf: { href: `${SELF}/approval` } } };
+    const calls: Call[] = [];
+    server.use(
+      http.get(SESSIONS, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        return HttpResponse.json(page(query.get('status') === 'CLOSED' && current.status === 'CLOSED' ? [current] : []));
+      }),
+      http.get(`${SESSIONS}/:id`, () => HttpResponse.json(current, { headers: { ETag: `"${current.version}"` } })),
+      http.post(`${SESSIONS}/:id/approval`, async ({ request }) => {
+        calls.push({ path: `${SELF}/approval`, ifMatch: request.headers.get('If-Match'), body: await request.json() });
+        current = {
+          ...CLOSED,
+          status: 'APPROVED',
+          approvedAt: '2027-01-11T09:00:00Z',
+          approvedBy: 'agent',
+          approvalComment: 'Conforme au bordereau.',
+          onBehalfReason: reason,
+          version: 2,
+        };
+        return HttpResponse.json(current, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    renderSubscription('/souscription/caisse', ['TENANT_ADMIN']);
+    const pending = await screen.findByRole('region', { name: 'Caisses à valider' });
+    await userEvent.click(await within(pending).findByRole('link', { name: /Caisse de agent du/ }));
+    const region = await screen.findByRole('region', { name: /Caisse de agent du/ });
+    expect(await within(region).findByText('Billet de 1 000 rendu en trop.')).toBeInTheDocument();
+    expect(within(region).queryByRole('button', { name: 'Approuver la clôture' })).not.toBeInTheDocument();
+    await userEvent.type(within(region).getByLabelText('Commentaire (facultatif)'), 'Conforme au bordereau.');
+    await userEvent.click(within(region).getByRole('button', { name: 'Approuver au nom d’un autre administrateur…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Approuver la clôture au nom d’un autre administrateur' });
+    expect(text(dialog)).toContain('Vous agissez au nom de : un autre administrateur');
+    await validateOnBehalf(dialog, reason);
+
+    expect(
+      await within(region).findByText(
+        /^Approuvée le .* par agent au nom d’un autre administrateur — motif : Seul administrateur de l’agence, écart vérifié au coffre\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(calls).toEqual([
+      { path: `${SELF}/approval`, ifMatch: '"1"', body: { comment: 'Conforme au bordereau.', onBehalf: { reason, code: ADMIN_CODE } } },
+    ]);
   });
 });

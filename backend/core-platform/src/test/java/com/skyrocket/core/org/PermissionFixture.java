@@ -62,7 +62,7 @@ final class PermissionFixture {
     void approve(HolderType type, String holder, LocalDate validFrom, Powers powers) {
         TenantContext.callAs(tenant, () -> {
             Delegation proposed = delegations.insert(type, holder, validFrom, powers, "adm");
-            return delegations.decide(proposed.id(), DelegationStatus.APPROVED, "adm2", null).orElseThrow();
+            return delegations.decide(proposed.id(), DelegationStatus.APPROVED, "adm2", null, null).orElseThrow();
         });
     }
 

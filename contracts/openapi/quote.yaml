@@ -551,7 +551,10 @@ paths:
         Accorde le renvoi d'un devis REFERRED, sous If-Match, avec un commentaire facultatif : le devis redevient
         tarifé (PRICED), émettable, et la tâche d'arbitrage se ferme. L'appelant doit pouvoir arbitrer au niveau
         demandé (« puis-je ? » ARBITRATE_REFERRAL) : sinon 403 DELEGATION_EXCEEDED avec la raison (ACCESS_DENIED
-        pour un rôle qui n'arbitre pas). Hors REFERRED, 409. Journalisé (quote.referral_approved).
+        pour un rôle qui n'arbitre pas). Hors REFERRED, 409. Au nom de la souscription (onBehalf, lien
+        approveReferralOnBehalf, ADR-0049), un administrateur que l'arbitrage refuse accorde avec son motif et son
+        code personnel (409 ON_BEHALF_NOT_NEEDED s'il pouvait arbitrer) ; la tâche se ferme en APPROVED_ON_BEHALF et
+        la file UNDERWRITER est prévenue. Journalisé (quote.referral_approved).
       tags: [quotes]
       x-agent-risk: high
       parameters:
@@ -592,6 +595,10 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/referral-rejection:
     post:
       operationId: rejectQuoteReferral
@@ -599,7 +606,8 @@ paths:
       description: >-
         Refuse le renvoi d'un devis REFERRED, sous If-Match, avec un motif obligatoire (400 sous /comment s'il
         manque) : le devis est refusé (DECLINED) définitivement et la tâche d'arbitrage se ferme. Même contrôle de
-        délégation que l'accord (403 DELEGATION_EXCEEDED). Hors REFERRED, 409. Journalisé
+        délégation que l'accord (403 DELEGATION_EXCEEDED). Hors REFERRED, 409. Au nom de la souscription (onBehalf,
+        lien rejectReferralOnBehalf, ADR-0049), comme l'accord : la tâche se ferme en REJECTED_ON_BEHALF. Journalisé
         (quote.referral_rejected).
       tags: [quotes]
       x-agent-risk: high
@@ -643,6 +651,10 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/acceptance-request:
     post:
       operationId: requestQuoteAcceptance
@@ -712,7 +724,13 @@ paths:
         cinquième essai faux verrouille le code. Sans code valable (aucun, expiré, verrouillé ou déjà utilisé) : 409
         ACCEPTANCE_CODE_EXPIRED, demander un nouveau code. Le bon code est consommé : le devis passe ACCEPTED (même
         validité), son acceptation est tracée (canal, numéro, envoi, saisie, auteur) et le consentement entre au
-        dossier de preuve. Journalisé (quote.acceptance_failed, quote.accepted) ; le code n'est jamais journalisé.
+        dossier de preuve. Avec onBehalf à la place de code (lien acceptOnBehalf, ADR-0049), un administrateur
+        (TENANT_ADMIN, 403 sinon) accepte au nom du client avec un motif de 10 à 500 caractères (400 sous
+        /onBehalf/reason) et son code personnel (409 ADMIN_CODE_NOT_SET, 429 ADMIN_CODE_LOCKED, 400 INVALID_CODE sous
+        /onBehalf/code) ; le code d'acceptation en attente est remplacé, le dossier de preuve dit qu'aucun code n'a
+        été saisi par le client, et le client est prévenu (QUOTE_ACCEPTED_ON_BEHALF, sans le motif). Journalisé
+        (quote.acceptance_failed, quote.accepted avec onBehalf, onBehalfOf CLIENT, onBehalfReason et
+        clientReachable) ; aucun code n'est jamais journalisé.
       tags: [quotes]
       x-agent-risk: critical
       parameters:
@@ -725,9 +743,20 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/QuoteAcceptanceCode'
-            example:
-              code: '482915'
+              oneOf:
+                - $ref: '#/components/schemas/QuoteAcceptanceCode'
+                - $ref: '#/components/schemas/QuoteAcceptanceOnBehalf'
+            examples:
+              code:
+                summary: Code dicté par le client
+                value:
+                  code: '482915'
+              onBehalf:
+                summary: Acceptation au nom du client par un administrateur
+                value:
+                  onBehalf:
+                    reason: Client en zone sans réseau, accord donné au guichet
+                    code: '48213907'
       responses:
         '200':
           description: Devis accepté.
@@ -755,6 +784,8 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
         '503':
           $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/transfer:
@@ -919,7 +950,10 @@ paths:
         Prend en charge, sous If-Match, le dossier d'un devis TRANSFERRED sans complément attendu (409 sinon). Rôle
         UNDERWRITER, pas l'auteur de la transmission (403). Le devis passe READY_TO_BIND, prêt à émettre, et la tâche
         QUOTE_TRANSFER se ferme (CLAIMED). Deux prises en charge simultanées : une seule réussit, l'autre reçoit 412
-        ou 409. Journalisé (quote.transfer_claimed).
+        ou 409. Au nom de la souscription (onBehalf, lien claimTransferOnBehalf, ADR-0049), un administrateur qui
+        n'est pas agent souscripteur, ou qui a transmis le dossier (quatre yeux levés), le prend en charge avec son
+        motif et son code personnel ; la tâche se ferme en CLAIMED_ON_BEHALF et la file UNDERWRITER est prévenue.
+        Journalisé (quote.transfer_claimed).
       tags: [quotes]
       x-agent-risk: high
       parameters:
@@ -927,6 +961,16 @@ paths:
         - $ref: '#/components/parameters/QuoteIfMatch'
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteTransferClaim'
+            example:
+              onBehalf:
+                reason: Agents souscripteurs absents ce jour
+                code: '48213907'
       responses:
         '200':
           description: Dossier pris en charge, devis prêt à émettre.
@@ -954,6 +998,10 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/final-check:
     post:
       operationId: completeQuoteFinalCheck
@@ -1005,7 +1053,8 @@ paths:
         Refuse, sous If-Match, le dossier d'un devis TRANSFERRED avec un motif obligatoire (400 sous /reason ; 1000
         caractères au plus). Rôle UNDERWRITER, pas l'auteur de la transmission (403). Le devis est refusé (DECLINED)
         définitivement ; la tâche QUOTE_TRANSFER se ferme (REJECTED), celle d'un complément attendu aussi (WITHDRAWN).
-        Journalisé (quote.transfer_rejected).
+        Au nom de la souscription (onBehalf, lien rejectTransferOnBehalf, ADR-0049), comme la prise en charge : la
+        tâche se ferme en REJECTED_ON_BEHALF. Journalisé (quote.transfer_rejected).
       tags: [quotes]
       x-agent-risk: high
       parameters:
@@ -1048,6 +1097,10 @@ paths:
           $ref: '#/components/responses/QuotePreconditionFailed'
         '428':
           $ref: '#/components/responses/QuotePreconditionRequired'
+        '429':
+          $ref: '#/components/responses/QuoteAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/QuoteUnavailable'
   /api/v1/quotes/{id}/evidence:
     get:
       operationId: getQuoteEvidence
@@ -1377,6 +1430,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1414,6 +1468,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1451,6 +1506,7 @@ components:
         updatedBy: courtier
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1496,6 +1552,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1543,6 +1600,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1596,6 +1654,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1879,6 +1938,25 @@ components:
             instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/pricing
             code: PRECONDITION_REQUIRED
             retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    QuoteAdminCodeLocked:
+      description: >-
+        Code de validation de l'administrateur bloqué après cinq codes faux de suite (ADMIN_CODE_LOCKED, ADR-0049) ;
+        il se débloque seul à la fin du blocage, indiquée dans le détail.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/admin-code-locked
+            title: Code de validation bloqué
+            status: 429
+            detail: Code de validation bloqué après 5 codes faux, jusqu'au 2026-12-31T09:30:00Z.
+            instance: /api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/referral-approval
+            code: ADMIN_CODE_LOCKED
+            retryable: true
             errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
@@ -2275,11 +2353,17 @@ components:
               $ref: '#/components/schemas/Link'
             approveReferral:
               $ref: '#/components/schemas/Link'
+            approveReferralOnBehalf:
+              $ref: '#/components/schemas/Link'
             rejectReferral:
+              $ref: '#/components/schemas/Link'
+            rejectReferralOnBehalf:
               $ref: '#/components/schemas/Link'
             requestAcceptance:
               $ref: '#/components/schemas/Link'
             accept:
+              $ref: '#/components/schemas/Link'
+            acceptOnBehalf:
               $ref: '#/components/schemas/Link'
             transfer:
               $ref: '#/components/schemas/Link'
@@ -2289,7 +2373,11 @@ components:
               $ref: '#/components/schemas/Link'
             claimTransfer:
               $ref: '#/components/schemas/Link'
+            claimTransferOnBehalf:
+              $ref: '#/components/schemas/Link'
             rejectTransfer:
+              $ref: '#/components/schemas/Link'
+            rejectTransferOnBehalf:
               $ref: '#/components/schemas/Link'
             bind:
               $ref: '#/components/schemas/Link'
@@ -2377,6 +2465,15 @@ components:
           type: string
           minLength: 1
           maxLength: 1000
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
+    QuoteTransferClaim:
+      type: object
+      description: Prise en charge au nom de la souscription par un administrateur (ADR-0049) ; corps facultatif.
+      additionalProperties: false
+      properties:
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
     AcceptanceChannel:
       type: string
       description: >-
@@ -2389,6 +2486,30 @@ components:
       properties:
         channel:
           $ref: '#/components/schemas/AcceptanceChannel'
+    QuoteAcceptanceOnBehalf:
+      type: object
+      description: Acceptation au nom du client par un administrateur (ADR-0049).
+      required: [onBehalf]
+      properties:
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
+    OnBehalf:
+      type: object
+      description: >-
+        Validation au nom d'une autre personne (ADR-0049) : motif et code personnel de l'administrateur du locataire.
+        Le code n'est ni conservé, ni journalisé, ni pris dans l'empreinte d'idempotence.
+      required: [reason, code]
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Motif du recours, de 10 à 500 caractères.
+        code:
+          type: string
+          format: password
+          pattern: '^[0-9]{6,12}$'
+          description: Code personnel de validation de l'administrateur.
     QuoteAcceptanceCode:
       type: object
       description: Code à 6 chiffres reçu par le client.
@@ -2400,10 +2521,18 @@ components:
     QuoteAcceptance:
       type: object
       description: >-
-        Acceptation du client : canal et numéro du code, envoi du code, saisie du bon code et auteur de la saisie
-        (l'intermédiaire qui a recueilli le code dicté par le client).
-      required: [channel, recipient, codeSentAt, acceptedAt, acceptedBy]
+        Acceptation du client : par code (CODE : canal et numéro du code, envoi du code, saisie du bon code et auteur
+        de la saisie, l'intermédiaire qui a recueilli le code dicté par le client), ou par un administrateur au nom du
+        client (ADR-0049, ADMIN_ON_BEHALF : l'administrateur en auteur et son motif, sans code).
+      required: [method, acceptedAt, acceptedBy]
       properties:
+        method:
+          type: string
+          enum: [CODE, ADMIN_ON_BEHALF]
+          description: Code saisi par le client, ou acceptation au nom du client par un administrateur.
+        onBehalfReason:
+          type: string
+          description: Motif de l'administrateur (ADMIN_ON_BEHALF seulement).
         channel:
           $ref: '#/components/schemas/AcceptanceChannel'
         recipient:
@@ -2617,6 +2746,8 @@ components:
           type: string
           maxLength: 1000
           example: Véhicule expertisé, antivol posé.
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
     QuoteSummary:
       type: object
       required: [id, number, revision, reference, status, party, product, plan, createdAt, createdBy, _links]

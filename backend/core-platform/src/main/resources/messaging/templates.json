@@ -35,6 +35,17 @@
     }
   },
   {
+    "code": "QUOTE_ACCEPTED_ON_BEHALF",
+    "version": 1,
+    "sensitive": false,
+    "fr": "SkyRocket : votre devis {{reference}} a été accepté en votre nom par {{admin}}, administrateur de votre assureur, le {{date}}. Si vous n'êtes pas d'accord, contactez votre conseiller.",
+    "en": "SkyRocket: your quote {{reference}} was accepted on your behalf by {{admin}}, an administrator of your insurer, on {{date}}. If you do not agree, contact your adviser.",
+    "whatsapp": {
+      "name": "quote_accepted_on_behalf",
+      "parameters": ["reference", "admin", "date"]
+    }
+  },
+  {
     "code": "DOCUMENT_REJECTED",
     "version": 1,
     "sensitive": false,

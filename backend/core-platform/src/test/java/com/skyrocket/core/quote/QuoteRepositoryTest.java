@@ -223,7 +223,7 @@ class QuoteRepositoryTest extends IntegrationTest {
         Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.parse("2027-01-10T10:00:00Z"), "agent",
                 null), 1);
         Quote.Acceptance acceptance = new Quote.Acceptance("SMS", "+224621000012",
-                Instant.parse("2027-01-11T09:00:00Z"), Instant.parse("2027-01-11T09:03:00Z"), "agent");
+                Instant.parse("2027-01-11T09:00:00Z"), Instant.parse("2027-01-11T09:03:00Z"), "agent", null);
 
         Quote accepted = update(issued.accepted(acceptance, "agent"), issued.version());
 
@@ -246,7 +246,7 @@ class QuoteRepositoryTest extends IntegrationTest {
         Quote issued = update(priced.issued(LocalDate.of(2027, 2, 14), Instant.parse("2027-01-10T10:00:00Z"),
                 "courtier", null), 1);
         Quote accepted = update(issued.accepted(new Quote.Acceptance("SMS", "+224621000012",
-                Instant.parse("2027-01-11T09:00:00Z"), Instant.parse("2027-01-11T09:03:00Z"), "courtier"), "courtier"),
+                Instant.parse("2027-01-11T09:00:00Z"), Instant.parse("2027-01-11T09:03:00Z"), "courtier", null), "courtier"),
                 issued.version());
         Quote.Transfer transfer = Quote.Transfer.start(Instant.parse("2027-01-11T09:05:00Z"), "courtier", "Client pressé.")
                 .with(new Quote.Transfer.Exchange("REQUEST", Instant.parse("2027-01-11T10:00:00Z"), "agent", "Carte grise ?"));

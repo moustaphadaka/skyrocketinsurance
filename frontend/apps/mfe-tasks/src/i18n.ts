@@ -51,6 +51,7 @@ const tasksResources = {
         DOCUMENT_AUDIT: 'Validation à auditer',
         REFUND_PAYMENT: 'Remboursement à effectuer',
         PREMIUM_FOLLOW_UP: 'Prime à relancer',
+        INFORMATION_NOTICE: 'Information',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -147,6 +148,7 @@ const tasksResources = {
         DOCUMENT_AUDIT: 'Validation to audit',
         REFUND_PAYMENT: 'Refund to make',
         PREMIUM_FOLLOW_UP: 'Premium to chase',
+        INFORMATION_NOTICE: 'Information',
         MANUAL: 'Free task',
       },
       outcomes: {

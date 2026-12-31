@@ -74,6 +74,29 @@ export function modulesFor(roles: readonly string[]): ShellModule[] {
   });
 }
 
+/** Raccourci vers une page d'un module, proposé à côté du nom de l'utilisateur. */
+export interface ShellShortcut {
+  key: 'validationCode';
+  labelKey: string;
+  path: string;
+}
+
+/** Le code personnel de validation « au nom de » (ADR-0049) : réservé à l'administrateur du locataire. */
+const SHORTCUTS: readonly (ShellShortcut & { roles: readonly string[] })[] = [
+  {
+    key: 'validationCode',
+    labelKey: 'shell.shortcuts.validationCode',
+    path: '/administration/code-de-validation',
+    roles: ['TENANT_ADMIN'],
+  },
+];
+
+export function shortcutsFor(roles: readonly string[]): ShellShortcut[] {
+  return SHORTCUTS.filter((shortcut) => shortcut.roles.some((role) => roles.includes(role))).map(
+    ({ key, labelKey, path }) => ({ key, labelKey, path }),
+  );
+}
+
 export function canOpen(key: ShellModule['key'], roles: readonly string[]): boolean {
   return modulesFor(roles).some((module) => module.key === key);
 }

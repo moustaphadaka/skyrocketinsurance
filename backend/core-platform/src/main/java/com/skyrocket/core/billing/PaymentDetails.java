@@ -13,11 +13,19 @@ public record PaymentDetails(
         String bankName,
         String receiptNumber,
         UUID cashSessionId,
-        String confirmedBy) {
+        String confirmedBy,
+        String onBehalfReason) {
 
-    static final PaymentDetails NONE = new PaymentDetails(null, null, null, null, null, null);
+    static final PaymentDetails NONE = new PaymentDetails(null, null, null, null, null, null, null);
 
     PaymentDetails confirmedBy(String username) {
-        return new PaymentDetails(payerName, externalReference, bankName, receiptNumber, cashSessionId, username);
+        return new PaymentDetails(payerName, externalReference, bankName, receiptNumber, cashSessionId, username,
+                onBehalfReason);
+    }
+
+    /** Motif du recours quand le déclarant valide au nom d'un autre administrateur (ADR-0049). */
+    PaymentDetails onBehalf(String reason) {
+        return new PaymentDetails(payerName, externalReference, bankName, receiptNumber, cashSessionId, confirmedBy,
+                reason);
     }
 }

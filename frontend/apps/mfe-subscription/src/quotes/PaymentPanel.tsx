@@ -1,4 +1,5 @@
 import type {
+  OnBehalf,
   PaymentMethod,
   PaymentProposal,
   PaymentRequest,
@@ -13,6 +14,7 @@ import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, messageOf, phone, problemOf } from '../format';
+import { OnBehalfStep, type OnBehalfRequest } from '../onBehalf';
 import { Section } from '../sections';
 
 /** Délai entre deux relectures tant qu'une demande Orange Money attend la validation du client. */
@@ -34,8 +36,19 @@ type Validation = 'confirm' | 'reject';
 type Command =
   | { kind: 'request'; input: RequestInput }
   | { kind: 'check' | 'cancel'; payment: PaymentRequest }
-  | { kind: 'confirm'; payment: PaymentRequest; statementReference: string }
-  | { kind: 'reject'; payment: PaymentRequest; reason: string };
+  | { kind: 'confirm'; payment: PaymentRequest; statementReference: string; onBehalf?: OnBehalf | undefined }
+  | { kind: 'reject'; payment: PaymentRequest; reason: string; onBehalf?: OnBehalf | undefined };
+
+/** Validation en cours : confirmation ou rejet, par un second valideur ou au nom d'un autre administrateur. */
+interface ValidationState {
+  mode: Validation;
+  onBehalf: boolean;
+}
+
+/** Une validation au nom de : son erreur s'affiche dans la fenêtre « au nom de », pas dans le panneau. */
+function onBehalfOf(command: Command): boolean {
+  return (command.kind === 'confirm' || command.kind === 'reject') && command.onBehalf !== undefined;
+}
 
 function open(payment: PaymentRequest | undefined): boolean {
   return payment?.status === 'CREATED' || payment?.status === 'PENDING';
@@ -117,7 +130,8 @@ export function PaymentContent({
   const api = useApi();
   const [alert, setAlert] = useState<{ message: string; code?: string } | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [validation, setValidation] = useState<Validation | null>(null);
+  const [validation, setValidation] = useState<ValidationState | null>(null);
+  const [dialog, setDialog] = useState<OnBehalfRequest | null>(null);
   const [current, ...previous] = items;
 
   const action = useMutation({
@@ -134,9 +148,10 @@ export function PaymentContent({
             command.payment.id,
             etagOf(command.payment),
             command.statementReference === '' ? undefined : command.statementReference,
+            command.onBehalf,
           );
         case 'reject':
-          return api.rejectPaymentRequest(command.payment.id, etagOf(command.payment), command.reason);
+          return api.rejectPaymentRequest(command.payment.id, etagOf(command.payment), command.reason, command.onBehalf);
       }
     },
     onMutate: () => {
@@ -145,7 +160,10 @@ export function PaymentContent({
     },
     onSuccess: () => setValidation(null),
     onSettled: () => onSettled(),
-    onError: (error) => {
+    onError: (error, command) => {
+      if (onBehalfOf(command)) {
+        return;
+      }
       const problem = problemOf(error);
       const onFields: FieldErrors = {};
       for (const item of problem?.status === 400 ? (problem.errors ?? []) : []) {
@@ -171,16 +189,29 @@ export function PaymentContent({
       {current ? <PaymentFacts payment={current} /> : proposal ? null : (
         <p className="subscription-hint">{t('subscription.quote.payment.none')}</p>
       )}
-      {current && links && validation === null && (links.check || links.cancel || links.confirm || links.reject) ? (
+      {current &&
+      links &&
+      validation === null &&
+      (links.check || links.cancel || links.confirm || links.reject || links.confirmOnBehalf || links.rejectOnBehalf) ? (
         <div className="subscription-actions">
           {links.confirm ? (
-            <Button disabled={busy} onClick={() => setValidation('confirm')}>
+            <Button disabled={busy} onClick={() => setValidation({ mode: 'confirm', onBehalf: false })}>
               {t('subscription.quote.payment.validation.confirm')}
             </Button>
           ) : null}
           {links.reject ? (
-            <Button variant="secondary" disabled={busy} onClick={() => setValidation('reject')}>
+            <Button variant="secondary" disabled={busy} onClick={() => setValidation({ mode: 'reject', onBehalf: false })}>
               {t('subscription.quote.payment.validation.reject')}
+            </Button>
+          ) : null}
+          {links.confirmOnBehalf ? (
+            <Button variant="secondary" disabled={busy} onClick={() => setValidation({ mode: 'confirm', onBehalf: true })}>
+              {t('subscription.quote.payment.validation.confirmOnBehalf')}
+            </Button>
+          ) : null}
+          {links.rejectOnBehalf ? (
+            <Button variant="secondary" disabled={busy} onClick={() => setValidation({ mode: 'reject', onBehalf: true })}>
+              {t('subscription.quote.payment.validation.rejectOnBehalf')}
             </Button>
           ) : null}
           {links.check ? (
@@ -197,8 +228,9 @@ export function PaymentContent({
       ) : null}
       {current && validation ? (
         <ValidationForm
-          key={validation}
-          mode={validation}
+          key={`${validation.mode}-${String(validation.onBehalf)}`}
+          mode={validation.mode}
+          onBehalf={validation.onBehalf}
           busy={busy}
           errors={errors}
           onEdit={() => setErrors({})}
@@ -207,15 +239,24 @@ export function PaymentContent({
             setErrors({});
           }}
           onInvalid={setErrors}
-          onSubmit={(value) =>
-            action.mutate(
-              validation === 'confirm'
+          onSubmit={(value) => {
+            const command: Extract<Command, { kind: 'confirm' | 'reject' }> =
+              validation.mode === 'confirm'
                 ? { kind: 'confirm', payment: current, statementReference: value }
-                : { kind: 'reject', payment: current, reason: value },
-            )
-          }
+                : { kind: 'reject', payment: current, reason: value };
+            if (!validation.onBehalf) {
+              action.mutate(command);
+              return;
+            }
+            setDialog({
+              title: t(`subscription.quote.payment.validation.${validation.mode}OnBehalfTitle`),
+              actingFor: t('subscription.onBehalf.who.TENANT_ADMIN'),
+              run: (onBehalf) => action.mutateAsync({ ...command, onBehalf }),
+            });
+          }}
         />
       ) : null}
+      <OnBehalfStep request={dialog} onClose={() => setDialog(null)} />
       {proposal ? (
         <PaymentRequestForm
           proposal={proposal}
@@ -331,17 +372,24 @@ function Confirmation({ payment, amount }: { payment: PaymentRequest; amount: st
   }
   const account = { holder: payment.merchant.holderName, account: payment.merchant.accountCode };
   return (
-    <p className="subscription-accepted">
-      {payment.method === MOBILE
-        ? t('subscription.quote.payment.confirmed', { date, amount, transaction: payment.transactionId ?? '', ...account })
-        : t('subscription.quote.payment.received', {
-            date,
-            user,
-            amount,
-            transaction: payment.transactionId ?? '',
-            ...account,
-          })}
-    </p>
+    <>
+      <p className="subscription-accepted">
+        {payment.method === MOBILE
+          ? t('subscription.quote.payment.confirmed', { date, amount, transaction: payment.transactionId ?? '', ...account })
+          : t('subscription.quote.payment.received', {
+              date,
+              user,
+              amount,
+              transaction: payment.transactionId ?? '',
+              ...account,
+            })}
+      </p>
+      {payment.onBehalfReason ? (
+        <p className="subscription-hint">
+          {t('subscription.quote.payment.onBehalfConfirmed', { reason: payment.onBehalfReason })}
+        </p>
+      ) : null}
+    </>
   );
 }
 
@@ -352,11 +400,18 @@ function Outcome({ payment }: { payment: PaymentRequest }) {
     const date = dateTime(payment.failedAt ?? payment.createdAt, locale);
     const kind = payment.method === MOBILE ? 'failed' : 'rejected';
     return (
-      <p className="subscription-referral">
-        {payment.failureReason
-          ? t(`subscription.quote.payment.${kind}`, { date, reason: payment.failureReason })
-          : t('subscription.quote.payment.failedNoReason', { date })}
-      </p>
+      <>
+        <p className="subscription-referral">
+          {payment.failureReason
+            ? t(`subscription.quote.payment.${kind}`, { date, reason: payment.failureReason })
+            : t('subscription.quote.payment.failedNoReason', { date })}
+        </p>
+        {payment.onBehalfReason ? (
+          <p className="subscription-hint">
+            {t('subscription.quote.payment.onBehalfRejected', { reason: payment.onBehalfReason })}
+          </p>
+        ) : null}
+      </>
     );
   }
   if (payment.status === 'EXPIRED') {
@@ -602,6 +657,7 @@ function PaymentRequestForm({
 /** Confirmation (référence du relevé facultative) ou rejet (motif obligatoire) d'un virement ou d'un chèque. */
 function ValidationForm({
   mode,
+  onBehalf,
   busy,
   errors,
   onEdit,
@@ -610,6 +666,8 @@ function ValidationForm({
   onSubmit,
 }: {
   mode: Validation;
+  /** Au nom d'un autre administrateur : la saisie ouvre ensuite la fenêtre « au nom de ». */
+  onBehalf: boolean;
   busy: boolean;
   errors: FieldErrors;
   onEdit: () => void;
@@ -647,7 +705,7 @@ function ValidationForm({
       />
       <div className="subscription-actions">
         <Button type="submit" disabled={busy}>
-          {t(`subscription.quote.payment.validation.${mode}Submit`)}
+          {t(`subscription.quote.payment.validation.${mode}${onBehalf ? 'OnBehalf' : 'Submit'}`)}
         </Button>
         <Button variant="ghost" disabled={busy} onClick={onClose}>
           {t('subscription.quote.payment.validation.close')}

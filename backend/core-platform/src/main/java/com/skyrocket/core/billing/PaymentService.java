@@ -4,6 +4,10 @@ import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.tenancy.TenantContext;
+import com.skyrocket.core.org.AdminValidation;
+import com.skyrocket.core.org.OnBehalfGrant;
+import com.skyrocket.core.org.OnBehalfNotice;
+import com.skyrocket.core.org.OnBehalfRequest;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.party.PhoneNumbers;
 import com.skyrocket.core.quote.Quote;
@@ -91,13 +95,15 @@ public class PaymentService {
     private final ApplicationEventPublisher events;
     private final PaymentWithdrawals withdrawals;
     private final InvoiceRepository invoices;
+    private final AdminValidation adminValidation;
+    private final PaymentSubjects subjects;
     private final SecureRandom random = new SecureRandom();
     private final Clock clock = Clock.systemUTC();
 
     PaymentService(PaymentRequestRepository requests, PaymentNotifications notifications, QuoteService quotes,
             PartyService parties, MobileMoneyGateway gateway, AuditTrail audit, PaymentProperties properties,
             CashDesk cashDesk, Tasks tasks, ApplicationEventPublisher events, PaymentWithdrawals withdrawals,
-            InvoiceRepository invoices) {
+            InvoiceRepository invoices, AdminValidation adminValidation, PaymentSubjects subjects) {
         this.requests = requests;
         this.notifications = notifications;
         this.quotes = quotes;
@@ -110,6 +116,8 @@ public class PaymentService {
         this.events = events;
         this.withdrawals = withdrawals;
         this.invoices = invoices;
+        this.adminValidation = adminValidation;
+        this.subjects = subjects;
     }
 
     /** Compte crédité par un moyen : le compte marchand Orange Money, ou le compte bancaire pour les autres. */
@@ -302,7 +310,7 @@ public class PaymentService {
         PaymentRequest created = requests.insert(new PaymentRequest(null, reference(), payable.type(), payable.id(),
                 payable.reference(), CASH, CASH_PROVIDER, payable.amount(), payable.currency(), payable.instalment(),
                 payable.instalments(), null, bank,
-                new PaymentDetails(valid.payerName(), null, null, receipt, session.id(), actor.username()),
+                new PaymentDetails(valid.payerName(), null, null, receipt, session.id(), actor.username(), null),
                 PaymentStatus.CONFIRMED, now, actor.username(), null, null, now, receipt, null, null, null, null, null,
                 null, null, null, 0), null);
         record("payment.requested", created, actor, requestDetails(created));
@@ -320,7 +328,8 @@ public class PaymentService {
             created = requests.insert(new PaymentRequest(null, reference(), payable.type(), payable.id(),
                     payable.reference(), valid.method(), BANK_PROVIDER, payable.amount(), payable.currency(),
                     payable.instalment(), payable.instalments(), null, bank, new PaymentDetails(valid.payerName(),
-                            valid.externalReference(), valid.bankName(), null, null, null), PaymentStatus.PENDING, now,
+                            valid.externalReference(), valid.bankName(), null, null, null, null), PaymentStatus.PENDING,
+                    now,
                     actor.username(), null, null, null, null, null, null, null, null, null, null, null, null, 0),
                     null);
         } catch (DuplicateKeyException concurrent) {
@@ -413,13 +422,23 @@ public class PaymentService {
         return withdrawals.withdraw(current, actor, now);
     }
 
-    /**
-     * Confirme la réception d'un virement ou d'un chèque déclaré (référence du relevé bancaire facultative) :
-     * administrateur qui n'est pas le déclarant ; termine la tâche de validation.
-     */
+    /** Confirmation ordinaire, sans recours. */
     @Transactional
     public PaymentRequest confirm(Actor actor, UUID id, String statementReference, LongConsumer precondition) {
-        PaymentRequest current = validating(actor, id, precondition);
+        return confirm(actor, id, statementReference, null, precondition);
+    }
+
+    /**
+     * Confirme la réception d'un virement ou d'un chèque déclaré (référence du relevé bancaire facultative) :
+     * administrateur qui n'est pas le déclarant, ou le déclarant au nom d'un autre administrateur avec son motif et son
+     * code (ADR-0049) ; termine la tâche de validation.
+     */
+    @Transactional
+    public PaymentRequest confirm(Actor actor, UUID id, String statementReference, OnBehalfRequest onBehalf,
+            LongConsumer precondition) {
+        actor.requireAnyRole(TENANT_ADMIN);
+        OnBehalfGrant grant = onBehalf == null ? null : adminValidation.authorize(actor, onBehalf);
+        PaymentRequest current = validating(actor, id, precondition, grant);
         String statement = CashDesk.text(statementReference);
         List<FieldViolation> violations = new ArrayList<>();
         if (statement != null && statement.length() > 100) {
@@ -436,21 +455,35 @@ public class PaymentService {
                     subject.en() + " is already paid by another request: reject this one and return the funds."));
         }
         String transaction = statement == null ? current.details().externalReference() : statement;
-        PaymentRequest confirmed = save(current.confirmedBy(now(), transaction, actor.username()), current);
-        tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), "CONFIRMED", actor);
-        record("payment.confirmed", confirmed, actor,
-                Map.of("transactionId", transaction, "confirmedBy", actor.username()));
+        PaymentRequest changed = current.confirmedBy(now(), transaction, actor.username());
+        PaymentRequest confirmed = save(grant == null ? changed : changed.onBehalf(grant.reason()), current);
+        tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), outcome("CONFIRMED", grant), actor);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("transactionId", transaction);
+        details.put("confirmedBy", actor.username());
+        recordOnBehalf("payment.confirmed", confirmed, actor, details, grant,
+                LocalizedMessage.of("Paiement confirmé", "Payment confirmed"));
         events.publishEvent(PaymentConfirmed.of(confirmed));
         return confirmed;
     }
 
-    /**
-     * Rejette un virement ou un chèque déclaré (impayé, chèque sans provision…) avec son motif : administrateur qui
-     * n'est pas le déclarant ; le devis peut être payé autrement.
-     */
+    /** Rejet ordinaire, sans recours. */
     @Transactional
     public PaymentRequest reject(Actor actor, UUID id, String reason, LongConsumer precondition) {
-        PaymentRequest current = validating(actor, id, precondition);
+        return reject(actor, id, reason, null, precondition);
+    }
+
+    /**
+     * Rejette un virement ou un chèque déclaré (impayé, chèque sans provision…) avec son motif : administrateur qui
+     * n'est pas le déclarant, ou le déclarant au nom d'un autre administrateur (ADR-0049) ; le devis peut être payé
+     * autrement.
+     */
+    @Transactional
+    public PaymentRequest reject(Actor actor, UUID id, String reason, OnBehalfRequest onBehalf,
+            LongConsumer precondition) {
+        actor.requireAnyRole(TENANT_ADMIN);
+        OnBehalfGrant grant = onBehalf == null ? null : adminValidation.authorize(actor, onBehalf);
+        PaymentRequest current = validating(actor, id, precondition, grant);
         String motive = CashDesk.text(reason);
         List<FieldViolation> violations = new ArrayList<>();
         if (motive == null) {
@@ -461,15 +494,39 @@ public class PaymentService {
                     LocalizedMessage.of("Au plus 500 caractères.", "At most 500 characters.")));
         }
         CashDesk.rejectIfAny(violations);
-        PaymentRequest rejected = save(current.failed(now(), motive), current);
-        tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), "REJECTED", actor);
-        record("payment.failed", rejected, actor, Map.of("reason", motive, "rejectedBy", actor.username()));
+        PaymentRequest failed = current.failed(now(), motive);
+        PaymentRequest rejected = save(grant == null ? failed : failed.onBehalf(grant.reason()), current);
+        tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.PAYMENT_VALIDATION), outcome("REJECTED", grant), actor);
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("reason", motive);
+        details.put("rejectedBy", actor.username());
+        recordOnBehalf("payment.failed", rejected, actor, details, grant,
+                LocalizedMessage.of("Paiement rejeté", "Payment rejected"));
         return rejected;
     }
 
-    /** Demande déclarée en attente, verrouillée, que l'acteur peut valider (administrateur, pas le déclarant). */
-    private PaymentRequest validating(Actor actor, UUID id, LongConsumer precondition) {
-        actor.requireAnyRole(TENANT_ADMIN);
+    private static String outcome(String outcome, OnBehalfGrant grant) {
+        return grant == null ? outcome : outcome + "_ON_BEHALF";
+    }
+
+    /** Journal de la validation ; avec un recours, ses traces (quatre yeux levés) et l'avis aux administrateurs. */
+    private void recordOnBehalf(String action, PaymentRequest request, Actor actor, Map<String, Object> details,
+            OnBehalfGrant grant, LocalizedMessage what) {
+        if (grant != null) {
+            details.putAll(grant.details(TENANT_ADMIN, true));
+        }
+        record(action, request, actor, details);
+        if (grant != null) {
+            adminValidation.notice(actor, grant, new OnBehalfNotice(TENANT_ADMIN, what, OBJECT_TYPE, request.id(),
+                    request.reference(), subjects.link(request)));
+        }
+    }
+
+    /**
+     * Demande déclarée en attente, verrouillée, que l'acteur peut valider : administrateur qui n'est pas le
+     * déclarant, ou le déclarant avec un recours ({@code grant}), refusé s'il n'est pas nécessaire (ADR-0049).
+     */
+    private PaymentRequest validating(Actor actor, UUID id, LongConsumer precondition, OnBehalfGrant grant) {
         PaymentRequest current = requests.findForUpdate(id).orElseThrow(() -> new BusinessException(
                 ErrorCode.RESOURCE_NOT_FOUND,
                 LocalizedMessage.of("Demande de paiement introuvable.", "Payment request not found.")));
@@ -485,10 +542,14 @@ public class PaymentService {
         if (!current.effectiveStatus(now).open()) {
             throw notOpen(current, now);
         }
-        if (current.createdBy().equals(actor.username())) {
+        boolean own = current.createdBy().equals(actor.username());
+        if (grant == null && own) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED, LocalizedMessage.of(
                     "Vous avez déclaré la demande " + current.reference() + " : un autre administrateur la valide.",
                     "You declared request " + current.reference() + ": another administrator validates it."));
+        }
+        if (grant != null) {
+            AdminValidation.requireNeeded(!own);
         }
         return current;
     }
@@ -522,7 +583,8 @@ public class PaymentService {
 
     /**
      * Actions de l'acteur sur une demande en attente : l'annuler, interroger l'opérateur (Orange Money), confirmer ou
-     * rejeter un virement ou un chèque (administrateur qui n'est pas le déclarant).
+     * rejeter un virement ou un chèque (administrateur qui n'est pas le déclarant ; le déclarant administrateur, au
+     * nom d'un autre : {@code confirmOnBehalf} et {@code rejectOnBehalf}, ADR-0049).
      */
     public List<String> allowedActions(Actor actor, PaymentRequest request) {
         if (!requests(actor) || !request.effectiveStatus(now()).open()) {
@@ -532,9 +594,10 @@ public class PaymentService {
         if (request.mobile()) {
             actions.add("check");
         }
-        if (request.declared() && actor.has(TENANT_ADMIN) && !request.createdBy().equals(actor.username())) {
-            actions.add("confirm");
-            actions.add("reject");
+        if (request.declared() && actor.has(TENANT_ADMIN)) {
+            String suffix = request.createdBy().equals(actor.username()) ? "OnBehalf" : "";
+            actions.add("confirm" + suffix);
+            actions.add("reject" + suffix);
         }
         return List.copyOf(actions);
     }

@@ -35,6 +35,9 @@ skyrocket:
   # Clé de cachet du dossier de preuve, générée pour le développement : sans valeur, jamais utilisée ailleurs.
   evidence:
     seal-key: MC4CAQAwBQYDK2VwBCIEIOm91WkN1DezBVIlVMtfVHwAshikTopTIhZGTdtuIykY
+  # Clé de développement des empreintes des codes de validation des administrateurs (jamais en production).
+  admin-validation:
+    code-key: DW7EE10Uqt8pns74YsmaMQftBNev3Rq+LIL4wYIKNAk=
   # Clé de développement des condensats de code d'acceptation (jamais en production).
   acceptance:
     code-key: Uz/JFmTrkNYtNIYeNap3Wkrvf+J4eDSIMiFurGJwCVA=

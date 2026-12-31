@@ -3,6 +3,7 @@ package com.skyrocket.core.billing;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.web.EntityTags;
+import com.skyrocket.core.org.OnBehalfRequest;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -85,7 +86,7 @@ class CashSessionController {
     @PostMapping(path = CashViews.SESSIONS + "/{id}/approval", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<CashViews.CashSessionView> approveCashSession(@PathVariable UUID id,
             @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
-        return ok(desk.approve(Actor.current(), id, PaymentController.text(body, "comment"),
+        return ok(desk.approve(Actor.current(), id, PaymentController.text(body, "comment"), OnBehalfRequest.from(body),
                 current -> EntityTags.requireMatch(request, current, CashViews.session(id))));
     }
 

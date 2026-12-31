@@ -308,6 +308,28 @@ describe('corbeille', () => {
     expect(queries).toEqual(['?status=COMPLETED']);
   });
 
+  it('une_information_se_lit_puis_se_termine_a_la_main', async () => {
+    const notice = task('0194a1b2-0000-7000-8000-0000000000a9', {
+      kind: 'INFORMATION_NOTICE',
+      title: 'Visa juridique au nom de la Direction juridique : AUTO-PART-GN 1.0 — par awa',
+      queue: 'LEGAL_REVIEWER',
+      overdue: false,
+      _links: {
+        self: { href: SELF('0194a1b2-0000-7000-8000-0000000000a9') },
+        complete: { href: `${SELF('0194a1b2-0000-7000-8000-0000000000a9')}/complete` },
+      },
+    });
+    server.use(http.get(`${API}/api/v1/tasks`, () => HttpResponse.json(page([notice]))));
+
+    renderInbox();
+
+    const [row] = await rows();
+    expect(row).toHaveTextContent('Information');
+    expect(within(row!).getByRole('button', { name: 'Terminer' })).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('INFORMATION_NOTICE');
+    expect(row).not.toHaveTextContent('Se traite depuis');
+  });
+
   it('une_relance_close_par_la_fin_du_contrat_le_dit', async () => {
     const followUp = task('0194a1b2-0000-7000-8000-0000000000a8', {
       kind: 'PREMIUM_FOLLOW_UP',
