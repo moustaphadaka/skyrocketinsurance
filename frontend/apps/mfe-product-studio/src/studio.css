@@ -117,6 +117,12 @@
   font-size: var(--sr-font-size-sm);
 }
 
+/* Trace d'une action faite au nom du valideur attendu, dans l'historique (ADR-0049). */
+.studio-on-behalf {
+  color: var(--sr-color-text-muted);
+  font-size: var(--sr-font-size-sm);
+}
+
 .studio-editor {
   display: grid;
   gap: var(--sr-space-3);

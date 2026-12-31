@@ -21,6 +21,19 @@ const studioResources = {
       },
       lineOfBusiness: { AUTOMOBILE: 'Automobile', DEUX_TROIS_ROUES: 'Deux et trois roues', HABITATION: 'Habitation' },
       nav: { label: 'Usine à produits', catalog: 'Catalogue', atelier: 'Atelier' },
+      onBehalf: {
+        who: {
+          LEGAL_REVIEWER: 'la Direction juridique',
+          RISK_CARRIER: 'l’assureur porteur',
+          TENANT_ADMIN: 'un autre administrateur',
+          unknown: 'le valideur attendu',
+        },
+        of: {
+          LEGAL_REVIEWER: 'au nom de la Direction juridique',
+          RISK_CARRIER: 'au nom de l’assureur porteur',
+          TENANT_ADMIN: 'au nom d’un autre administrateur',
+        },
+      },
       status: {
         DRAFT: 'Brouillon',
         TECH_REVIEW: 'En revue technique',
@@ -78,6 +91,7 @@ const studioResources = {
       },
       dialog: {
         send: 'Envoyer',
+        continue: 'Continuer',
         cancel: 'Annuler',
         required: 'obligatoire',
         networkError: 'L’envoi a échoué. Vous pouvez réessayer : l’action ne sera pas appliquée deux fois.',
@@ -497,6 +511,8 @@ const studioResources = {
       history: {
         empty: 'Aucune entrée dans l’historique.',
         commercialStart: 'commercialisation le {{date}}',
+        onBehalf: '{{of}} — motif : {{reason}}',
+        fourEyesLifted: '(contrôle à quatre yeux levé)',
         more: 'Afficher plus',
         columns: { when: 'Date', action: 'Action', actor: 'Par', details: 'Détails' },
         actions: {
@@ -600,6 +616,19 @@ const studioResources = {
       },
       lineOfBusiness: { AUTOMOBILE: 'Motor', DEUX_TROIS_ROUES: 'Two- and three-wheelers', HABITATION: 'Home' },
       nav: { label: 'Product studio', catalog: 'Catalogue', atelier: 'Studio' },
+      onBehalf: {
+        who: {
+          LEGAL_REVIEWER: 'the legal department',
+          RISK_CARRIER: 'the risk carrier',
+          TENANT_ADMIN: 'another administrator',
+          unknown: 'the expected approver',
+        },
+        of: {
+          LEGAL_REVIEWER: 'on behalf of the legal department',
+          RISK_CARRIER: 'on behalf of the risk carrier',
+          TENANT_ADMIN: 'on behalf of another administrator',
+        },
+      },
       status: {
         DRAFT: 'Draft',
         TECH_REVIEW: 'In technical review',
@@ -657,6 +686,7 @@ const studioResources = {
       },
       dialog: {
         send: 'Send',
+        continue: 'Continue',
         cancel: 'Cancel',
         required: 'required',
         networkError: 'Sending failed. You can try again: the action will not be applied twice.',
@@ -1076,6 +1106,8 @@ const studioResources = {
       history: {
         empty: 'No history entry.',
         commercialStart: 'on sale from {{date}}',
+        onBehalf: '{{of}} — reason: {{reason}}',
+        fourEyesLifted: '(four-eyes check lifted)',
         more: 'Show more',
         columns: { when: 'Date', action: 'Action', actor: 'By', details: 'Details' },
         actions: {

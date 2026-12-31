@@ -4,7 +4,7 @@ import { useOnline } from '@skyrocket/offline';
 import type { ReactNode } from 'react';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useLocale } from './locale';
-import { modulesFor } from './navigation';
+import { modulesFor, shortcutsFor } from './navigation';
 import { Link } from './router';
 import { useTaskCount } from './task-count';
 
@@ -19,6 +19,7 @@ export function Layout({ apiBaseUrl, children }: { apiBaseUrl: string; children:
   const online = useOnline();
   const theme = useTenantTheme();
   const modules = modulesFor(roles);
+  const shortcuts = shortcutsFor(roles);
   const openTasks = useTaskCount(apiBaseUrl);
 
   return (
@@ -51,6 +52,11 @@ export function Layout({ apiBaseUrl, children }: { apiBaseUrl: string; children:
           {status === 'offline' ? <span className="shell-user">{username}</span> : null}
           {status === 'authenticated' ? (
             <>
+              {shortcuts.map((shortcut) => (
+                <Link key={shortcut.key} to={shortcut.path}>
+                  {t(shortcut.labelKey)}
+                </Link>
+              ))}
               <span className="shell-user">{username}</span>
               <Button variant="secondary" onClick={() => void logout()}>
                 {t('common.signOut')}

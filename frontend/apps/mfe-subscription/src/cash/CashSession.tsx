@@ -347,42 +347,44 @@ function ApprovalForm({ session }: { session: CashSession }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['cash'] }),
   });
   return (
-    <form
-      className="subscription-form"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (onBehalf) {
-          setDialog({
-            title: t('subscription.cash.approveOnBehalfTitle'),
-            actingFor: t('subscription.onBehalf.who.TENANT_ADMIN'),
-            run: (request) => approve.mutateAsync(request),
-          });
-          return;
-        }
-        approve.mutate(undefined);
-      }}
-    >
-      <h3>{t('subscription.cash.approveTitle')}</h3>
-      <Field
-        label={t('subscription.cash.comment')}
-        multiline
-        value={comment}
-        onChange={(value) => {
-          setComment(value);
-          failure.reset();
+    <>
+      <form
+        className="subscription-form"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (onBehalf) {
+            setDialog({
+              title: t('subscription.cash.approveOnBehalfTitle'),
+              actingFor: t('subscription.onBehalf.who.TENANT_ADMIN'),
+              run: (request) => approve.mutateAsync(request),
+            });
+            return;
+          }
+          approve.mutate(undefined);
         }}
-        hint={t('subscription.cash.approveHint')}
-        error={failure.errors.comment}
-      />
-      <div className="subscription-actions">
-        <Button type="submit" disabled={approve.isPending}>
-          {t(onBehalf ? 'subscription.cash.approveOnBehalf' : 'subscription.cash.approve')}
-        </Button>
-      </div>
-      {failure.alert ? <p role="alert">{failure.alert}</p> : null}
+      >
+        <h3>{t('subscription.cash.approveTitle')}</h3>
+        <Field
+          label={t('subscription.cash.comment')}
+          multiline
+          value={comment}
+          onChange={(value) => {
+            setComment(value);
+            failure.reset();
+          }}
+          hint={t('subscription.cash.approveHint')}
+          error={failure.errors.comment}
+        />
+        <div className="subscription-actions">
+          <Button type="submit" disabled={approve.isPending}>
+            {t(onBehalf ? 'subscription.cash.approveOnBehalf' : 'subscription.cash.approve')}
+          </Button>
+        </div>
+        {failure.alert ? <p role="alert">{failure.alert}</p> : null}
+      </form>
       <OnBehalfStep request={dialog} onClose={() => setDialog(null)} />
-    </form>
+    </>
   );
 }
 

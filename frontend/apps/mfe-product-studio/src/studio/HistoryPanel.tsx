@@ -33,6 +33,29 @@ function Details({ entry, locale }: { entry: HistoryEntry; locale: Locale }) {
   return <>{parts.join(' · ')}</>;
 }
 
+/**
+ * Trace d'une action faite au nom du valideur attendu (ADR-0049) : au nom de qui, pourquoi, et si le contrôle à
+ * quatre yeux a été levé.
+ */
+function OnBehalfNote({ entry }: { entry: HistoryEntry }) {
+  const { t } = useTranslation();
+  if (entry.details.onBehalf !== true) {
+    return null;
+  }
+  const role = text(entry.details.onBehalfOf) ?? '';
+  const of = t(`studio.onBehalf.of.${role}`, { defaultValue: role });
+  const lifted = entry.details.fourEyesLifted === true ? ` ${t('studio.history.fourEyesLifted')}` : '';
+  return (
+    <>
+      {' '}
+      <span className="studio-on-behalf">
+        {t('studio.history.onBehalf', { of, reason: text(entry.details.onBehalfReason) ?? '' })}
+        {lifted}
+      </span>
+    </>
+  );
+}
+
 /** Historique de la version, lu dans le journal d'audit chaîné, dans l'ordre du journal. */
 export function HistoryPanel({ code, number, locale }: { code: string; number: string; locale: Locale }) {
   const { t } = useTranslation();
@@ -71,7 +94,10 @@ export function HistoryPanel({ code, number, locale }: { code: string; number: s
             <tr key={entry.sequence}>
               <td>{formatInstant(entry.occurredAt, locale)}</td>
               <td>{t(`studio.history.actions.${entry.action}`, { defaultValue: entry.action })}</td>
-              <td>{entry.actorName}</td>
+              <td>
+                {entry.actorName}
+                <OnBehalfNote entry={entry} />
+              </td>
               <td>
                 <Details entry={entry} locale={locale} />
               </td>
