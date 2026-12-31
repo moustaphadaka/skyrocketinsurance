@@ -23,6 +23,7 @@ import type {
   HolderType,
   LegalEntityPage,
   Me,
+  OnBehalf,
   AdminCodeInput,
   AdminCodeStatus,
   Organization,
@@ -281,7 +282,13 @@ export interface ApiClient {
     idempotencyKey?: string,
   ): Promise<QuoteWithEtag>;
   /** Accepte le devis avec le code dicté par le client ; 400 sous /code si le code est faux (un essai compté). */
-  acceptQuote(id: string, etag: string, request: QuoteAcceptanceCode, idempotencyKey?: string): Promise<QuoteWithEtag>;
+  /** Accepte avec le code dicté par le client, ou au nom du client avec le motif et le code de l'administrateur. */
+  acceptQuote(
+    id: string,
+    etag: string,
+    request: QuoteAcceptanceCode | { onBehalf: OnBehalf },
+    idempotencyKey?: string,
+  ): Promise<QuoteWithEtag>;
   /** Dossier de preuve de l'acceptation : étapes chaînées et cachetées, intégrité recalculée. */
   getQuoteEvidence(id: string): Promise<EvidenceFile>;
   /** Transmet un devis accepté à la corbeille des agents (courtier), avec un mot facultatif. */

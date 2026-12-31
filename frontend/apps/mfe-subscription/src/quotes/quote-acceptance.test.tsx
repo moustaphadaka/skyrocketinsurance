@@ -206,6 +206,29 @@ describe('acceptation du devis par code', () => {
     expect(text(file)).toContain('Cachet Ed25519, clé 4f1c2a9b8e7d6c5b');
   });
 
+  it('un_devis_accepte_au_nom_du_client_dit_par_qui_et_pourquoi', async () => {
+    const onBehalf: Quote = {
+      ...ACCEPTED,
+      acceptance: {
+        method: 'ADMIN_ON_BEHALF',
+        acceptedAt: '2027-01-11T09:03:00Z',
+        acceptedBy: 'awa',
+        onBehalfReason: 'Client en zone sans réseau, accord donné au guichet',
+      },
+    };
+    serve(() => ({ quote: onBehalf, etag: '"5"' }));
+
+    renderSubscription(PAGE);
+    const panel = await screen.findByRole('region', { name: 'Acceptation du client' });
+
+    expect(
+      await within(panel).findByText(
+        /^Accepté le 11 janv\. 2027.* par awa au nom du client — motif : Client en zone sans réseau, accord donné au guichet\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(text(panel)).not.toContain('par code envoyé');
+  });
+
   it('un_dossier_altere_signale_l_etape_rompue', async () => {
     serve(() => ({ quote: ACCEPTED, etag: '"5"' }));
     server.use(

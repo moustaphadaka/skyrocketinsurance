@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.skyrocket.core.common.tenancy.TenantContext;
 import com.skyrocket.core.support.IntegrationTest;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -43,6 +44,16 @@ class QuoteAcceptanceApiTest extends IntegrationTest {
         diallo = QuoteFixtures.party(tenant, "Mamadou", "Diallo");
         phone = "+22462" + String.valueOf(System.nanoTime()).substring(4, 11);
         QuoteFixtures.phone(tenant, diallo, phone, true, false);
+    }
+
+    static final com.skyrocket.core.common.security.Actor ADMIN =
+            new com.skyrocket.core.common.security.Actor("sub-awa", "awa", java.util.Set.of("TENANT_ADMIN"));
+
+    @Autowired
+    com.skyrocket.core.org.AdminCodeService adminCodes;
+
+    JwtRequestPostProcessor admin() {
+        return user("awa", tenant, "TENANT_ADMIN");
     }
 
     JwtRequestPostProcessor agent() {
@@ -187,5 +198,39 @@ class QuoteAcceptanceApiTest extends IntegrationTest {
         mvc.perform(json(post(quote[0] + "/acceptance-request"), quote[1], "{\"channel\": \"PIGEON\"}").with(agent()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].pointer").value("/channel"));
+    }
+
+    @Test
+    void l_acceptation_au_nom_du_client_passe_par_le_meme_point() throws Exception {
+        TenantContext.callAs(tenant, () -> adminCodes.define(ADMIN, "48213907", null));
+        String[] quote = issued();
+        mvc.perform(get(quote[0]).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._links.acceptOnBehalf.href").value(org.hamcrest.Matchers.endsWith("/acceptance")));
+
+        mvc.perform(json(post(quote[0] + "/acceptance"), quote[1],
+                        "{\"onBehalf\": {\"reason\": \"Accord donné au guichet par le client\", \"code\": \"48213907\"}}")
+                        .with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTED"))
+                .andExpect(jsonPath("$.acceptance.method").value("ADMIN_ON_BEHALF"))
+                .andExpect(jsonPath("$.acceptance.acceptedBy").value("awa"))
+                .andExpect(jsonPath("$.acceptance.onBehalfReason").value("Accord donné au guichet par le client"))
+                .andExpect(jsonPath("$.acceptance.channel").doesNotExist());
+    }
+
+    @Test
+    void la_reponse_d_erreur_ne_contient_pas_le_code() throws Exception {
+        TenantContext.callAs(tenant, () -> adminCodes.define(ADMIN, "48213907", null));
+        String[] quote = issued();
+
+        String body = mvc.perform(json(post(quote[0] + "/acceptance"), quote[1],
+                        "{\"onBehalf\": {\"reason\": \"Accord donné au guichet par le client\", \"code\": \"90817263\"}}")
+                        .with(admin()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].pointer").value("/onBehalf/code"))
+                .andReturn().getResponse().getContentAsString();
+
+        org.assertj.core.api.Assertions.assertThat(body).doesNotContain("90817263");
     }
 }

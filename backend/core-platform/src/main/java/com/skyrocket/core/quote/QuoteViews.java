@@ -44,6 +44,7 @@ final class QuoteViews {
             Map.entry("rejectReferral", "/referral-rejection"),
             Map.entry("requestAcceptance", "/acceptance-request"),
             Map.entry("accept", "/acceptance"),
+            Map.entry("acceptOnBehalf", "/acceptance"),
             Map.entry("transfer", "/transfer"),
             Map.entry("requestComplement", "/complement-request"),
             Map.entry("sendComplement", "/complement"),
@@ -115,7 +116,7 @@ final class QuoteViews {
             List<RuleView> rules,
             @JsonInclude(JsonInclude.Include.NON_NULL) ReferralView referral,
             @JsonInclude(JsonInclude.Include.NON_NULL) DeclarationView declaration,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Quote.Acceptance acceptance,
+            @JsonInclude(JsonInclude.Include.NON_NULL) AcceptanceView acceptance,
             @JsonInclude(JsonInclude.Include.NON_NULL) PendingAcceptanceView pendingAcceptance,
             @JsonInclude(JsonInclude.Include.NON_NULL) List<String> acceptanceChannels,
             @JsonInclude(JsonInclude.Include.NON_NULL) TransferView transfer,
@@ -176,7 +177,7 @@ final class QuoteViews {
                     quote.rules().stream().map(rule -> RuleView.of(rule, language)).toList(),
                     ReferralView.of(quote.referral()),
                     DeclarationView.of(quote.declaration(), language),
-                    quote.acceptance(),
+                    AcceptanceView.of(quote.acceptance()),
                     acceptance.pending().map(PendingAcceptanceView::of).orElse(null),
                     acceptance.channels() == null ? null : acceptance.channels().stream().map(Enum::name).toList(),
                     TransferView.of(quote.transfer()),
@@ -211,6 +212,22 @@ final class QuoteViews {
     }
 
     /** Code d'acceptation en attente : canal, numéro, envoi, expiration, nouveau code possible, essais restants. */
+    /**
+     * Acceptation du client : {@code CODE} (code saisi, canal et numéro) ou {@code ADMIN_ON_BEHALF} (administrateur au
+     * nom du client, avec son motif).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record AcceptanceView(String method, String channel, String recipient, Instant codeSentAt, Instant acceptedAt,
+            String acceptedBy, String onBehalfReason) {
+
+        static AcceptanceView of(Quote.Acceptance acceptance) {
+            return acceptance == null ? null : new AcceptanceView(
+                    acceptance.onBehalf() ? "ADMIN_ON_BEHALF" : "CODE", acceptance.channel(), acceptance.recipient(),
+                    acceptance.codeSentAt(), acceptance.acceptedAt(), acceptance.acceptedBy(),
+                    acceptance.onBehalfReason());
+        }
+    }
+
     record PendingAcceptanceView(
             String channel, String recipient, Instant sentAt, Instant expiresAt, Instant resendAfter, int attemptsLeft) {
 

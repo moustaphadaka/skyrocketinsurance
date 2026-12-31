@@ -48,7 +48,7 @@ class MessageTemplatesTest {
     void chaque_modele_existe_en_version_1_dans_les_deux_langues_et_pour_whatsapp() {
         assertThat(templates.codes()).containsExactlyInAnyOrder("QUOTE_ACCEPTANCE_CODE", "QUOTE_ISSUED",
                 "DOCUMENT_REJECTED", "PAYMENT_CONFIRMED", "POLICY_ISSUED", "PORTAL_SIGN_IN_CODE", "PREMIUM_DUE_SOON",
-                "PREMIUM_OVERDUE", "FORMAL_NOTICE", "POLICY_SUSPENDED_UNPAID");
+                "PREMIUM_OVERDUE", "FORMAL_NOTICE", "POLICY_SUSPENDED_UNPAID", "QUOTE_ACCEPTED_ON_BEHALF");
         for (String code : templates.codes()) {
             MessageTemplates.Template template = templates.template(code);
             assertThat(template.version()).as(code).isEqualTo(1);

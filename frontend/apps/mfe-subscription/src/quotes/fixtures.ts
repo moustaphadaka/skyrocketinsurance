@@ -195,6 +195,7 @@ export const ACCEPTED: Quote = {
   ...ISSUED,
   status: 'ACCEPTED',
   acceptance: {
+    method: 'CODE',
     channel: 'SMS',
     recipient: '+224621000012',
     codeSentAt: '2027-01-11T09:00:00Z',

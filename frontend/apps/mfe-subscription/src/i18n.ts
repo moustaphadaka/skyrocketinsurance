@@ -779,6 +779,7 @@ const subscriptionResources = {
           resend: 'Renvoyer un code',
           stale: 'Le devis a changé entre-temps : il vient d’être relu, recommencez.',
           accepted: 'Accepté le {{date}} par code envoyé par {{channel}} au {{recipient}}, saisi par {{user}}.',
+          acceptedOnBehalf: 'Accepté le {{date}} par {{user}} au nom du client — motif : {{reason}}.',
         },
         payment: {
           title: 'Paiement',
@@ -1917,6 +1918,7 @@ const subscriptionResources = {
           resend: 'Send a new code',
           stale: 'The quote changed in the meantime: it has been reloaded, try again.',
           accepted: 'Accepted on {{date}} by code sent by {{channel}} to {{recipient}}, entered by {{user}}.',
+          acceptedOnBehalf: 'Accepted on {{date}} by {{user}} on behalf of the client — reason: {{reason}}.',
         },
         payment: {
           title: 'Payment',

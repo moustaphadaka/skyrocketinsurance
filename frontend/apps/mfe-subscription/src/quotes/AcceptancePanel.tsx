@@ -40,12 +40,18 @@ export function AcceptancePanel({ quote, etag }: QuoteWithEtag) {
     <Section title={t('subscription.quote.acceptance.title')}>
       {quote.status === 'ACCEPTED' && acceptance ? (
         <p className="subscription-accepted">
-          {t('subscription.quote.acceptance.accepted', {
-            date: dateTime(acceptance.acceptedAt, locale),
-            channel: channelName(acceptance.channel),
-            recipient: phone(acceptance.recipient),
-            user: acceptance.acceptedBy,
-          })}
+          {acceptance.method === 'ADMIN_ON_BEHALF'
+            ? t('subscription.quote.acceptance.acceptedOnBehalf', {
+                date: dateTime(acceptance.acceptedAt, locale),
+                user: acceptance.acceptedBy,
+                reason: acceptance.onBehalfReason ?? '',
+              })
+            : t('subscription.quote.acceptance.accepted', {
+                date: dateTime(acceptance.acceptedAt, locale),
+                channel: channelName(acceptance.channel ?? ''),
+                recipient: phone(acceptance.recipient ?? ''),
+                user: acceptance.acceptedBy,
+              })}
         </p>
       ) : (
         <AcceptanceForm quote={quote} etag={etag} channelName={channelName} />

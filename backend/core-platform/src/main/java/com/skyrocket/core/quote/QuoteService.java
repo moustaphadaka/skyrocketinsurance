@@ -9,6 +9,9 @@ import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.evidence.EvidenceFile;
 import com.skyrocket.core.evidence.EvidenceFiles;
 import com.skyrocket.core.messaging.MessageChannel;
+import com.skyrocket.core.org.AdminValidation;
+import com.skyrocket.core.org.OnBehalfGrant;
+import com.skyrocket.core.org.OnBehalfRequest;
 import com.skyrocket.core.org.PermissionAction;
 import com.skyrocket.core.org.PermissionDecision;
 import com.skyrocket.core.org.PermissionService;
@@ -78,6 +81,7 @@ public class QuoteService {
     private final QuoteAcceptance acceptance;
     private final EvidenceFiles evidence;
     private final ApplicationEventPublisher events;
+    private final AdminValidation adminValidation;
     private final Clock clock = Clock.systemUTC();
 
     QuoteService(
@@ -90,7 +94,8 @@ public class QuoteService {
             Tasks tasks,
             QuoteAcceptance acceptance,
             EvidenceFiles evidence,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events,
+            AdminValidation adminValidation) {
         this.quotes = quotes;
         this.offers = offers;
         this.parties = parties;
@@ -101,6 +106,7 @@ public class QuoteService {
         this.acceptance = acceptance;
         this.evidence = evidence;
         this.events = events;
+        this.adminValidation = adminValidation;
     }
 
     /** Code d'acceptation en attente : canal, numéro, envoi, expiration, nouveau code possible, essais restants. */
@@ -657,6 +663,9 @@ public class QuoteService {
         if (acceptance.pending(quote).isPresent()) {
             actions.add("accept");
         }
+        if (actor.has(TENANT_ADMIN)) {
+            actions.add("acceptOnBehalf");
+        }
         return Set.copyOf(actions);
     }
 
@@ -716,13 +725,40 @@ public class QuoteService {
         }
         Party party = parties.find(actor, current.partyId());
         Quote.Acceptance trace = new Quote.Acceptance(verdict.code().channel().name(), verdict.code().recipient(),
-                verdict.code().sentAt(), Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor.username());
+                verdict.code().sentAt(), Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor.username(), null);
         Quote accepted = save(current.accepted(trace, actor.username()), current);
         acceptance.consent(actor, accepted, party, verdict.code(), context);
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("channel", trace.channel());
         details.put("recipient", trace.recipient());
         record("quote.accepted", accepted, actor, details);
+        return accepted;
+    }
+
+    /**
+     * Accepte le devis émis au nom du client (ADR-0049) : un administrateur, avec un motif et son code personnel,
+     * consigne l'accord que le client n'a pas pu donner par code (client sans réseau, téléphone perdu…). Le code
+     * d'acceptation en attente est remplacé ; le dossier de preuve dit qu'aucun code n'a été saisi par le client, et
+     * le client en est prévenu sur son canal préféré. Le devis doit être émis et non expiré.
+     */
+    @Transactional
+    public Quote acceptOnBehalf(Actor actor, UUID id, OnBehalfRequest onBehalf, ClientContext context,
+            LongConsumer precondition) {
+        OnBehalfGrant grant = adminValidation.authorize(actor, onBehalf);
+        Quote current = existing(id);
+        precondition.accept(current.version());
+        requireState(current, "accept", QuoteStatus.ISSUED);
+        Party party = parties.find(actor, current.partyId());
+        acceptance.replacePending(current.id());
+        Quote.Acceptance trace = new Quote.Acceptance(null, null, null,
+                Instant.now(clock).truncatedTo(ChronoUnit.MICROS), actor.username(), grant.reason());
+        Quote accepted = save(current.accepted(trace, actor.username()), current);
+        acceptance.consentOnBehalf(actor, accepted, party, grant, context);
+        Map<String, Object> details = new LinkedHashMap<>(grant.details("CLIENT", false));
+        details.put("clientReachable", !QuoteAcceptance.channels(party).isEmpty());
+        record("quote.accepted", accepted, actor, details);
+        events.publishEvent(new QuoteAcceptedOnBehalf(accepted.id(), accepted.partyId(), accepted.reference(),
+                actor.username(), trace.acceptedAt()));
         return accepted;
     }
 

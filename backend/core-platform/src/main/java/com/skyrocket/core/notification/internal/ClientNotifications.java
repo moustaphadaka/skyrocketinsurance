@@ -14,6 +14,7 @@ import com.skyrocket.core.policy.PolicyIssued;
 import com.skyrocket.core.policy.FormalNoticeIssued;
 import com.skyrocket.core.policy.PolicySuspendedForNonPayment;
 import com.skyrocket.core.policy.PremiumReminderDue;
+import com.skyrocket.core.quote.QuoteAcceptedOnBehalf;
 import com.skyrocket.core.quote.QuoteIssued;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.kernel.error.BusinessException;
@@ -22,6 +23,8 @@ import com.skyrocket.kernel.error.LocalizedMessage;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -69,6 +72,16 @@ class ClientNotifications {
                 "total", MessageFormats.amount(event.premium(), language),
                 "currency", event.currency(),
                 "validUntil", MessageFormats.date(event.validUntil(), language)));
+    }
+
+    /** Devis accepté au nom du client par un administrateur (ADR-0049) : le client le sait, sans le motif. */
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)
+    void on(QuoteAcceptedOnBehalf event) {
+        LocalDate day = event.acceptedAt().atZone(ZoneOffset.UTC).toLocalDate();
+        notify("QUOTE_ACCEPTED_ON_BEHALF", event.partyId(), event.quoteId(), language -> Map.of(
+                "reference", event.reference(),
+                "admin", event.admin(),
+                "date", MessageFormats.date(day, language)));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT, fallbackExecution = true)

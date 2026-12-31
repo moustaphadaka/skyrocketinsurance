@@ -5,6 +5,7 @@ import com.skyrocket.core.common.web.CursorPage;
 import com.skyrocket.core.common.web.EntityTags;
 import com.skyrocket.core.common.web.Languages;
 import com.skyrocket.core.messaging.MessageChannel;
+import com.skyrocket.core.org.OnBehalfRequest;
 import com.skyrocket.core.party.PartyMatch;
 import com.skyrocket.core.party.PartyService;
 import com.skyrocket.core.product.ProductOffers;
@@ -219,6 +220,11 @@ class QuoteController {
     @PostMapping(path = QuoteViews.QUOTES + "/{id}/acceptance", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<QuoteViews.QuoteView> acceptQuote(
             @PathVariable UUID id, @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
+        OnBehalfRequest onBehalf = OnBehalfRequest.from(body);
+        if (onBehalf != null) {
+            return ok(service.acceptOnBehalf(Actor.current(), id, onBehalf, context(request), ifMatch(request, id)),
+                    request);
+        }
         JsonNode code = body == null ? null : body.get("code");
         return ok(service.accept(Actor.current(), id, code == null || !code.isString() ? null : code.asString(),
                 context(request), ifMatch(request, id)), request);

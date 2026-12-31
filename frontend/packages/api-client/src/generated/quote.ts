@@ -227,7 +227,7 @@ export interface paths {
         put?: never;
         /**
          * Accepter un devis avec le code du client
-         * @description Accepte le devis émis, sous If-Match, avec le code que le client a reçu et dicte à l'intermédiaire. Un code faux compte un essai (400 VALIDATION_FAILED sous /code, INVALID_CODE, avec les essais restants) ; le cinquième essai faux verrouille le code. Sans code valable (aucun, expiré, verrouillé ou déjà utilisé) : 409 ACCEPTANCE_CODE_EXPIRED, demander un nouveau code. Le bon code est consommé : le devis passe ACCEPTED (même validité), son acceptation est tracée (canal, numéro, envoi, saisie, auteur) et le consentement entre au dossier de preuve. Journalisé (quote.acceptance_failed, quote.accepted) ; le code n'est jamais journalisé.
+         * @description Accepte le devis émis, sous If-Match, avec le code que le client a reçu et dicte à l'intermédiaire. Un code faux compte un essai (400 VALIDATION_FAILED sous /code, INVALID_CODE, avec les essais restants) ; le cinquième essai faux verrouille le code. Sans code valable (aucun, expiré, verrouillé ou déjà utilisé) : 409 ACCEPTANCE_CODE_EXPIRED, demander un nouveau code. Le bon code est consommé : le devis passe ACCEPTED (même validité), son acceptation est tracée (canal, numéro, envoi, saisie, auteur) et le consentement entre au dossier de preuve. Avec onBehalf à la place de code (lien acceptOnBehalf, ADR-0049), un administrateur (TENANT_ADMIN, 403 sinon) accepte au nom du client avec un motif de 10 à 500 caractères (400 sous /onBehalf/reason) et son code personnel (409 ADMIN_CODE_NOT_SET, 429 ADMIN_CODE_LOCKED, 400 INVALID_CODE sous /onBehalf/code) ; le code d'acceptation en attente est remplacé, le dossier de preuve dit qu'aucun code n'a été saisi par le client, et le client est prévenu (QUOTE_ACCEPTED_ON_BEHALF, sans le motif). Journalisé (quote.acceptance_failed, quote.accepted avec onBehalf, onBehalfOf CLIENT, onBehalfReason et clientReachable) ; aucun code n'est jamais journalisé.
          */
         post: operations["acceptQuote"];
         delete?: never;
@@ -575,6 +575,7 @@ export interface components {
                 rejectReferral?: components["schemas"]["Link"];
                 requestAcceptance?: components["schemas"]["Link"];
                 accept?: components["schemas"]["Link"];
+                acceptOnBehalf?: components["schemas"]["Link"];
                 transfer?: components["schemas"]["Link"];
                 requestComplement?: components["schemas"]["Link"];
                 sendComplement?: components["schemas"]["Link"];
@@ -635,17 +636,38 @@ export interface components {
         QuoteAcceptanceRequest: {
             channel: components["schemas"]["AcceptanceChannel"];
         };
+        /** @description Acceptation au nom du client par un administrateur (ADR-0049). */
+        QuoteAcceptanceOnBehalf: {
+            onBehalf: components["schemas"]["OnBehalf"];
+        };
+        /** @description Validation au nom d'une autre personne (ADR-0049) : motif et code personnel de l'administrateur du locataire. Le code n'est ni conservé, ni journalisé, ni pris dans l'empreinte d'idempotence. */
+        OnBehalf: {
+            /** @description Motif du recours, de 10 à 500 caractères. */
+            reason: string;
+            /**
+             * Format: password
+             * @description Code personnel de validation de l'administrateur.
+             */
+            code: string;
+        };
         /** @description Code à 6 chiffres reçu par le client. */
         QuoteAcceptanceCode: {
             code: string;
         };
-        /** @description Acceptation du client : canal et numéro du code, envoi du code, saisie du bon code et auteur de la saisie (l'intermédiaire qui a recueilli le code dicté par le client). */
+        /** @description Acceptation du client : par code (CODE : canal et numéro du code, envoi du code, saisie du bon code et auteur de la saisie, l'intermédiaire qui a recueilli le code dicté par le client), ou par un administrateur au nom du client (ADR-0049, ADMIN_ON_BEHALF : l'administrateur en auteur et son motif, sans code). */
         QuoteAcceptance: {
-            channel: components["schemas"]["AcceptanceChannel"];
+            /**
+             * @description Code saisi par le client, ou acceptation au nom du client par un administrateur.
+             * @enum {string}
+             */
+            method: "CODE" | "ADMIN_ON_BEHALF";
+            /** @description Motif de l'administrateur (ADMIN_ON_BEHALF seulement). */
+            onBehalfReason?: string;
+            channel?: components["schemas"]["AcceptanceChannel"];
             /** @description Numéro E.164 qui a reçu le code. */
-            recipient: string;
+            recipient?: string;
             /** Format: date-time */
-            codeSentAt: string;
+            codeSentAt?: string;
             /** Format: date-time */
             acceptedAt: string;
             acceptedBy: string;
@@ -1974,12 +1996,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "code": "482915"
-                 *     }
-                 */
-                "application/json": components["schemas"]["QuoteAcceptanceCode"];
+                "application/json": components["schemas"]["QuoteAcceptanceCode"] | components["schemas"]["QuoteAcceptanceOnBehalf"];
             };
         };
         responses: {

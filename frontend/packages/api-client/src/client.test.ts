@@ -1198,6 +1198,7 @@ describe('devis', () => {
       attemptsLeft: 5,
     };
     const acceptance: QuoteAcceptance = {
+      method: 'CODE',
       channel: 'SMS',
       recipient: '+224621000012',
       codeSentAt: '2027-01-11T09:00:00Z',

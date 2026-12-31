@@ -712,7 +712,13 @@ paths:
         cinquième essai faux verrouille le code. Sans code valable (aucun, expiré, verrouillé ou déjà utilisé) : 409
         ACCEPTANCE_CODE_EXPIRED, demander un nouveau code. Le bon code est consommé : le devis passe ACCEPTED (même
         validité), son acceptation est tracée (canal, numéro, envoi, saisie, auteur) et le consentement entre au
-        dossier de preuve. Journalisé (quote.acceptance_failed, quote.accepted) ; le code n'est jamais journalisé.
+        dossier de preuve. Avec onBehalf à la place de code (lien acceptOnBehalf, ADR-0049), un administrateur
+        (TENANT_ADMIN, 403 sinon) accepte au nom du client avec un motif de 10 à 500 caractères (400 sous
+        /onBehalf/reason) et son code personnel (409 ADMIN_CODE_NOT_SET, 429 ADMIN_CODE_LOCKED, 400 INVALID_CODE sous
+        /onBehalf/code) ; le code d'acceptation en attente est remplacé, le dossier de preuve dit qu'aucun code n'a
+        été saisi par le client, et le client est prévenu (QUOTE_ACCEPTED_ON_BEHALF, sans le motif). Journalisé
+        (quote.acceptance_failed, quote.accepted avec onBehalf, onBehalfOf CLIENT, onBehalfReason et
+        clientReachable) ; aucun code n'est jamais journalisé.
       tags: [quotes]
       x-agent-risk: critical
       parameters:
@@ -725,9 +731,20 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/QuoteAcceptanceCode'
-            example:
-              code: '482915'
+              oneOf:
+                - $ref: '#/components/schemas/QuoteAcceptanceCode'
+                - $ref: '#/components/schemas/QuoteAcceptanceOnBehalf'
+            examples:
+              code:
+                summary: Code dicté par le client
+                value:
+                  code: '482915'
+              onBehalf:
+                summary: Acceptation au nom du client par un administrateur
+                value:
+                  onBehalf:
+                    reason: Client en zone sans réseau, accord donné au guichet
+                    code: '48213907'
       responses:
         '200':
           description: Devis accepté.
@@ -1377,6 +1394,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1414,6 +1432,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1451,6 +1470,7 @@ components:
         updatedBy: courtier
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1496,6 +1516,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1543,6 +1564,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -1596,6 +1618,7 @@ components:
         updatedBy: agent
         rules: []
         acceptance:
+          method: CODE
           channel: SMS
           recipient: '+224621000012'
           codeSentAt: '2027-01-11T09:00:00Z'
@@ -2281,6 +2304,8 @@ components:
               $ref: '#/components/schemas/Link'
             accept:
               $ref: '#/components/schemas/Link'
+            acceptOnBehalf:
+              $ref: '#/components/schemas/Link'
             transfer:
               $ref: '#/components/schemas/Link'
             requestComplement:
@@ -2389,6 +2414,30 @@ components:
       properties:
         channel:
           $ref: '#/components/schemas/AcceptanceChannel'
+    QuoteAcceptanceOnBehalf:
+      type: object
+      description: Acceptation au nom du client par un administrateur (ADR-0049).
+      required: [onBehalf]
+      properties:
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
+    OnBehalf:
+      type: object
+      description: >-
+        Validation au nom d'une autre personne (ADR-0049) : motif et code personnel de l'administrateur du locataire.
+        Le code n'est ni conservé, ni journalisé, ni pris dans l'empreinte d'idempotence.
+      required: [reason, code]
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Motif du recours, de 10 à 500 caractères.
+        code:
+          type: string
+          format: password
+          pattern: '^[0-9]{6,12}$'
+          description: Code personnel de validation de l'administrateur.
     QuoteAcceptanceCode:
       type: object
       description: Code à 6 chiffres reçu par le client.
@@ -2400,10 +2449,18 @@ components:
     QuoteAcceptance:
       type: object
       description: >-
-        Acceptation du client : canal et numéro du code, envoi du code, saisie du bon code et auteur de la saisie
-        (l'intermédiaire qui a recueilli le code dicté par le client).
-      required: [channel, recipient, codeSentAt, acceptedAt, acceptedBy]
+        Acceptation du client : par code (CODE : canal et numéro du code, envoi du code, saisie du bon code et auteur
+        de la saisie, l'intermédiaire qui a recueilli le code dicté par le client), ou par un administrateur au nom du
+        client (ADR-0049, ADMIN_ON_BEHALF : l'administrateur en auteur et son motif, sans code).
+      required: [method, acceptedAt, acceptedBy]
       properties:
+        method:
+          type: string
+          enum: [CODE, ADMIN_ON_BEHALF]
+          description: Code saisi par le client, ou acceptation au nom du client par un administrateur.
+        onBehalfReason:
+          type: string
+          description: Motif de l'administrateur (ADMIN_ON_BEHALF seulement).
         channel:
           $ref: '#/components/schemas/AcceptanceChannel'
         recipient:
