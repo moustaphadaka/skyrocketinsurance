@@ -180,9 +180,11 @@ try {
     await page.getByRole('status').filter({ hasText: 'Proposition enregistrée' }).waitFor();
     const pending = page.getByRole('table', { name: 'Historique' }).getByRole('row').filter({ hasText: 'En attente' });
     await pending.getByText('En attente d’un second administrateur').waitFor();
-    if ((await pending.getByRole('button', { name: /^Approuver/ }).count()) !== 0) {
+    if ((await pending.getByRole('button', { name: /^Approuver la délégation/ }).count()) !== 0) {
       throw new Error('Approuver proposé à l’auteur de la proposition');
     }
+    // ADR-0049 : seul le recours, avec motif et code personnel, lui est proposé.
+    await pending.getByRole('button', { name: /^Approuver au nom d’un autre administrateur la délégation/ }).waitFor();
   });
 
   await step(`adm ne voit pas « ${APPROVAL} » dans sa corbeille : il l’a proposée`, async () => {
