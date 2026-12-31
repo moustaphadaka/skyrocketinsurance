@@ -149,11 +149,45 @@ class AdminCodes {
                 .update();
     }
 
-    /** Remet le compteur des codes faux à zéro après un bon code. */
-    void clearFailures(UUID id) {
-        jdbc.sql("update org.admin_validation_code set failed_attempts = 0 where id = :id and failed_attempts > 0")
+    /**
+     * Réserve un essai avant de comparer le code, dans sa propre transaction : l'essai compte d'avance comme un code
+     * faux, tant que le code n'est pas bloqué et que moins de {@code maxAttempts} essais sont comptés. Des essais
+     * simultanés ne comparent donc jamais plus de {@code maxAttempts} codes avant le blocage. Sans réservation,
+     * {@link Attempt#lockedUntil()} donne la fin du blocage, ou {@code null} si les essais permis sont tous en cours.
+     */
+    Attempt reserve(StoredCode stored) {
+        int max = properties.maxAttempts();
+        return requiresNew.execute(status -> {
+            jdbc.sql("set local lock_timeout = '5s'").update();
+            Instant now = now();
+            boolean reserved = jdbc.sql("update org.admin_validation_code set failed_attempts = failed_attempts + 1"
+                            + " where id = :id and (locked_until is null or locked_until <= :now)"
+                            + " and failed_attempts < :max")
+                    .param("id", stored.id())
+                    .param("now", Timestamp.from(now))
+                    .param("max", max)
+                    .update() == 1;
+            if (reserved) {
+                return new Attempt(true, null);
+            }
+            Instant lockedUntil = jdbc.sql("select locked_until from org.admin_validation_code where id = :id")
+                    .param("id", stored.id())
+                    .query((rs, row) -> instant(rs.getTimestamp(1)))
+                    .optional()
+                    .orElse(null);
+            return new Attempt(false, lockedUntil != null && lockedUntil.isAfter(now) ? lockedUntil : null);
+        });
+    }
+
+    /**
+     * Après un bon code, remet le compteur à zéro dans sa propre transaction : l'essai réservé ne compte pas, même si
+     * l'action appelante est ensuite annulée (ETag périmé…).
+     */
+    void release(UUID id) {
+        requiresNew.executeWithoutResult(status -> jdbc.sql(
+                        "update org.admin_validation_code set failed_attempts = 0 where id = :id")
                 .param("id", id)
-                .update();
+                .update());
     }
 
     void delete(UUID id) {
@@ -161,8 +195,9 @@ class AdminCodes {
     }
 
     /**
-     * Compte un code faux dans sa propre transaction (validée même si l'appelant est annulé) et l'audite ; au
-     * {@code maxAttempts}-ième de suite, bloque le code pour {@code lockDuration} et remet le compteur à zéro.
+     * Confirme un code faux dont l'essai est réservé ({@link #reserve}), dans sa propre transaction (validée même si
+     * l'appelant est annulé), et l'audite ; quand le compteur atteint {@code maxAttempts}, bloque le code pour
+     * {@code lockDuration} et remet le compteur à zéro.
      * L'appelant n'a encore rien écrit au journal : la tête de chaîne de l'audit, verrouillée ici, serait sinon
      * tenue par sa transaction ({@code lock_timeout} borne l'attente si ce n'est pas le cas).
      */
@@ -173,9 +208,8 @@ class AdminCodes {
             Instant now = now();
             Instant lockEnd = now.plus(properties.lockDuration());
             Failure failure = jdbc.sql("update org.admin_validation_code set"
-                            + " locked_until = case when failed_attempts + 1 >= :max then :lockEnd else locked_until end,"
-                            + " failed_attempts = case when failed_attempts + 1 >= :max then 0"
-                            + " else failed_attempts + 1 end"
+                            + " locked_until = case when failed_attempts >= :max then :lockEnd else locked_until end,"
+                            + " failed_attempts = case when failed_attempts >= :max then 0 else failed_attempts end"
                             + " where id = :id returning failed_attempts, locked_until")
                     .param("max", max)
                     .param("lockEnd", Timestamp.from(lockEnd))
@@ -203,6 +237,10 @@ class AdminCodes {
 
     private static Instant instant(Timestamp timestamp) {
         return timestamp == null ? null : timestamp.toInstant();
+    }
+
+    /** Essai réservé, ou refusé : bloqué jusqu'à {@code lockedUntil}, ou essais permis tous en cours ({@code null}). */
+    record Attempt(boolean reserved, Instant lockedUntil) {
     }
 
     record StoredCode(UUID id, String username, String codeHash, int failedAttempts, Instant lockedUntil,

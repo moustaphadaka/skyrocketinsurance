@@ -21,6 +21,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -150,6 +154,31 @@ class AdminCodeServiceTest extends IntegrationTest {
         BusinessException stillLocked = refusal(() -> codes.verify(ADMIN, CODE, "/onBehalf/code"));
         assertThat(stillLocked.code()).isEqualTo(ErrorCode.ADMIN_CODE_LOCKED);
         assertThat(stillLocked.detail().in("fr")).doesNotContain(CODE);
+    }
+
+    @Test
+    void des_essais_simultanes_ne_comptent_pas_plus_de_cinq_codes_evalues() throws Exception {
+        as(() -> codes.define(ADMIN, CODE, null));
+        int attempts = 10;
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<ErrorCode>> outcomes = new ArrayList<>();
+        try (ExecutorService pool = Executors.newFixedThreadPool(attempts)) {
+            for (int i = 0; i < attempts; i++) {
+                outcomes.add(pool.submit(() -> {
+                    start.await();
+                    return refusal(() -> codes.verify(ADMIN, "11112222", "/onBehalf/code")).code();
+                }));
+            }
+            start.countDown();
+            for (Future<ErrorCode> outcome : outcomes) {
+                assertThat(outcome.get()).isIn(ErrorCode.VALIDATION_FAILED, ErrorCode.ADMIN_CODE_LOCKED);
+            }
+        }
+
+        int evaluated = Integer.parseInt(OwnerDatabase.queryForString("select count(*)::text from audit.entry"
+                + " where tenant_id = '" + tenant + "' and action = 'admin_code.failed'"));
+        assertThat(evaluated).isLessThanOrEqualTo(5);
+        assertThat(as(() -> codes.status(ADMIN)).lockedUntil()).isNotNull();
     }
 
     @Test

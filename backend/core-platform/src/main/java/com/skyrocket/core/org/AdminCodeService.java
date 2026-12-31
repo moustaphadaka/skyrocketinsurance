@@ -146,10 +146,12 @@ public class AdminCodeService {
         if (stored.lockedAt(now)) {
             throw locked(stored.lockedUntil());
         }
+        AdminCodes.Attempt attempt = codes.reserve(stored);
+        if (!attempt.reserved()) {
+            throw attempt.lockedUntil() == null ? busy() : locked(attempt.lockedUntil());
+        }
         if (codes.matches(stored, TenantContext.require(), code)) {
-            if (stored.failedAttempts() > 0) {
-                codes.clearFailures(stored.id());
-            }
+            codes.release(stored.id());
             return;
         }
         AdminCodes.Failure failure = codes.recordFailure(actor, stored);
@@ -163,6 +165,13 @@ public class AdminCodeService {
                         "Code incorrect : encore " + left + (left > 1 ? " essais." : " essai."),
                         "Wrong code: " + left + (left > 1 ? " attempts" : " attempt") + " left."))),
                 List.of());
+    }
+
+    /** Les essais permis sont tous en cours de vérification : le blocage suivra s'ils sont faux. */
+    private BusinessException busy() {
+        return new BusinessException(ErrorCode.ADMIN_CODE_LOCKED, LocalizedMessage.of(
+                "Trop d'essais du code de validation en cours : réessayez dans un instant.",
+                "Too many validation code attempts in progress: try again shortly."));
     }
 
     private BusinessException locked(Instant until) {
