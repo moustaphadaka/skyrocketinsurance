@@ -1,4 +1,4 @@
-import type { CashSession } from '@skyrocket/api-client';
+import type { CashSession, OnBehalf } from '@skyrocket/api-client';
 import { Button } from '@skyrocket/design-system';
 import { formatMoney, type Locale } from '@skyrocket/i18n';
 import { useTranslation } from '@skyrocket/i18n/react';
@@ -7,6 +7,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../api';
 import { dateTime, messageOf, problemOf } from '../format';
+import { OnBehalfStep, type OnBehalfRequest } from '../onBehalf';
 import { Facts, Section } from '../sections';
 
 const AMOUNT = /^\d+(\.\d{1,2})?$/;
@@ -142,7 +143,7 @@ export function CashSessionDetails({
       <SessionFacts session={session} />
       <Receipts session={session} />
       {session._links.close ? <ClosureForm session={session} {...(onClosed ? { onClosed } : {})} /> : null}
-      {session._links.approve ? <ApprovalForm session={session} /> : null}
+      {session._links.approve || session._links.approveOnBehalf ? <ApprovalForm session={session} /> : null}
     </>
   );
   return heading ? (
@@ -183,10 +184,16 @@ function SessionFacts({ session }: { session: CashSession }) {
       />
       {session.status === 'APPROVED' && session.approvedAt ? (
         <p className="subscription-accepted">
-          {t('subscription.cash.approved', {
-            date: dateTime(session.approvedAt, locale),
-            user: session.approvedBy ?? '',
-          })}
+          {session.onBehalfReason
+            ? t('subscription.cash.approvedOnBehalf', {
+                date: dateTime(session.approvedAt, locale),
+                user: session.approvedBy ?? '',
+                reason: session.onBehalfReason,
+              })
+            : t('subscription.cash.approved', {
+                date: dateTime(session.approvedAt, locale),
+                user: session.approvedBy ?? '',
+              })}
         </p>
       ) : null}
     </>
@@ -313,18 +320,30 @@ function ClosureForm({ session, onClosed }: { session: CashSession; onClosed?: (
   );
 }
 
-/** Approbation par un administrateur qui n'est pas le caissier, commentaire facultatif. */
+/**
+ * Approbation par un administrateur qui n'est pas le caissier, commentaire facultatif ; le caissier administrateur
+ * approuve au nom d'un autre administrateur (lien approveOnBehalf), avec un motif et son code.
+ */
 function ApprovalForm({ session }: { session: CashSession }) {
   const { t } = useTranslation();
   const api = useApi();
   const queryClient = useQueryClient();
   const failure = useFailure(['comment']);
   const [comment, setComment] = useState('');
+  const [dialog, setDialog] = useState<OnBehalfRequest | null>(null);
+  const onBehalf = !session._links.approve && session._links.approveOnBehalf !== undefined;
   const approve = useMutation({
-    mutationFn: () =>
-      api.approveCashSession(id(session), `"${session.version}"`, comment.trim() === '' ? undefined : comment.trim()),
+    mutationFn: (request?: OnBehalf) =>
+      api.approveCashSession(
+        id(session),
+        `"${session.version}"`,
+        comment.trim() === '' ? undefined : comment.trim(),
+        request,
+      ),
     onMutate: failure.reset,
-    onError: failure.fail,
+    onError: (error, request) => {
+      if (!request) failure.fail(error);
+    },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['cash'] }),
   });
   return (
@@ -333,7 +352,15 @@ function ApprovalForm({ session }: { session: CashSession }) {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        approve.mutate();
+        if (onBehalf) {
+          setDialog({
+            title: t('subscription.cash.approveOnBehalfTitle'),
+            actingFor: t('subscription.onBehalf.who.TENANT_ADMIN'),
+            run: (request) => approve.mutateAsync(request),
+          });
+          return;
+        }
+        approve.mutate(undefined);
       }}
     >
       <h3>{t('subscription.cash.approveTitle')}</h3>
@@ -350,10 +377,11 @@ function ApprovalForm({ session }: { session: CashSession }) {
       />
       <div className="subscription-actions">
         <Button type="submit" disabled={approve.isPending}>
-          {t('subscription.cash.approve')}
+          {t(onBehalf ? 'subscription.cash.approveOnBehalf' : 'subscription.cash.approve')}
         </Button>
       </div>
       {failure.alert ? <p role="alert">{failure.alert}</p> : null}
+      <OnBehalfStep request={dialog} onClose={() => setDialog(null)} />
     </form>
   );
 }

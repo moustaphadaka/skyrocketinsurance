@@ -1,8 +1,9 @@
-import type { Quote } from '@skyrocket/api-client';
+import type { OnBehalf, Quote } from '@skyrocket/api-client';
 import { Button } from '@skyrocket/design-system';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useId, useState } from 'react';
 import { dateTime } from '../format';
+import { OnBehalfStep, type OnBehalfRequest } from '../onBehalf';
 import { Section } from '../sections';
 
 /** Longueur maximale du commentaire de l'arbitre (contrat). */
@@ -47,24 +48,37 @@ export function ReferralNotice({ quote }: { quote: Quote }) {
   return null;
 }
 
+/** Décision d'un renvoi ; « au nom de » quand l'administrateur arbitre pour la souscription. */
+export type ReferralVerdict = 'approve' | 'reject';
+
 interface DecisionProps {
   pending: boolean;
   /** Saisie modifiée à l'écran : l'arbitrage porte sur le devis tel qu'il a été renvoyé, il faut le recharger. */
   dirty: boolean;
+  /** Liens du devis : arbitrage normal (approveReferral, rejectReferral) ou au nom de la souscription (…OnBehalf). */
+  links: Quote['_links'];
   onApprove: (comment: string | undefined) => void;
   onReject: (reason: string) => void;
+  /** Arbitrage au nom de la souscription : rejeté si l'API refuse, la fenêtre affiche l'erreur. */
+  onBehalf: (verdict: ReferralVerdict, comment: string | undefined, onBehalf: OnBehalf) => Promise<unknown>;
   onReload: () => void;
 }
 
-/** Arbitrage d'un renvoi : accord avec un commentaire facultatif, ou refus avec un motif obligatoire. */
-export function ReferralDecision({ pending, dirty, onApprove, onReject, onReload }: DecisionProps) {
+/**
+ * Arbitrage d'un renvoi : accord avec un commentaire facultatif, ou refus avec un motif obligatoire ; à défaut de
+ * délégation, l'administrateur arbitre au nom de la souscription (motif du recours et code personnel en plus).
+ */
+export function ReferralDecision({ pending, dirty, links, onApprove, onReject, onBehalf, onReload }: DecisionProps) {
   const { t } = useTranslation();
   const id = useId();
-  const [rejecting, setRejecting] = useState(false);
+  const [rejecting, setRejecting] = useState<'normal' | 'onBehalf' | null>(null);
   const [comment, setComment] = useState('');
   const [missing, setMissing] = useState(false);
+  const [dialog, setDialog] = useState<OnBehalfRequest | null>(null);
   const blocked = pending || dirty;
   const describedBy = missing ? `${id}-error` : rejecting ? undefined : `${id}-hint`;
+  const onlyOnBehalf = !links.approveReferral && !links.rejectReferral;
+  const actingFor = t('subscription.onBehalf.who.UNDERWRITER');
 
   const reject = () => {
     const reason = comment.trim();
@@ -72,12 +86,30 @@ export function ReferralDecision({ pending, dirty, onApprove, onReject, onReload
       setMissing(true);
       return;
     }
+    if (rejecting === 'onBehalf') {
+      setDialog({
+        title: t('subscription.quote.referral.rejectOnBehalfTitle'),
+        actingFor,
+        run: (request) => onBehalf('reject', reason, request),
+      });
+      return;
+    }
     onReject(reason);
+  };
+  const approveOnBehalf = () => {
+    const text = comment.trim() === '' ? undefined : comment.trim();
+    setDialog({
+      title: t('subscription.quote.referral.approveOnBehalfTitle'),
+      actingFor,
+      run: (request) => onBehalf('approve', text, request),
+    });
   };
 
   return (
     <Section title={t('subscription.quote.referral.title')}>
-      <p className="subscription-hint">{t('subscription.quote.referral.help')}</p>
+      <p className="subscription-hint">
+        {t(onlyOnBehalf ? 'subscription.quote.referral.helpOnBehalf' : 'subscription.quote.referral.help')}
+      </p>
       <div className="subscription-field">
         <label>
           {t(rejecting ? 'subscription.quote.referral.reasonLabel' : 'subscription.quote.referral.commentLabel')}
@@ -116,12 +148,16 @@ export function ReferralDecision({ pending, dirty, onApprove, onReject, onReload
         {rejecting ? (
           <>
             <Button disabled={blocked} onClick={reject}>
-              {t('subscription.quote.referral.confirmReject')}
+              {t(
+                rejecting === 'onBehalf'
+                  ? 'subscription.quote.referral.confirmRejectOnBehalf'
+                  : 'subscription.quote.referral.confirmReject',
+              )}
             </Button>
             <Button
               variant="ghost"
               onClick={() => {
-                setRejecting(false);
+                setRejecting(null);
                 setMissing(false);
               }}
             >
@@ -130,15 +166,30 @@ export function ReferralDecision({ pending, dirty, onApprove, onReject, onReload
           </>
         ) : (
           <>
-            <Button disabled={blocked} onClick={() => onApprove(comment.trim() === '' ? undefined : comment.trim())}>
-              {t('subscription.quote.referral.approve')}
-            </Button>
-            <Button variant="secondary" disabled={blocked} onClick={() => setRejecting(true)}>
-              {t('subscription.quote.referral.reject')}
-            </Button>
+            {links.approveReferral ? (
+              <Button disabled={blocked} onClick={() => onApprove(comment.trim() === '' ? undefined : comment.trim())}>
+                {t('subscription.quote.referral.approve')}
+              </Button>
+            ) : null}
+            {links.rejectReferral ? (
+              <Button variant="secondary" disabled={blocked} onClick={() => setRejecting('normal')}>
+                {t('subscription.quote.referral.reject')}
+              </Button>
+            ) : null}
+            {links.approveReferralOnBehalf ? (
+              <Button variant="secondary" disabled={blocked} onClick={approveOnBehalf}>
+                {t('subscription.quote.referral.approveOnBehalf')}
+              </Button>
+            ) : null}
+            {links.rejectReferralOnBehalf ? (
+              <Button variant="secondary" disabled={blocked} onClick={() => setRejecting('onBehalf')}>
+                {t('subscription.quote.referral.rejectOnBehalf')}
+              </Button>
+            ) : null}
           </>
         )}
       </div>
+      <OnBehalfStep request={dialog} onClose={() => setDialog(null)} />
     </Section>
   );
 }

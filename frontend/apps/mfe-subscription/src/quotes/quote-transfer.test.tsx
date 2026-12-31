@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { API, DIALLO, renderSubscription } from '../clients/test-support';
+import { ADMIN_CODE, API, DIALLO, renderSubscription, validateOnBehalf } from '../clients/test-support';
 import { dateTime } from '../format';
 import {
   ACCEPTED,
@@ -71,6 +71,19 @@ function action(name: string, calls: Call[], next: () => { quote: Quote; etag: s
 
 async function panel() {
   return screen.findByRole('region', { name: 'Transmission' });
+}
+
+/** Devis transmis vu d'un administrateur qui n'est pas agent souscripteur : décider au nom de la souscription. */
+function transferredOnBehalf(): Quote {
+  const { claimTransfer: _claim, requestComplement: _request, rejectTransfer: _reject, ...links } = TRANSFERRED._links;
+  return {
+    ...TRANSFERRED,
+    _links: {
+      ...links,
+      claimTransferOnBehalf: { href: `/api/v1/quotes/${ISSUED.id}/transfer-claim` },
+      rejectTransferOnBehalf: { href: `/api/v1/quotes/${ISSUED.id}/transfer-rejection` },
+    },
+  };
 }
 
 describe('transmission du courtier vers l’agent', () => {
@@ -253,5 +266,76 @@ describe('transmission du courtier vers l’agent', () => {
     expect(text(section)).toContain(`Refusé le ${dateTime('2027-01-11T12:00:00Z', 'fr')} par agent : Hors délégation.`);
     expect(text(section)).toContain('Message du courtier : Client pressé.');
     expect(within(section).queryAllByRole('button')).toEqual([]);
+  });
+
+  it('la_transmission_se_prend_en_charge_au_nom_de_la_souscription', async () => {
+    const reason = 'Agents en formation, dossier urgent pour le client';
+    let current = { quote: transferredOnBehalf(), etag: '"6"' };
+    const calls: Call[] = [];
+    serve(() => current);
+    server.use(
+      action('transfer-claim', calls, () => {
+        current = { quote: READY_TO_BIND, etag: '"7"' };
+        return current;
+      }),
+    );
+
+    renderSubscription(PAGE, ['TENANT_ADMIN']);
+    const section = await panel();
+    expect(within(section).queryByRole('button', { name: 'Prendre en charge' })).not.toBeInTheDocument();
+    await userEvent.click(within(section).getByRole('button', { name: 'Prendre en charge au nom de la souscription…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Prendre en charge le dossier au nom de la souscription' });
+    expect(text(dialog)).toContain('Vous agissez au nom de : les agents souscripteurs');
+    await validateOnBehalf(dialog, reason);
+
+    expect(
+      await within(section).findByText(
+        `Pris en charge le ${dateTime('2027-01-11T12:00:00Z', 'fr')} par agent : le devis est prêt à émettre.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(calls.map((call) => [call.path, call.ifMatch, JSON.parse(call.body)])).toEqual([
+      ['transfer-claim', '"6"', { onBehalf: { reason, code: ADMIN_CODE } }],
+    ]);
+  });
+
+  it('le_dossier_se_refuse_au_nom_de_la_souscription_avec_son_motif', async () => {
+    const reason = 'Agents en formation, dossier urgent pour le client';
+    let current = { quote: transferredOnBehalf(), etag: '"6"' };
+    const calls: Call[] = [];
+    serve(() => current);
+    server.use(
+      action('transfer-rejection', calls, () => {
+        current = { quote: TRANSFER_REJECTED, etag: '"7"' };
+        return current;
+      }),
+    );
+
+    renderSubscription(PAGE, ['TENANT_ADMIN']);
+    const section = await panel();
+    await userEvent.click(within(section).getByRole('button', { name: 'Refuser au nom de la souscription…' }));
+    await userEvent.click(within(section).getByRole('button', { name: 'Confirmer le refus au nom de la souscription…' }));
+    expect(within(section).getByText('Indiquez le motif du refus.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.type(within(section).getByLabelText('Motif du refus'), 'Hors délégation.');
+    await userEvent.click(within(section).getByRole('button', { name: 'Confirmer le refus au nom de la souscription…' }));
+    await validateOnBehalf(screen.getByRole('dialog', { name: 'Refuser le dossier au nom de la souscription' }), reason);
+
+    expect(
+      await within(section).findByText(`Refusé le ${dateTime('2027-01-11T12:00:00Z', 'fr')} par agent : Hors délégation.`),
+    ).toBeInTheDocument();
+    expect(calls.map((call) => [call.path, call.ifMatch, JSON.parse(call.body)])).toEqual([
+      ['transfer-rejection', '"6"', { reason: 'Hors délégation.', onBehalf: { reason, code: ADMIN_CODE } }],
+    ]);
+  });
+
+  it('sans_lien_au_nom_de_aucun_bouton', async () => {
+    serve(() => ({ quote: TRANSFERRED, etag: '"6"' }));
+
+    renderSubscription(PAGE);
+    const section = await panel();
+
+    expect(within(section).getByRole('button', { name: 'Prendre en charge' })).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: /au nom d/ })).toEqual([]);
   });
 });

@@ -4,6 +4,14 @@ import { questionnaireResources } from '@skyrocket/questionnaire';
 const subscriptionResources = {
   fr: {
     subscription: {
+      onBehalf: {
+        who: { UNDERWRITER: 'les agents souscripteurs', TENANT_ADMIN: 'un autre administrateur' },
+        of: {
+          CLIENT: 'au nom du client',
+          UNDERWRITER: 'au nom de la souscription',
+          TENANT_ADMIN: 'au nom d’un autre administrateur',
+        },
+      },
       offline: {
         notKept:
           'Ce produit n’a pas encore été ouvert en ligne sur cet appareil : connectez-vous une fois pour pouvoir le saisir hors ligne.',
@@ -735,6 +743,9 @@ const subscriptionResources = {
         comment: 'Commentaire (facultatif)',
         approve: 'Approuver la clôture',
         approved: 'Approuvée le {{date}} par {{user}}.',
+        approvedOnBehalf: 'Approuvée le {{date}} par {{user}} au nom d’un autre administrateur — motif : {{reason}}.',
+        approveOnBehalf: 'Approuver au nom d’un autre administrateur…',
+        approveOnBehalfTitle: 'Approuver la clôture au nom d’un autre administrateur',
         previous: 'Mes caisses précédentes',
         toApprove: 'Caisses à valider',
         nothingToApprove: 'Aucune caisse close à approuver.',
@@ -780,6 +791,10 @@ const subscriptionResources = {
           stale: 'Le devis a changé entre-temps : il vient d’être relu, recommencez.',
           accepted: 'Accepté le {{date}} par code envoyé par {{channel}} au {{recipient}}, saisi par {{user}}.',
           acceptedOnBehalf: 'Accepté le {{date}} par {{user}} au nom du client — motif : {{reason}}.',
+          onBehalfHelp:
+            'Le client ne peut pas recevoir ou dicter le code ? Vous pouvez accepter en son nom, avec un motif et votre code de validation : il en est prévenu.',
+          onBehalf: 'Valider au nom du client…',
+          onBehalfTitle: 'Accepter le devis au nom du client',
         },
         payment: {
           title: 'Paiement',
@@ -852,7 +867,13 @@ const subscriptionResources = {
             rejectSubmit: 'Confirmer le rejet',
             reasonRequired: 'Indiquez le motif du rejet.',
             close: 'Fermer',
+            confirmOnBehalf: 'Confirmer au nom d’un autre administrateur…',
+            rejectOnBehalf: 'Rejeter au nom d’un autre administrateur…',
+            confirmOnBehalfTitle: 'Confirmer la réception au nom d’un autre administrateur',
+            rejectOnBehalfTitle: 'Rejeter le paiement au nom d’un autre administrateur',
           },
+          onBehalfConfirmed: 'Validé au nom d’un autre administrateur — motif : {{reason}}.',
+          onBehalfRejected: 'Rejeté au nom d’un autre administrateur — motif : {{reason}}.',
           checked: 'Statut vérifié auprès de l’opérateur le {{date}}.',
           check: 'Vérifier le statut',
           cancel: 'Annuler la demande',
@@ -889,18 +910,25 @@ const subscriptionResources = {
             request: 'Complément attendu',
             response: 'Complément',
             reject: 'Motif du refus',
+            rejectOnBehalf: 'Motif du refus',
           },
           submit: {
             transfer: 'Transmettre à un agent',
             request: 'Envoyer la demande',
             response: 'Envoyer le complément',
             reject: 'Confirmer le refus',
+            rejectOnBehalf: 'Confirmer le refus au nom de la souscription…',
           },
           required: {
             request: 'Indiquez le complément attendu.',
             response: 'Indiquez le complément.',
             reject: 'Indiquez le motif du refus.',
+            rejectOnBehalf: 'Indiquez le motif du refus.',
           },
+          claimOnBehalf: 'Prendre en charge au nom de la souscription…',
+          rejectOnBehalf: 'Refuser au nom de la souscription…',
+          claimOnBehalfTitle: 'Prendre en charge le dossier au nom de la souscription',
+          rejectOnBehalfTitle: 'Refuser le dossier au nom de la souscription',
           transferred: 'Transmis le {{date}} par {{user}}.',
           comment: 'Message du courtier : {{comment}}',
           exchanges: {
@@ -941,6 +969,8 @@ const subscriptionResources = {
           title: 'Historique',
           empty: 'Aucun fait journalisé.',
           columns: { date: 'Date', action: 'Action', actor: 'Par' },
+          onBehalf: '{{of}} — motif : {{reason}}',
+          fourEyesLifted: '(contrôle à quatre yeux levé)',
           actions: {
             QUOTE_CREATED: 'Création',
             QUOTE_UPDATED: 'Saisie modifiée',
@@ -1099,6 +1129,13 @@ const subscriptionResources = {
           approve: 'Accorder le renvoi',
           reject: 'Refuser le renvoi',
           confirmReject: 'Confirmer le refus',
+          helpOnBehalf:
+            'Vous pouvez arbitrer ce renvoi au nom de la souscription, avec un motif et votre code de validation : les agents souscripteurs en sont prévenus.',
+          approveOnBehalf: 'Accorder au nom de la souscription…',
+          rejectOnBehalf: 'Refuser au nom de la souscription…',
+          confirmRejectOnBehalf: 'Confirmer le refus au nom de la souscription…',
+          approveOnBehalfTitle: 'Accorder le renvoi au nom de la souscription',
+          rejectOnBehalfTitle: 'Refuser le renvoi au nom de la souscription',
           back: 'Revenir',
           dirty: 'La saisie a été modifiée : rechargez le devis pour arbitrer le devis tel qu’il a été renvoyé.',
         },
@@ -1145,6 +1182,14 @@ const subscriptionResources = {
   },
   en: {
     subscription: {
+      onBehalf: {
+        who: { UNDERWRITER: 'the underwriting agents', TENANT_ADMIN: 'another administrator' },
+        of: {
+          CLIENT: 'on behalf of the client',
+          UNDERWRITER: 'on behalf of underwriting',
+          TENANT_ADMIN: 'on behalf of another administrator',
+        },
+      },
       offline: {
         notKept: 'This product has not been opened online on this device yet: sign in once to be able to enter it offline.',
         cannotKeep: 'This quote cannot be kept on this device: open this client online once.',
@@ -1874,6 +1919,9 @@ const subscriptionResources = {
         comment: 'Comment (optional)',
         approve: 'Approve the closing',
         approved: 'Approved on {{date}} by {{user}}.',
+        approvedOnBehalf: 'Approved on {{date}} by {{user}} on behalf of another administrator — reason: {{reason}}.',
+        approveOnBehalf: 'Approve on behalf of another administrator…',
+        approveOnBehalfTitle: 'Approve the closing on behalf of another administrator',
         previous: 'My earlier cash desks',
         toApprove: 'Cash desks to approve',
         nothingToApprove: 'No closed cash desk to approve.',
@@ -1919,6 +1967,10 @@ const subscriptionResources = {
           stale: 'The quote changed in the meantime: it has been reloaded, try again.',
           accepted: 'Accepted on {{date}} by code sent by {{channel}} to {{recipient}}, entered by {{user}}.',
           acceptedOnBehalf: 'Accepted on {{date}} by {{user}} on behalf of the client — reason: {{reason}}.',
+          onBehalfHelp:
+            'The client cannot receive or read out the code? You can accept on their behalf, with a reason and your validation code: they are told.',
+          onBehalf: 'Validate on behalf of the client…',
+          onBehalfTitle: 'Accept the quote on behalf of the client',
         },
         payment: {
           title: 'Payment',
@@ -1991,7 +2043,13 @@ const subscriptionResources = {
             rejectSubmit: 'Confirm rejection',
             reasonRequired: 'Enter the reason for rejection.',
             close: 'Close',
+            confirmOnBehalf: 'Confirm on behalf of another administrator…',
+            rejectOnBehalf: 'Reject on behalf of another administrator…',
+            confirmOnBehalfTitle: 'Confirm receipt on behalf of another administrator',
+            rejectOnBehalfTitle: 'Reject the payment on behalf of another administrator',
           },
+          onBehalfConfirmed: 'Validated on behalf of another administrator — reason: {{reason}}.',
+          onBehalfRejected: 'Rejected on behalf of another administrator — reason: {{reason}}.',
           checked: 'Status checked with the operator on {{date}}.',
           check: 'Check status',
           cancel: 'Cancel request',
@@ -2028,18 +2086,25 @@ const subscriptionResources = {
             request: 'Complement needed',
             response: 'Complement',
             reject: 'Reason for rejection',
+            rejectOnBehalf: 'Reason for rejection',
           },
           submit: {
             transfer: 'Transfer to an agent',
             request: 'Send the request',
             response: 'Send the complement',
             reject: 'Confirm rejection',
+            rejectOnBehalf: 'Confirm rejection on behalf of underwriting…',
           },
           required: {
             request: 'State the complement you need.',
             response: 'State the complement.',
             reject: 'State the reason for rejection.',
+            rejectOnBehalf: 'State the reason for rejection.',
           },
+          claimOnBehalf: 'Take on behalf of underwriting…',
+          rejectOnBehalf: 'Reject on behalf of underwriting…',
+          claimOnBehalfTitle: 'Take on the file on behalf of underwriting',
+          rejectOnBehalfTitle: 'Reject the file on behalf of underwriting',
           transferred: 'Transferred on {{date}} by {{user}}.',
           comment: 'Broker’s message: {{comment}}',
           exchanges: {
@@ -2080,6 +2145,8 @@ const subscriptionResources = {
           title: 'History',
           empty: 'No recorded event.',
           columns: { date: 'Date', action: 'Action', actor: 'By' },
+          onBehalf: '{{of}} — reason: {{reason}}',
+          fourEyesLifted: '(four-eyes check lifted)',
           actions: {
             QUOTE_CREATED: 'Creation',
             QUOTE_UPDATED: 'Input changed',
@@ -2238,6 +2305,13 @@ const subscriptionResources = {
           approve: 'Approve the referral',
           reject: 'Reject the referral',
           confirmReject: 'Confirm the rejection',
+          helpOnBehalf:
+            'You can decide this referral on behalf of underwriting, with a reason and your validation code: the underwriting agents are told.',
+          approveOnBehalf: 'Approve on behalf of underwriting…',
+          rejectOnBehalf: 'Reject on behalf of underwriting…',
+          confirmRejectOnBehalf: 'Confirm the rejection on behalf of underwriting…',
+          approveOnBehalfTitle: 'Approve the referral on behalf of underwriting',
+          rejectOnBehalfTitle: 'Reject the referral on behalf of underwriting',
           back: 'Back',
           dirty: 'The input was changed: reload the quote to arbitrate it as it was referred.',
         },

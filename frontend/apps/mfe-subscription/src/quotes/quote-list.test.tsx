@@ -213,4 +213,47 @@ describe('liste et historique des devis', () => {
     expect(text(revisions)).toContain('Remplacé');
     expect(text(revisions)).toContain('Révision affichée');
   });
+
+  it('l_historique_affiche_qui_a_agi_au_nom_de_qui_et_pourquoi', async () => {
+    const base = `/api/v1/quotes/${R2_ID}`;
+    const r2 = { ...ISSUED, id: R2_ID, revision: 2, reference: 'DEV-2027-000001 R2' };
+    server.use(
+      http.get(`${API}${base}`, () => HttpResponse.json(r2, { headers: { ETag: '"2"' } })),
+      http.get(`${API}/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer`, () => HttpResponse.json(OFFER)),
+      http.get(`${API}${base}/history`, () =>
+        HttpResponse.json({
+          items: [
+            { sequence: 13, occurredAt: '2027-01-10T08:10:00Z', action: 'QUOTE_ISSUED', actorName: 'agent', details: {} },
+            {
+              sequence: 14,
+              occurredAt: '2027-01-10T09:00:00Z',
+              action: 'QUOTE_ACCEPTED',
+              actorName: 'awa',
+              details: { onBehalf: true, onBehalfOf: 'CLIENT', onBehalfReason: 'Client sans réseau', fourEyesLifted: false },
+            },
+            {
+              sequence: 15,
+              occurredAt: '2027-01-10T10:00:00Z',
+              action: 'QUOTE_TRANSFER_CLAIMED',
+              actorName: 'awa',
+              details: { onBehalf: true, onBehalfOf: 'UNDERWRITER', onBehalfReason: 'Agents en formation', fourEyesLifted: true },
+            },
+          ],
+          _links: { self: { href: `${base}/history` } },
+        }),
+      ),
+      http.get(`${API}${base}/revisions`, () => HttpResponse.json({ items: [], _links: { self: { href: `${base}/revisions` } } })),
+      noDocuments,
+    );
+
+    renderSubscription(`/souscription/devis/${R2_ID}`);
+
+    const history = await screen.findByRole('region', { name: 'Historique' });
+    const steps = (await within(history).findAllByRole('row')).slice(1).map((row) => text(row));
+    expect(steps[0]).toMatch(/Émissionagent$/);
+    expect(steps[1]).toMatch(/Acceptation du clientawa au nom du client — motif : Client sans réseau$/);
+    expect(steps[2]).toMatch(
+      /Prise en chargeawa au nom de la souscription — motif : Agents en formation \(contrôle à quatre yeux levé\)$/,
+    );
+  });
 });
