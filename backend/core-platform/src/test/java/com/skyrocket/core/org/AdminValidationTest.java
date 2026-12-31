@@ -157,6 +157,14 @@ class AdminValidationTest extends IntegrationTest {
     }
 
     @Test
+    void la_formule_au_nom_de_suit_l_elision() {
+        assertThat(AdminValidation.onBehalfOf("LEGAL_REVIEWER").in("fr")).isEqualTo("au nom de la Direction juridique");
+        assertThat(AdminValidation.onBehalfOf("TENANT_ADMIN").in("fr")).isEqualTo("au nom d'un autre administrateur");
+        assertThat(AdminValidation.onBehalfOf("CLIENT").in("fr")).isEqualTo("au nom du client");
+        assertThat(AdminValidation.onBehalfOf("RISK_CARRIER").in("en")).isEqualTo("on behalf of the risk carrier");
+    }
+
+    @Test
     void le_recours_est_refuse_quand_l_action_normale_est_permise() {
         Throwable thrown = catchThrowable(() -> AdminValidation.requireNeeded(true));
 

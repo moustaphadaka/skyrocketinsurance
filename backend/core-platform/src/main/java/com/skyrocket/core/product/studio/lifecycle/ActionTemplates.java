@@ -2,7 +2,9 @@ package com.skyrocket.core.product.studio.lifecycle;
 
 import com.skyrocket.core.common.web.HalFormsTemplate;
 import com.skyrocket.core.common.web.HalFormsTemplate.Property;
+import com.skyrocket.core.org.AdminValidation;
 import com.skyrocket.kernel.error.LocalizedMessage;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,6 +21,8 @@ public final class ActionTemplates {
     private static final Property REQUIRED_COMMENT = new Property("comment", true, "textarea", MAX_TEXT);
     private static final Property OPTIONAL_COMMENT = new Property("comment", false, "textarea", MAX_TEXT);
     private static final Property REASON = new Property("reason", true, "textarea", MAX_TEXT);
+    /** Motif et code de l'administrateur qui agit au nom du valideur attendu (ADR-0049). */
+    private static final Property ON_BEHALF = new Property("onBehalf", true, "object", null);
 
     private record Form(LocalizedMessage title, List<Property> properties) {}
 
@@ -66,6 +70,16 @@ public final class ActionTemplates {
     /** Gabarits des seules actions permises, dans l'ordre des décisions, nommés comme les actions. */
     public static Map<String, HalFormsTemplate> forAllowed(
             List<Decision> decisions, String versionHref, String language) {
+        return forAllowed(decisions, List.of(), versionHref, language);
+    }
+
+    /**
+     * Gabarits des actions permises, puis ceux des recours permis à l'administrateur (ADR-0049) : nommés
+     * {@code <action>OnBehalf}, même cible, mêmes champs et le champ {@code onBehalf}, titre « … au nom de la Direction
+     * juridique… ».
+     */
+    public static Map<String, HalFormsTemplate> forAllowed(
+            List<Decision> decisions, List<OnBehalfDecision> onBehalf, String versionHref, String language) {
         Map<String, HalFormsTemplate> templates = new LinkedHashMap<>();
         for (Decision decision : decisions) {
             if (!decision.allowed()) {
@@ -80,6 +94,26 @@ public final class ActionTemplates {
                             versionHref + "/" + action.relativePath(),
                             form.title().in(language),
                             form.properties()));
+        }
+        for (OnBehalfDecision decision : onBehalf) {
+            if (!decision.allowed()) {
+                continue;
+            }
+            StudioAction action = decision.action();
+            Form form = FORMS.get(action);
+            LocalizedMessage onBehalfOf = AdminValidation.onBehalfOf(decision.onBehalfOf());
+            LocalizedMessage title = LocalizedMessage.of(
+                    form.title().in("fr") + " " + onBehalfOf.in("fr") + "…",
+                    form.title().in("en") + " " + onBehalfOf.in("en") + "…");
+            List<Property> properties = new ArrayList<>(form.properties());
+            properties.add(ON_BEHALF);
+            templates.put(
+                    action.templateName() + "OnBehalf",
+                    new HalFormsTemplate(
+                            action.method(),
+                            versionHref + "/" + action.relativePath(),
+                            title.in(language),
+                            List.copyOf(properties)));
         }
         return templates;
     }

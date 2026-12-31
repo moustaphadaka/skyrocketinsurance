@@ -25,12 +25,13 @@ public class AdminValidation {
     private static final int LABEL_MAX = 80;
     private static final int TITLE_REASON_MAX = 120;
     private static final int TITLE_MAX = 300;
-    private static final Map<String, LocalizedMessage> ROLES = Map.of(
-            "LEGAL_REVIEWER", LocalizedMessage.of("la Direction juridique", "the legal department"),
-            "RISK_CARRIER", LocalizedMessage.of("l'assureur porteur", "the risk carrier"),
-            "UNDERWRITER", LocalizedMessage.of("la souscription", "underwriting"),
-            OrganizationService.TENANT_ADMIN, LocalizedMessage.of("un autre administrateur", "another administrator"),
-            "CLIENT", LocalizedMessage.of("du client", "the client"));
+    private static final Map<String, LocalizedMessage> ON_BEHALF_OF = Map.of(
+            "LEGAL_REVIEWER", LocalizedMessage.of("au nom de la Direction juridique", "on behalf of the legal department"),
+            "RISK_CARRIER", LocalizedMessage.of("au nom de l'assureur porteur", "on behalf of the risk carrier"),
+            "UNDERWRITER", LocalizedMessage.of("au nom de la souscription", "on behalf of underwriting"),
+            OrganizationService.TENANT_ADMIN,
+            LocalizedMessage.of("au nom d'un autre administrateur", "on behalf of another administrator"),
+            "CLIENT", LocalizedMessage.of("au nom du client", "on behalf of the client"));
 
     private final AdminCodeService codes;
     private final Tasks tasks;
@@ -79,9 +80,9 @@ public class AdminValidation {
         }
     }
 
-    /** Libellé du rôle remplacé : « la Direction juridique ». */
-    public static LocalizedMessage roleLabel(String onBehalfOf) {
-        return ROLES.getOrDefault(onBehalfOf, LocalizedMessage.of(onBehalfOf, onBehalfOf));
+    /** Formule du rôle remplacé : « au nom de la Direction juridique », « au nom d'un autre administrateur ». */
+    public static LocalizedMessage onBehalfOf(String role) {
+        return ON_BEHALF_OF.getOrDefault(role, LocalizedMessage.of("au nom de " + role, "on behalf of " + role));
     }
 
     /**
@@ -89,13 +90,13 @@ public class AdminValidation {
      * nom de la Direction juridique : AUTO-PART-GN 1.0 — par awa, motif : … ».
      */
     public void notice(Actor actor, OnBehalfGrant grant, OnBehalfNotice notice) {
-        LocalizedMessage role = roleLabel(notice.onBehalfOf());
+        LocalizedMessage onBehalf = onBehalfOf(notice.onBehalfOf());
         String label = shorten(notice.subjectLabel() == null ? "" : notice.subjectLabel(), LABEL_MAX);
         String reason = shorten(grant.reason(), TITLE_REASON_MAX);
         LocalizedMessage title = LocalizedMessage.of(
-                shorten(notice.action().in("fr") + " au nom de " + role.in("fr") + " : " + label + " — par "
+                shorten(notice.action().in("fr") + " " + onBehalf.in("fr") + " : " + label + " — par "
                         + grant.admin() + ", motif : " + reason, TITLE_MAX),
-                shorten(notice.action().in("en") + " on behalf of " + role.in("en") + ": " + label + " — by "
+                shorten(notice.action().in("en") + " " + onBehalf.in("en") + ": " + label + " — by "
                         + grant.admin() + ", reason: " + reason, TITLE_MAX));
         tasks.open(new OpenTask(TaskKind.INFORMATION_NOTICE, title, notice.subjectType(), notice.subjectId(),
                 notice.subjectLabel(), notice.link(), notice.onBehalfOf(), null, Set.of(), Set.of(grant.admin())),

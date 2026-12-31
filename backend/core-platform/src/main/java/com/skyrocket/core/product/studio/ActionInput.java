@@ -1,5 +1,6 @@
 package com.skyrocket.core.product.studio;
 
+import com.skyrocket.core.org.OnBehalfRequest;
 import com.skyrocket.core.product.studio.lifecycle.StudioAction;
 import com.skyrocket.kernel.error.FieldViolation;
 import com.skyrocket.kernel.error.LocalizedMessage;
@@ -11,12 +12,12 @@ import java.util.List;
 /**
  * Corps d'une transition de l'atelier : commentaire (demande de corrections, visa), motif (rejet,
  * suspension, retrait) ou date de début de commercialisation (publication). Les champs sans objet pour
- * l'action sont ignorés.
+ * l'action sont ignorés. {@code onBehalf} : recours de l'administrateur au nom du valideur attendu (ADR-0049).
  */
-public record ActionInput(String comment, String reason, String commercialStart) {
+public record ActionInput(String comment, String reason, String commercialStart, OnBehalfRequest onBehalf) {
 
     static final int MAX_TEXT = 2000;
-    static final ActionInput EMPTY = new ActionInput(null, null, null);
+    static final ActionInput EMPTY = new ActionInput(null, null, null, null);
 
     /** Erreurs de forme pour {@code action}, la date du jour (UTC) étant {@code today}. */
     List<FieldViolation> violations(StudioAction action, LocalDate today) {

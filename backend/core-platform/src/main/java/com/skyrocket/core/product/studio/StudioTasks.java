@@ -28,6 +28,15 @@ class StudioTasks {
 
     /** Tâches à fermer et à ouvrir après la transition {@code action} de la version {@code before}. */
     void after(StudioAction action, VersionRow before, Actor actor) {
+        after(action, before, actor, false);
+    }
+
+    /**
+     * Idem ; {@code onBehalf} : un administrateur a agi au nom du valideur attendu (ADR-0049), les tâches fermées
+     * portent l'issue {@code <ISSUE>_ON_BEHALF}.
+     */
+    void after(StudioAction action, VersionRow before, Actor actor, boolean onBehalf) {
+        String suffix = onBehalf ? "_ON_BEHALF" : "";
         switch (action) {
             case SUBMIT -> {
                 close(before, TaskKind.PRODUCT_REWORK, "SUBMITTED", actor);
@@ -36,7 +45,7 @@ class StudioTasks {
                         subjects(before.createdBy(), actor.subject()), actor);
             }
             case APPROVE_LEGAL -> {
-                close(before, TaskKind.PRODUCT_LEGAL_REVIEW, "APPROVED", actor);
+                close(before, TaskKind.PRODUCT_LEGAL_REVIEW, "APPROVED" + suffix, actor);
                 if (before.thirdPartyCarrier()) {
                     open(before, TaskKind.PRODUCT_CARRIER_REVIEW, LifecyclePolicy.RISK_CARRIER,
                             LocalizedMessage.of("Visa du porteur pour ", "Carrier approval of "),
@@ -45,22 +54,27 @@ class StudioTasks {
                     openPublication(before, subjects(actor.subject()), actor);
                 }
             }
-            case REQUEST_LEGAL_CHANGES -> rework(before, TaskKind.PRODUCT_LEGAL_REVIEW, actor);
-            case REQUEST_CARRIER_CHANGES -> rework(before, TaskKind.PRODUCT_CARRIER_REVIEW, actor);
-            case REJECT -> close(before, TaskKind.PRODUCT_LEGAL_REVIEW, "REJECTED", actor);
+            case REQUEST_LEGAL_CHANGES -> rework(before, TaskKind.PRODUCT_LEGAL_REVIEW, suffix, actor);
+            case REQUEST_CARRIER_CHANGES -> rework(before, TaskKind.PRODUCT_CARRIER_REVIEW, suffix, actor);
+            case REJECT -> close(before, TaskKind.PRODUCT_LEGAL_REVIEW, "REJECTED" + suffix, actor);
             case APPROVE_CARRIER -> {
-                close(before, TaskKind.PRODUCT_CARRIER_REVIEW, "APPROVED", actor);
+                close(before, TaskKind.PRODUCT_CARRIER_REVIEW, "APPROVED" + suffix, actor);
                 openPublication(before, subjects(before.legal().by(), actor.subject()), actor);
             }
-            case PUBLISH -> close(before, TaskKind.PRODUCT_PUBLICATION, "PUBLISHED", actor);
+            case PUBLISH -> close(before, TaskKind.PRODUCT_PUBLICATION, "PUBLISHED" + suffix, actor);
             case UPDATE_DEFINITION, SUSPEND, REACTIVATE, RETIRE -> {
                 // Aucune tâche : ces actions ne font pas avancer le circuit de visas.
             }
         }
     }
 
-    private void rework(VersionRow before, TaskKind review, Actor actor) {
-        close(before, review, "CHANGES_REQUESTED", actor);
+    /** Lien de la version dans l'atelier. */
+    static String link(VersionRow version) {
+        return "/produits/atelier/" + version.code() + "/" + version.number();
+    }
+
+    private void rework(VersionRow before, TaskKind review, String suffix, Actor actor) {
+        close(before, review, "CHANGES_REQUESTED" + suffix, actor);
         open(before, TaskKind.PRODUCT_REWORK, LifecyclePolicy.PRODUCT_DESIGNER,
                 LocalizedMessage.of("Corriger ", "Fix "), Set.of(), actor);
     }
@@ -79,7 +93,7 @@ class StudioTasks {
                 StudioEvent.OBJECT_TYPE,
                 version.id(),
                 label,
-                "/produits/atelier/" + version.code() + "/" + version.number(),
+                link(version),
                 queue,
                 excluded,
                 Set.of()), actor);

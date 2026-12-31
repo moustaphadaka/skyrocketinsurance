@@ -136,14 +136,67 @@ public final class LifecyclePolicy {
 
     private LifecyclePolicy() {}
 
+    /** Actions du circuit qu'un administrateur peut faire au nom du valideur attendu (ADR-0049). */
+    private static final Set<StudioAction> ON_BEHALF = Set.of(
+            StudioAction.REQUEST_LEGAL_CHANGES,
+            StudioAction.APPROVE_LEGAL,
+            StudioAction.REJECT,
+            StudioAction.APPROVE_CARRIER,
+            StudioAction.REQUEST_CARRIER_CHANGES,
+            StudioAction.PUBLISH);
+    /** Refus que le recours lève : le rôle de la transition et la séparation des tâches. */
+    private static final Set<ErrorCode> LIFTED = Set.of(ErrorCode.ACCESS_DENIED, ErrorCode.SEPARATION_OF_DUTIES);
+
     public static Decision decide(StudioAction action, VersionState state, Actor actor) {
+        return evaluate(action, state, actor, false);
+    }
+
+    /**
+     * Recours de l'administrateur au nom du valideur attendu : permis si l'acteur a {@code TENANT_ADMIN}, si
+     * {@link #decide} refuse pour le rôle ou la séparation des tâches, et si la même règle passe sans eux. Le statut,
+     * le porteur tiers, les contrôles et les empreintes restent exigés ; la soumission et les actions que
+     * l'administrateur fait déjà lui-même n'ont pas de recours.
+     */
+    public static OnBehalfDecision decideOnBehalf(StudioAction action, VersionState state, Actor actor) {
+        Rule rule = RULES.get(action);
+        String onBehalfOf = rule.roles().stream().sorted().findFirst().orElseThrow();
+        boolean fourEyesLifted = rule.excluded().apply(state).contains(actor.subject());
+        Decision normal = decide(action, state, actor);
+        boolean allowed = ON_BEHALF.contains(action)
+                && actor.has(TENANT_ADMIN)
+                && !normal.allowed()
+                && LIFTED.contains(normal.reason())
+                && evaluate(action, state, actor, true).allowed();
+        return new OnBehalfDecision(action, allowed, onBehalfOf, allowed && fourEyesLifted);
+    }
+
+    /** Recours pour toutes les actions, dans l'ordre de {@link StudioAction}. */
+    public static List<OnBehalfDecision> decideAllOnBehalf(VersionState state, Actor actor) {
+        return Arrays.stream(StudioAction.values()).map(action -> decideOnBehalf(action, state, actor)).toList();
+    }
+
+    /**
+     * Refus à opposer à un recours qui n'est pas permis : celui de la règle sans rôle ni séparation des tâches
+     * (porteur tiers, contrôles, empreintes), sinon la décision normale.
+     */
+    public static Decision onBehalfRefusal(StudioAction action, VersionState state, Actor actor) {
+        Decision normal = decide(action, state, actor);
+        if (normal.allowed() || !LIFTED.contains(normal.reason()) || !ON_BEHALF.contains(action)) {
+            return normal;
+        }
+        Decision lifted = evaluate(action, state, actor, true);
+        return lifted.allowed() ? normal : lifted;
+    }
+
+    /** Évalue la règle ; {@code lifted} saute le rôle et la séparation des tâches. */
+    private static Decision evaluate(StudioAction action, VersionState state, Actor actor, boolean lifted) {
         Rule rule = RULES.get(action);
         boolean fromAllowed = rule.from().contains(state.status())
                 || (!state.thirdPartyCarrier() && rule.fromWithoutCarrier().contains(state.status()));
         if (!fromAllowed) {
             return Decision.refuse(action, ErrorCode.INVALID_STATE_TRANSITION, statusExplanation(action, rule, state));
         }
-        if (rule.roles().stream().noneMatch(actor::has)) {
+        if (!lifted && rule.roles().stream().noneMatch(actor::has)) {
             String roles = String.join(", ", rule.roles().stream().sorted().toList());
             return Decision.refuse(
                     action,
@@ -158,7 +211,7 @@ public final class LifecyclePolicy {
                             "Produit sans assureur porteur tiers : il n'y a pas de visa du porteur.",
                             "Product without a third-party risk carrier: there is no carrier review."));
         }
-        if (rule.excluded().apply(state).contains(actor.subject())) {
+        if (!lifted && rule.excluded().apply(state).contains(actor.subject())) {
             return Decision.refuse(action, ErrorCode.SEPARATION_OF_DUTIES, rule.exclusion());
         }
         if (rule.requiresChecks() && !state.checksPassed()) {
