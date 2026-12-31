@@ -332,8 +332,8 @@ paths:
       operationId: completeTask
       summary: Terminer une tâche libre
       description: >-
-        Termine une tâche libre (MANUAL) ou une anomalie de paiement régularisée (PAYMENT_ANOMALY), avec un
-        commentaire facultatif (2000 caractères au plus) ; l'issue est DONE. Une tâche du circuit de visas, des
+        Termine une tâche libre (MANUAL), une anomalie de paiement régularisée (PAYMENT_ANOMALY) ou une information
+        lue (INFORMATION_NOTICE), avec un commentaire facultatif (2000 caractères au plus) ; l'issue est DONE. Une tâche du circuit de visas, des
         délégations ou des devis ne se termine pas ainsi : elle se ferme
         quand l'action attendue est faite (409, le message nomme l'action). Ouvert à la personne qui a la
         tâche, aux membres de sa file si elle est libre, et à l'administrateur. Journalisé (task.completed).
@@ -610,11 +610,13 @@ components:
         indisponible, client sans consentement au traitement automatisé), DOCUMENT_AUDIT (validation automatique
         d'une pièce tirée pour l'audit, à confirmer ou infirmer), REFUND_PAYMENT (remboursement à effectuer à
         l'assuré puis à enregistrer, fermé avec l'issue REFUNDED), PREMIUM_FOLLOW_UP (échéance d'un contrat impayée
-        depuis la veille, l'assuré à appeler ; fermée avec l'issue PAID au paiement de l'échéance), MANUAL (tâche
+        depuis la veille, l'assuré à appeler ; fermée avec l'issue PAID au paiement de l'échéance),
+        INFORMATION_NOTICE (information à lire puis terminer à la main : validation faite par un administrateur au
+        nom d'une autre personne, code de validation d'un administrateur défini ou remis à zéro), MANUAL (tâche
         libre).
       enum: [PRODUCT_LEGAL_REVIEW, PRODUCT_CARRIER_REVIEW, PRODUCT_PUBLICATION, PRODUCT_REWORK, DELEGATION_APPROVAL,
              QUOTE_REFERRAL, QUOTE_TRANSFER, QUOTE_COMPLEMENT, PAYMENT_ANOMALY, PAYMENT_VALIDATION, CASH_CLOSING,
-             DOCUMENT_REVIEW, DOCUMENT_AUDIT, REFUND_PAYMENT, PREMIUM_FOLLOW_UP,
+             DOCUMENT_REVIEW, DOCUMENT_AUDIT, REFUND_PAYMENT, PREMIUM_FOLLOW_UP, INFORMATION_NOTICE,
              MANUAL]
     Task:
       type: object

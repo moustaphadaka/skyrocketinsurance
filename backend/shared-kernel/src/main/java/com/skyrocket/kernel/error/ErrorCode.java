@@ -56,7 +56,12 @@ public enum ErrorCode {
     SIGN_IN_CODE_EXPIRED(409, false, "Code de connexion expiré", "Sign-in code expired"),
     PORTAL_UNAVAILABLE(503, true, "Espace client indisponible", "Customer portal unavailable"),
     DEVICE_NOT_TRUSTED(401, false, "Appareil non reconnu", "Device not trusted"),
-    UNDERWRITING_RULE(409, false, "Règle de souscription déclenchée", "Underwriting rule triggered");
+    UNDERWRITING_RULE(409, false, "Règle de souscription déclenchée", "Underwriting rule triggered"),
+    ADMIN_CODE_NOT_SET(409, false, "Code de validation non défini", "Validation code not set"),
+    ADMIN_CODE_LOCKED(429, true, "Code de validation bloqué", "Validation code locked"),
+    ON_BEHALF_NOT_NEEDED(409, false, "Validation au nom d'un autre inutile", "On-behalf validation not needed"),
+    ADMIN_VALIDATION_UNAVAILABLE(503, true, "Validation au nom d'un autre indisponible",
+            "On-behalf validation unavailable");
 
     private final int status;
     private final boolean retryable;

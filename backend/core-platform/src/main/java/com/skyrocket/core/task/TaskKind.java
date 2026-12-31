@@ -52,6 +52,9 @@ public enum TaskKind {
     DOCUMENT_AUDIT(168, LocalizedMessage.of(
             "confirmer ou infirmer la validation automatique de la pièce dans la console de revue des pièces",
             "confirm or overturn the automatic validation of the document in the document review console")),
+    INFORMATION_NOTICE(72, LocalizedMessage.of(
+            "prendre connaissance de l'information puis la marquer comme lue",
+            "read the information then mark it as read")),
     MANUAL(72, null);
 
     private final int defaultDueHours;
@@ -62,9 +65,12 @@ public enum TaskKind {
         this.closingAction = closingAction;
     }
 
-    /** Vrai pour les tâches qui se terminent à la main : la tâche libre et l'anomalie de paiement. */
+    /**
+     * Vrai pour les tâches qui se terminent à la main : la tâche libre, l'anomalie de paiement et l'information (une
+     * validation faite au nom d'un autre, un code de validation défini ou remis à zéro).
+     */
     public boolean manual() {
-        return this == MANUAL || this == PAYMENT_ANOMALY;
+        return this == MANUAL || this == PAYMENT_ANOMALY || this == INFORMATION_NOTICE;
     }
 
     int defaultDueHours() {

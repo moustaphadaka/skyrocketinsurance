@@ -36,4 +36,14 @@ public final class OwnerDatabase {
             throw new IllegalStateException(e);
         }
     }
+
+    /** Texte de la première colonne de la première ligne ; {@code null} sans ligne. */
+    public static String queryForString(String sql) {
+        try (Connection connection = connect(); Statement statement = connection.createStatement();
+                ResultSet rs = statement.executeQuery(sql)) {
+            return rs.next() ? rs.getString(1) : null;
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 }
