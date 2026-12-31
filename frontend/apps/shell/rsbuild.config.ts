@@ -12,7 +12,7 @@ const docaiReviewUrl = process.env.PUBLIC_DOCAI_REVIEW_URL ?? 'http://localhost:
 const remoteOrigins = [productStudioUrl, adminUrl, tasksUrl, subscriptionUrl, docaiReviewUrl].map((url) => new URL(url).origin);
 
 /** Shell du back-office : hôte Module Federation 2 des microfrontends. */
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [
     pluginReact(),
     pluginModuleFederation({
@@ -31,8 +31,9 @@ export default defineConfig({
   ],
   // Origines des distants, transmises au service worker hors ligne (public/sw.js) qui garde leurs fichiers.
   source: { define: { 'import.meta.env.REMOTE_ORIGINS': JSON.stringify(remoteOrigins.join(',')) } },
-  // dist/manifest.json : liste des fichiers du shell, gardés par le service worker à son installation.
-  output: { manifest: true },
+  // dist/manifest.json : liste des fichiers du shell, gardés par le service worker à son installation. Écrit par le
+  // build seulement : rsbuild dev l'écrirait aussi sur le disque avec ses propres noms, que dist/ n'a pas.
+  output: { manifest: command === 'build' },
   server: { port, strictPort: true, historyApiFallback: true },
   html: { title: 'SkyRocket — Back-office' },
-});
+}));

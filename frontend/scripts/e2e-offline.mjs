@@ -26,7 +26,7 @@ const SPECIMEN = new URL('./fixtures/specimens/identite-valide.png', import.meta
 const SHELL_PORT = 3000;
 const SHELL_URL = `http://localhost:${SHELL_PORT}`;
 const SUBSCRIPTION_URL = subscriptionOrigin();
-const CACHE = 'skyrocket-shell-v1';
+const CACHE = 'skyrocket-shell-v2';
 
 requireBuilds();
 let servers = [];

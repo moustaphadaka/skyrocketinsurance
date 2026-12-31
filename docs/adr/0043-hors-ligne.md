@@ -59,12 +59,14 @@ téléphone qui peut être perdu, volé ou prêté.
   confirmée. L'entrée de navigation compte les brouillons.
 - **Service worker du shell (`public/sw.js`).** Il est inscrit en production seulement.
   - Navigations : réseau d'abord, puis la page gardée.
-  - Fichiers `/static/` du shell et des distants (noms empreints) : cache d'abord.
+  - Fichiers `/static/` du shell et des distants (noms empreints) : cache d'abord. Une réponse HTML sous `/static/`
+    (repli du serveur, qui sert la page pour un fichier absent) passe sans être gardée.
   - `mf-manifest.json` et `remoteEntry.js` des distants : réseau d'abord.
   - `/api/` et `/dev/` : jamais gardés.
   - Toute autre origine : laissée au navigateur.
 
-  À l'installation, le service worker garde les fichiers de `dist/manifest.json` (Rsbuild `output.manifest`). Le
+  À l'installation, le service worker garde les fichiers de `dist/manifest.json` (Rsbuild `output.manifest`, écrit
+  par `rsbuild build` seulement : `rsbuild dev` l'écrirait sur le disque avec ses propres noms). Le
   message `WARM`, envoyé à chaque ouverture, garde ceux du `mf-manifest.json` de chaque distant. Il retire les fichiers
   d'une version précédente quand le manifeste de leur origine a pu être lu. Les fichiers des distants sont relus en
   CORS : une réponse opaque compterait plusieurs mégaoctets dans le quota de Chromium.
@@ -85,7 +87,8 @@ téléphone qui peut être perdu, volé ou prêté.
 - En production, les fichiers `/static/` des distants doivent porter `Access-Control-Allow-Origin` (comme leur
   `mf-manifest.json`, déjà lu en CORS par Module Federation). Sans cet en-tête, ils restent servis, mais pas gardés.
 - `sw.js` n'est pas empreint et le navigateur ne le réinstalle qu'à sa modification : un changement de stratégie
-  passe par un nouveau nom de cache (`skyrocket-shell-v2`), l'activation effaçant les anciens.
+  passe par un nouveau nom de cache (`skyrocket-shell-v2` depuis le refus des replis HTML), l'activation effaçant
+  les anciens.
 - Hors ligne, aucune tarification : le prix est calculé par le serveur à la synchronisation, et l'agent n'annonce pas
   de prix au client sans réseau.
 - La clé du coffre est liée au navigateur de l'appareil : effacer les données du site efface les brouillons non

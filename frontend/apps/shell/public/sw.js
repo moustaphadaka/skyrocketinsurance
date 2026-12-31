@@ -2,7 +2,8 @@
  * Service worker du shell (§8.5, hors ligne) : l'application s'ouvre sans réseau une fois visitée.
  *
  * - navigation : réseau d'abord, puis la page gardée (/index.html) ;
- * - fichiers /static/ du shell et des distants (noms empreints, immuables) : cache d'abord ;
+ * - fichiers /static/ du shell et des distants (noms empreints, immuables) : cache d'abord ; une réponse HTML sous
+ *   /static/ (repli du serveur pour un fichier absent) passe sans être gardée ;
  * - mf-manifest.json et remoteEntry.js des distants : réseau d'abord, pour suivre leurs déploiements ;
  * - /api/ et /dev/ : réseau seul, jamais gardés (les données hors ligne vivent dans le coffre chiffré) ;
  * - toute autre origine : le navigateur garde la main.
@@ -13,7 +14,8 @@
  */
 'use strict';
 
-const CACHE = 'skyrocket-shell-v1';
+// v2 : un repli HTML n'est plus gardé sous /static/ ; l'activation efface v1, qui a pu en garder (ADR-0043).
+const CACHE = 'skyrocket-shell-v2';
 const PAGE = '/index.html';
 const REMOTES = (new URL(self.location.href).searchParams.get('remotes') || '')
   .split(',')
@@ -44,10 +46,18 @@ function route(request, remotes) {
 }
 self.route = route;
 
-/** Lit une ressource et la garde si le serveur l'a servie (réponse 2xx). */
+/**
+ * Réponse HTML sous /static/ : le repli du serveur (la page index.html, en 200) pour un fichier absent, pas le
+ * fichier. Gardée, elle serait servie en script à chaque ouverture (« Unexpected token '<' », page blanche).
+ */
+function isHtmlFallback(url, response) {
+  return new URL(url).pathname.startsWith('/static/') && /^text\/html\b/i.test(response.headers.get('Content-Type') || '');
+}
+
+/** Lit une ressource et la garde si le serveur l'a servie (réponse 2xx qui n'est pas un repli HTML). */
 async function fetchAndKeep(cache, url) {
   const response = await fetch(url);
-  if (response.ok) {
+  if (response.ok && !isHtmlFallback(url, response)) {
     await cache.put(url, response.clone());
   }
   return response;

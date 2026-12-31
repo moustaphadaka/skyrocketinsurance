@@ -37,7 +37,7 @@ function loadWorker(network: (url: string) => Response | Promise<Response>) {
     skipWaiting: async () => undefined,
     clients: { claim: async () => undefined },
   } as Record<string, unknown>;
-  const caches = { open: async () => cache, keys: async () => ['skyrocket-old'], delete: vi.fn(async () => true) };
+  const caches = { open: async () => cache, keys: async () => ['skyrocket-shell-v1', 'skyrocket-old'], delete: vi.fn(async (_name: string) => true) };
   vm.runInContext(SCRIPT, vm.createContext({ self, caches, fetch, Request, Response, URL, Promise, console }));
 
   const dispatch = async (type: string, fields: object) => {
@@ -58,8 +58,10 @@ function loadWorker(network: (url: string) => Response | Promise<Response>) {
   return {
     store,
     fetch,
+    caches,
     route: (request: FakeRequest) => (self.route as (request: FakeRequest, remotes: string[]) => Route)(request, [SUBSCRIPTION]),
     install: () => dispatch('install', {}),
+    activate: () => dispatch('activate', {}),
     message: (data: unknown) => dispatch('message', { data }),
     request: (url: string, mode = 'cors', method = 'GET') => dispatch('fetch', { request: { url, mode, method } }),
   };
@@ -67,6 +69,10 @@ function loadWorker(network: (url: string) => Response | Promise<Response>) {
 
 const offline = () => Promise.reject(new TypeError('Failed to fetch'));
 const get = (url: string, mode = 'cors'): FakeRequest => ({ url, method: 'GET', mode });
+const PAGE_HTML = '<!doctype html><html>shell</html>';
+/** Repli HTML du serveur (Rsbuild server.htmlFallback) pour un fichier absent : 200 et la page, pas le fichier. */
+const htmlFallback = () => new Response(PAGE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+const script = (body: string) => new Response(body, { headers: { 'Content-Type': 'text/javascript; charset=utf-8' } });
 
 describe('service worker du shell', () => {
   it('l_api_n_est_jamais_mise_en_cache', async () => {
@@ -188,6 +194,65 @@ describe('service worker du shell', () => {
     await worker.message({ type: 'WARM' });
     expect(worker.store.has(`${SUBSCRIPTION}/static/js/mfe_subscription.old.js`)).toBe(false);
     expect(worker.store.has(`${SUBSCRIPTION}/static/js/mfe_subscription.new.js`)).toBe(true);
+  });
+
+  it('un_fichier_statique_servi_en_html_est_rendu_sans_etre_garde', async () => {
+    const worker = loadWorker(() => htmlFallback());
+
+    const response = await worker.request(`${SHELL}/static/js/index.js`);
+
+    expect(response!.status).toBe(200);
+    expect(await response!.text()).toBe(PAGE_HTML);
+    expect(worker.store.size).toBe(0);
+  });
+
+  it('l_installation_ne_garde_pas_le_repli_html_d_un_fichier_absent', async () => {
+    // dist/manifest.json réécrit par rsbuild dev : il liste des fichiers que dist/ n'a pas.
+    const worker = loadWorker((url) => {
+      if (url === `${SHELL}/manifest.json`) {
+        return Response.json({ allFiles: ['/index.html', '/static/js/index.js', '/static/js/lib-react.9f.js'] });
+      }
+      return url === `${SHELL}/static/js/lib-react.9f.js` ? script('react') : htmlFallback();
+    });
+
+    await worker.install();
+
+    // La page, servie en HTML sous son propre nom, reste gardée.
+    expect([...worker.store.keys()].sort()).toEqual([`${SHELL}/index.html`, `${SHELL}/static/js/lib-react.9f.js`]);
+  });
+
+  it('warm_ne_garde_pas_le_repli_html_d_un_fichier_absent', async () => {
+    const manifest = {
+      metaData: { remoteEntry: { name: 'static/js/mfe_subscription.d84c.js', path: '' }, publicPath: 'auto' },
+      exposes: [{ assets: { js: { sync: ['static/js/async/absent.js'], async: [] }, css: { sync: [], async: [] } } }],
+      shared: [],
+    };
+    const worker = loadWorker((url) => {
+      if (url === `${SHELL}/manifest.json`) {
+        return Response.json({ allFiles: ['/index.html', '/static/js/index.js'] });
+      }
+      if (url === `${SUBSCRIPTION}/mf-manifest.json`) {
+        return Response.json(manifest);
+      }
+      return url === `${SUBSCRIPTION}/static/js/mfe_subscription.d84c.js` ? script('entrée') : htmlFallback();
+    });
+
+    await worker.message({ type: 'WARM' });
+
+    expect([...worker.store.keys()].sort()).toEqual([
+      `${SHELL}/index.html`,
+      `${SUBSCRIPTION}/mf-manifest.json`,
+      `${SUBSCRIPTION}/static/js/mfe_subscription.d84c.js`,
+    ]);
+  });
+
+  it('l_activation_efface_le_cache_v1_qui_a_pu_garder_un_repli_html', async () => {
+    const worker = loadWorker(() => htmlFallback());
+
+    await worker.activate();
+
+    // Seul l'ancien cache du shell part ; celui d'une autre application reste.
+    expect(worker.caches.delete.mock.calls).toEqual([['skyrocket-shell-v1']]);
   });
 
   it('le_service_worker_s_inscrit_en_production_seulement', async () => {
