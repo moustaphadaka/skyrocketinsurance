@@ -99,7 +99,7 @@ export interface paths {
         put?: never;
         /**
          * Confirmer la réception d'un virement ou d'un chèque
-         * @description Confirme, sous If-Match, un virement ou un chèque déclaré et vu sur le relevé bancaire ; statementReference (facultatif) devient la transaction, à défaut la référence déclarée. Rôle TENANT_ADMIN, jamais le déclarant (403 ACCESS_DENIED : double validation). 409 si la demande n'est pas un virement ou un chèque en attente, ou si le devis est déjà payé par une autre demande. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.confirmed, avec le valideur).
+         * @description Confirme, sous If-Match, un virement ou un chèque déclaré et vu sur le relevé bancaire ; statementReference (facultatif) devient la transaction, à défaut la référence déclarée. Rôle TENANT_ADMIN, jamais le déclarant (403 ACCESS_DENIED : double validation), sauf au nom d'un autre administrateur (onBehalf, lien confirmOnBehalf, ADR-0049) : quatre yeux levés et tracés, tâche fermée en CONFIRMED_ON_BEHALF, avis aux administrateurs ; 409 ON_BEHALF_NOT_NEEDED pour un autre administrateur. 409 si la demande n'est pas un virement ou un chèque en attente, ou si le devis est déjà payé par une autre demande. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.confirmed, avec le valideur).
          */
         post: operations["confirmPaymentRequest"];
         delete?: never;
@@ -119,7 +119,7 @@ export interface paths {
         put?: never;
         /**
          * Rejeter un virement ou un chèque
-         * @description Rejette, sous If-Match, un virement ou un chèque déclaré (jamais reçu, chèque sans provision…) avec son motif (reason obligatoire, 500 caractères au plus ; 400 sous /reason) : la demande passe FAILED et le devis peut être payé autrement. Rôle TENANT_ADMIN, jamais le déclarant (403). 409 si la demande n'est pas un virement ou un chèque en attente. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.failed).
+         * @description Rejette, sous If-Match, un virement ou un chèque déclaré (jamais reçu, chèque sans provision…) avec son motif (reason obligatoire, 500 caractères au plus ; 400 sous /reason) : la demande passe FAILED et le devis peut être payé autrement. Rôle TENANT_ADMIN, jamais le déclarant (403), sauf au nom d'un autre administrateur (onBehalf, lien rejectOnBehalf, ADR-0049 ; tâche fermée en REJECTED_ON_BEHALF). 409 si la demande n'est pas un virement ou un chèque en attente. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.failed).
          */
         post: operations["rejectPaymentRequest"];
         delete?: never;
@@ -203,7 +203,7 @@ export interface paths {
         put?: never;
         /**
          * Approuver une clôture de caisse
-         * @description Approuve, sous If-Match, une caisse close après vérification de l'écart, de sa justification et du bordereau (comment facultatif). Rôle TENANT_ADMIN, jamais le caissier de la session (403 : double validation). 409 si la caisse n'est pas close ou déjà approuvée. Termine la tâche CASH_CLOSING ; journalisé (cash.approved).
+         * @description Approuve, sous If-Match, une caisse close après vérification de l'écart, de sa justification et du bordereau (comment facultatif). Rôle TENANT_ADMIN, jamais le caissier de la session (403 : double validation), sauf au nom d'un autre administrateur (onBehalf, lien approveOnBehalf, ADR-0049 ; tâche fermée en APPROVED_ON_BEHALF). 409 si la caisse n'est pas close ou déjà approuvée, même au nom d'un autre. Termine la tâche CASH_CLOSING ; journalisé (cash.approved).
          */
         post: operations["approveCashSession"];
         delete?: never;
@@ -284,11 +284,23 @@ export interface components {
         PaymentConfirmationInput: {
             /** @description Référence de la ligne du relevé bancaire ; à défaut, la référence déclarée sert de transaction. */
             statementReference?: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
         };
         /** @description Rejet d'un virement ou d'un chèque. */
         PaymentRejectionInput: {
             /** @description Motif du rejet (chèque sans provision, virement jamais reçu…). */
             reason: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
+        };
+        /** @description Validation au nom d'une autre personne (ADR-0049) : motif et code personnel de l'administrateur du locataire. Le code n'est ni conservé, ni journalisé, ni pris dans l'empreinte d'idempotence. */
+        OnBehalf: {
+            /** @description Motif du recours, de 10 à 500 caractères. */
+            reason: string;
+            /**
+             * Format: password
+             * @description Code personnel de validation de l'administrateur.
+             */
+            code: string;
         };
         /** @description Moyen offert et compte crédité. */
         PaymentMethodOffer: {
@@ -339,6 +351,8 @@ export interface components {
             cashSessionId?: string;
             /** @description Caissier (espèces) ou second valideur (virement, chèque) qui a confirmé la réception. */
             confirmedBy?: string;
+            /** @description Motif du recours quand le déclarant a validé au nom d'un autre administrateur (ADR-0049). */
+            onBehalfReason?: string;
             status: components["schemas"]["PaymentStatus"];
             /** Format: date-time */
             createdAt: string;
@@ -380,7 +394,7 @@ export interface components {
             lastCheckedAt?: string;
             /** Format: int64 */
             version: number;
-            /** @description Liens self, quote (un devis) ou invoice (la quittance sous son contrat) ; cancel, check (Orange Money), confirm et reject (virement ou chèque, à un administrateur qui ne l'a pas déclaré) tant que l'appelant peut agir sur la demande en attente. */
+            /** @description Liens self, quote (un devis) ou invoice (la quittance sous son contrat) ; cancel, check (Orange Money), confirm et reject (virement ou chèque, à un administrateur qui ne l'a pas déclaré), confirmOnBehalf et rejectOnBehalf (au déclarant administrateur, au nom d'un autre, ADR-0049) tant que l'appelant peut agir sur la demande en attente. */
             _links: {
                 self: components["schemas"]["Link"];
                 quote?: components["schemas"]["Link"];
@@ -389,6 +403,8 @@ export interface components {
                 check?: components["schemas"]["Link"];
                 confirm?: components["schemas"]["Link"];
                 reject?: components["schemas"]["Link"];
+                confirmOnBehalf?: components["schemas"]["Link"];
+                rejectOnBehalf?: components["schemas"]["Link"];
             };
         };
         /** @description Demandes d'un devis, les plus récentes d'abord, et paiement que l'appelant peut demander. */
@@ -421,6 +437,7 @@ export interface components {
         /** @description Approbation d'une clôture de caisse. */
         CashApprovalInput: {
             comment?: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
         };
         /** @description Reçu d'un encaissement en espèces de la session : la première échéance d'un devis (quote) ou une échéance d'un contrat (invoice). */
         CashReceipt: {
@@ -467,15 +484,18 @@ export interface components {
             approvedAt?: string;
             approvedBy?: string;
             approvalComment?: string;
+            /** @description Motif du recours quand le caissier administrateur a approuvé au nom d'un autre (ADR-0049). */
+            onBehalfReason?: string;
             /** Format: int64 */
             version: number;
             /** @description Reçus de la session (lecture d'une session seulement). */
             receipts?: components["schemas"]["CashReceipt"][];
-            /** @description Lien self ; close pour son caissier tant qu'elle est ouverte ; approve pour un autre administrateur. */
+            /** @description Lien self ; close pour son caissier tant qu'elle est ouverte ; approve pour un autre administrateur, approveOnBehalf pour le caissier administrateur (au nom d'un autre, ADR-0049). */
             _links: {
                 self: components["schemas"]["Link"];
                 close?: components["schemas"]["Link"];
                 approve?: components["schemas"]["Link"];
+                approveOnBehalf?: components["schemas"]["Link"];
             };
         };
         /** @description Page de sessions de caisse. */
@@ -687,6 +707,52 @@ export interface components {
                  *       "instance": "/api/v1/quotes/0194b2c3-0000-7000-8000-0000000000d1/pricing",
                  *       "code": "PRECONDITION_REQUIRED",
                  *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code de validation de l'administrateur bloqué après cinq codes faux de suite (ADMIN_CODE_LOCKED, ADR-0049) ; il se débloque seul à la fin du blocage, indiquée dans le détail. */
+        PaymentAdminCodeLocked: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/admin-code-locked",
+                 *       "title": "Code de validation bloqué",
+                 *       "status": 429,
+                 *       "detail": "Code de validation bloqué après 5 codes faux, jusqu'au 2026-12-31T09:30:00Z.",
+                 *       "instance": "/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1/confirmation",
+                 *       "code": "ADMIN_CODE_LOCKED",
+                 *       "retryable": true,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Validation au nom d'un autre non configurée : clé des empreintes des codes absente (ADMIN_VALIDATION_UNAVAILABLE, ADR-0049). */
+        PaymentAdminValidationUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/admin-validation-unavailable",
+                 *       "title": "Validation au nom d'un autre indisponible",
+                 *       "status": 503,
+                 *       "detail": "La validation au nom d'un autre n'est pas configurée sur ce serveur.",
+                 *       "instance": "/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1/confirmation",
+                 *       "code": "ADMIN_VALIDATION_UNAVAILABLE",
+                 *       "retryable": true,
                  *       "errors": [],
                  *       "remediation": [],
                  *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
@@ -1085,6 +1151,8 @@ export interface operations {
             409: components["responses"]["PaymentConflict"];
             412: components["responses"]["PaymentPreconditionFailed"];
             428: components["responses"]["PaymentPreconditionRequired"];
+            429: components["responses"]["PaymentAdminCodeLocked"];
+            503: components["responses"]["PaymentAdminValidationUnavailable"];
         };
     };
     rejectPaymentRequest: {
@@ -1144,6 +1212,8 @@ export interface operations {
             409: components["responses"]["PaymentConflict"];
             412: components["responses"]["PaymentPreconditionFailed"];
             428: components["responses"]["PaymentPreconditionRequired"];
+            429: components["responses"]["PaymentAdminCodeLocked"];
+            503: components["responses"]["PaymentAdminValidationUnavailable"];
         };
     };
     listCashSessions: {
@@ -1424,6 +1494,8 @@ export interface operations {
             409: components["responses"]["PaymentConflict"];
             412: components["responses"]["PaymentPreconditionFailed"];
             428: components["responses"]["PaymentPreconditionRequired"];
+            429: components["responses"]["PaymentAdminCodeLocked"];
+            503: components["responses"]["PaymentAdminValidationUnavailable"];
         };
     };
 }

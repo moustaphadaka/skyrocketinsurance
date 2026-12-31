@@ -293,7 +293,9 @@ paths:
       description: >-
         Confirme, sous If-Match, un virement ou un chèque déclaré et vu sur le relevé bancaire ; statementReference
         (facultatif) devient la transaction, à défaut la référence déclarée. Rôle TENANT_ADMIN, jamais le
-        déclarant (403 ACCESS_DENIED : double validation). 409 si la demande n'est pas un virement ou un chèque en
+        déclarant (403 ACCESS_DENIED : double validation), sauf au nom d'un autre administrateur (onBehalf, lien
+        confirmOnBehalf, ADR-0049) : quatre yeux levés et tracés, tâche fermée en CONFIRMED_ON_BEHALF, avis aux
+        administrateurs ; 409 ON_BEHALF_NOT_NEEDED pour un autre administrateur. 409 si la demande n'est pas un virement ou un chèque en
         attente, ou si le devis est déjà payé par une autre demande. Termine la tâche PAYMENT_VALIDATION ;
         journalisé (payment.confirmed, avec le valideur).
       tags: [payments]
@@ -338,6 +340,10 @@ paths:
           $ref: '#/components/responses/PaymentPreconditionFailed'
         '428':
           $ref: '#/components/responses/PaymentPreconditionRequired'
+        '429':
+          $ref: '#/components/responses/PaymentAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/PaymentAdminValidationUnavailable'
   /api/v1/payment-requests/{id}/rejection:
     post:
       operationId: rejectPaymentRequest
@@ -345,8 +351,9 @@ paths:
       description: >-
         Rejette, sous If-Match, un virement ou un chèque déclaré (jamais reçu, chèque sans provision…) avec son motif
         (reason obligatoire, 500 caractères au plus ; 400 sous /reason) : la demande passe FAILED et le devis peut
-        être payé autrement. Rôle TENANT_ADMIN, jamais le déclarant (403). 409 si la demande n'est pas un virement
-        ou un chèque en attente. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.failed).
+        être payé autrement. Rôle TENANT_ADMIN, jamais le déclarant (403), sauf au nom d'un autre administrateur
+        (onBehalf, lien rejectOnBehalf, ADR-0049 ; tâche fermée en REJECTED_ON_BEHALF). 409 si la demande n'est pas
+        un virement ou un chèque en attente. Termine la tâche PAYMENT_VALIDATION ; journalisé (payment.failed).
       tags: [payments]
       x-agent-risk: high
       parameters:
@@ -389,6 +396,10 @@ paths:
           $ref: '#/components/responses/PaymentPreconditionFailed'
         '428':
           $ref: '#/components/responses/PaymentPreconditionRequired'
+        '429':
+          $ref: '#/components/responses/PaymentAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/PaymentAdminValidationUnavailable'
   /api/v1/cash-sessions:
     get:
       operationId: listCashSessions
@@ -577,8 +588,9 @@ paths:
       summary: Approuver une clôture de caisse
       description: >-
         Approuve, sous If-Match, une caisse close après vérification de l'écart, de sa justification et du bordereau
-        (comment facultatif). Rôle TENANT_ADMIN, jamais le caissier de la session (403 : double validation). 409 si
-        la caisse n'est pas close ou déjà approuvée. Termine la tâche CASH_CLOSING ; journalisé (cash.approved).
+        (comment facultatif). Rôle TENANT_ADMIN, jamais le caissier de la session (403 : double validation), sauf
+        au nom d'un autre administrateur (onBehalf, lien approveOnBehalf, ADR-0049 ; tâche fermée en
+        APPROVED_ON_BEHALF). 409 si la caisse n'est pas close ou déjà approuvée, même au nom d'un autre. Termine la tâche CASH_CLOSING ; journalisé (cash.approved).
       tags: [cash-sessions]
       x-agent-risk: high
       parameters:
@@ -621,6 +633,10 @@ paths:
           $ref: '#/components/responses/PaymentPreconditionFailed'
         '428':
           $ref: '#/components/responses/PaymentPreconditionRequired'
+        '429':
+          $ref: '#/components/responses/PaymentAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/PaymentAdminValidationUnavailable'
 components:
   securitySchemes:
     bearerAuth:
@@ -1070,6 +1086,44 @@ components:
             errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentAdminCodeLocked:
+      description: >-
+        Code de validation de l'administrateur bloqué après cinq codes faux de suite (ADMIN_CODE_LOCKED, ADR-0049) ;
+        il se débloque seul à la fin du blocage, indiquée dans le détail.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/admin-code-locked
+            title: Code de validation bloqué
+            status: 429
+            detail: Code de validation bloqué après 5 codes faux, jusqu'au 2026-12-31T09:30:00Z.
+            instance: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1/confirmation
+            code: ADMIN_CODE_LOCKED
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    PaymentAdminValidationUnavailable:
+      description: >-
+        Validation au nom d'un autre non configurée : clé des empreintes des codes absente
+        (ADMIN_VALIDATION_UNAVAILABLE, ADR-0049).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/admin-validation-unavailable
+            title: Validation au nom d'un autre indisponible
+            status: 503
+            detail: La validation au nom d'un autre n'est pas configurée sur ce serveur.
+            instance: /api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1/confirmation
+            code: ADMIN_VALIDATION_UNAVAILABLE
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
     PaymentUnavailable:
       description: >-
         Opérateur de paiement indisponible, à retenter (PAYMENT_UNAVAILABLE) : fournisseur non configuré ou qui ne
@@ -1198,6 +1252,8 @@ components:
           type: string
           description: Référence de la ligne du relevé bancaire ; à défaut, la référence déclarée sert de transaction.
           maxLength: 100
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
     PaymentRejectionInput:
       type: object
       description: Rejet d'un virement ou d'un chèque.
@@ -1208,6 +1264,25 @@ components:
           description: Motif du rejet (chèque sans provision, virement jamais reçu…).
           minLength: 1
           maxLength: 500
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
+    OnBehalf:
+      type: object
+      description: >-
+        Validation au nom d'une autre personne (ADR-0049) : motif et code personnel de l'administrateur du locataire.
+        Le code n'est ni conservé, ni journalisé, ni pris dans l'empreinte d'idempotence.
+      required: [reason, code]
+      properties:
+        reason:
+          type: string
+          minLength: 10
+          maxLength: 500
+          description: Motif du recours, de 10 à 500 caractères.
+        code:
+          type: string
+          format: password
+          pattern: '^[0-9]{6,12}$'
+          description: Code personnel de validation de l'administrateur.
     PaymentMethodOffer:
       type: object
       description: Moyen offert et compte crédité.
@@ -1306,6 +1381,9 @@ components:
         confirmedBy:
           type: string
           description: Caissier (espèces) ou second valideur (virement, chèque) qui a confirmé la réception.
+        onBehalfReason:
+          type: string
+          description: Motif du recours quand le déclarant a validé au nom d'un autre administrateur (ADR-0049).
         status:
           $ref: '#/components/schemas/PaymentStatus'
         createdAt:
@@ -1357,8 +1435,9 @@ components:
           type: object
           description: >-
             Liens self, quote (un devis) ou invoice (la quittance sous son contrat) ; cancel, check (Orange Money),
-            confirm et reject (virement ou chèque, à un administrateur qui ne l'a pas déclaré) tant que l'appelant
-            peut agir sur la demande en attente.
+            confirm et reject (virement ou chèque, à un administrateur qui ne l'a pas déclaré), confirmOnBehalf et
+            rejectOnBehalf (au déclarant administrateur, au nom d'un autre, ADR-0049) tant que l'appelant peut agir sur
+            la demande en attente.
           required: [self]
           properties:
             self:
@@ -1374,6 +1453,10 @@ components:
             confirm:
               $ref: '#/components/schemas/Link'
             reject:
+              $ref: '#/components/schemas/Link'
+            confirmOnBehalf:
+              $ref: '#/components/schemas/Link'
+            rejectOnBehalf:
               $ref: '#/components/schemas/Link'
     PaymentRequestList:
       type: object
@@ -1428,6 +1511,8 @@ components:
         comment:
           type: string
           maxLength: 1000
+        onBehalf:
+          $ref: '#/components/schemas/OnBehalf'
     CashReceipt:
       type: object
       description: >-
@@ -1517,6 +1602,9 @@ components:
           type: string
         approvalComment:
           type: string
+        onBehalfReason:
+          type: string
+          description: Motif du recours quand le caissier administrateur a approuvé au nom d'un autre (ADR-0049).
         version:
           type: integer
           format: int64
@@ -1527,7 +1615,9 @@ components:
             $ref: '#/components/schemas/CashReceipt'
         _links:
           type: object
-          description: Lien self ; close pour son caissier tant qu'elle est ouverte ; approve pour un autre administrateur.
+          description: >-
+            Lien self ; close pour son caissier tant qu'elle est ouverte ; approve pour un autre administrateur,
+            approveOnBehalf pour le caissier administrateur (au nom d'un autre, ADR-0049).
           required: [self]
           properties:
             self:
@@ -1535,6 +1625,8 @@ components:
             close:
               $ref: '#/components/schemas/Link'
             approve:
+              $ref: '#/components/schemas/Link'
+            approveOnBehalf:
               $ref: '#/components/schemas/Link'
     CashSessionPage:
       type: object

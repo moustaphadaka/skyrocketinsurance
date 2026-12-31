@@ -3,6 +3,10 @@ package com.skyrocket.core.billing;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
 import com.skyrocket.core.common.security.Actor;
+import com.skyrocket.core.org.AdminValidation;
+import com.skyrocket.core.org.OnBehalfGrant;
+import com.skyrocket.core.org.OnBehalfNotice;
+import com.skyrocket.core.org.OnBehalfRequest;
 import com.skyrocket.core.task.OpenTask;
 import com.skyrocket.core.task.TaskKind;
 import com.skyrocket.core.task.Tasks;
@@ -44,13 +48,16 @@ public class CashDesk {
     private final AuditTrail audit;
     private final Tasks tasks;
     private final PaymentProperties properties;
+    private final AdminValidation adminValidation;
     private final Clock clock = Clock.systemUTC();
 
-    CashDesk(CashSessionRepository sessions, AuditTrail audit, Tasks tasks, PaymentProperties properties) {
+    CashDesk(CashSessionRepository sessions, AuditTrail audit, Tasks tasks, PaymentProperties properties,
+            AdminValidation adminValidation) {
         this.sessions = sessions;
         this.audit = audit;
         this.tasks = tasks;
         this.properties = properties;
+        this.adminValidation = adminValidation;
     }
 
     /** Ouvre la caisse de l'acteur ; 409 s'il en a déjà une ouverte. */
@@ -163,7 +170,7 @@ public class CashDesk {
                 OBJECT_TYPE,
                 closed.id(),
                 closed.label(),
-                "/souscription/caisse/" + closed.id(),
+                link(closed),
                 TENANT_ADMIN,
                 null,
                 Set.of(),
@@ -180,10 +187,21 @@ public class CashDesk {
         return closed;
     }
 
-    /** Approuve une caisse close : administrateur qui n'est pas le caissier ; termine la tâche. */
+    /** Approbation ordinaire, sans recours. */
     @Transactional
     public CashSession approve(Actor actor, UUID id, String comment, LongConsumer precondition) {
+        return approve(actor, id, comment, null, precondition);
+    }
+
+    /**
+     * Approuve une caisse close : administrateur qui n'est pas le caissier, ou le caissier administrateur au nom d'un
+     * autre administrateur avec son motif et son code (ADR-0049) ; termine la tâche.
+     */
+    @Transactional
+    public CashSession approve(Actor actor, UUID id, String comment, OnBehalfRequest onBehalf,
+            LongConsumer precondition) {
         actor.requireAnyRole(TENANT_ADMIN);
+        OnBehalfGrant grant = onBehalf == null ? null : adminValidation.authorize(actor, onBehalf);
         CashSession current = sessions.lock(id).orElseThrow(CashDesk::notFound);
         if (current.status() != CashSessionStatus.CLOSED) {
             throw new BusinessException(ErrorCode.INVALID_STATE_TRANSITION, LocalizedMessage.of(
@@ -193,34 +211,60 @@ public class CashDesk {
                     current.status() == CashSessionStatus.OPEN
                             ? "The cash desk is not closed." : "The cash desk is already approved."));
         }
-        if (current.cashier().equals(actor.username())) {
+        boolean own = current.cashier().equals(actor.username());
+        if (grant == null && own) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED, LocalizedMessage.of(
                     "Un autre administrateur approuve votre propre caisse.",
                     "Another administrator approves your own cash desk."));
         }
         precondition.accept(current.version());
+        if (grant != null) {
+            AdminValidation.requireNeeded(!own);
+        }
         String note = text(comment);
         List<FieldViolation> violations = new ArrayList<>();
         length("/comment", note, 1000, violations);
         rejectIfAny(violations);
-        if (!sessions.approve(current, clock.instant(), actor.username(), note)) {
+        if (!sessions.approve(current, clock.instant(), actor.username(), note,
+                grant == null ? null : grant.reason())) {
             throw changed(current);
         }
         CashSession approved = sessions.find(id).orElseThrow();
-        tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.CASH_CLOSING), "APPROVED", actor);
-        record("cash.approved", approved, actor, note == null ? Map.of() : Map.of("comment", note));
+        tasks.closeFor(OBJECT_TYPE, id, Set.of(TaskKind.CASH_CLOSING),
+                grant == null ? "APPROVED" : "APPROVED_ON_BEHALF", actor);
+        Map<String, Object> details = new LinkedHashMap<>();
+        if (note != null) {
+            details.put("comment", note);
+        }
+        if (grant != null) {
+            details.putAll(grant.details(TENANT_ADMIN, true));
+        }
+        record("cash.approved", approved, actor, details);
+        if (grant != null) {
+            adminValidation.notice(actor, grant, new OnBehalfNotice(TENANT_ADMIN,
+                    LocalizedMessage.of("Caisse approuvée", "Cash desk approved"), OBJECT_TYPE, approved.id(),
+                    approved.label(), link(approved)));
+        }
         return approved;
     }
 
-    /** Actions de l'acteur sur la session : {@code close} (son caissier), {@code approve} (un autre administrateur). */
+    /** Page de la caisse, lien de la tâche de clôture et des avis. */
+    static String link(CashSession session) {
+        return "/souscription/caisse/" + session.id();
+    }
+
+    /**
+     * Actions de l'acteur sur la session : {@code close} (son caissier), {@code approve} (un autre administrateur),
+     * {@code approveOnBehalf} (le caissier administrateur, au nom d'un autre, ADR-0049).
+     */
     public List<String> allowedActions(Actor actor, CashSession session) {
         List<String> actions = new ArrayList<>();
         boolean cashier = session.cashier().equals(actor.username());
         if (session.status() == CashSessionStatus.OPEN && cashier) {
             actions.add("close");
         }
-        if (session.status() == CashSessionStatus.CLOSED && actor.has(TENANT_ADMIN) && !cashier) {
-            actions.add("approve");
+        if (session.status() == CashSessionStatus.CLOSED && actor.has(TENANT_ADMIN)) {
+            actions.add(cashier ? "approveOnBehalf" : "approve");
         }
         return List.copyOf(actions);
     }

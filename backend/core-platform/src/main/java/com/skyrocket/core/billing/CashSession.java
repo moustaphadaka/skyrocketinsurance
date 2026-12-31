@@ -28,6 +28,7 @@ public record CashSession(
         Instant approvedAt,
         String approvedBy,
         String approvalComment,
+        String onBehalfReason,
         Instant updatedAt,
         long version) {
 

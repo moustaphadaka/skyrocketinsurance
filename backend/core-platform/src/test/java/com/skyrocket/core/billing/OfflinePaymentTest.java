@@ -175,7 +175,7 @@ class OfflinePaymentTest extends IntegrationTest {
                 new PaymentInput("BANK_TRANSFER", null, "VIR-778899", null, null)));
 
         assertThat(transfer.status()).isEqualTo(PaymentStatus.PENDING);
-        assertThat(payments.allowedActions(ADMIN, transfer)).containsExactly("cancel");
+        assertThat(payments.allowedActions(ADMIN, transfer)).containsExactly("cancel", "confirmOnBehalf", "rejectOnBehalf");
         assertThat(refusal(fixtures, () -> payments.confirm(ADMIN, transfer.id(), null, ANY)).code())
                 .isEqualTo(ErrorCode.ACCESS_DENIED);
         assertThat(refusal(fixtures, () -> payments.reject(ADMIN, transfer.id(), "Inconnu", ANY)).code())

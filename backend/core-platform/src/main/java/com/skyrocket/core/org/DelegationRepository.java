@@ -28,7 +28,7 @@ class DelegationRepository {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String COLUMNS =
             "id, holder_type, holder, valid_from, powers::text as powers, status, proposed_by, proposed_at, decided_by,"
-                    + " decided_at, reason";
+                    + " decided_at, reason, on_behalf_reason";
 
     private final JdbcClient jdbc;
 
@@ -98,12 +98,13 @@ class DelegationRepository {
     }
 
     /** Décide une proposition encore en attente ; vide si elle ne l'est plus. */
-    Optional<Delegation> decide(UUID id, DelegationStatus status, String by, String reason) {
-        return jdbc.sql("update org.delegation set status = :status, decided_by = :by, decided_at = now(), reason = :reason"
-                        + " where id = :id and status = 'PENDING' returning " + COLUMNS)
+    Optional<Delegation> decide(UUID id, DelegationStatus status, String by, String reason, String onBehalfReason) {
+        return jdbc.sql("update org.delegation set status = :status, decided_by = :by, decided_at = now(), reason = :reason,"
+                        + " on_behalf_reason = :onBehalfReason where id = :id and status = 'PENDING' returning " + COLUMNS)
                 .param("status", status.name())
                 .param("by", by)
                 .param("reason", reason)
+                .param("onBehalfReason", onBehalfReason)
                 .param("id", id)
                 .query(DelegationRepository::delegation)
                 .optional();
@@ -160,7 +161,8 @@ class DelegationRepository {
                 instant(rs.getTimestamp("proposed_at")),
                 rs.getString("decided_by"),
                 instant(rs.getTimestamp("decided_at")),
-                rs.getString("reason"));
+                rs.getString("reason"),
+                rs.getString("on_behalf_reason"));
     }
 
     private static Instant instant(Timestamp timestamp) {

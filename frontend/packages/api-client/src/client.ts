@@ -222,8 +222,10 @@ export interface ApiClient {
   /** Délégations, les plus récentes d'abord ; avec un titulaire, son historique. */
   listDelegations(holderType?: HolderType, holder?: string, page?: PageRequest): Promise<DelegationPage>;
   submitDelegation(request: SubmitDelegationRequest, idempotencyKey?: string): Promise<Delegation>;
-  approveDelegation(id: string, reason?: string, idempotencyKey?: string): Promise<Delegation>;
-  rejectDelegation(id: string, reason: string, idempotencyKey?: string): Promise<Delegation>;
+  /** Approuve une délégation ; `onBehalf` : le proposant, au nom d'un autre administrateur (motif et code). */
+  approveDelegation(id: string, reason?: string, onBehalf?: OnBehalf, idempotencyKey?: string): Promise<Delegation>;
+  /** Rejette une délégation, motif obligatoire ; `onBehalf` : le proposant, au nom d'un autre administrateur. */
+  rejectDelegation(id: string, reason: string, onBehalf?: OnBehalf, idempotencyKey?: string): Promise<Delegation>;
   /** « Puis-je ? » : décision, contrainte déterminante et plafond. */
   checkPermission(query: PermissionQuery): Promise<PermissionDecision>;
   /** Corbeille : par défaut les tâches attribuées et celles à prendre, par échéance. */
@@ -333,15 +335,25 @@ export interface ApiClient {
   cancelPaymentRequest(id: string, etag: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
   /** Interroge l'opérateur sur une demande en attente et applique sa réponse. */
   checkPaymentRequest(id: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
-  /** Confirme un virement ou un chèque reçu (administrateur qui ne l'a pas déclaré), référence du relevé facultative. */
+  /**
+   * Confirme un virement ou un chèque reçu (administrateur qui ne l'a pas déclaré), référence du relevé facultative ;
+   * `onBehalf` : le déclarant, au nom d'un autre administrateur.
+   */
   confirmPaymentRequest(
     id: string,
     etag: string,
     statementReference?: string,
+    onBehalf?: OnBehalf,
     idempotencyKey?: string,
   ): Promise<PaymentRequestWithEtag>;
-  /** Rejette un virement ou un chèque (administrateur qui ne l'a pas déclaré), motif obligatoire. */
-  rejectPaymentRequest(id: string, etag: string, reason: string, idempotencyKey?: string): Promise<PaymentRequestWithEtag>;
+  /** Rejette un virement ou un chèque, motif obligatoire ; `onBehalf` : le déclarant, au nom d'un autre administrateur. */
+  rejectPaymentRequest(
+    id: string,
+    etag: string,
+    reason: string,
+    onBehalf?: OnBehalf,
+    idempotencyKey?: string,
+  ): Promise<PaymentRequestWithEtag>;
   /** Ouvre la caisse de l'appelant avec son fonds de caisse. */
   createCashSession(openingFloat: number, idempotencyKey?: string): Promise<CashSessionWithEtag>;
   /** Sessions de caisse visibles, les plus récentes d'abord. */
@@ -350,8 +362,14 @@ export interface ApiClient {
   getCashSession(id: string): Promise<CashSessionWithEtag>;
   /** Clôture sa caisse avec le montant compté ; l'écart est calculé par le serveur. */
   closeCashSession(id: string, etag: string, input: CashClosureInput, idempotencyKey?: string): Promise<CashSessionWithEtag>;
-  /** Approuve une clôture de caisse (administrateur qui n'est pas le caissier). */
-  approveCashSession(id: string, etag: string, comment?: string, idempotencyKey?: string): Promise<CashSessionWithEtag>;
+  /** Approuve une clôture de caisse (administrateur qui n'est pas le caissier) ; `onBehalf` : le caissier administrateur. */
+  approveCashSession(
+    id: string,
+    etag: string,
+    comment?: string,
+    onBehalf?: OnBehalf,
+    idempotencyKey?: string,
+  ): Promise<CashSessionWithEtag>;
   /** Émet, sous If-Match du devis, le contrat d'un devis prêt à émettre et payé (agent, administrateur). */
   bindQuote(quoteId: string, etag: string, idempotencyKey?: string): Promise<PolicyWithEtag>;
   /** Contrats, les plus récents d'abord, d'un client ou d'un devis. */
@@ -835,10 +853,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     listDelegations: (holderType, holder, page = {}) =>
       get<DelegationPage>('/api/v1/delegations', { holderType, holder, cursor: page.cursor, limit: page.limit }),
     submitDelegation: (request, idempotencyKey) => post<Delegation>('/api/v1/delegations', request, idempotencyKey),
-    approveDelegation: (id, reason, idempotencyKey) =>
-      post<Delegation>(`${delegationPath(id)}/approve`, reason ? { reason } : {}, idempotencyKey),
-    rejectDelegation: (id, reason, idempotencyKey) =>
-      post<Delegation>(`${delegationPath(id)}/reject`, { reason }, idempotencyKey),
+    approveDelegation: (id, reason, onBehalf, idempotencyKey) =>
+      post<Delegation>(
+        `${delegationPath(id)}/approve`,
+        { ...(reason ? { reason } : {}), ...(onBehalf ? { onBehalf } : {}) },
+        idempotencyKey,
+      ),
+    rejectDelegation: (id, reason, onBehalf, idempotencyKey) =>
+      post<Delegation>(`${delegationPath(id)}/reject`, onBehalf ? { reason, onBehalf } : { reason }, idempotencyKey),
     checkPermission: (query) =>
       get<PermissionDecision>(
         '/api/v1/permissions/check',
@@ -957,17 +979,24 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       paymentOf(
         await send(`${paymentPath(id)}/status-check`, { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey } }),
       ),
-    confirmPaymentRequest: async (id, etag, statementReference, idempotencyKey = newIdempotencyKey()) =>
+    confirmPaymentRequest: async (id, etag, statementReference, onBehalf, idempotencyKey = newIdempotencyKey()) =>
       paymentOf(
         await send(`${paymentPath(id)}/confirmation`, {
           method: 'POST',
-          body: statementReference === undefined ? {} : { statementReference },
+          body: {
+            ...(statementReference === undefined ? {} : { statementReference }),
+            ...(onBehalf ? { onBehalf } : {}),
+          },
           headers: guarded(etag, idempotencyKey),
         }),
       ),
-    rejectPaymentRequest: async (id, etag, reason, idempotencyKey = newIdempotencyKey()) =>
+    rejectPaymentRequest: async (id, etag, reason, onBehalf, idempotencyKey = newIdempotencyKey()) =>
       paymentOf(
-        await send(`${paymentPath(id)}/rejection`, { method: 'POST', body: { reason }, headers: guarded(etag, idempotencyKey) }),
+        await send(`${paymentPath(id)}/rejection`, {
+          method: 'POST',
+          body: onBehalf ? { reason, onBehalf } : { reason },
+          headers: guarded(etag, idempotencyKey),
+        }),
       ),
     createCashSession: async (openingFloat, idempotencyKey = newIdempotencyKey()) =>
       cashOf(
@@ -983,11 +1012,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getCashSession: async (id) => cashOf(await send(cashPath(id), {})),
     closeCashSession: async (id, etag, input, idempotencyKey = newIdempotencyKey()) =>
       cashOf(await send(`${cashPath(id)}/closure`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) })),
-    approveCashSession: async (id, etag, comment, idempotencyKey = newIdempotencyKey()) =>
+    approveCashSession: async (id, etag, comment, onBehalf, idempotencyKey = newIdempotencyKey()) =>
       cashOf(
         await send(`${cashPath(id)}/approval`, {
           method: 'POST',
-          body: comment === undefined ? {} : { comment },
+          body: { ...(comment === undefined ? {} : { comment }), ...(onBehalf ? { onBehalf } : {}) },
           headers: guarded(etag, idempotencyKey),
         }),
       ),

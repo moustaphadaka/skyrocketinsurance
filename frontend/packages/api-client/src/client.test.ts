@@ -1605,6 +1605,42 @@ describe('devis', () => {
     ]);
   });
 
+  it('valide_au_nom_d_un_autre_administrateur_avec_le_motif_et_le_code', async () => {
+    const onBehalf: OnBehalf = { reason: 'Seul administrateur en poste cette semaine', code: '48213907' };
+    const calls: { path: string; ifMatch: string | null; body: unknown }[] = [];
+    const record = async (request: Request) =>
+      calls.push({ path: new URL(request.url).pathname, ifMatch: request.headers.get('If-Match'), body: await request.json() });
+    server.use(
+      http.post(`${BASE}/api/v1/delegations/:id/:decision`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ id: 'd1', status: 'APPROVED', _links: { self: { href: '/api/v1/delegations/d1' } } });
+      }),
+      http.post(`${BASE}/api/v1/payment-requests/:id/:decision`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ id: 'p1', status: 'CONFIRMED', version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/cash-sessions/:id/approval`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ id: 'c1', status: 'APPROVED', version: 2 }, { headers: { ETag: '"2"' } });
+      }),
+    );
+
+    await client().approveDelegation('d1', undefined, onBehalf);
+    await client().rejectDelegation('d1', 'Remise trop large', onBehalf);
+    await client().confirmPaymentRequest('p1', '"0"', undefined, onBehalf);
+    await client().rejectPaymentRequest('p1', '"0"', 'Chèque sans provision', onBehalf);
+    const approved = await client().approveCashSession('c1', '"1"', 'Écart nul.', onBehalf);
+
+    expect(approved.etag).toBe('"2"');
+    expect(calls).toEqual([
+      { path: '/api/v1/delegations/d1/approve', ifMatch: null, body: { onBehalf } },
+      { path: '/api/v1/delegations/d1/reject', ifMatch: null, body: { reason: 'Remise trop large', onBehalf } },
+      { path: '/api/v1/payment-requests/p1/confirmation', ifMatch: '"0"', body: { onBehalf } },
+      { path: '/api/v1/payment-requests/p1/rejection', ifMatch: '"0"', body: { reason: 'Chèque sans provision', onBehalf } },
+      { path: '/api/v1/cash-sessions/c1/approval', ifMatch: '"1"', body: { comment: 'Écart nul.', onBehalf } },
+    ]);
+  });
+
   it('lit_le_dossier_de_preuve', async () => {
     const id = quoteFixture().id;
     const file: EvidenceFile = {

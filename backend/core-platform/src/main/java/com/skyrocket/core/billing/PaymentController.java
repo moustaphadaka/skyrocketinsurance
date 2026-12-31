@@ -3,6 +3,7 @@ package com.skyrocket.core.billing;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.web.EntityTags;
 import com.skyrocket.core.common.web.Link;
+import com.skyrocket.core.org.OnBehalfRequest;
 import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.FieldViolation;
@@ -79,14 +80,14 @@ class PaymentController {
     @PostMapping(path = PaymentViews.PAYMENTS + "/{id}/confirmation", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PaymentViews.PaymentView> confirmPaymentRequest(@PathVariable UUID id,
             @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
-        return ok(service.confirm(Actor.current(), id, text(body, "statementReference"),
+        return ok(service.confirm(Actor.current(), id, text(body, "statementReference"), OnBehalfRequest.from(body),
                 current -> EntityTags.requireMatch(request, current, PaymentViews.payment(id))));
     }
 
     @PostMapping(path = PaymentViews.PAYMENTS + "/{id}/rejection", produces = MediaType.APPLICATION_JSON_VALUE)
     ResponseEntity<PaymentViews.PaymentView> rejectPaymentRequest(@PathVariable UUID id,
             @RequestBody(required = false) JsonNode body, HttpServletRequest request) {
-        return ok(service.reject(Actor.current(), id, text(body, "reason"),
+        return ok(service.reject(Actor.current(), id, text(body, "reason"), OnBehalfRequest.from(body),
                 current -> EntityTags.requireMatch(request, current, PaymentViews.payment(id))));
     }
 

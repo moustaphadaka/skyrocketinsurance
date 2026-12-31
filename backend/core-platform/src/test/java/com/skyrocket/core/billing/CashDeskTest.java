@@ -114,7 +114,7 @@ class CashDeskTest extends IntegrationTest {
         CashSession adminsClosed = callAs(tenant, () -> desk.close(ADMIN, admins.id(), new BigDecimal("5000"), null,
                 null, ANY));
 
-        assertThat(callAs(tenant, () -> desk.allowedActions(ADMIN, adminsClosed))).isEmpty();
+        assertThat(callAs(tenant, () -> desk.allowedActions(ADMIN, adminsClosed))).containsExactly("approveOnBehalf");
         assertThat(refusal(tenant, () -> desk.approve(ADMIN, admins.id(), null, ANY)).code())
                 .isEqualTo(ErrorCode.ACCESS_DENIED);
         assertThat(refusal(tenant, () -> desk.approve(AGENT2, agents.id(), null, ANY)).code())

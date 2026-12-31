@@ -47,7 +47,8 @@ class DelegationService {
 
     record SubmitDelegationRequest(String holderType, String holder, String validFrom, PowersRequest powers) {}
 
-    record DecisionRequest(String reason) {}
+    /** Décision ; {@code onBehalf} : recours du proposant au nom d'un autre administrateur (ADR-0049). */
+    record DecisionRequest(String reason, OnBehalfRequest onBehalf) {}
 
     /** Convention, délégation en vigueur aujourd'hui (ou {@code null}) et propositions en attente. */
     record AgreementDetails(DelegationAgreement agreement, Delegation effective, List<Delegation> pending) {}
@@ -56,13 +57,16 @@ class DelegationService {
     private final OrgRepository org;
     private final AuditTrail audit;
     private final Tasks tasks;
+    private final AdminValidation adminValidation;
     private final Clock clock = Clock.systemUTC();
 
-    DelegationService(DelegationRepository delegations, OrgRepository org, AuditTrail audit, Tasks tasks) {
+    DelegationService(DelegationRepository delegations, OrgRepository org, AuditTrail audit, Tasks tasks,
+            AdminValidation adminValidation) {
         this.delegations = delegations;
         this.org = org;
         this.audit = audit;
         this.tasks = tasks;
+        this.adminValidation = adminValidation;
     }
 
     List<Delegation> list(Actor actor, String holderType, String holder) {
@@ -106,24 +110,34 @@ class DelegationService {
                 "DELEGATION",
                 proposed.id(),
                 proposed.label(),
-                "/administration/delegations?type=" + proposed.holderType() + "&holder=" + proposed.holder(),
+                link(proposed),
                 OrganizationService.TENANT_ADMIN,
                 Set.of(),
                 Set.of(actor.username())), actor);
         return proposed;
     }
 
+    /**
+     * Approuve ou rejette une proposition en attente : un autre administrateur que le proposant, ou le proposant au
+     * nom d'un autre administrateur avec son motif et son code (ADR-0049), quatre yeux levés et tracés.
+     */
     @Transactional
     Delegation decide(Actor actor, UUID id, DelegationStatus decision, DecisionRequest request) {
         actor.requireAnyRole(OrganizationService.TENANT_ADMIN);
+        OnBehalfRequest onBehalf = request == null ? null : request.onBehalf();
+        OnBehalfGrant grant = onBehalf == null ? null : adminValidation.authorize(actor, onBehalf);
         Delegation current = delegations.find(id).orElseThrow(() -> notFound(id));
         if (current.status() != DelegationStatus.PENDING) {
             throw alreadyDecided(current);
         }
-        if (current.proposedBy().equals(actor.username())) {
+        boolean own = current.proposedBy().equals(actor.username());
+        if (grant == null && own) {
             throw new BusinessException(ErrorCode.SEPARATION_OF_DUTIES, LocalizedMessage.of(
                     "Vous avez proposé cette délégation : un autre administrateur doit l'approuver ou la rejeter.",
                     "You proposed this delegation: another administrator must approve or reject it."));
+        }
+        if (grant != null) {
+            AdminValidation.requireNeeded(!own);
         }
         String reason = request == null ? null : request.reason();
         Violations violations = new Violations();
@@ -134,7 +148,8 @@ class DelegationService {
         }
         violations.throwIfAny();
         String stored = reason == null || reason.isBlank() ? null : reason.strip();
-        Delegation decided = delegations.decide(id, decision, actor.username(), stored)
+        Delegation decided = delegations.decide(id, decision, actor.username(), stored,
+                        grant == null ? null : grant.reason())
                 .orElseThrow(() -> alreadyDecided(current));
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("validFrom", decided.validFrom().toString());
@@ -142,10 +157,26 @@ class DelegationService {
         if (stored != null) {
             details.put("reason", stored);
         }
-        String action = decision == DelegationStatus.APPROVED ? "delegation.approved" : "delegation.rejected";
+        if (grant != null) {
+            details.putAll(grant.details(OrganizationService.TENANT_ADMIN, true));
+        }
+        boolean approved = decision == DelegationStatus.APPROVED;
+        String action = approved ? "delegation.approved" : "delegation.rejected";
         audit.record(new AuditRecord(action, "DELEGATION", decided.id(), decided.label(), actor, details));
-        tasks.closeFor("DELEGATION", decided.id(), Set.of(TaskKind.DELEGATION_APPROVAL), decision.name(), actor);
+        tasks.closeFor("DELEGATION", decided.id(), Set.of(TaskKind.DELEGATION_APPROVAL),
+                decision.name() + (grant == null ? "" : "_ON_BEHALF"), actor);
+        if (grant != null) {
+            adminValidation.notice(actor, grant, new OnBehalfNotice(OrganizationService.TENANT_ADMIN,
+                    approved ? LocalizedMessage.of("Délégation approuvée", "Delegation approved")
+                            : LocalizedMessage.of("Délégation rejetée", "Delegation rejected"),
+                    "DELEGATION", decided.id(), decided.label(), link(decided)));
+        }
         return decided;
+    }
+
+    /** Écran des délégations du titulaire, lien des tâches et des avis. */
+    static String link(Delegation delegation) {
+        return "/administration/delegations?type=" + delegation.holderType() + "&holder=" + delegation.holder();
     }
 
     List<DelegationAgreement> agreements(Actor actor) {

@@ -16,7 +16,8 @@ final class PaymentViews {
     static final String QUOTE = "QUOTE";
     static final String INVOICE = "INVOICE";
     private static final Map<String, String> ACTION_PATHS = Map.of("cancel", "/cancellation", "check", "/status-check",
-            "confirm", "/confirmation", "reject", "/rejection");
+            "confirm", "/confirmation", "reject", "/rejection", "confirmOnBehalf", "/confirmation",
+            "rejectOnBehalf", "/rejection");
 
     private PaymentViews() {}
 
@@ -56,6 +57,7 @@ final class PaymentViews {
             String receiptNumber,
             UUID cashSessionId,
             String confirmedBy,
+            String onBehalfReason,
             PaymentStatus status,
             Instant createdAt,
             String createdBy,
@@ -96,7 +98,7 @@ final class PaymentViews {
                     request.payerPhone(), MerchantView.of(request.merchant()), request.details().payerName(),
                     request.details().externalReference(), request.details().bankName(),
                     request.details().receiptNumber(), request.details().cashSessionId(),
-                    request.details().confirmedBy(), status, request.createdAt(),
+                    request.details().confirmedBy(), request.details().onBehalfReason(), status, request.createdAt(),
                     request.createdBy(), request.expiresAt(), request.notifiedAt(), request.confirmedAt(),
                     request.transactionId(), request.failedAt(), request.failureReason(), request.cancelledAt(),
                     request.cancelledBy(), request.expiredAt(), request.anomaly(), request.lastCheckedAt(),

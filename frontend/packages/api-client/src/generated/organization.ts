@@ -299,7 +299,7 @@ export interface paths {
         put?: never;
         /**
          * Approuver une délégation
-         * @description Approuve une délégation en attente : elle s'applique dès sa date d'effet. Celui qui l'a proposée ne peut pas l'approuver (403 SEPARATION_OF_DUTIES) ; une délégation déjà décidée ne se décide plus (409 INVALID_STATE_TRANSITION). Commentaire facultatif. Réservé au rôle TENANT_ADMIN. Journalisé (delegation.approved).
+         * @description Approuve une délégation en attente : elle s'applique dès sa date d'effet. Celui qui l'a proposée ne peut pas l'approuver (403 SEPARATION_OF_DUTIES), sauf au nom d'un autre administrateur (onBehalf, lien approveOnBehalf, ADR-0049) : motif et code personnel, quatre yeux levés (fourEyesLifted au journal), tâche fermée en APPROVED_ON_BEHALF et avis aux administrateurs ; 409 ON_BEHALF_NOT_NEEDED pour un autre administrateur. Une délégation déjà décidée ne se décide plus (409 INVALID_STATE_TRANSITION). Commentaire facultatif. Réservé au rôle TENANT_ADMIN. Journalisé (delegation.approved).
          */
         post: operations["approveDelegation"];
         delete?: never;
@@ -319,7 +319,7 @@ export interface paths {
         put?: never;
         /**
          * Rejeter une délégation
-         * @description Rejette une délégation en attente, avec un motif obligatoire (500 caractères au plus) : elle ne s'appliquera jamais. Celui qui l'a proposée ne peut pas la rejeter (403 SEPARATION_OF_DUTIES) ; une délégation déjà décidée ne se décide plus (409 INVALID_STATE_TRANSITION). Réservé au rôle TENANT_ADMIN. Journalisé (delegation.rejected).
+         * @description Rejette une délégation en attente, avec un motif obligatoire (500 caractères au plus) : elle ne s'appliquera jamais. Celui qui l'a proposée ne peut pas la rejeter (403 SEPARATION_OF_DUTIES), sauf au nom d'un autre administrateur (onBehalf, lien rejectOnBehalf, ADR-0049) : le motif du rejet reste obligatoire, distinct de celui du recours ; tâche fermée en REJECTED_ON_BEHALF. Une délégation déjà décidée ne se décide plus (409 INVALID_STATE_TRANSITION). Réservé au rôle TENANT_ADMIN. Journalisé (delegation.rejected).
          */
         post: operations["rejectDelegation"];
         delete?: never;
@@ -496,6 +496,9 @@ export interface components {
             /** Format: date-time */
             decidedAt?: string;
             reason?: string;
+            /** @description Motif du recours quand le proposant a décidé au nom d'un autre administrateur (ADR-0049). */
+            onBehalfReason?: string;
+            /** @description Liens self ; en attente, approve et reject pour un autre administrateur que le proposant, approveOnBehalf et rejectOnBehalf (mêmes cibles, corps onBehalf) pour le proposant (ADR-0049). */
             _links: components["schemas"]["OrgLinks"];
         };
         /** @description Page de délégations. */
@@ -512,9 +515,20 @@ export interface components {
             validFrom: string;
             powers: components["schemas"]["Powers"];
         };
-        /** @description Motif d'une décision (obligatoire pour un rejet). */
+        /** @description Motif d'une décision (obligatoire pour un rejet) ; onBehalf pour décider au nom d'un autre administrateur. */
         DecisionRequest: {
             reason?: string;
+            onBehalf?: components["schemas"]["OnBehalf"];
+        };
+        /** @description Validation au nom d'une autre personne (ADR-0049) : motif et code personnel de l'administrateur du locataire. Le code n'est ni conservé, ni journalisé, ni pris dans l'empreinte d'idempotence. */
+        OnBehalf: {
+            /** @description Motif du recours, de 10 à 500 caractères. */
+            reason: string;
+            /**
+             * Format: password
+             * @description Code personnel de validation de l'administrateur.
+             */
+            code: string;
         };
         /** @description Convention de délégation ; effective (délégation en vigueur aujourd'hui) et pending (propositions en attente) ne figurent qu'à la lecture d'une convention. */
         DelegationAgreement: {
@@ -2285,6 +2299,8 @@ export interface operations {
             404: components["responses"]["OrgNotFound"];
             409: components["responses"]["OrgConflict"];
             422: components["responses"]["OrgIdempotencyKeyReused"];
+            429: components["responses"]["OrgAdminCodeLocked"];
+            503: components["responses"]["OrgAdminValidationUnavailable"];
         };
     };
     rejectDelegation: {
@@ -2368,6 +2384,8 @@ export interface operations {
             404: components["responses"]["OrgNotFound"];
             409: components["responses"]["OrgConflict"];
             422: components["responses"]["OrgIdempotencyKeyReused"];
+            429: components["responses"]["OrgAdminCodeLocked"];
+            503: components["responses"]["OrgAdminValidationUnavailable"];
         };
     };
     checkPermission: {

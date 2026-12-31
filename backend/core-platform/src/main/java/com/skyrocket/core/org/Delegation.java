@@ -6,7 +6,8 @@ import java.util.UUID;
 
 /**
  * Délégation chiffrée et datée (§3.5), immuable : la suivante la remplace à sa date d'effet. En vigueur à une date
- * D : la dernière approuvée dont {@code validFrom <= D}.
+ * D : la dernière approuvée dont {@code validFrom <= D}. {@code onBehalfReason} : motif du recours quand le proposant
+ * a décidé au nom d'un autre administrateur (ADR-0049).
  */
 public record Delegation(
         UUID id,
@@ -19,7 +20,8 @@ public record Delegation(
         Instant proposedAt,
         String decidedBy,
         Instant decidedAt,
-        String reason) {
+        String reason,
+        String onBehalfReason) {
 
     /** Libellé du titulaire au journal : {@code USER agent}. */
     String label() {

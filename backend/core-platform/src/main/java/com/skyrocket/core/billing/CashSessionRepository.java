@@ -19,7 +19,7 @@ class CashSessionRepository {
     private static final String SELECT = "select s.id, s.cashier, s.status, s.currency, s.opening_float, s.opened_at,"
             + " coalesce(r.total, 0) as cash_total, coalesce(r.receipts, 0) as receipt_count, s.closed_at,"
             + " s.expected_amount, s.counted_amount, s.discrepancy, s.justification, s.deposit_reference,"
-            + " s.approved_at, s.approved_by, s.approval_comment, s.updated_at, s.version"
+            + " s.approved_at, s.approved_by, s.approval_comment, s.on_behalf_reason, s.updated_at, s.version"
             + " from billing.cash_session s left join lateral (select sum(p.amount) as total, count(*) as receipts"
             + " from billing.payment_request p where p.cash_session_id = s.id and p.status = 'CONFIRMED') r on true";
 
@@ -111,13 +111,15 @@ class CashSessionRepository {
                 .update() == 1;
     }
 
-    boolean approve(CashSession session, Instant at, String approvedBy, String comment) {
+    boolean approve(CashSession session, Instant at, String approvedBy, String comment, String onBehalfReason) {
         return jdbc.sql("update billing.cash_session set status = 'APPROVED', approved_at = :at, approved_by = :by,"
-                        + " approval_comment = :comment, updated_at = :at, version = version + 1"
+                        + " approval_comment = :comment, on_behalf_reason = :onBehalfReason, updated_at = :at,"
+                        + " version = version + 1"
                         + " where id = :id and version = :version and status = 'CLOSED'")
                 .param("at", Timestamp.from(at))
                 .param("by", approvedBy)
                 .param("comment", comment)
+                .param("onBehalfReason", onBehalfReason)
                 .param("id", session.id())
                 .param("version", session.version())
                 .update() == 1;
@@ -169,6 +171,7 @@ class CashSessionRepository {
                 instant(rs, "approved_at"),
                 rs.getString("approved_by"),
                 rs.getString("approval_comment"),
+                rs.getString("on_behalf_reason"),
                 instant(rs, "updated_at"),
                 rs.getLong("version"));
     }
