@@ -24,7 +24,8 @@ interface Problem {
   title?: string;
   detail?: string;
   code?: string;
-  errors?: { pointer: string; detail: string }[];
+  /** Erreurs de champ : le contrat les écrit { pointer, code, message } ; « detail » est lu aussi. */
+  errors?: { pointer: string; message?: string; detail?: string }[];
 }
 
 interface Failure {
@@ -43,8 +44,12 @@ function failureOf(error: unknown): Failure {
   if (!problem) {
     return { general: error instanceof Error ? error.message : String(error) };
   }
-  const reason = problem.errors?.find((item) => item.pointer === '/onBehalf/reason')?.detail;
-  const code = problem.errors?.find((item) => item.pointer === '/onBehalf/code')?.detail;
+  const on = (pointer: string) => {
+    const item = problem.errors?.find((candidate) => candidate.pointer === pointer);
+    return item ? (item.message ?? item.detail) : undefined;
+  };
+  const reason = on('/onBehalf/reason');
+  const code = on('/onBehalf/code');
   const failure: Failure = { reason, code, codeNotSet: problem.code === 'ADMIN_CODE_NOT_SET' };
   if (!reason && !code) {
     failure.general = problem.detail ?? problem.title;

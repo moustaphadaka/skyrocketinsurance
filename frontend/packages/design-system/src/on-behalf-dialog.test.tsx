@@ -78,6 +78,27 @@ describe('OnBehalfDialog', () => {
     expect(screen.getByLabelText('Motif du recours')).toHaveValue(REASON);
   });
 
+  it('lit_le_message_des_erreurs_de_champ_du_contrat', async () => {
+    const onConfirm = vi.fn(async () => {
+      throw Object.assign(new Error('Requête invalide'), {
+        problem: {
+          title: 'Requête invalide',
+          code: 'VALIDATION_FAILED',
+          errors: [
+            { pointer: '/onBehalf/reason', code: 'TOO_SHORT', message: 'Motif trop court pour le serveur.' },
+            { pointer: '/onBehalf/code', code: 'INVALID_CODE', message: 'Code incorrect : encore 2 essais.' },
+          ],
+        },
+      });
+    });
+    renderDialog({ onConfirm });
+
+    await fill(REASON, '11111111');
+
+    expect(await screen.findByText('Code incorrect : encore 2 essais.')).toBeInTheDocument();
+    expect(screen.getByText('Motif trop court pour le serveur.')).toBeInTheDocument();
+  });
+
   it('affiche_le_blocage_du_code', async () => {
     const onConfirm = vi.fn(async () => {
       throw Object.assign(new Error('Bloqué'), {
