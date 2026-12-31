@@ -86,6 +86,13 @@ téléphone qui peut être perdu, volé ou prêté.
   `mf-manifest.json`, déjà lu en CORS par Module Federation). Sans cet en-tête, ils restent servis, mais pas gardés.
 - `sw.js` n'est pas empreint et le navigateur ne le réinstalle qu'à sa modification : un changement de stratégie
   passe par un nouveau nom de cache (`skyrocket-shell-v2`), l'activation effaçant les anciens.
+- Un build de production ouvert dans le navigateur sur `localhost:3000` (`rsbuild preview`, builds servis par les
+  parcours E2E) laisse le service worker inscrit pour cette origine. Sous `rsbuild dev`, il servirait depuis son cache des fichiers `/static/` sans empreinte,
+  donc périmés après un changement de code. Le rechargement à chaud de ces fichiers ne correspond plus au serveur et
+  recharge la page en boucle. La page de développement porte donc un script en ligne
+  (`apps/shell/dev/retire-service-worker.js`) qui retire le service worker et ses caches `skyrocket-shell-*`, puis
+  recharge une seule fois si la page en dépendait. La page vient toujours du réseau : le script agit même quand les
+  autres scripts viennent encore du cache.
 - Hors ligne, aucune tarification : le prix est calculé par le serveur à la synchronisation, et l'agent n'annonce pas
   de prix au client sans réseau.
 - La clé du coffre est liée au navigateur de l'appareil : effacer les données du site efface les brouillons non
