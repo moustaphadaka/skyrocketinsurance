@@ -31,8 +31,9 @@ bloquée. Il faut un recours, et ce recours ne doit pas pouvoir se confondre ave
     codes sans la clé.
   - Cinq codes faux de suite bloquent le code quinze minutes (`skyrocket.admin-validation.max-attempts`,
     `lock-duration`) ; pendant le blocage, la réponse est 429 `ADMIN_CODE_LOCKED` sans vérifier le code. Un bon code
-    remet le compteur à zéro. L'échec est compté dans sa propre transaction (`REQUIRES_NEW`), même si l'action est
-    annulée ensuite.
+    remet le compteur à zéro. Chaque essai est réservé avant la comparaison, dans sa propre transaction
+    (`REQUIRES_NEW`) : des essais simultanés ne comparent jamais plus de cinq codes, et un échec reste compté même si
+    l'action est annulée ensuite ; un bon code libère son essai de la même façon.
   - Un autre administrateur remet le code à zéro depuis la fiche de l'utilisateur. Un administrateur seul qui a oublié
     son code fait donner le rôle `TENANT_ADMIN` à un second utilisateur par l'exploitant.
   - Définir, changer, remettre à zéro, échouer et bloquer entrent dans l'audit. Définir ou remettre à zéro un code
