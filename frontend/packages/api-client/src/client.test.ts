@@ -4,6 +4,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
   ApiProblemError,
   createApiClient,
+  type AdminCodeInput,
+  type AdminCodeStatus,
+  type OnBehalf,
   type AcceptanceChannel,
   type Attestation,
   type CheckPreview,
@@ -744,6 +747,50 @@ describe('organisation, utilisateurs et délégations', () => {
     expect(agreement.code).toBe('CONV-1');
     expect(me.username).toBe('agent');
     expect(brand.etag).toBe('"0"');
+  });
+});
+
+describe('code de validation de l’administrateur', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+
+  it('lit, définit et remet à zéro le code par les bons chemins', async () => {
+    const calls: string[] = [];
+    let body: unknown;
+    server.use(
+      http.get(`${BASE}/api/v1/me/validation-code`, () => {
+        calls.push('GET /api/v1/me/validation-code');
+        return HttpResponse.json({ defined: false } satisfies AdminCodeStatus);
+      }),
+      http.put(`${BASE}/api/v1/me/validation-code`, async ({ request }) => {
+        calls.push('PUT /api/v1/me/validation-code');
+        body = await request.json();
+        return HttpResponse.json({ defined: true, updatedAt: '2026-12-31T09:15:00Z' } satisfies AdminCodeStatus);
+      }),
+      http.delete(`${BASE}/api/v1/users/:username/validation-code`, ({ params }) => {
+        calls.push(`DELETE /api/v1/users/${String(params.username)}/validation-code`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const before = await client().getMyValidationCode();
+    const input: AdminCodeInput = { code: '48213907', currentCode: '61537204' };
+    const after = await client().setMyValidationCode(input);
+    const reset: void = await client().resetValidationCode('awa.diallo');
+
+    expect(before.defined).toBe(false);
+    expect(after).toEqual({ defined: true, updatedAt: '2026-12-31T09:15:00Z' });
+    expect(body).toEqual({ code: '48213907', currentCode: '61537204' });
+    expect(reset).toBeUndefined();
+    expect(calls).toEqual([
+      'GET /api/v1/me/validation-code',
+      'PUT /api/v1/me/validation-code',
+      'DELETE /api/v1/users/awa.diallo/validation-code',
+    ]);
+  });
+
+  it('expose le type de la demande au nom d’un autre', () => {
+    const onBehalf: OnBehalf = { reason: 'DJ en congé, visa par téléphone', code: '48213907' };
+    expect(Object.keys(onBehalf)).toEqual(['reason', 'code']);
   });
 });
 

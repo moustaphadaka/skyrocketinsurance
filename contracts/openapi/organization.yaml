@@ -505,6 +505,98 @@ paths:
           $ref: '#/components/responses/OrgConflict'
         '503':
           $ref: '#/components/responses/OrgIdentityProviderUnavailable'
+  /api/v1/me/validation-code:
+    get:
+      operationId: getMyValidationCode
+      summary: Lire l'état de mon code de validation
+      description: >-
+        État du code personnel de validation de l'administrateur connecté (validation « au nom de », ADR-0049) :
+        défini ou non, fin du blocage en cours après cinq codes faux de suite, date de la dernière définition. Ni le
+        code ni son empreinte ne sont rendus. Réservé au rôle TENANT_ADMIN.
+      tags: [users]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: État du code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCodeStatus'
+              example:
+                defined: true
+                updatedAt: '2026-12-31T09:15:00Z'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+    put:
+      operationId: updateMyValidationCode
+      summary: Définir ou changer mon code de validation
+      description: >-
+        Définit le code personnel de validation de l'administrateur connecté (6 à 12 chiffres ; un chiffre répété ou
+        des chiffres qui se suivent sont refusés, 400 WEAK_CODE sous /code), ou le change : le code actuel est alors
+        exigé (400 sous /currentCode ; un code actuel faux compte comme un code faux, et cinq de suite bloquent le
+        code quinze minutes, 429 ADMIN_CODE_LOCKED). Seule une empreinte est conservée. Une première définition
+        ouvre une tâche d'information pour les autres administrateurs. Réservé au rôle TENANT_ADMIN, interdit aux
+        agents IA. Journalisé (admin_code.defined, admin_code.changed, admin_code.failed).
+      tags: [users]
+      x-agent-risk: critical
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCodeInput'
+            example:
+              code: '48213907'
+              currentCode: '61537204'
+      responses:
+        '200':
+          description: Code défini ou changé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCodeStatus'
+              example:
+                defined: true
+                updatedAt: '2026-12-31T09:15:00Z'
+        '400':
+          $ref: '#/components/responses/OrgBadRequest'
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '429':
+          $ref: '#/components/responses/OrgAdminCodeLocked'
+        '503':
+          $ref: '#/components/responses/OrgAdminValidationUnavailable'
+  /api/v1/users/{username}/validation-code:
+    delete:
+      operationId: deleteUserValidationCode
+      summary: Remettre à zéro le code de validation d'un administrateur
+      description: >-
+        Remet à zéro le code personnel de validation d'un autre administrateur du locataire (code oublié ou
+        divulgué) : il devra le définir à nouveau. On ne remet pas son propre code à zéro (403 SEPARATION_OF_DUTIES) ;
+        un administrateur sans code est introuvable (404). Les autres administrateurs reçoivent une tâche
+        d'information. Réservé au rôle TENANT_ADMIN, interdit aux agents IA. Journalisé (admin_code.reset).
+      tags: [users]
+      x-agent-risk: critical
+      parameters:
+        - $ref: '#/components/parameters/Username'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '204':
+          description: Code remis à zéro.
+        '401':
+          $ref: '#/components/responses/OrgUnauthorized'
+        '403':
+          $ref: '#/components/responses/OrgForbidden'
+        '404':
+          $ref: '#/components/responses/OrgNotFound'
   /api/v1/me:
     get:
       operationId: getMe
@@ -1247,6 +1339,44 @@ components:
             errors: []
             remediation: []
             traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgAdminCodeLocked:
+      description: >-
+        Code de validation bloqué après cinq codes faux de suite (ADMIN_CODE_LOCKED) ; il se débloque seul à la fin
+        du blocage, indiquée dans le détail.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/admin-code-locked
+            title: Code de validation bloqué
+            status: 429
+            detail: Code de validation bloqué après 5 codes faux, jusqu'au 2026-12-31T09:30:00Z.
+            instance: /api/v1/me/validation-code
+            code: ADMIN_CODE_LOCKED
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    OrgAdminValidationUnavailable:
+      description: >-
+        Validation au nom d'un autre non configurée (clé des empreintes des codes absente,
+        ADMIN_VALIDATION_UNAVAILABLE).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/admin-validation-unavailable
+            title: Validation au nom d'un autre indisponible
+            status: 503
+            detail: La validation au nom d'un autre n'est pas configurée (clé des codes absente).
+            instance: /api/v1/me/validation-code
+            code: ADMIN_VALIDATION_UNAVAILABLE
+            retryable: true
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
   schemas:
     Link:
       type: object
@@ -1307,6 +1437,36 @@ components:
       type: string
       enum: [HEAD_OFFICE, DIRECTION, AGENCY, POINT_OF_SALE, GENERAL_AGENT, BROKER]
       description: Nature de l'organisation (siège, direction, agence, point de vente, agent général, courtier).
+    AdminCodeStatus:
+      type: object
+      description: État du code personnel de validation d'un administrateur, sans le code ni son empreinte.
+      required: [defined]
+      properties:
+        defined:
+          type: boolean
+          description: Vrai si l'administrateur a défini son code.
+        lockedUntil:
+          type: string
+          format: date-time
+          description: Fin du blocage en cours (cinq codes faux de suite) ; absent sans blocage.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Dernière définition ou dernier changement du code ; absent sans code.
+    AdminCodeInput:
+      type: object
+      description: Nouveau code de validation, et code actuel pour un changement.
+      required: [code]
+      properties:
+        code:
+          type: string
+          format: password
+          pattern: '^[0-9]{6,12}$'
+          description: Nouveau code, de 6 à 12 chiffres ; ni un chiffre répété ni des chiffres qui se suivent.
+        currentCode:
+          type: string
+          format: password
+          description: Code actuel, exigé pour changer un code déjà défini.
     Organization:
       type: object
       description: Organisation du locataire, nœud de l'arbre de son entité légale.

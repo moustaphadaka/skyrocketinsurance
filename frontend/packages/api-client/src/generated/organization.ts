@@ -140,6 +140,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/validation-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire l'état de mon code de validation
+         * @description État du code personnel de validation de l'administrateur connecté (validation « au nom de », ADR-0049) : défini ou non, fin du blocage en cours après cinq codes faux de suite, date de la dernière définition. Ni le code ni son empreinte ne sont rendus. Réservé au rôle TENANT_ADMIN.
+         */
+        get: operations["getMyValidationCode"];
+        /**
+         * Définir ou changer mon code de validation
+         * @description Définit le code personnel de validation de l'administrateur connecté (6 à 12 chiffres ; un chiffre répété ou des chiffres qui se suivent sont refusés, 400 WEAK_CODE sous /code), ou le change : le code actuel est alors exigé (400 sous /currentCode ; un code actuel faux compte comme un code faux, et cinq de suite bloquent le code quinze minutes, 429 ADMIN_CODE_LOCKED). Seule une empreinte est conservée. Une première définition ouvre une tâche d'information pour les autres administrateurs. Réservé au rôle TENANT_ADMIN, interdit aux agents IA. Journalisé (admin_code.defined, admin_code.changed, admin_code.failed).
+         */
+        put: operations["updateMyValidationCode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{username}/validation-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remettre à zéro le code de validation d'un administrateur
+         * @description Remet à zéro le code personnel de validation d'un autre administrateur du locataire (code oublié ou divulgué) : il devra le définir à nouveau. On ne remet pas son propre code à zéro (403 SEPARATION_OF_DUTIES) ; un administrateur sans code est introuvable (404). Les autres administrateurs reçoivent une tâche d'information. Réservé au rôle TENANT_ADMIN, interdit aux agents IA. Journalisé (admin_code.reset).
+         */
+        delete: operations["deleteUserValidationCode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -343,6 +387,34 @@ export interface components {
          * @enum {string}
          */
         OrganizationKind: "HEAD_OFFICE" | "DIRECTION" | "AGENCY" | "POINT_OF_SALE" | "GENERAL_AGENT" | "BROKER";
+        /** @description État du code personnel de validation d'un administrateur, sans le code ni son empreinte. */
+        AdminCodeStatus: {
+            /** @description Vrai si l'administrateur a défini son code. */
+            defined: boolean;
+            /**
+             * Format: date-time
+             * @description Fin du blocage en cours (cinq codes faux de suite) ; absent sans blocage.
+             */
+            lockedUntil?: string;
+            /**
+             * Format: date-time
+             * @description Dernière définition ou dernier changement du code ; absent sans code.
+             */
+            updatedAt?: string;
+        };
+        /** @description Nouveau code de validation, et code actuel pour un changement. */
+        AdminCodeInput: {
+            /**
+             * Format: password
+             * @description Nouveau code, de 6 à 12 chiffres ; ni un chiffre répété ni des chiffres qui se suivent.
+             */
+            code: string;
+            /**
+             * Format: password
+             * @description Code actuel, exigé pour changer un code déjà défini.
+             */
+            currentCode?: string;
+        };
         /** @description Organisation du locataire, nœud de l'arbre de son entité légale. */
         Organization: {
             code: components["schemas"]["OrgCode"];
@@ -807,6 +879,52 @@ export interface components {
                  *       "detail": "L'annuaire des identités est indisponible ; réessayez dans un instant.",
                  *       "instance": "/api/v1/users",
                  *       "code": "IDENTITY_PROVIDER_UNAVAILABLE",
+                 *       "retryable": true,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Code de validation bloqué après cinq codes faux de suite (ADMIN_CODE_LOCKED) ; il se débloque seul à la fin du blocage, indiquée dans le détail. */
+        OrgAdminCodeLocked: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/admin-code-locked",
+                 *       "title": "Code de validation bloqué",
+                 *       "status": 429,
+                 *       "detail": "Code de validation bloqué après 5 codes faux, jusqu'au 2026-12-31T09:30:00Z.",
+                 *       "instance": "/api/v1/me/validation-code",
+                 *       "code": "ADMIN_CODE_LOCKED",
+                 *       "retryable": true,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Validation au nom d'un autre non configurée (clé des empreintes des codes absente, ADMIN_VALIDATION_UNAVAILABLE). */
+        OrgAdminValidationUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/admin-validation-unavailable",
+                 *       "title": "Validation au nom d'un autre indisponible",
+                 *       "status": 503,
+                 *       "detail": "La validation au nom d'un autre n'est pas configurée (clé des codes absente).",
+                 *       "instance": "/api/v1/me/validation-code",
+                 *       "code": "ADMIN_VALIDATION_UNAVAILABLE",
                  *       "retryable": true,
                  *       "errors": [],
                  *       "remediation": [],
@@ -1503,6 +1621,120 @@ export interface operations {
             404: components["responses"]["OrgNotFound"];
             409: components["responses"]["OrgConflict"];
             503: components["responses"]["OrgIdentityProviderUnavailable"];
+        };
+    };
+    getMyValidationCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description État du code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "defined": true,
+                     *       "updatedAt": "2026-12-31T09:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCodeStatus"];
+                };
+            };
+            401: components["responses"]["OrgUnauthorized"];
+            403: components["responses"]["OrgForbidden"];
+        };
+    };
+    updateMyValidationCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "code": "48213907",
+                 *       "currentCode": "61537204"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AdminCodeInput"];
+            };
+        };
+        responses: {
+            /** @description Code défini ou changé. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "defined": true,
+                     *       "updatedAt": "2026-12-31T09:15:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AdminCodeStatus"];
+                };
+            };
+            400: components["responses"]["OrgBadRequest"];
+            401: components["responses"]["OrgUnauthorized"];
+            403: components["responses"]["OrgForbidden"];
+            429: components["responses"]["OrgAdminCodeLocked"];
+            503: components["responses"]["OrgAdminValidationUnavailable"];
+        };
+    };
+    deleteUserValidationCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant de l'utilisateur dans l'annuaire (minuscules, chiffres, point, tiret, souligné).
+                 * @example agent
+                 */
+                username: components["parameters"]["Username"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Code remis à zéro. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["OrgUnauthorized"];
+            403: components["responses"]["OrgForbidden"];
+            404: components["responses"]["OrgNotFound"];
         };
     };
     getMe: {

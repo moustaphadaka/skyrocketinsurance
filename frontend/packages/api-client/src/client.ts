@@ -23,6 +23,8 @@ import type {
   HolderType,
   LegalEntityPage,
   Me,
+  AdminCodeInput,
+  AdminCodeStatus,
   Organization,
   OrganizationPage,
   OrganizationWithEtag,
@@ -207,6 +209,12 @@ export interface ApiClient {
   createUser(request: CreateUserRequest, idempotencyKey?: string): Promise<CreatedUser>;
   updateUserAccess(username: string, request: UserAccessRequest): Promise<DirectoryUser>;
   getMe(): Promise<Me>;
+  /** État de mon code de validation « au nom de » (TENANT_ADMIN). */
+  getMyValidationCode(): Promise<AdminCodeStatus>;
+  /** Définit ou change mon code de validation ; le code actuel est exigé pour un changement. */
+  setMyValidationCode(input: AdminCodeInput): Promise<AdminCodeStatus>;
+  /** Remet à zéro le code de validation d'un autre administrateur. */
+  resetValidationCode(username: string): Promise<void>;
   listDelegationAgreements(page?: PageRequest): Promise<DelegationAgreementPage>;
   /** Convention, délégation en vigueur et propositions en attente. */
   getDelegationAgreement(code: string): Promise<DelegationAgreement>;
@@ -447,7 +455,7 @@ export interface ApiClient {
 type Query = Record<string, string | number | readonly string[] | undefined>;
 
 interface SendOptions {
-  method?: 'GET' | 'POST' | 'PUT';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   query?: Query;
   /** Corps JSON, ou contenu brut (Blob ou octets) envoyé tel quel avec {@link SendOptions.contentType}. */
   body?: unknown;
@@ -782,6 +790,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         await send(`/api/v1/users/${encodeURIComponent(username)}/access`, { method: 'PUT', body: request })
       ).json()) as DirectoryUser,
     getMe: () => get<Me>('/api/v1/me'),
+    getMyValidationCode: () => get<AdminCodeStatus>('/api/v1/me/validation-code'),
+    setMyValidationCode: async (input) =>
+      (await (await send('/api/v1/me/validation-code', { method: 'PUT', body: input })).json()) as AdminCodeStatus,
+    resetValidationCode: async (username) => {
+      await send(`/api/v1/users/${encodeURIComponent(username)}/validation-code`, { method: 'DELETE' });
+    },
     listDelegationAgreements: (page = {}) =>
       get<DelegationAgreementPage>('/api/v1/delegation-agreements', { cursor: page.cursor, limit: page.limit }),
     getDelegationAgreement: (code) =>
