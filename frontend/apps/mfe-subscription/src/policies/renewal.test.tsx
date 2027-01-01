@@ -18,6 +18,7 @@ import {
   renewalPage,
   templates,
   transactions,
+  policyCommissions,
 } from './policy-fixtures';
 
 const server = setupServer();
@@ -105,6 +106,7 @@ function serve(read: () => Policy, after: () => Policy = read, simulation: Polic
       return HttpResponse.json(value, { headers: { ETag: `"${value.version}"` } });
     }),
     http.get(`${POLICY}/attestation`, () => HttpResponse.json(attestation(), { headers: { ETag: '"0"' } })),
+    http.get(`${POLICY}/commissions`, () => HttpResponse.json(policyCommissions())),
     http.get(`${POLICY}/transactions`, () => HttpResponse.json(transactions(NEW_BUSINESS))),
     http.post(`${POLICY}/renewal-simulations`, async ({ request }) => {
       calls.simulations.push(await request.json());

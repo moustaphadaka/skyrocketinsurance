@@ -11,6 +11,7 @@ import { CASHIER_ROLES, CashPage, CashSessionPage } from './cash/CashPage';
 import { CreatePartyPage, EditPartyPage } from './clients/PartyForm';
 import { PartyPage } from './clients/PartyPage';
 import { SearchPage } from './clients/SearchPage';
+import { COMMISSION_ROLES, CommissionsPage } from './policies/CommissionsPage';
 import { PolicyListPage } from './policies/PolicyListPage';
 import { PolicyPage } from './policies/PolicyPage';
 import { RECEIVABLE_ROLES, ReceivablesPage } from './policies/ReceivablesPage';
@@ -26,7 +27,7 @@ import { OfflineSyncProvider } from './offline/OfflineSync';
 
 /**
  * Navigation interne de la souscription : clients, devis, contrats et, pour l'agent et l'administrateur, contrats à
- * renouveler, impayés et caisse.
+ * renouveler, impayés, commissions et caisse.
  */
 function Navigation({ roles }: { roles: readonly string[] }) {
   const { t } = useTranslation();
@@ -43,6 +44,9 @@ function Navigation({ roles }: { roles: readonly string[] }) {
       ) : null}
       {roles.some((role) => RECEIVABLE_ROLES.includes(role)) ? (
         <NavLink to="/impayes">{t('subscription.nav.receivables')}</NavLink>
+      ) : null}
+      {roles.some((role) => COMMISSION_ROLES.includes(role)) ? (
+        <NavLink to="/commissions">{t('subscription.nav.commissions')}</NavLink>
       ) : null}
       {roles.some((role) => CASHIER_ROLES.includes(role)) ? (
         <NavLink to="/caisse">{t('subscription.nav.cash')}</NavLink>
@@ -116,6 +120,7 @@ export default function SubscriptionApp(props: MicrofrontendProps) {
               <Route path="contrats/:id" element={<PolicyPage roles={roles} />} />
               <Route path="renouvellements" element={<RenewalsPage />} />
               <Route path="impayes" element={<ReceivablesPage />} />
+              <Route path="commissions" element={<CommissionsPage roles={roles} />} />
               <Route path="caisse" element={<CashPage roles={roles} />} />
               <Route path="caisse/:id" element={<CashSessionPage />} />
               <Route path="brouillons" element={<DraftsPage />} />

@@ -18,6 +18,7 @@ import {
   POLICY_ID,
   templates,
   transactions,
+  policyCommissions,
 } from './policy-fixtures';
 
 const server = setupServer();
@@ -60,6 +61,7 @@ function serve(
       return HttpResponse.json(current, { headers: { ETag: `"${current.version}"` } });
     }),
     http.get(`${POLICY}/attestation`, () => HttpResponse.json(attestation(), { headers: { ETag: '"0"' } })),
+    http.get(`${POLICY}/commissions`, () => HttpResponse.json(policyCommissions())),
     http.get(`${POLICY}/transactions`, () => HttpResponse.json(transactions(...history()))),
     http.post(`${POLICY}/endorsement-simulations`, async ({ request }) => {
       calls.simulations.push(await request.json());

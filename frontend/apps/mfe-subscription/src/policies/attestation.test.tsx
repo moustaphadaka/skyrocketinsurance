@@ -5,7 +5,15 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { API, renderSubscription } from '../clients/test-support';
 import { OFFER, text } from '../quotes/fixtures';
-import { attestation, ATTESTATION_ID, POLICY_ID, policy, revokedAttestation, VERIFICATION_URL } from './policy-fixtures';
+import {
+  attestation,
+  ATTESTATION_ID,
+  POLICY_ID,
+  policy,
+  policyCommissions,
+  revokedAttestation,
+  VERIFICATION_URL,
+} from './policy-fixtures';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -24,6 +32,7 @@ function serve(initial: ReturnType<typeof attestation> | null, etag = '"0"') {
   server.use(
     http.get(`${API}/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer`, () => HttpResponse.json(OFFER)),
     http.get(POLICY, () => HttpResponse.json(policy(), { headers: { ETag: '"0"' } })),
+    http.get(`${POLICY}/commissions`, () => HttpResponse.json(policyCommissions())),
     http.get(`${POLICY}/attestation`, () =>
       current === null
         ? HttpResponse.json(
