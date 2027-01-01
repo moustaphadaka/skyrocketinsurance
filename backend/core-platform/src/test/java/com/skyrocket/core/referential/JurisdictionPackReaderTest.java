@@ -166,6 +166,36 @@ class JurisdictionPackReaderTest {
     }
 
     @Test
+    void le_pack_de_developpement_porte_le_delai_de_declaration_des_sinistres() {
+        JurisdictionPack pack = JurisdictionPackReader.read("dev", developmentPack());
+
+        assertThat(pack.declarationDelays()).hasValue(new JurisdictionPack.ClaimDeclaration(5, 2));
+    }
+
+    @Test
+    void un_pack_sans_delai_de_declaration_reste_valide() {
+        ObjectNode json = developmentPack();
+        json.remove("claimDeclaration");
+
+        assertThat(JurisdictionPackReader.read("dev", json).declarationDelays()).isEmpty();
+        assertThat(TestPacks.production().declarationDelays()).isEmpty();
+    }
+
+    @Test
+    void un_delai_de_declaration_hors_bornes_est_refuse() {
+        assertThat(failure(json -> ((ObjectNode) json.get("claimDeclaration")).put("workingDays", 0)))
+                .contains("/claimDeclaration/workingDays");
+        assertThat(failure(json -> ((ObjectNode) json.get("claimDeclaration")).put("theftWorkingDays", 61)))
+                .contains("/claimDeclaration/theftWorkingDays");
+        assertThat(failure(json -> ((ObjectNode) json.get("claimDeclaration")).remove("theftWorkingDays")))
+                .contains("/claimDeclaration/theftWorkingDays");
+        assertThat(failure(json -> ((ObjectNode) json.get("claimDeclaration")).put("workingDays", "5")))
+                .contains("/claimDeclaration/workingDays");
+        assertThat(failure(json -> ((ObjectNode) json.get("claimDeclaration")).put("calendarDays", 5)))
+                .contains("/claimDeclaration/calendarDays");
+    }
+
+    @Test
     void un_delai_nul_ou_negatif_est_refuse() {
         assertThat(failure(json -> ((ObjectNode) json.get("nonPayment")).put("suspensionAfterDays", 0)))
                 .contains("/nonPayment/suspensionAfterDays");

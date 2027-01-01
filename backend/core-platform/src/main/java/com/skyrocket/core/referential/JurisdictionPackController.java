@@ -79,6 +79,7 @@ class JurisdictionPackController {
             List<MinimumView> motorLiabilityMinimums,
             JurisdictionPack.NonPayment nonPayment,
             List<CapView> commissionCaps,
+            JurisdictionPack.ClaimDeclaration claimDeclaration,
             Links _links) {
 
         static PackView of(JurisdictionPack pack, String self) {
@@ -110,6 +111,7 @@ class JurisdictionPackController {
                     pack.commissionCaps().stream()
                             .map(c -> new CapView(c.categories(), plain(c.maxPercent())))
                             .toList(),
+                    pack.claimDeclaration(),
                     new Links(new Link(self)));
         }
     }

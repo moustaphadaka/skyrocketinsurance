@@ -24,6 +24,7 @@ import java.util.Optional;
  *     n'en a pas encore : les échéances impayées ne sont alors que relancées
  * @param commissionCaps plafonds des taux de commission par catégorie fiscale (R8, §4.5 n°9) ; liste vide si la
  *     juridiction n'en impose pas, une catégorie absente n'étant pas plafonnée
+ * @param claimDeclaration délai légal de déclaration des sinistres, en jours ouvrés, null si le pack n'en porte pas
  */
 public record JurisdictionPack(
         String jurisdiction,
@@ -40,7 +41,8 @@ public record JurisdictionPack(
         List<FeeScale> policyFees,
         List<MotorLiabilityMinimum> motorLiabilityMinimums,
         NonPayment nonPayment,
-        List<CommissionCap> commissionCaps) {
+        List<CommissionCap> commissionCaps,
+        ClaimDeclaration claimDeclaration) {
 
     public JurisdictionPack {
         label = texts(label);
@@ -61,6 +63,11 @@ public record JurisdictionPack(
     /** Procédure de non-paiement de la juridiction, si le pack en porte une. */
     public Optional<NonPayment> nonPaymentProcedure() {
         return Optional.ofNullable(nonPayment);
+    }
+
+    /** Délai légal de déclaration des sinistres de la juridiction, si le pack en porte un. */
+    public Optional<ClaimDeclaration> declarationDelays() {
+        return Optional.ofNullable(claimDeclaration);
     }
 
     /** Taux de commission maximal, en pour cent de la prime nette, d'une catégorie fiscale, s'il existe. */
@@ -99,6 +106,12 @@ public record JurisdictionPack(
      * la suspension. Délais en jours, au moins 1.
      */
     public record NonPayment(int formalNoticeAfterDays, int suspensionAfterDays, int cancellationAfterDays) {}
+
+    /**
+     * Délai légal de déclaration d'un sinistre (art. 12 du Code CIMA : au moins cinq jours ouvrés, deux pour le vol) :
+     * {@code workingDays} jours ouvrés après le jour du sinistre, {@code theftWorkingDays} pour un vol. De 1 à 60.
+     */
+    public record ClaimDeclaration(int workingDays, int theftWorkingDays) {}
 
     /**
      * Plafond réglementaire des commissions (R8, §4.5 n°9) : taux maximal, en pour cent de la prime nette, des
