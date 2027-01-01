@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * Garantie : code stable, libellé, nature, obligation légale, rattachements fiscal et réglementaire,
- * plafonds et franchises.
+ * plafonds, franchises et barème de commission par canal (liste vide sans barème).
  */
 public record Coverage(
         String code,
@@ -15,10 +15,12 @@ public record Coverage(
         String taxCategory,
         String regulatoryCode,
         List<Limit> limits,
-        List<Deductible> deductibles) {
+        List<Deductible> deductibles,
+        List<CommissionRate> commissions) {
 
     public Coverage {
         limits = List.copyOf(limits);
         deductibles = List.copyOf(deductibles);
+        commissions = commissions == null ? List.of() : List.copyOf(commissions);
     }
 }
