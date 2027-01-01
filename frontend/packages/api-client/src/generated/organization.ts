@@ -487,6 +487,7 @@ export interface components {
             /** Format: date */
             validFrom: string;
             powers: components["schemas"]["Powers"];
+            commission?: components["schemas"]["CommissionTerms"];
             /** @enum {string} */
             status: "PENDING" | "APPROVED" | "REJECTED";
             proposedBy: string;
@@ -514,6 +515,15 @@ export interface components {
             /** Format: date */
             validFrom: string;
             powers: components["schemas"]["Powers"];
+            commission?: components["schemas"]["CommissionTerms"];
+        };
+        /** @description Règle de commission d'une organisation intermédiaire (agence, point de vente, agent général, courtier), portée par sa délégation (ADR-0050) ; refusée pour un utilisateur, une convention, le siège ou une direction. Sans règle en vigueur, la commission est acquise à l'encaissement de la quittance. */
+        CommissionTerms: {
+            /**
+             * @description ISSUANCE, acquise à l'émission du contrat ; COLLECTION, à l'encaissement de la quittance.
+             * @enum {string}
+             */
+            acquisition: "ISSUANCE" | "COLLECTION";
         };
         /** @description Motif d'une décision (obligatoire pour un rejet) ; onBehalf pour décider au nom d'un autre administrateur. */
         DecisionRequest: {

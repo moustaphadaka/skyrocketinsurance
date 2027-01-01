@@ -20,3 +20,11 @@ from product.product p
 where p.id = v.product_id and p.tenant_id = '0193f6d0-0000-7000-8000-000000000001'
   and p.code in ('AUTO-PART-GN', 'DEUX-TROIS-ROUES-GN', 'MRH-GN') and v.number = '0.1'
   and not (v.definition -> 'coverages' -> 0 ? 'commissions');
+
+-- Règle d'acquisition des intermédiaires de démonstration, portée par leur délégation approuvée : l'agent général de
+-- Kaloum acquiert ses commissions à l'émission, le cabinet Atlas à l'encaissement des quittances.
+update org.delegation d
+set commission = jsonb_build_object('acquisition', r.acquisition)
+from (values ('AG-KALOUM', 'ISSUANCE'), ('CO-ATLAS', 'COLLECTION')) as r (holder, acquisition)
+where d.tenant_id = '0193f6d0-0000-7000-8000-000000000001' and d.holder_type = 'ORGANIZATION'
+  and d.holder = r.holder and d.status = 'APPROVED' and d.commission is null;

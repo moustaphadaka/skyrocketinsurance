@@ -45,7 +45,11 @@ class DelegationService {
             Boolean canCancel,
             String maxClaimPayment) {}
 
-    record SubmitDelegationRequest(String holderType, String holder, String validFrom, PowersRequest powers) {}
+    /** Règle d'acquisition des commissions d'une organisation intermédiaire (ADR-0050). */
+    record CommissionRequest(String acquisition) {}
+
+    record SubmitDelegationRequest(
+            String holderType, String holder, String validFrom, PowersRequest powers, CommissionRequest commission) {}
 
     /** Décision ; {@code onBehalf} : recours du proposant au nom d'un autre administrateur (ADR-0049). */
     record DecisionRequest(String reason, OnBehalfRequest onBehalf) {}
@@ -96,11 +100,15 @@ class DelegationService {
         checkHolder(violations, type, request.holder());
         LocalDate validFrom = validFrom(violations, request.validFrom());
         Powers powers = powers(violations, request.powers());
+        CommissionTerms commission = commission(violations, type, request.holder(), request.commission());
         violations.throwIfAny();
-        Delegation proposed = delegations.insert(type, request.holder(), validFrom, powers, actor.username());
+        Delegation proposed = delegations.insert(type, request.holder(), validFrom, powers, commission, actor.username());
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("validFrom", validFrom.toString());
         details.put("powers", DelegationRepository.write(powers));
+        if (commission != null) {
+            details.put("commission", Map.of("acquisition", commission.acquisition().name()));
+        }
         audit.record(new AuditRecord("delegation.proposed", "DELEGATION", proposed.id(), proposed.label(), actor, details));
         // Double validation (§3.6 n°4) : l'approbation revient à un autre administrateur que le proposant.
         tasks.open(new OpenTask(
@@ -216,6 +224,30 @@ class DelegationService {
             };
             violations.add("/holder", "UNKNOWN_VALUE", what + holder + ".", "Unknown " + type + " holder: " + holder + ".");
         }
+    }
+
+    /**
+     * Règle d'acquisition facultative : seule une organisation intermédiaire (agence, point de vente, agent général,
+     * courtier) en porte une ; le siège et les directions vendent sans commission.
+     */
+    private CommissionTerms commission(Violations violations, HolderType type, String holder, CommissionRequest request) {
+        if (request == null) {
+            return null;
+        }
+        boolean intermediary = type == HolderType.ORGANIZATION && holder != null
+                && org.organization(holder).map(organization -> Intermediaries.COMMISSIONED.contains(organization.kind()))
+                        .orElse(false);
+        if (type != null && !intermediary) {
+            violations.add("/commission", "NOT_ALLOWED",
+                    "Seule une organisation intermédiaire (agence, point de vente, agent général, courtier) porte une"
+                            + " règle de commission.",
+                    "Only an intermediary organization (branch, point of sale, general agent, broker) carries a"
+                            + " commission rule.");
+            return null;
+        }
+        CommissionAcquisition acquisition =
+                violations.oneOf("/commission/acquisition", request.acquisition(), CommissionAcquisition.class);
+        return acquisition == null ? null : new CommissionTerms(acquisition);
     }
 
     private LocalDate validFrom(Violations violations, String value) {

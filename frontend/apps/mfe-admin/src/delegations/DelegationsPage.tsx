@@ -1,4 +1,4 @@
-import type { Delegation, HolderType } from '@skyrocket/api-client';
+import type { Delegation, HolderType, OrganizationKind } from '@skyrocket/api-client';
 import type { Locale } from '@skyrocket/i18n';
 import { Button, PageHeader, StatusBadge, type StatusTone } from '@skyrocket/design-system';
 import { useTranslation } from '@skyrocket/i18n/react';
@@ -14,6 +14,8 @@ import { PowersForm } from './PowersForm';
 import { PowersTable, powersSummary } from './PowersTable';
 
 const HOLDER_TYPES: readonly HolderType[] = ['USER', 'ORGANIZATION', 'AGREEMENT'];
+/** Natures d'organisation qui vendent à la commission et portent une règle d'acquisition (ADR-0050). */
+const INTERMEDIARIES: ReadonlySet<OrganizationKind> = new Set(['AGENCY', 'POINT_OF_SALE', 'GENERAL_AGENT', 'BROKER']);
 const ALL = { limit: 500 };
 const PRODUCTS = { limit: 200 };
 
@@ -87,6 +89,10 @@ export function DelegationsPage({ locale }: { locale: Locale }) {
           key={`${type}:${holder}`}
           type={type}
           holder={holder}
+          intermediary={
+            type === 'ORGANIZATION' &&
+            INTERMEDIARIES.has(organizations.data?.items.find((organization) => organization.code === holder)?.kind ?? 'HEAD_OFFICE')
+          }
           me={me.data?.username}
           products={products.data?.items ?? []}
           locale={locale}
@@ -104,12 +110,14 @@ export function DelegationsPage({ locale }: { locale: Locale }) {
 function HolderDelegations({
   type,
   holder,
+  intermediary,
   me,
   products,
   locale,
 }: {
   type: HolderType;
   holder: string;
+  intermediary: boolean;
   me: string | undefined;
   products: readonly { code: string; name: string }[];
   locale: Locale;
@@ -145,7 +153,7 @@ function HolderDelegations({
         {effective ? (
           <>
             <p className="admin-hint">{t('admin.delegations.since', { date: formatDay(effective.validFrom, locale) })}</p>
-            <PowersTable powers={effective.powers} products={names} locale={locale} />
+            <PowersTable powers={effective.powers} commission={effective.commission} products={names} locale={locale} />
           </>
         ) : (
           <p>{t('admin.delegations.noneEffective')}</p>
@@ -157,6 +165,7 @@ function HolderDelegations({
           holderType={type}
           holder={holder}
           products={products}
+          intermediary={intermediary}
           onSubmitted={() => {
             setProposing(false);
             setMessage(t('admin.delegations.submitted'));

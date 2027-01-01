@@ -1624,6 +1624,8 @@ components:
           format: date
         powers:
           $ref: '#/components/schemas/Powers'
+        commission:
+          $ref: '#/components/schemas/CommissionTerms'
         status:
           type: string
           enum: [PENDING, APPROVED, REJECTED]
@@ -1675,6 +1677,21 @@ components:
           format: date
         powers:
           $ref: '#/components/schemas/Powers'
+        commission:
+          $ref: '#/components/schemas/CommissionTerms'
+    CommissionTerms:
+      type: object
+      description: >-
+        Règle de commission d'une organisation intermédiaire (agence, point de vente, agent général, courtier),
+        portée par sa délégation (ADR-0050) ; refusée pour un utilisateur, une convention, le siège ou une direction.
+        Sans règle en vigueur, la commission est acquise à l'encaissement de la quittance.
+      required: [acquisition]
+      additionalProperties: false
+      properties:
+        acquisition:
+          type: string
+          enum: [ISSUANCE, COLLECTION]
+          description: ISSUANCE, acquise à l'émission du contrat ; COLLECTION, à l'encaissement de la quittance.
     DecisionRequest:
       type: object
       description: Motif d'une décision (obligatoire pour un rejet) ; onBehalf pour décider au nom d'un autre administrateur.

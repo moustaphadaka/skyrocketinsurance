@@ -116,6 +116,19 @@ class DevSeedTest {
     }
 
     @Test
+    void les_intermediaires_de_dev_portent_leur_regle_d_acquisition() throws Exception {
+        Map<String, String> rules = Map.of("AG-KALOUM", "ISSUANCE", "CO-ATLAS", "COLLECTION");
+        for (Map.Entry<String, String> rule : rules.entrySet()) {
+            mvc.perform(get("/api/v1/delegations").param("holderType", "ORGANIZATION").param("holder", rule.getKey())
+                            .with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT)
+                                    .claim("realm_access", Map.of("roles", List.of("TENANT_ADMIN"))))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].status").value("APPROVED"))
+                    .andExpect(jsonPath("$.items[0].commission.acquisition").value(rule.getValue()));
+        }
+    }
+
+    @Test
     void l_auto_de_demonstration_se_declare_par_son_questionnaire() throws Exception {
         mvc.perform(get("/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer")
                         .with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT).claim("preferred_username", "agent")

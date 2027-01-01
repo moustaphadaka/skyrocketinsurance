@@ -179,6 +179,8 @@ export type {
   PermissionQuery,
   Role,
   SubmitDelegationRequest,
+  CommissionAcquisition,
+  CommissionTerms,
   CreateTaskRequest,
   Task,
   TaskKind,
