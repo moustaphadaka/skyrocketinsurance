@@ -11,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -195,6 +196,89 @@ class JurisdictionPackReaderTest {
         assertThat(failure(json -> ((ArrayNode) json.get("policyFees").get(1).get("linesOfBusiness"))
                         .add("AUTOMOBILE")))
                 .contains("/policyFees/1/linesOfBusiness/1");
+    }
+
+    static ObjectNode cap(String maxPercent, String... categories) {
+        ObjectNode cap = JSON.createObjectNode();
+        ArrayNode list = cap.putArray("categories");
+        for (String category : categories) {
+            list.add(category);
+        }
+        cap.put("maxPercent", maxPercent);
+        return cap;
+    }
+
+    static void caps(ObjectNode json, ObjectNode... caps) {
+        ArrayNode list = json.putArray("commissionCaps");
+        for (ObjectNode cap : caps) {
+            list.add(cap);
+        }
+    }
+
+    @Test
+    void lit_les_plafonds_de_commission() {
+        ObjectNode json = developmentPack();
+        caps(json, cap("10", "AUTO_RC"));
+
+        JurisdictionPack pack = JurisdictionPackReader.read("dev", json);
+
+        assertThat(pack.commissionCaps()).containsExactly(
+                new JurisdictionPack.CommissionCap(List.of("AUTO_RC"), new BigDecimal("10")));
+        assertThat(pack.commissionCap("AUTO_RC")).hasValue(new BigDecimal("10"));
+        assertThat(pack.commissionCap("MRH")).isEmpty();
+    }
+
+    @Test
+    void le_pack_de_developpement_porte_des_plafonds_fictifs() {
+        JurisdictionPack pack = JurisdictionPackReader.read("dev", developmentPack());
+
+        assertThat(pack.commissionCap("AUTO_RC")).hasValue(new BigDecimal("10"));
+        assertThat(pack.commissionCap("AUTO_DOMMAGES")).hasValue(new BigDecimal("20"));
+        assertThat(pack.commissionCap("MRH")).hasValue(new BigDecimal("25"));
+    }
+
+    @Test
+    void pack_sans_plafond_accepte() {
+        ObjectNode json = developmentPack();
+        json.remove("commissionCaps");
+
+        JurisdictionPack pack = JurisdictionPackReader.read("dev", json);
+
+        assertThat(pack.commissionCaps()).isEmpty();
+        assertThat(pack.commissionCap("AUTO_RC")).isEmpty();
+        assertThat(TestPacks.production().commissionCaps()).isEmpty();
+    }
+
+    @Test
+    void plafond_d_une_categorie_inconnue_refuse() {
+        assertThat(failure(json -> caps(json, cap("10", "AUTO_RC", "VIE"))))
+                .contains("/commissionCaps/0/categories/1");
+    }
+
+    @Test
+    void categorie_dans_deux_plafonds_refusee() {
+        assertThat(failure(json -> caps(json, cap("10", "AUTO_RC"), cap("20", "MRH", "AUTO_RC"))))
+                .contains("/commissionCaps/1/categories/1");
+    }
+
+    @Test
+    void plafond_hors_de_0_a_100_refuse() {
+        assertThat(failure(json -> caps(json, cap("120", "AUTO_RC")))).contains("/commissionCaps/0/maxPercent");
+        assertThat(failure(json -> caps(json, cap("-1", "AUTO_RC")))).contains("/commissionCaps/0/maxPercent");
+    }
+
+    @Test
+    void plafond_non_decimal_refuse() {
+        assertThat(failure(json -> {
+            ObjectNode cap = cap("10", "AUTO_RC");
+            cap.put("maxPercent", 10);
+            caps(json, cap);
+        })).contains("/commissionCaps/0/maxPercent");
+        assertThat(failure(json -> {
+            ObjectNode cap = cap("10", "AUTO_RC");
+            cap.put("ceiling", "10");
+            caps(json, cap);
+        })).contains("/commissionCaps/0/ceiling");
     }
 
     @Test

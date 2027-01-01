@@ -417,6 +417,7 @@ describe('createApiClient', () => {
       taxes: [],
       policyFees: [],
       motorLiabilityMinimums: [],
+      commissionCaps: [],
       _links: { self: { href: '/api/v1/jurisdiction-packs/GN?date=2999-06-01' } },
     };
     let url = '';

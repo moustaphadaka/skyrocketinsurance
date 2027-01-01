@@ -1,6 +1,7 @@
 package com.skyrocket.core.referential.internal;
 
 import com.skyrocket.core.referential.JurisdictionPack;
+import com.skyrocket.core.referential.JurisdictionPack.CommissionCap;
 import com.skyrocket.core.referential.JurisdictionPack.FeeBand;
 import com.skyrocket.core.referential.JurisdictionPack.FeeScale;
 import com.skyrocket.core.referential.JurisdictionPack.MotorLiabilityMinimum;
@@ -42,6 +43,7 @@ public final class JurisdictionPackReader {
     private static final Pattern VARIABLE = Pattern.compile("^[a-z][A-Za-z0-9]{0,39}$");
     private static final Pattern DECIMAL = Pattern.compile("^[0-9]{1,18}(\\.[0-9]{1,6})?$");
     private static final int MAX_CELL = 1000;
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final Set<String> LANGUAGES = Set.of("fr", "en");
     private static final Set<String> ROUNDING_MODES = Set.of("HALF_UP", "UP", "DOWN");
     private static final Set<String> HIT_POLICIES = Set.of("UNIQUE", "FIRST");
@@ -49,7 +51,8 @@ public final class JurisdictionPackReader {
     private static final Set<String> ROOT_FIELDS = Set.of(
             "jurisdiction", "version", "effectiveFrom", "label", "remark", "legalRegime", "currency",
             "invoiceRounding", "languages", "taxCategories", "taxes", "policyFees", "motorLiabilityMinimums",
-            "nonPayment");
+            "nonPayment", "commissionCaps");
+    private static final Set<String> COMMISSION_CAP_FIELDS = Set.of("categories", "maxPercent");
     private static final Set<String> NON_PAYMENT_FIELDS = Set.of(
             "formalNoticeAfterDays", "suspensionAfterDays", "cancellationAfterDays");
     private static final Set<String> TEXT_FIELDS = Set.of("fr", "en");
@@ -122,12 +125,15 @@ public final class JurisdictionPackReader {
             List<MotorLiabilityMinimum> minimums =
                     list(json, "", "motorLiabilityMinimums", (node, at) -> minimum(node, at, minimumLines));
             NonPayment nonPayment = nonPayment(json.get("nonPayment"));
+            Set<String> cappedCategories = new HashSet<>();
+            List<CommissionCap> caps =
+                    list(json, "", "commissionCaps", (node, at) -> commissionCap(node, at, categoryCodes, cappedCategories));
             if (!violations.isEmpty()) {
                 return null;
             }
             return new JurisdictionPack(
                     jurisdiction, version, effectiveFrom, label, remark, legalRegime, currency, rounding, languages,
-                    categories, taxes, fees, minimums, nonPayment);
+                    categories, taxes, fees, minimums, nonPayment, caps);
         }
 
         NonPayment nonPayment(JsonNode node) {
@@ -143,6 +149,33 @@ public final class JurisdictionPackReader {
             Integer cancellation = days(node, "cancellationAfterDays");
             return notice == null || suspension == null || cancellation == null ? null
                     : new NonPayment(notice, suspension, cancellation);
+        }
+
+        CommissionCap commissionCap(JsonNode node, String at, Set<String> categories, Set<String> capped) {
+            if (!object(node, at)) {
+                return null;
+            }
+            fields(node, at, COMMISSION_CAP_FIELDS);
+            List<String> covered = strings(node.get("categories"), at + "/categories", true, CODE);
+            if (covered != null && covered.isEmpty()) {
+                add(at + "/categories", "au moins une catégorie fiscale.");
+            }
+            if (covered != null) {
+                for (int i = 0; i < covered.size(); i++) {
+                    String category = covered.get(i);
+                    if (!categories.contains(category)) {
+                        add(at + "/categories/" + i, "catégorie fiscale inconnue du pack : " + category + ".");
+                    } else if (!capped.add(category)) {
+                        add(at + "/categories/" + i, "catégorie fiscale déjà plafonnée : " + category + ".");
+                    }
+                }
+            }
+            BigDecimal maxPercent = decimal(node, at, "maxPercent", true);
+            if (maxPercent != null && maxPercent.compareTo(HUNDRED) > 0) {
+                add(at + "/maxPercent", "taux entre 0 et 100 attendu (« " + maxPercent.toPlainString() + " »).");
+                maxPercent = null;
+            }
+            return covered == null || maxPercent == null ? null : new CommissionCap(covered, maxPercent);
         }
 
         Integer days(JsonNode node, String field) {

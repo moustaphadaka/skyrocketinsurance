@@ -67,6 +67,18 @@ function PackDetails({ pack, locale }: { pack: JurisdictionPack; locale: Locale 
               : t('studio.pack.noNonPayment')}
           </dd>
         </div>
+        <div>
+          <dt>{t('studio.pack.commissionCaps')}</dt>
+          <dd>
+            {pack.commissionCaps.length > 0
+              ? pack.commissionCaps
+                  .map((cap) =>
+                    t('studio.pack.commissionCap', { categories: cap.categories.join(', '), percent: cap.maxPercent }),
+                  )
+                  .join(' ; ')
+              : t('studio.pack.noCommissionCaps')}
+          </dd>
+        </div>
       </dl>
       {pack.remark ? <p>{t('studio.pack.remark', { text: localized(pack.remark, locale) })}</p> : null}
       <table className="studio-table">

@@ -322,6 +322,8 @@ paths:
                         - { when: ['< 7'], result: '40000' }
                         - { when: ['-'], result: '60000' }
                 nonPayment: { formalNoticeAfterDays: 10, suspensionAfterDays: 30, cancellationAfterDays: 10 }
+                commissionCaps:
+                  - { categories: [AUTO_RC], maxPercent: '10' }
                 _links:
                   self: { href: /api/v1/jurisdiction-packs/GN }
         '400':
@@ -1140,7 +1142,7 @@ components:
       type: object
       description: Pack juridictionnel daté (§11) ; un pack publié ne change plus.
       required: [jurisdiction, version, effectiveFrom, label, legalRegime, currency, languages, taxCategories, taxes,
-                 policyFees, motorLiabilityMinimums, _links]
+                 policyFees, motorLiabilityMinimums, commissionCaps, _links]
       properties:
         jurisdiction:
           type: string
@@ -1258,6 +1260,23 @@ components:
             cancellationAfterDays:
               type: integer
               minimum: 1
+        commissionCaps:
+          type: array
+          description: >-
+            Plafonds réglementaires des commissions (R8, contrôle n°9 de l'atelier) : taux maximal, en pour cent de
+            la prime nette, des garanties des catégories fiscales listées. Une catégorie absente n'est pas
+            plafonnée ; liste vide si la juridiction n'impose aucun plafond.
+          items:
+            type: object
+            required: [categories, maxPercent]
+            properties:
+              categories:
+                type: array
+                minItems: 1
+                items:
+                  type: string
+              maxPercent:
+                $ref: '#/components/schemas/Decimal'
         _links:
           type: object
           required: [self]

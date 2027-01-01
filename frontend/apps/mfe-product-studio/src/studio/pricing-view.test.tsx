@@ -501,6 +501,26 @@ describe('atelier : quittance et pack juridictionnel', () => {
     expect(within(outcome).queryByRole('row', { name: /^Prime TTC/ })).not.toBeInTheDocument();
   });
 
+  it('le pack juridictionnel affiche les plafonds de commission', async () => {
+    server.use(packVersionHandler(), packHandler());
+    renderStudio('fr', PAGE);
+
+    const panel = await openTab('Tarification');
+
+    const pack = await within(panel).findByRole('region', { name: 'Pack juridictionnel' });
+    expect(text(pack)).toContain('Plafonds de commissionAUTO_RC : 10 % ; AUTO_DOMMAGES, MRH : 20 %');
+  });
+
+  it('un pack sans plafond de commission le dit', async () => {
+    server.use(packVersionHandler(), packHandler({ ...GUINEA_PACK, commissionCaps: [] }));
+    renderStudio('en', PAGE);
+
+    const panel = await openTab('Pricing');
+
+    const pack = await within(panel).findByRole('region', { name: 'Jurisdiction pack' });
+    expect(text(pack)).toContain('Commission capsnone');
+  });
+
   it('un pack sans procédure de non-paiement le dit', async () => {
     const { nonPayment: _nonPayment, ...withoutProcedure } = GUINEA_PACK;
     server.use(packVersionHandler(), packHandler(withoutProcedure));

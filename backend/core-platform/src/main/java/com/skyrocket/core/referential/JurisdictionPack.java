@@ -22,6 +22,8 @@ import java.util.Optional;
  * @param invoiceRounding arrondi du total de chaque quittance, null si la juridiction n'en impose pas
  * @param nonPayment procédure de non-paiement (mise en demeure, suspension, résiliation), null si la juridiction
  *     n'en a pas encore : les échéances impayées ne sont alors que relancées
+ * @param commissionCaps plafonds des taux de commission par catégorie fiscale (R8, §4.5 n°9) ; liste vide si la
+ *     juridiction n'en impose pas, une catégorie absente n'étant pas plafonnée
  */
 public record JurisdictionPack(
         String jurisdiction,
@@ -37,7 +39,8 @@ public record JurisdictionPack(
         List<Tax> taxes,
         List<FeeScale> policyFees,
         List<MotorLiabilityMinimum> motorLiabilityMinimums,
-        NonPayment nonPayment) {
+        NonPayment nonPayment,
+        List<CommissionCap> commissionCaps) {
 
     public JurisdictionPack {
         label = texts(label);
@@ -47,6 +50,7 @@ public record JurisdictionPack(
         taxes = List.copyOf(taxes);
         policyFees = List.copyOf(policyFees);
         motorLiabilityMinimums = List.copyOf(motorLiabilityMinimums);
+        commissionCaps = commissionCaps == null ? List.of() : List.copyOf(commissionCaps);
     }
 
     /** Désignation courte, par exemple {@code GN 2026.1}. */
@@ -57,6 +61,14 @@ public record JurisdictionPack(
     /** Procédure de non-paiement de la juridiction, si le pack en porte une. */
     public Optional<NonPayment> nonPaymentProcedure() {
         return Optional.ofNullable(nonPayment);
+    }
+
+    /** Taux de commission maximal, en pour cent de la prime nette, d'une catégorie fiscale, s'il existe. */
+    public Optional<BigDecimal> commissionCap(String taxCategory) {
+        return commissionCaps.stream()
+                .filter(cap -> cap.categories().contains(taxCategory))
+                .map(CommissionCap::maxPercent)
+                .findFirst();
     }
 
     /** Barème du coût de police de la branche, s'il existe. */
@@ -87,6 +99,16 @@ public record JurisdictionPack(
      * la suspension. Délais en jours, au moins 1.
      */
     public record NonPayment(int formalNoticeAfterDays, int suspensionAfterDays, int cancellationAfterDays) {}
+
+    /**
+     * Plafond réglementaire des commissions (R8, §4.5 n°9) : taux maximal, en pour cent de la prime nette, des
+     * garanties des catégories fiscales citées.
+     */
+    public record CommissionCap(List<String> categories, BigDecimal maxPercent) {
+        public CommissionCap {
+            categories = List.copyOf(categories);
+        }
+    }
 
     /** Catégorie fiscale (par branche ou groupe de garanties). */
     public record TaxCategory(String code, Map<String, String> label) {

@@ -57,6 +57,20 @@ class JurisdictionPackApiTest extends IntegrationTest {
     }
 
     @Test
+    void le_pack_expose_ses_plafonds_de_commission() throws Exception {
+        mvc.perform(get(GN).param("date", "2999-06-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commissionCaps.length()").value(2))
+                .andExpect(jsonPath("$.commissionCaps[0].categories[0]").value("AUTO_RC"))
+                .andExpect(jsonPath("$.commissionCaps[0].maxPercent").value("10"))
+                .andExpect(jsonPath("$.commissionCaps[1].categories[0]").value("AUTO_DOMMAGES"))
+                .andExpect(jsonPath("$.commissionCaps[1].maxPercent").value("20"));
+        mvc.perform(get(GN).param("date", "2000-06-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commissionCaps.length()").value(0));
+    }
+
+    @Test
     void la_date_choisit_le_pack() throws Exception {
         mvc.perform(get(GN).param("date", "2999-06-01"))
                 .andExpect(status().isOk())
