@@ -2,7 +2,8 @@ import type { Coverage, Currency, Deductible, Limit } from '@skyrocket/api-clien
 import { Button } from '@skyrocket/design-system';
 import type { Locale } from '@skyrocket/i18n';
 import { useTranslation } from '@skyrocket/i18n/react';
-import { bilingual, type DefinitionAction } from './definition-state';
+import { useId } from 'react';
+import { bilingual, freeChannels, type DefinitionAction } from './definition-state';
 import { CheckboxField, SelectField, TextField } from './fields';
 import { MoneyInput } from './MoneyInput';
 
@@ -76,7 +77,7 @@ interface CoverageEditorProps {
   dispatch: (action: DefinitionAction) => void;
 }
 
-/** Une garantie : identité, attributs réglementaires, plafonds et franchises. */
+/** Une garantie : identité, attributs réglementaires, plafonds, franchises et barème de commission par canal. */
 export function CoverageEditor({ coverage, index, currency, locale, errors, dispatch }: CoverageEditorProps) {
   const { t } = useTranslation();
   const at = (path: string) => errors.get(`/coverages/${index}/${path}`);
@@ -84,6 +85,9 @@ export function CoverageEditor({ coverage, index, currency, locale, errors, disp
   const limits = coverage.limits ?? [];
   const deductibles = coverage.deductibles ?? [];
   const money = (path: string) => at(path) ?? at(`${path}/amount`);
+  const commissions = coverage.commissions ?? [];
+  const distributionId = useId();
+  const nextChannel = freeChannels(coverage)[0];
 
   return (
     <fieldset className="studio-fieldset">
@@ -249,6 +253,60 @@ export function CoverageEditor({ coverage, index, currency, locale, errors, disp
         {t('studio.editor.addDeductible')}
       </Button>
 
+      <div role="group" aria-labelledby={distributionId}>
+        <h4 id={distributionId}>{t('studio.editor.distribution')}</h4>
+        {commissions.map((rate, commissionIndex) => {
+          const n = commissionIndex + 1;
+          const path = `commissions/${commissionIndex}`;
+          return (
+            <div key={commissionIndex} className="studio-row">
+              <SelectField
+                label={t('studio.editor.commissionChannel', { n })}
+                value={rate.channel}
+                error={at(`${path}/channel`)}
+                options={freeChannels(coverage, rate.channel).map((channel) => ({
+                  value: channel,
+                  label: t(`studio.definition.channel.${channel}`),
+                }))}
+                onChange={(channel) =>
+                  dispatch({ type: 'updateCommission', coverageIndex: index, commissionIndex, rate: { ...rate, channel } })
+                }
+              />
+              <TextField
+                label={t('studio.editor.commissionPercent', { n })}
+                value={rate.percent}
+                inputMode="decimal"
+                error={at(`${path}/percent`)}
+                onChange={(percent) =>
+                  dispatch({
+                    type: 'updateCommission',
+                    coverageIndex: index,
+                    commissionIndex,
+                    rate: { ...rate, percent: cleanPercentage(percent) },
+                  })
+                }
+              />
+              <Button
+                variant="ghost"
+                onClick={() => dispatch({ type: 'removeCommission', coverageIndex: index, commissionIndex })}
+              >
+                {t('studio.editor.removeCommission', { n })}
+              </Button>
+            </div>
+          );
+        })}
+        {nextChannel ? (
+          <Button
+            variant="secondary"
+            onClick={() =>
+              dispatch({ type: 'addCommission', coverageIndex: index, rate: { channel: nextChannel, percent: '' } })
+            }
+          >
+            {t('studio.editor.addCommission')}
+          </Button>
+        ) : null}
+      </div>
+
       <div className="studio-row-end">
         <Button variant="ghost" onClick={() => dispatch({ type: 'removeCoverage', index })}>
           {t('studio.editor.removeCoverage', { n: index + 1 })}
@@ -280,6 +338,9 @@ export function coveragePointers(coverage: Coverage, index: number): string[] {
         ? ['type', 'amount', 'amount/amount']
         : ['type', 'percentage', 'minimum', 'minimum/amount', 'maximum', 'maximum/amount'];
     pointers.push(...shown.map((path) => `${base}/deductibles/${deductibleIndex}/${path}`));
+  });
+  (coverage.commissions ?? []).forEach((_, commissionIndex) => {
+    pointers.push(...['channel', 'percent'].map((path) => `${base}/commissions/${commissionIndex}/${path}`));
   });
   return pointers;
 }

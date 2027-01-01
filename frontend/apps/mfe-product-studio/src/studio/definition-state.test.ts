@@ -1,6 +1,6 @@
 import type { Coverage, ProductDefinition } from '@skyrocket/api-client';
 import { describe, expect, it } from 'vitest';
-import { definitionReducer, emptyCoverage, emptyPlan } from './definition-state';
+import { definitionReducer, emptyCoverage, emptyPlan, freeChannels } from './definition-state';
 
 function coverage(code: string): Coverage {
   return { code, name: { fr: code }, nature: 'LIABILITY' };
@@ -99,5 +99,45 @@ describe('definitionReducer', () => {
 
     const withoutDescription = definitionReducer(next, { type: 'setDescription', description: undefined });
     expect(withoutDescription).not.toHaveProperty('description');
+  });
+
+  it('ajoute un taux par canal', () => {
+    const one = definitionReducer(BASE, { type: 'addCommission', coverageIndex: 0, rate: { channel: 'BROKER', percent: '12' } });
+    const two = definitionReducer(one, { type: 'addCommission', coverageIndex: 0, rate: { channel: 'GENERAL_AGENT', percent: '' } });
+    const changed = definitionReducer(two, {
+      type: 'updateCommission',
+      coverageIndex: 0,
+      commissionIndex: 1,
+      rate: { channel: 'GENERAL_AGENT', percent: '10' },
+    });
+
+    expect(changed.coverages[0]!.commissions).toEqual([
+      { channel: 'BROKER', percent: '12' },
+      { channel: 'GENERAL_AGENT', percent: '10' },
+    ]);
+    expect(changed.coverages[1]!.commissions).toBeUndefined();
+    expect(BASE.coverages[0]!.commissions).toBeUndefined();
+  });
+
+  it('retire un taux, et le barème vide disparaît de la définition', () => {
+    const two = [
+      { type: 'addCommission', coverageIndex: 0, rate: { channel: 'BROKER', percent: '12' } },
+      { type: 'addCommission', coverageIndex: 0, rate: { channel: 'AGENCY', percent: '5' } },
+    ] as const;
+    const filled = two.reduce(definitionReducer, BASE);
+    const one = definitionReducer(filled, { type: 'removeCommission', coverageIndex: 0, commissionIndex: 0 });
+    const none = definitionReducer(one, { type: 'removeCommission', coverageIndex: 0, commissionIndex: 0 });
+
+    expect(one.coverages[0]!.commissions).toEqual([{ channel: 'AGENCY', percent: '5' }]);
+    expect(none.coverages[0]).not.toHaveProperty('commissions');
+  });
+
+  it('un canal déjà pris n’est plus proposé', () => {
+    const filled = definitionReducer(BASE, { type: 'addCommission', coverageIndex: 0, rate: { channel: 'BROKER', percent: '12' } });
+    const rc = filled.coverages[0]!;
+
+    expect(freeChannels(coverage('VOL'))).toEqual(['AGENCY', 'POINT_OF_SALE', 'GENERAL_AGENT', 'BROKER']);
+    expect(freeChannels(rc)).toEqual(['AGENCY', 'POINT_OF_SALE', 'GENERAL_AGENT']);
+    expect(freeChannels(rc, 'BROKER')).toEqual(['AGENCY', 'POINT_OF_SALE', 'GENERAL_AGENT', 'BROKER']);
   });
 });

@@ -54,6 +54,7 @@ export type Money = studio['schemas']['Money'];
 export type Limit = studio['schemas']['Limit'];
 export type Deductible = studio['schemas']['Deductible'];
 export type Coverage = studio['schemas']['Coverage'];
+export type CoverageCommission = studio['schemas']['CoverageCommission'];
 export type Plan = studio['schemas']['Plan'];
 export type ProductDefinition = studio['schemas']['ProductDefinition'];
 export type HalFormsTemplate = studio['schemas']['HalFormsTemplate'];

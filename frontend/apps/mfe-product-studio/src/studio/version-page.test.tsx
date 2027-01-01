@@ -241,6 +241,7 @@ describe('atelier : page d’une version', () => {
     const report: ChecksReport = {
       passed: false,
       checks: [
+        { code: 'COMMISSIONS', status: 'PASSED', findings: [] },
         { code: 'PRICING', status: 'PASSED', findings: [] },
         {
           code: 'TESTS',
@@ -259,6 +260,7 @@ describe('atelier : page d’une version', () => {
 
     const panel = await screen.findByRole('tabpanel', { name: 'Contrôles' });
     expect(await within(panel).findByRole('listitem', { name: 'Modèle tarifaire' })).toHaveTextContent('Satisfait');
+    expect(within(panel).getByRole('listitem', { name: 'Barème de commission' })).toHaveTextContent('Satisfait');
     expect(within(panel).getByRole('listitem', { name: 'Jeux de tests' })).toHaveTextContent('En échec');
   });
 
@@ -325,6 +327,10 @@ describe('atelier : page d’une version', () => {
                 nature: 'LIABILITY',
                 mandatoryByLaw: true,
                 limits: [{ basis: 'PER_CLAIM', type: 'UNLIMITED' }],
+                commissions: [
+                  { channel: 'GENERAL_AGENT', percent: '10' },
+                  { channel: 'BROKER', percent: '12' },
+                ],
               },
               {
                 code: 'VOL',
@@ -352,6 +358,8 @@ describe('atelier : page d’une version', () => {
     expect(rows[0]).toHaveTextContent('Responsabilité civile');
     expect(rows[0]).toHaveTextContent('Obligatoire');
     expect(rows[0]).toHaveTextContent('Illimité');
+    expect(rows[0]).toHaveTextContent(/Agent général\s:\s10\s%\s;\sCourtier\s:\s12\s%/);
+    expect(within(coverages).getByRole('columnheader', { name: 'Commissions' })).toBeInTheDocument();
     expect(rows[1]).toHaveTextContent('Vol du véhicule');
     expect(rows[1]).toHaveTextContent(/250\s000\sFG/);
     const plans = within(panel).getByRole('table', { name: 'Formules' });

@@ -204,6 +204,7 @@ export type {
   CheckResult,
   ChecksReport,
   Coverage,
+  CoverageCommission,
   CoveragePremium,
   CoveragePricing,
   CreateProductRequest,
