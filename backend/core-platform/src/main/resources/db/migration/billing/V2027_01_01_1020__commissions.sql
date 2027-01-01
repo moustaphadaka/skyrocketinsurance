@@ -39,6 +39,8 @@ create table billing.commission_line (
 );
 create index commission_line_subject on billing.commission_line (tenant_id, subject_id, created_at);
 create index commission_line_invoice on billing.commission_line (tenant_id, invoice_id);
+create unique index commission_line_reversal on billing.commission_line (tenant_id, reverses)
+    where reverses is not null;
 create index commission_line_statement on billing.commission_line (tenant_id, intermediary, acquired_on)
     where status = 'ACQUIRED';
 

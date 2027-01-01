@@ -85,6 +85,49 @@ class CommissionRepository {
                 .list();
     }
 
+    /** Lignes de la quittance, dans l'ordre de création. */
+    List<CommissionLine> forInvoice(UUID invoiceId) {
+        return jdbc.sql("select " + COLUMNS + " from billing.commission_line where invoice_id = :invoice"
+                        + " order by created_at, id")
+                .param("invoice", invoiceId)
+                .query(CommissionRepository::map)
+                .list();
+    }
+
+    /** Acquiert les lignes en attente de la quittance le {@code on} ; rend celles qui ont changé. */
+    List<CommissionLine> acquire(UUID invoiceId, LocalDate on) {
+        return jdbc.sql("update billing.commission_line set status = 'ACQUIRED', acquired_on = :on,"
+                        + " version = version + 1 where invoice_id = :invoice and status = 'PENDING'"
+                        + " returning " + COLUMNS)
+                .param("invoice", invoiceId)
+                .param("on", on)
+                .query(CommissionRepository::map)
+                .list()
+                .stream()
+                .sorted(java.util.Comparator.comparing(CommissionLine::id))
+                .toList();
+    }
+
+    /** Annule les lignes en attente de la quittance ; rend celles qui ont changé. */
+    List<CommissionLine> cancelPending(UUID invoiceId) {
+        return jdbc.sql("update billing.commission_line set status = 'CANCELLED', version = version + 1"
+                        + " where invoice_id = :invoice and status = 'PENDING' returning " + COLUMNS)
+                .param("invoice", invoiceId)
+                .query(CommissionRepository::map)
+                .list()
+                .stream()
+                .sorted(java.util.Comparator.comparing(CommissionLine::id))
+                .toList();
+    }
+
+    /** Vrai si la ligne a déjà sa reprise. */
+    boolean reversed(UUID lineId) {
+        return jdbc.sql("select count(*) from billing.commission_line where reverses = :line")
+                .param("line", lineId)
+                .query(Long.class)
+                .single() > 0;
+    }
+
     static CommissionLine map(ResultSet rs, int row) throws SQLException {
         return new CommissionLine(
                 rs.getObject("id", UUID.class),

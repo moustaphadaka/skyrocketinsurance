@@ -1,5 +1,6 @@
 package com.skyrocket.core.policy;
 
+import static com.skyrocket.core.billing.BillingFixtures.ADMIN;
 import static com.skyrocket.core.billing.BillingFixtures.AGENT;
 import static com.skyrocket.core.billing.BillingFixtures.ANY;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,6 +15,9 @@ import com.skyrocket.core.billing.CommissionRules;
 import com.skyrocket.core.billing.CommissionStatus;
 import com.skyrocket.core.billing.Commissions;
 import com.skyrocket.core.billing.Invoice;
+import com.skyrocket.core.billing.InvoiceKind;
+import com.skyrocket.core.billing.Invoices;
+import com.skyrocket.core.billing.PaymentRequest;
 import com.skyrocket.core.billing.PaymentInput;
 import com.skyrocket.core.billing.PaymentService;
 import com.skyrocket.core.messaging.internal.MemoryMessageBox;
@@ -23,15 +27,21 @@ import com.skyrocket.core.quote.Quote;
 import com.skyrocket.core.quote.QuoteService;
 import com.skyrocket.core.support.IntegrationTest;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.node.JsonNodeFactory;
 
 /**
  * Commissions à l'émission du contrat (§5.8, ADR-0050) : le contrat est rattaché à l'organisation du vendeur et chaque
@@ -65,11 +75,44 @@ class PolicyCommissionTest extends IntegrationTest {
     @Autowired
     ApplicationEvents events;
 
+    @Autowired
+    Invoices invoices;
+
+    @Autowired
+    TransactionTemplate transactions;
+
+    @Autowired
+    PolicyLifecycle lifecycle;
+
+    @Autowired
+    PolicyRenewals renewals;
+
     private record Issued(BillingFixtures fixtures, Policy policy) {
 
         <T> T as(Supplier<T> work) {
             return fixtures.as(work);
         }
+
+        UUID id() {
+            return policy.id();
+        }
+
+        LocalDate start() {
+            return policy.startsAt().atZone(ZoneOffset.UTC).toLocalDate();
+        }
+    }
+
+    private static BigDecimal total(List<CommissionLine> lines) {
+        return lines.stream().filter(line -> line.status() == CommissionStatus.ACQUIRED).map(CommissionLine::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static List<CommissionLine> on(List<CommissionLine> lines, Invoice invoice) {
+        return lines.stream().filter(line -> line.invoiceId().equals(invoice.id())).toList();
+    }
+
+    private static Invoice refundOf(List<Invoice> invoices) {
+        return invoices.stream().filter(invoice -> invoice.kind() == InvoiceKind.REFUND).findFirst().orElseThrow();
     }
 
     /**
@@ -77,9 +120,13 @@ class PolicyCommissionTest extends IntegrationTest {
      * {@code code} de nature {@code kind}, de règle {@code acquisition} ({@code null} : sans règle).
      */
     private Issued issued(String code, String kind, String acquisition) {
-        BillingFixtures fixtures = BillingFixtures.withInstalments(quotes, box, "TRIMESTRIEL");
+        return issued(BillingFixtures.withInstalments(quotes, box, "TRIMESTRIEL"), code, kind, acquisition,
+                LocalDate.now(ZoneOffset.UTC).plusDays(10));
+    }
+
+    private Issued issued(BillingFixtures fixtures, String code, String kind, String acquisition, LocalDate effect) {
         CommissionFixtures.seller(fixtures.tenant, "agent", code, kind, "Organisation " + code, acquisition);
-        Quote ready = fixtures.ready();
+        Quote ready = fixtures.ready(effect);
         fixtures.as(() -> desk.current(AGENT).orElseGet(() -> desk.open(AGENT, BigDecimal.ZERO)));
         fixtures.as(() -> payments.request(AGENT, ready.id(),
                 new PaymentInput("CASH", null, null, null, "Mamadou Diallo")));
@@ -90,12 +137,21 @@ class PolicyCommissionTest extends IntegrationTest {
         return issued.as(() -> commissions.forSubject(issued.policy().id()));
     }
 
-    private List<Invoice> invoices(Issued issued) {
+    /** Contrat annuel déclaré par questionnaire (immatriculation RC-1234-A), payé en espèces, effet dans dix jours. */
+    private Issued declared(String code, String kind, String acquisition) {
+        return issued(BillingFixtures.withQuestionnaire(quotes, box, "RC-1234-A"), code, kind, acquisition,
+                LocalDate.now(ZoneOffset.UTC).plusDays(10));
+    }
+
+    private List<Invoice> invoicesOf(Issued issued) {
         return issued.as(() -> policies.invoices(AGENT, issued.policy().id()));
     }
 
     private BigDecimal expectedRate(Issued issued, String channel) {
-        Policy policy = issued.policy();
+        return expectedRate(issued, issued.policy(), channel);
+    }
+
+    private BigDecimal expectedRate(Issued issued, Policy policy, String channel) {
         return issued.as(() -> CommissionRules.effectiveRate(policy.price().coverages(),
                 offers.commissions(policy.productCode(), policy.versionNumber()), channel, category -> Optional.empty()));
     }
@@ -107,7 +163,7 @@ class PolicyCommissionTest extends IntegrationTest {
         LocalDate today = issued.policy().issuedAt().atZone(ZoneOffset.UTC).toLocalDate();
 
         List<CommissionLine> lines = lines(issued);
-        List<Invoice> invoices = invoices(issued);
+        List<Invoice> invoices = invoicesOf(issued);
 
         assertThat(rate).isPositive();
         assertThat(lines).hasSize(4);
@@ -202,5 +258,167 @@ class PolicyCommissionTest extends IntegrationTest {
                 .containsEntry("rate", lines.getFirst().rate().toPlainString())
                 .containsEntry("acquisition", "COLLECTION")
                 .containsEntry("lines", 4);
+    }
+
+    @Test
+    void le_paiement_d_une_echeance_acquiert_sa_ligne() {
+        Issued issued = issued("AG-1", "GENERAL_AGENT", "COLLECTION");
+        Invoice second = invoicesOf(issued).get(1);
+        PaymentRequest transfer = issued.fixtures().transferFor(payments, second, true);
+        Instant paidAt = Instant.now();
+
+        issued.as(() -> transactions.execute(status -> invoices.markPaid(transfer, paidAt)));
+
+        List<CommissionLine> lines = lines(issued);
+        assertThat(lines).extracting(CommissionLine::status).containsExactly(CommissionStatus.ACQUIRED,
+                CommissionStatus.ACQUIRED, CommissionStatus.PENDING, CommissionStatus.PENDING);
+        assertThat(lines.get(1).acquiredOn()).isEqualTo(paidAt.atZone(ZoneOffset.UTC).toLocalDate());
+        assertThat(lines.subList(2, 4)).extracting(CommissionLine::acquiredOn).containsOnlyNulls();
+        assertThat(events.stream(CommissionComputed.class)
+                .filter(event -> event.lineId().equals(lines.get(1).id()))
+                .map(CommissionComputed::status)).containsExactly(CommissionStatus.PENDING, CommissionStatus.ACQUIRED);
+    }
+
+    @Test
+    void la_resiliation_annule_les_lignes_en_attente_et_reprend_le_remboursement() {
+        Issued issued = issued("AG-1", "GENERAL_AGENT", "COLLECTION");
+        LocalDate effect = issued.start().plusDays(30);
+
+        issued.as(() -> lifecycle.cancel(AGENT, issued.id(), ANY, effect, CancellationReason.VEHICLE_SOLD, null));
+
+        List<Invoice> after = invoicesOf(issued);
+        Invoice refund = refundOf(after);
+        List<CommissionLine> lines = lines(issued);
+        BigDecimal rate = lines.getFirst().rate();
+        assertThat(lines.subList(1, 4)).extracting(CommissionLine::status).containsOnly(CommissionStatus.CANCELLED);
+        assertThat(lines.subList(1, 4)).extracting(CommissionLine::acquiredOn).containsOnlyNulls();
+        assertThat(on(lines, refund)).singleElement().satisfies(reversal -> {
+            assertThat(reversal.status()).isEqualTo(CommissionStatus.ACQUIRED);
+            assertThat(reversal.base()).isEqualByComparingTo(refund.netPremium().negate());
+            assertThat(reversal.amount()).isNegative();
+            assertThat(reversal.rate()).isEqualByComparingTo(rate);
+            assertThat(reversal.reverses()).isNull();
+        });
+        BigDecimal kept = after.getFirst().netPremium().subtract(refund.netPremium());
+        assertThat(total(lines).subtract(CommissionRules.amount(kept, rate, 0)).abs())
+                .isLessThanOrEqualTo(BigDecimal.valueOf(2));
+    }
+
+    @Test
+    void sous_la_regle_emission_la_resiliation_reprend_les_echeances_annulees() {
+        Issued issued = issued("AG-1", "GENERAL_AGENT", "ISSUANCE");
+        List<CommissionLine> issuedLines = lines(issued);
+        LocalDate effect = issued.start().plusDays(30);
+
+        issued.as(() -> lifecycle.cancel(AGENT, issued.id(), ANY, effect, CancellationReason.VEHICLE_SOLD, null));
+
+        List<Invoice> after = invoicesOf(issued);
+        Invoice refund = refundOf(after);
+        List<CommissionLine> lines = lines(issued);
+        List<CommissionLine> reversals = lines.stream().filter(line -> line.reverses() != null).toList();
+        assertThat(reversals).extracting(CommissionLine::reverses).containsExactly(issuedLines.get(1).id(),
+                issuedLines.get(2).id(), issuedLines.get(3).id());
+        for (CommissionLine reversal : reversals) {
+            CommissionLine reversed = issuedLines.stream().filter(line -> line.id().equals(reversal.reverses()))
+                    .findFirst().orElseThrow();
+            assertThat(reversal.status()).isEqualTo(CommissionStatus.ACQUIRED);
+            assertThat(reversal.acquiredOn()).isNotNull();
+            assertThat(reversal.invoiceId()).isEqualTo(reversed.invoiceId());
+            assertThat(reversal.base()).isEqualByComparingTo(reversed.base().negate());
+            assertThat(reversal.amount()).isEqualByComparingTo(reversed.amount().negate());
+        }
+        assertThat(issuedLines).extracting(CommissionLine::id).allSatisfy(id -> assertThat(lines.stream()
+                .filter(line -> line.id().equals(id)).findFirst().orElseThrow().status())
+                .isEqualTo(CommissionStatus.ACQUIRED));
+        assertThat(on(lines, refund)).singleElement().satisfies(line -> assertThat(line.amount()).isNegative());
+        BigDecimal rate = issuedLines.getFirst().rate();
+        BigDecimal kept = after.getFirst().netPremium().subtract(refund.netPremium());
+        assertThat(total(lines).subtract(CommissionRules.amount(kept, rate, 0)).abs())
+                .isLessThanOrEqualTo(BigDecimal.valueOf(lines.size()));
+        assertThat(events.stream(CommissionComputed.class)
+                .filter(event -> event.subjectId().equals(issued.id()) && event.amount().signum() < 0)).hasSize(4);
+    }
+
+    @Test
+    void l_annulation_reprend_toute_la_commission() {
+        Issued issued = issued(BillingFixtures.withInstalments(quotes, box, "TRIMESTRIEL"), "AG-1", "GENERAL_AGENT",
+                "ISSUANCE", LocalDate.now(ZoneOffset.UTC).plusDays(5));
+
+        issued.as(() -> lifecycle.annul(AGENT, issued.id(), ANY, AnnulmentReason.ISSUANCE_ERROR, null));
+
+        List<CommissionLine> lines = lines(issued);
+        assertThat(lines).hasSize(8);
+        assertThat(lines).extracting(CommissionLine::status).containsOnly(CommissionStatus.ACQUIRED);
+        assertThat(total(lines)).isEqualByComparingTo(BigDecimal.ZERO);
+    }
+
+    @Test
+    void un_avenant_a_prime_complementaire_a_sa_ligne() {
+        Issued issued = declared("AG-1", "GENERAL_AGENT", "COLLECTION");
+        LocalDate effect = issued.start().plusDays(30);
+
+        Policy endorsed = issued.as(() -> lifecycle.endorse(AGENT, issued.id(), ANY, new EndorsementInput(effect,
+                EndorsementReason.RISK_CHANGE, null, null,
+                Map.of("puissanceFiscale", JsonNodeFactory.instance.numberNode(9)), null)));
+
+        Invoice premium = invoicesOf(issued).stream()
+                .filter(invoice -> invoice.kind() == InvoiceKind.PREMIUM && invoice.endorsement() != null)
+                .findFirst().orElseThrow();
+        BigDecimal rate = expectedRate(issued, endorsed, "GENERAL_AGENT");
+        assertThat(on(lines(issued), premium)).singleElement().satisfies(line -> {
+            assertThat(line.base()).isPositive().isEqualByComparingTo(premium.netPremium());
+            assertThat(line.rate()).isEqualByComparingTo(rate);
+            assertThat(line.amount()).isEqualByComparingTo(CommissionRules.amount(premium.netPremium(), rate, 0));
+            assertThat(line.status()).isEqualTo(CommissionStatus.PENDING);
+            assertThat(line.intermediary()).isEqualTo("AG-1");
+        });
+    }
+
+    @Test
+    void un_avenant_a_ristourne_a_sa_reprise() {
+        Issued issued = declared("AG-1", "GENERAL_AGENT", "COLLECTION");
+        LocalDate effect = issued.start().plusDays(60);
+
+        Policy endorsed = issued.as(() -> lifecycle.endorse(ADMIN, issued.id(), ANY, new EndorsementInput(effect,
+                EndorsementReason.RISK_CHANGE, null, null,
+                Map.of("zone", JsonNodeFactory.instance.stringNode("INTERIEUR")), null)));
+
+        Invoice refund = refundOf(invoicesOf(issued));
+        BigDecimal rate = expectedRate(issued, endorsed, "GENERAL_AGENT");
+        assertThat(on(lines(issued), refund)).singleElement().satisfies(line -> {
+            assertThat(line.base()).isNegative().isEqualByComparingTo(refund.netPremium().negate());
+            assertThat(line.rate()).isEqualByComparingTo(rate);
+            assertThat(line.amount()).isEqualByComparingTo(CommissionRules.amount(refund.netPremium().negate(), rate,
+                    0));
+            assertThat(line.status()).isEqualTo(CommissionStatus.ACQUIRED);
+            assertThat(line.acquiredOn()).isNotNull();
+        });
+    }
+
+    @Test
+    void le_terme_renouvele_a_ses_lignes_a_l_intermediaire_d_origine() {
+        Issued issued = issued(BillingFixtures.withInstalments(quotes, box, "SEMESTRIEL"), "AG-1", "GENERAL_AGENT",
+                "COLLECTION", LocalDate.now(ZoneOffset.UTC).plusDays(10));
+        CommissionFixtures.seller(issued.fixtures().tenant, "agent", "CO-2", "BROKER", "Courtier 2", null);
+
+        issued.as(() -> renewals.prepare(AGENT, issued.id(), ANY, new RenewalInput(Map.of(), null)));
+
+        List<Invoice> term = invoicesOf(issued).stream().filter(invoice -> Integer.valueOf(2).equals(invoice.term()))
+                .toList();
+        Set<UUID> termIds = term.stream().map(Invoice::id).collect(java.util.stream.Collectors.toSet());
+        List<CommissionLine> termLines = lines(issued).stream().filter(line -> termIds.contains(line.invoiceId()))
+                .toList();
+        assertThat(term).hasSize(2);
+        assertThat(termLines).hasSize(2);
+        assertThat(termLines).extracting(CommissionLine::intermediary).containsOnly("AG-1");
+        assertThat(termLines).extracting(CommissionLine::channel).containsOnly("GENERAL_AGENT");
+        assertThat(termLines).extracting(CommissionLine::status).containsOnly(CommissionStatus.PENDING);
+
+        issued.as(() -> renewals.prepare(AGENT, issued.id(), ANY, new RenewalInput(Map.of(), null)));
+
+        assertThat(lines(issued).stream().filter(line -> termIds.contains(line.invoiceId())))
+                .extracting(CommissionLine::status).containsOnly(CommissionStatus.CANCELLED);
+        assertThat(lines(issued)).filteredOn(line -> line.status() == CommissionStatus.PENDING).hasSize(3)
+                .extracting(CommissionLine::intermediary).containsOnly("AG-1");
     }
 }

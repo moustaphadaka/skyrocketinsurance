@@ -9,6 +9,8 @@ import com.skyrocket.core.attestation.AttestationRequest;
 import com.skyrocket.core.attestation.Attestations;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.billing.CommissionTermsOfSale;
+import com.skyrocket.core.billing.Commissions;
 import com.skyrocket.core.billing.Invoice;
 import com.skyrocket.core.billing.InvoiceKind;
 import com.skyrocket.core.billing.InvoiceSettlement;
@@ -99,12 +101,13 @@ public class PolicyLifecycle {
     private final QuoteService quotes;
     private final Invoices invoices;
     private final JurisdictionPacks packs;
+    private final Commissions commissions;
     private final Clock clock = Clock.systemUTC();
 
     PolicyLifecycle(PolicyRepository policies, PolicyLedger ledger, PolicyActs acts, PolicyRenewals renewals,
             Attestations attestations, Documents documents, PartyService parties, Branding branding,
             ProductOffers offers, AuditTrail audit, ApplicationEventPublisher events, QuoteService quotes,
-            Invoices invoices, JurisdictionPacks packs) {
+            Invoices invoices, JurisdictionPacks packs, Commissions commissions) {
         this.policies = policies;
         this.ledger = ledger;
         this.acts = acts;
@@ -119,6 +122,7 @@ public class PolicyLifecycle {
         this.quotes = quotes;
         this.invoices = invoices;
         this.packs = packs;
+        this.commissions = commissions;
     }
 
     /**
@@ -496,6 +500,9 @@ public class PolicyLifecycle {
                 new InvoiceSettlement.Lines(premium.netPremium(), BigDecimal.ZERO.setScale(premium.total().scale()),
                         premium.taxes(), premium.rounding(), premium.total()),
                 effectiveOn, now);
+        invoice.ifPresent(issued -> commissions.record(actor, policyId, new CommissionTermsOfSale(policy.productCode(),
+                policy.versionNumber(), endorsement.price(), now.atZone(ZoneOffset.UTC).toLocalDate()), List.of(issued),
+                now));
         ledger.recordEndorsement(policy, new PolicyEndorsement(transaction.id(), transaction.sequence(),
                 draft.reason(), draft.changes(), draft.planBefore(), draft.planAfter(), draft.optionsBefore(),
                 draft.optionsAfter(), draft.priceBefore(), draft.priceAfter(), premium,
@@ -740,8 +747,10 @@ public class PolicyLifecycle {
      */
     private void settle(Actor actor, UUID policyId, Settlement settlement, RefundReason reason, String motive,
             Instant now, Map<String, Object> details) {
-        invoices.settle(actor, policyId, settlement, reason, motive, now)
-                .ifPresent(refund -> details.put("refundInvoice", refund.number()));
+        invoices.settle(actor, policyId, settlement, reason, motive, now).ifPresent(refund -> {
+            details.put("refundInvoice", refund.number());
+            commissions.record(actor, policyId, null, List.of(refund), now);
+        });
         details.put("cancelledInvoices", settlement.toCancel().size());
     }
 

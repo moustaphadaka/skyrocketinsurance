@@ -41,6 +41,8 @@ public class Commissions {
 
     static final String OBJECT_TYPE = "POLICY";
 
+    private static final Actor SYSTEM = new Actor("system:billing", "system:billing", java.util.Set.of());
+
     private final CommissionRepository repository;
     private final Intermediaries intermediaries;
     private final ProductOffers offers;
@@ -122,6 +124,47 @@ public class Commissions {
         return List.copyOf(lines);
     }
 
+    /**
+     * Acquiert, dans la transaction du lettrage, les lignes en attente de la quittance payée, à la date UTC du paiement
+     * {@code at} ; publie {@link CommissionComputed} pour chacune et trace {@code commission.acquired}. Sans effet sur
+     * une ligne déjà acquise ou annulée : un second appel ne change rien.
+     *
+     * @return les lignes acquises par cet appel
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    List<CommissionLine> paid(Invoice invoice, Instant at) {
+        TenantContext.require();
+        List<CommissionLine> acquired = repository.acquire(invoice.id(), at.atZone(ZoneOffset.UTC).toLocalDate());
+        changed("commission.acquired", SYSTEM, invoice, acquired);
+        return acquired;
+    }
+
+    /**
+     * Suit, dans la transaction de l'annulation, une échéance annulée sans avoir été payée : ses lignes en attente sont
+     * annulées ; ses lignes acquises à l'émission ont chacune leur reprise négative, acquise, qui renvoie à elles.
+     *
+     * @return les reprises créées
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    List<CommissionLine> cancelled(Invoice invoice, Actor actor, Instant at) {
+        TenantContext.require();
+        changed("commission.cancelled", actor, invoice, repository.cancelPending(invoice.id()));
+        LocalDate today = at.atZone(ZoneOffset.UTC).toLocalDate();
+        List<CommissionLine> reversals = new ArrayList<>();
+        for (CommissionLine line : repository.forInvoice(invoice.id())) {
+            if (line.status() != CommissionStatus.ACQUIRED || line.reverses() != null || line.amount().signum() <= 0
+                    || repository.reversed(line.id())) {
+                continue;
+            }
+            reversals.add(repository.insert(new CommissionLine(null, line.subjectType(), line.subjectId(),
+                    line.subjectLabel(), line.invoiceId(), line.invoiceNumber(), line.intermediary(), line.channel(),
+                    line.productCode(), line.base().negate(), line.rate(), line.amount().negate(), line.currency(),
+                    line.acquisition(), CommissionStatus.ACQUIRED, today, line.id()), at, actor.username()));
+        }
+        computed(actor, reversals);
+        return List.copyOf(reversals);
+    }
+
     /** Lignes de l'objet, dans l'ordre de création. */
     @Transactional(readOnly = true)
     public List<CommissionLine> forSubject(UUID subjectId) {
@@ -153,6 +196,26 @@ public class Commissions {
         }
         Optional<JurisdictionPack> pack = packs.find(price.pack().jurisdiction(), price.pack().version());
         return category -> pack.flatMap(found -> found.commissionCap(category));
+    }
+
+    /** Événement par ligne qui change d'état et entrée {@code action} au journal du contrat. */
+    private void changed(String action, Actor actor, Invoice invoice, List<CommissionLine> lines) {
+        if (lines.isEmpty()) {
+            return;
+        }
+        for (CommissionLine line : lines) {
+            events.publishEvent(new CommissionComputed(line.id(), line.subjectId(), line.subjectLabel(),
+                    line.intermediary(), line.amount(), line.currency(), line.status()));
+        }
+        CommissionLine first = lines.getFirst();
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("intermediary", first.intermediary());
+        details.put("invoice", invoice.number());
+        details.put("lines", lines.size());
+        details.put("total", lines.stream().map(CommissionLine::amount).reduce(BigDecimal.ZERO, BigDecimal::add)
+                .toPlainString());
+        details.put("currency", first.currency());
+        audit.record(new AuditRecord(action, OBJECT_TYPE, first.subjectId(), first.subjectLabel(), actor, details));
     }
 
     /** Événement par ligne et entrée {@code commission.computed} au journal du contrat. */

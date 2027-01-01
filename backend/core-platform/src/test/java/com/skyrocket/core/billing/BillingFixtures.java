@@ -146,10 +146,11 @@ public final class BillingFixtures {
 
     /**
      * Définition d'« Auto Particulier Guinée » déclarée par son questionnaire, augmenté de la question facultative
-     * {@code immatriculation} (texte, contractuelle) et, si {@code rules}, des règles de {@link Fixtures#withRules}.
+     * {@code immatriculation} (texte, contractuelle), du barème de commission de {@link Fixtures#withCommissions} et, si
+     * {@code rules}, des règles de {@link Fixtures#withRules}.
      */
     public static ObjectNode questionnaireDefinition(boolean rules) {
-        ObjectNode definition = Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing());
+        ObjectNode definition = Fixtures.withCommissions(Fixtures.withQuestionnaire(Fixtures.autoParticulierWithPricing()));
         if (rules) {
             Fixtures.withRules(definition);
         }

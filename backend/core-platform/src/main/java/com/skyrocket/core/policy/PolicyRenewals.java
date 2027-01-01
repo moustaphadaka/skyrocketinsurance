@@ -7,6 +7,8 @@ import com.skyrocket.core.attestation.AttestationRequest;
 import com.skyrocket.core.attestation.Attestations;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.billing.CommissionTermsOfSale;
+import com.skyrocket.core.billing.Commissions;
 import com.skyrocket.core.billing.Invoice;
 import com.skyrocket.core.billing.Invoices;
 import com.skyrocket.core.common.security.Actor;
@@ -25,6 +27,7 @@ import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.LocalizedMessage;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -72,10 +75,12 @@ public class PolicyRenewals {
     private final Documents documents;
     private final PartyService parties;
     private final ApplicationEventPublisher events;
+    private final Commissions commissions;
 
     PolicyRenewals(PolicyActs acts, PolicyLedger ledger, RenewalRepository renewals, ProductOffers offers,
             Invoices invoices, AuditTrail audit, RenewalProperties properties, PolicyRepository policies,
-            Attestations attestations, Documents documents, PartyService parties, ApplicationEventPublisher events) {
+            Attestations attestations, Documents documents, PartyService parties, ApplicationEventPublisher events,
+            Commissions commissions) {
         this.acts = acts;
         this.ledger = ledger;
         this.renewals = renewals;
@@ -88,6 +93,7 @@ public class PolicyRenewals {
         this.documents = documents;
         this.parties = parties;
         this.events = events;
+        this.commissions = commissions;
     }
 
     /** Renouvellement préparé et vérifié : terme, mode, période, version, offre, conditions, prix, avertissements. */
@@ -174,6 +180,8 @@ public class PolicyRenewals {
         RenewalTerms.Period period = proposed.period();
         List<Invoice> issued = invoices.issueTerm(actor, OBJECT_TYPE, policyId, policy.number(), policy.partyId(),
                 proposed.term(), proposed.price(), period.startsOn(), now);
+        commissions.record(actor, policyId, new CommissionTermsOfSale(policy.productCode(), proposed.version(),
+                proposed.price(), now.atZone(ZoneOffset.UTC).toLocalDate()), issued, now);
         PolicyRenewal stored = renewals.insert(new PolicyRenewal(null, policyId, proposed.term(),
                 RenewalState.PROPOSED, proposed.mode(), period.startsOn(), period.endsOn(), proposed.version(),
                 policy.plan(), policy.options(), proposed.result().inputs(), proposed.result().answers(),
