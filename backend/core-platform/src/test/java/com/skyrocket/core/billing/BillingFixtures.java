@@ -86,8 +86,8 @@ public final class BillingFixtures {
 
     /**
      * Locataire dont « Auto Particulier Guinée » porte la remise, la durée et le fractionnement (annuel, semestriel,
-     * trimestriel, mensuel) ; les devis sont de 12 mois, sans remise, au fractionnement donné ; comptes Orange Money
-     * et bancaire.
+     * trimestriel, mensuel) et le barème de commission (RC 10 % agent général, 12 % courtier ; dommages 15 % et 18 %) ;
+     * les devis sont de 12 mois, sans remise, au fractionnement donné ; comptes Orange Money et bancaire.
      */
     public static BillingFixtures withInstalments(QuoteService quotes, MemoryMessageBox box, String instalments) {
         return withTerm(quotes, box, 12, instalments);
@@ -99,7 +99,7 @@ public final class BillingFixtures {
      */
     public static BillingFixtures withTerm(QuoteService quotes, MemoryMessageBox box, int months, String instalments) {
         UUID tenant = PublishedProducts.newTenant();
-        PublishedProducts.auto(tenant, "PUBLISHED", Fixtures.autoParticulierWithTerm());
+        PublishedProducts.auto(tenant, "PUBLISHED", Fixtures.withCommissions(Fixtures.autoParticulierWithTerm()));
         Map<String, JsonNode> inputs = new LinkedHashMap<>(QuoteFixtures.tiersConakry());
         inputs.put("remise", JsonNodeFactory.instance.numberNode(0));
         inputs.put("dureeMois", JsonNodeFactory.instance.numberNode(months));
