@@ -1,6 +1,7 @@
 package com.skyrocket.core.product.studio;
 
 import com.skyrocket.core.product.CommissionSchedule;
+import com.skyrocket.core.product.CoverageTerm;
 import com.skyrocket.core.product.LocalizedText;
 import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
@@ -75,6 +76,16 @@ class StudioProductOffers implements ProductOffers {
                     return new CommissionSchedule.CoverageCommission(coverage.code(), coverage.taxCategory(), rates);
                 })
                 .toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CoverageTerm> coverageTerms(String code, String version) {
+        return studio.priceable(code, version).definition().coverages().stream()
+                .map(coverage -> new CoverageTerm(coverage.code(), coverage.name(), coverage.nature().name(),
+                        coverage.limits().stream().map(CoverageTermFormats::limit).toList(),
+                        coverage.deductibles().stream().map(CoverageTermFormats::deductible).toList()))
+                .toList();
     }
 
     @Override

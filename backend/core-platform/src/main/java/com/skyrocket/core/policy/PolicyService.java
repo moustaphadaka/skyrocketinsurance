@@ -66,7 +66,7 @@ public class PolicyService {
     static final String QUOTE = "QUOTE";
     static final String UNDERWRITER = "UNDERWRITER";
     static final String TENANT_ADMIN = "TENANT_ADMIN";
-    static final String[] READERS = {UNDERWRITER, "BROKER", TENANT_ADMIN};
+    static final String[] READERS = {UNDERWRITER, "BROKER", "CLAIMS_HANDLER", TENANT_ADMIN};
     static final String PLATE_QUESTION = "immatriculation";
 
     private final PolicyRepository policies;
