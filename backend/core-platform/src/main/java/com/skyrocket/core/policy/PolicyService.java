@@ -6,6 +6,7 @@ import com.skyrocket.core.attestation.Attestations;
 import com.skyrocket.core.audit.AuditEntry;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.billing.CommissionLine;
 import com.skyrocket.core.billing.CommissionTermsOfSale;
 import com.skyrocket.core.billing.Commissions;
 import com.skyrocket.core.billing.Invoice;
@@ -243,6 +244,18 @@ public class PolicyService {
     @Transactional(readOnly = true)
     public List<Invoice> invoices(Actor actor, UUID id) {
         return invoices.forSubject(OBJECT_TYPE, find(actor, id).id());
+    }
+
+    /** Lignes de commission du contrat visibles de l'acteur (ADR-0050) ; 404 pour un contrat inconnu. */
+    @Transactional(readOnly = true)
+    public List<CommissionLine> commissions(Actor actor, UUID id) {
+        return commissions.forSubject(actor, find(actor, id).id());
+    }
+
+    /** Noms des organisations intermédiaires des lignes, par code. */
+    @Transactional(readOnly = true)
+    public Map<String, String> intermediaryNames(List<CommissionLine> lines) {
+        return commissions.names(lines);
     }
 
     /** Documents du contrat (conditions particulières, quittance, attestation), du plus ancien au plus récent. */

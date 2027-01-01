@@ -26,6 +26,8 @@ import {
   type PolicyStatus,
   type PolicyInvoice,
   type ReceivablePage,
+  type CommissionStatement,
+  type PolicyCommissions,
   type PolicyDocument,
   type PolicySummary,
   type PaymentRequest,
@@ -2653,5 +2655,66 @@ describe('impayés', () => {
     expect(first.items[0]?.stage).toBe('FORMAL_NOTICE');
     expect(first.items[0]?.nextStep).toBe('SUSPENSION');
     expect(searches).toEqual(['?limit=50', '?cursor=c2&limit=50']);
+  });
+});
+
+describe('commissions', () => {
+  const client = () => createApiClient({ baseUrl: BASE, getAccessToken: async () => 'jeton', locale: 'fr' });
+  const line = {
+    id: '0194e5f6-0000-7000-8000-0000000000d1',
+    policy: { id: '0194e5f6-0000-7000-8000-0000000000a1', number: 'POL-2027-000001' },
+    invoice: { id: '0194e5f6-0000-7000-8000-0000000000c1', number: 'QUI-2027-000001' },
+    intermediary: { code: 'AG-KALOUM', name: 'Agence générale Kaloum' },
+    channel: 'GENERAL_AGENT' as const,
+    base: { amount: '33750', currency: 'GNF' },
+    rate: '11.2500',
+    amount: { amount: '3797', currency: 'GNF' },
+    status: 'ACQUIRED' as const,
+    acquisition: 'COLLECTION' as const,
+    acquiredOn: '2027-01-11',
+  };
+
+  it('getPolicyCommissions_lit_les_lignes_du_contrat', async () => {
+    const paths: string[] = [];
+    const commissions: PolicyCommissions = {
+      items: [line],
+      _links: { self: { href: '/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/commissions' } },
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/policies/:id/commissions`, ({ request }) => {
+        paths.push(new URL(request.url).pathname);
+        return HttpResponse.json(commissions);
+      }),
+    );
+
+    const read = await client().getPolicyCommissions('0194e5f6-0000-7000-8000-0000000000a1');
+
+    expect(paths).toEqual(['/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/commissions']);
+    expect(read.items[0]?.rate).toBe('11.2500');
+    expect(read.items[0]?.intermediary.name).toBe('Agence générale Kaloum');
+  });
+
+  it('getCommissionStatement_passe_la_periode_et_l_organisation', async () => {
+    const searches: string[] = [];
+    const statement: CommissionStatement = {
+      organization: { code: 'AG-KALOUM', name: 'Agence générale Kaloum', kind: 'GENERAL_AGENT' },
+      period: '2027-01',
+      lines: [line],
+      totals: [{ amount: '3797', currency: 'GNF' }],
+      _links: { self: { href: '/api/v1/commission-statements?period=2027-01&organization=AG-KALOUM' } },
+    };
+    server.use(
+      http.get(`${BASE}/api/v1/commission-statements`, ({ request }) => {
+        searches.push(new URL(request.url).search);
+        return HttpResponse.json(statement);
+      }),
+    );
+
+    const read = await client().getCommissionStatement({ period: '2027-01', organization: 'AG-KALOUM' });
+    await client().getCommissionStatement();
+
+    expect(searches).toEqual(['?period=2027-01&organization=AG-KALOUM', '']);
+    expect(read.totals[0]?.amount).toBe('3797');
+    expect(read.organization.kind).toBe('GENERAL_AGENT');
   });
 });

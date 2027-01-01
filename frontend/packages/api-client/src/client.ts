@@ -117,6 +117,9 @@ import type {
   PolicyRenewalWithEtag,
   RenewalPage,
   ReceivablePage,
+  PolicyCommissions,
+  CommissionStatement,
+  CommissionStatementQuery,
   PolicyCancellationSimulationInput,
   PolicyDuplicateInput,
   PolicyCoverage,
@@ -438,6 +441,10 @@ export interface ApiClient {
   ): Promise<PolicyAnnulmentSimulation>;
   /** Annule le contrat depuis son début sous If-Match : erreur d'émission ou nullité (agent, administrateur). */
   annulPolicy(policyId: string, etag: string, input: PolicyAnnulmentInput, idempotencyKey?: string): Promise<PolicyWithEtag>;
+  /** Lignes de commission du contrat visibles de l'appelant (toutes pour l'administrateur, celles de son organisation sinon). */
+  getPolicyCommissions(policyId: string): Promise<PolicyCommissions>;
+  /** Bordereau mensuel des commissions acquises d'un intermédiaire (le sien pour un agent, au choix pour l'administrateur). */
+  getCommissionStatement(query?: CommissionStatementQuery): Promise<CommissionStatement>;
   /** Quittance du contrat : échéance ou remboursement, ses demandes de paiement, le paiement proposé et les actions. */
   getPolicyInvoice(policyId: string, invoiceId: string): Promise<PolicyInvoiceWithEtag>;
   /** Enregistre sous If-Match le remboursement effectué d'une quittance de remboursement (administrateur). */
@@ -1090,6 +1097,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       policyOf(
         await send(`${policyPath(policyId)}/annulments`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) }),
       ),
+    getPolicyCommissions: (policyId) => get<PolicyCommissions>(`${policyPath(policyId)}/commissions`),
+    getCommissionStatement: (query = {}) =>
+      get<CommissionStatement>('/api/v1/commission-statements', {
+        period: query.period,
+        organization: query.organization,
+      }),
     getPolicyInvoice: async (policyId, invoiceId) => invoiceOf(await send(policyInvoicePath(policyId, invoiceId), {})),
     recordInvoiceRefund: async (policyId, invoiceId, etag, input, idempotencyKey = newIdempotencyKey()) =>
       invoiceOf(

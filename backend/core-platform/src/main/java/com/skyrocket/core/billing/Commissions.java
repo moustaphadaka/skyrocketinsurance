@@ -171,6 +171,34 @@ public class Commissions {
         return repository.forSubject(subjectId);
     }
 
+    /**
+     * Lignes de l'objet visibles de l'acteur, dans l'ordre de création : toutes pour l'administrateur, celles de son
+     * organisation pour un agent ou un courtier, aucune sans organisation.
+     */
+    @Transactional(readOnly = true)
+    public List<CommissionLine> forSubject(Actor actor, UUID subjectId) {
+        List<CommissionLine> lines = repository.forSubject(subjectId);
+        if (actor.has("TENANT_ADMIN")) {
+            return lines;
+        }
+        return intermediaries.organizationOf(actor.username())
+                .map(own -> lines.stream().filter(line -> line.intermediary().equals(own)).toList())
+                .orElse(List.of());
+    }
+
+    /** Noms des organisations intermédiaires des lignes, par code ; sans nom pour une organisation qui ne l'est plus. */
+    @Transactional(readOnly = true)
+    public Map<String, String> names(List<CommissionLine> lines) {
+        Map<String, String> names = new LinkedHashMap<>();
+        for (CommissionLine line : lines) {
+            if (!names.containsKey(line.intermediary())) {
+                names.put(line.intermediary(), intermediaries.organization(line.intermediary())
+                        .map(Intermediary::name).orElse(line.intermediary()));
+            }
+        }
+        return names;
+    }
+
     private Optional<Basis> basis(String intermediary, CommissionTermsOfSale terms) {
         return intermediaries.organization(intermediary).map(organization -> {
             String channel = organization.kind().name();

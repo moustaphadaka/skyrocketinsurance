@@ -1,5 +1,6 @@
 package com.skyrocket.core.policy;
 
+import com.skyrocket.core.billing.CommissionLine;
 import com.skyrocket.core.billing.Invoice;
 import com.skyrocket.core.common.security.Actor;
 import com.skyrocket.core.common.web.CursorPage;
@@ -339,6 +340,13 @@ class PolicyController {
                 reason(DuplicateReason.class, input.reason()), input.note());
         return ResponseEntity.created(URI.create(PolicyViews.document(id, transaction.documentId())))
                 .body(PolicyViews.TransactionView.of(transaction, PolicyEndorsements.NONE, Languages.resolve(request)));
+    }
+
+    @GetMapping(path = PolicyViews.POLICIES + "/{id}/commissions", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<PolicyCommissionViews.PolicyCommissions> getPolicyCommissions(@PathVariable UUID id) {
+        List<CommissionLine> lines = service.commissions(Actor.current(), id);
+        return ResponseEntity.ok(PolicyCommissionViews.PolicyCommissions.of(id, lines,
+                service.intermediaryNames(lines)));
     }
 
     @GetMapping(path = PolicyViews.POLICIES + "/{id}/invoices/{invoiceId}", produces = MediaType.APPLICATION_JSON_VALUE)

@@ -424,6 +424,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/policies/{id}/commissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire les commissions d'un contrat
+         * @description Lignes de commission du contrat (§5.8, ADR-0050), dans l'ordre de création. Le contrat est rattaché à l'organisation intermédiaire de l'auteur du devis à l'émission (agence, point de vente, agent général, courtier) ; chaque quittance porte sa ligne (assiette = prime nette, taux effectif du canal à 4 décimales, montant à la précision de la devise), en attente d'encaissement (PENDING), acquise (ACQUIRED, avec sa date d'acquisition) ou annulée (CANCELLED). Une reprise est une ligne négative acquise ; reverses désigne la ligne qu'elle compense. L'administrateur voit toutes les lignes ; un agent ou un courtier ne voit que celles de son organisation (liste vide sinon). Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat inconnu.
+         */
+        get: operations["getPolicyCommissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/policies/{id}/invoices/{invoiceId}": {
         parameters: {
             query?: never;
@@ -1192,6 +1212,53 @@ export interface components {
                 self: components["schemas"]["Link"];
                 next?: components["schemas"]["Link"];
             };
+        };
+        /** @description Lignes de commission du contrat visibles de l'appelant (ADR-0050). */
+        PolicyCommissions: {
+            items: components["schemas"]["PolicyCommissionLine"][];
+            /** @description Lien self. */
+            _links: {
+                self: components["schemas"]["Link"];
+            };
+        };
+        /** @description Ligne de commission d'une quittance : intermédiaire et canal, assiette (prime nette, négative pour une reprise), taux effectif en pour cent à 4 décimales, montant à la précision de la devise, règle d'acquisition (ISSUANCE à l'émission, COLLECTION à l'encaissement), état et date d'acquisition ; reverses désigne la ligne qu'une reprise compense. */
+        PolicyCommissionLine: {
+            /** Format: uuid */
+            id: string;
+            policy: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+            };
+            invoice: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+            };
+            intermediary: {
+                code: string;
+                name: string;
+            };
+            /** @enum {string} */
+            channel: "AGENCY" | "POINT_OF_SALE" | "GENERAL_AGENT" | "BROKER";
+            base: components["schemas"]["PolicyAmount"];
+            /** @description Taux effectif en pour cent, 4 décimales. */
+            rate: string;
+            amount: components["schemas"]["PolicyAmount"];
+            /** @enum {string} */
+            status: "PENDING" | "ACQUIRED" | "CANCELLED";
+            /** @enum {string} */
+            acquisition: "ISSUANCE" | "COLLECTION";
+            /**
+             * Format: date
+             * @description Date UTC d'acquisition, pour une ligne acquise.
+             */
+            acquiredOn?: string;
+            /**
+             * Format: uuid
+             * @description Ligne que cette reprise compense.
+             */
+            reverses?: string;
         };
         /** @description Période de la frise du contrat, du premier au dernier jour inclus. */
         PolicyPeriod: {
@@ -3120,6 +3187,107 @@ export interface operations {
             403: components["responses"]["PolicyForbidden"];
             404: components["responses"]["PolicyNotFound"];
             409: components["responses"]["PolicyConflict"];
+        };
+    };
+    getPolicyCommissions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path: {
+                /**
+                 * @description Identifiant du contrat.
+                 * @example 0194e5f6-0000-7000-8000-0000000000a1
+                 */
+                id: components["parameters"]["PolicyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lignes de commission du contrat visibles de l'appelant. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000d1",
+                     *           "policy": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *             "number": "POL-2027-000001"
+                     *           },
+                     *           "invoice": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000c1",
+                     *             "number": "QUI-2027-000001"
+                     *           },
+                     *           "intermediary": {
+                     *             "code": "AG-KALOUM",
+                     *             "name": "Agence générale Kaloum"
+                     *           },
+                     *           "channel": "GENERAL_AGENT",
+                     *           "base": {
+                     *             "amount": "33750",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "rate": "11.2500",
+                     *           "amount": {
+                     *             "amount": "3797",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "status": "ACQUIRED",
+                     *           "acquisition": "COLLECTION",
+                     *           "acquiredOn": "2027-01-11"
+                     *         },
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000d2",
+                     *           "policy": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *             "number": "POL-2027-000001"
+                     *           },
+                     *           "invoice": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000c2",
+                     *             "number": "QUI-2027-000002"
+                     *           },
+                     *           "intermediary": {
+                     *             "code": "AG-KALOUM",
+                     *             "name": "Agence générale Kaloum"
+                     *           },
+                     *           "channel": "GENERAL_AGENT",
+                     *           "base": {
+                     *             "amount": "33750",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "rate": "11.2500",
+                     *           "amount": {
+                     *             "amount": "3797",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "status": "PENDING",
+                     *           "acquisition": "COLLECTION"
+                     *         }
+                     *       ],
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/commissions"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PolicyCommissions"];
+                };
+            };
+            401: components["responses"]["PolicyUnauthorized"];
+            403: components["responses"]["PolicyForbidden"];
+            404: components["responses"]["PolicyNotFound"];
         };
     };
     getPolicyInvoice: {

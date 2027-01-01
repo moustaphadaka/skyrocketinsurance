@@ -85,6 +85,18 @@ class CommissionRepository {
                 .list();
     }
 
+    /** Lignes acquises de l'intermédiaire entre {@code from} et {@code to} inclus, par date puis numéro de quittance. */
+    List<CommissionLine> acquiredBetween(String intermediary, LocalDate from, LocalDate to) {
+        return jdbc.sql("select " + COLUMNS + " from billing.commission_line where intermediary = :intermediary"
+                        + " and status = 'ACQUIRED' and acquired_on between :from and :to"
+                        + " order by acquired_on, invoice_number, created_at, id")
+                .param("intermediary", intermediary)
+                .param("from", from)
+                .param("to", to)
+                .query(CommissionRepository::map)
+                .list();
+    }
+
     /** Lignes de la quittance, dans l'ordre de création. */
     List<CommissionLine> forInvoice(UUID invoiceId) {
         return jdbc.sql("select " + COLUMNS + " from billing.commission_line where invoice_id = :invoice"
