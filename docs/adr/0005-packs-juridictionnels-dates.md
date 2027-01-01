@@ -74,6 +74,10 @@ fictives sans jamais les laisser atteindre la production.
   [ADR-0048](0048-relances-non-paiement.md)). Le contrat suit celle du pack de son prix figé. Seul le pack de
   développement GN la porte (10, 30 et 10 jours, art. 13 du Code CIMA) : sans validation de la Direction Juridique,
   un contrat de production n'a que les relances.
+- Le pack porte aussi, facultativement, les plafonds de commission du pays (`commissionCaps` : taux maximal par
+  catégorie fiscale ; 3G, voir [ADR-0050](0050-commissions.md)). Le contrôle n°9 y borne le barème d'une version, et
+  le calcul ramène au plafond du pack du prix un taux qui le dépasse. Seul le pack de développement GN porte des
+  plafonds, fictifs (AUTO_RC 10 %, AUTO_DOMMAGES 20 %, MRH 25 %).
 
 ## Options écartées
 

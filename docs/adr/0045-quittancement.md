@@ -74,5 +74,6 @@ remboursement effectué.
   [ADR-0048](0048-relances-non-paiement.md)). La résiliation pour non-paiement règle les échéances comme une
   résiliation de l'agent, sans ristourne : les échéances suivantes sont annulées et l'échéance impayée reste due. Le
   lettrage d'une échéance en procédure la clôt, et remet en vigueur le lendemain un contrat suspendu par elle.
-- Hors périmètre de cet incrément : paiement depuis l'espace client, lettrage partiel et compensation, commissions,
-  reversements, écritures Odoo.
+- Hors périmètre de cet incrément : paiement depuis l'espace client, lettrage partiel et compensation,
+  reversements, écritures Odoo. Les commissions sont venues avec la 3G ([ADR-0050](0050-commissions.md)) : une ligne
+  par quittance, acquise au paiement de l'échéance ou à son émission, annulée ou reprise avec elle.

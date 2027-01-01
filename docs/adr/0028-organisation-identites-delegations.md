@@ -43,6 +43,9 @@ question « cet utilisateur peut-il faire cette action, sur ce produit, pour cet
   « sans limite ». Elle est proposée puis approuvée ou rejetée (motif obligatoire) par un second administrateur :
   l'auteur ne peut pas la décider (403 `SEPARATION_OF_DUTIES`). Elle ne se modifie jamais : une nouvelle
   délégation, de date d'effet plus récente, la remplace. Chaque étape est journalisée.
+  - La délégation d'une organisation intermédiaire (agence, point de vente, agent général, courtier) porte aussi,
+    facultativement, la règle d'acquisition de ses commissions (`commission.acquisition` : `ISSUANCE` à l'émission,
+    `COLLECTION` à l'encaissement, par défaut) ; 3G, voir [ADR-0050](0050-commissions.md).
 - **Combinaison au plus restrictif.** Pour un utilisateur, la délégation propre est la sienne, à défaut celle de
   l'organisation la plus proche dans l'arbre. Elle est bornée par la convention de son entité : produits en
   intersection, plafonds au minimum, autorisations en ET. `TENANT_ADMIN` n'est borné que par la convention.

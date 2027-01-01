@@ -1,10 +1,10 @@
 # État d'avancement de l'implémentation
 
-- **Date** : 31 décembre 2026
-- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.36, feuille de route du §15.2
-- **Dernier incrément** : validation « au nom de » par l'administrateur (demande hors plan, ADR-0049), sur la
-  branche `claude/suite-plan-directeur` ; les incréments jusqu'au 3F sont fusionnés dans `main` (pull requests #10
-  à #14)
+- **Date** : 1er janvier 2027
+- **Référence** : [plan directeur](PLAN-DIRECTEUR.md), version 0.37, feuille de route du §15.2
+- **Dernier incrément** : 3G, commissions des intermédiaires (ADR-0050), sur la branche
+  `claude/suite-plan-directeur` ; les incréments jusqu'à la validation « au nom de » sont fusionnés dans `main`
+  (pull requests #10 à #15)
 
 ## En bref
 
@@ -95,7 +95,7 @@
     une fois, servis par le cœur et contrôlés contre les contrats. Ils sont exécutés de bout en bout en
     intégration continue, du devis au contrat émis, et l'assistant IA en reçoit deux prompts MCP qui lui disent
     quel outil prendre à chaque étape et ce qui revient à un utilisateur.
-- **Phase 3, contrats et sinistres** : commencée (3A, 3B, 3C, 3D, 3E, 3F), environ 19 %.
+- **Phase 3, contrats et sinistres** : commencée (3A à 3G), environ 25 %.
   - « Suspension, remise en vigueur et résiliation » est livré (3A) : le contrat devient une suite de transactions
     immuables et de versions bi-temporelles. L'agent suspend le contrat (véhicule immobilisé, prime impayée), le
     remet en vigueur en reportant le terme s'il le veut, ou le résilie après avoir simulé la ristourne ; chaque acte
@@ -115,7 +115,7 @@
     date se lit « En retard ». Une résiliation annule les échéances suivantes, une annulation toutes celles qui
     restent dues ; le remboursement dû à l'assuré devient une quittance que l'administrateur solde avec la
     référence de son virement, de son chèque ou de son transfert. Le client voit « Échéance 2/4 à payer avant le … »
-    dans son espace. Les relances sont venues avec la 3F ; restent les commissions et les reversements.
+    dans son espace. Les relances sont venues avec la 3F et les commissions avec la 3G ; restent les reversements.
   - « Avenants tarifés » est livré (3D) : le souscripteur modifie un contrat en vigueur (nouveau véhicule, puissance,
     zone, antivol, formule ou garanties) depuis la page Contrat. Il simule d'abord : la déclaration modifiée, la
     prime annuelle avant et après, et l'écart au prorata des jours restants, retarifé au barème de la version du
@@ -140,11 +140,19 @@
     résiliation dix jours plus tard ; chaque quittance dit ses relances, l'étape de la procédure et la suite prévue,
     et le client lit dans son espace la date de suspension. Un paiement arrête tout, et remet en vigueur le
     lendemain un contrat suspendu par la procédure. Restent le lien et le paiement depuis l'espace client.
+  - « Commissions des intermédiaires » est livré (3G) : la DT saisit dans l'atelier, pour chaque garantie, un taux
+    de commission par canal (agence, point de vente, agent général, courtier), que le contrôle n°9 borne aux
+    plafonds du pack du pays. L'administrateur choisit, dans la délégation de chaque intermédiaire, si sa commission
+    est acquise à l'émission ou à l'encaissement, sous double validation. Chaque quittance d'un contrat vendu par un
+    intermédiaire porte sa ligne de commission : la page Contrat montre l'assiette, le taux, le montant et l'état ;
+    une échéance annulée ou un remboursement se reprend en négatif. La page « Commissions » donne à l'agent ou au
+    courtier le bordereau du mois, avec son total, prêt à imprimer. Restent les taux négociés par intermédiaire, le
+    mandat d'encaissement et les reversements.
 - **Phases 4 à 6** : non commencées.
 - **Ordre de grandeur global** :
-  - environ **57 % du lot 1** du P0 ;
-  - environ **44 % du P0 complet** (lots 1 et 2) ;
-  - environ **26 %** du programme jusqu'à la phase 6.
+  - environ **59 % du lot 1** du P0 ;
+  - environ **45 % du P0 complet** (lots 1 et 2) ;
+  - environ **27 %** du programme jusqu'à la phase 6.
   - Ce sont des pourcentages de durée de phase pondérée. La méthode et ses limites sont en fin de document.
 
 Ce document ne suit que ce qui se code dans ce dépôt. Les livrables qui ne se codent pas ne sont pas suivis ici :
@@ -183,7 +191,8 @@ terrain, choix du datacenter. Ce sont pourtant des prérequis des phases suivant
 | 2O — parcours mobile hors ligne | branche `claude/suite-plan-directeur` | Coffre chiffré `@skyrocket/offline` (AES-GCM 256 non exportable par utilisateur, données associées) ; session hors ligne du shell (profil sans jeton, 7 jours) ; catalogue, offre et fiche client gardés ; brouillon de devis et pièces photographiées (JPEG 1600 px, PDF tel quel) ; `capturedOfflineAt` (5 min dans le futur, 30 jours au plus) ; synchronisation idempotente au retour du réseau (« À corriger », « Envoi partiel ») ; page « Brouillons » ; service worker du shell (page gardée, `/static/` cache d'abord, manifestes des distants réseau d'abord, `/api/` jamais gardé) ; parcours `e2e:offline` ; ADR-0043 | Fusionné (#11) |
 | 2P — serveur MCP des agents IA | branche `claude/suite-plan-directeur` | Passerelle `agent-gateway` (port 8081, serveur MCP de Spring AI, HTTP « streamable », sessions MCP en mémoire, sans base ni secret) ; jeton Keycloak de l'utilisateur à l'audience `skyrocket-agent-gateway`, relayé tel quel au cœur ; métadonnées de ressource protégée (RFC 9728) et client public `skyrocket-mcp` (PKCE S256) ; limite des agents dans le cœur (`AgentAccessFilter` : `x-agent-risk` du contrat comparé au risque maximal du client, 403 `AGENT_ACTION_NOT_ALLOWED` avec la piste `ASK_A_HUMAN`, journal agent/utilisateur/outil/intention) ; 13 outils `read` et `low` (produits, clients, devis, formules, pièces, contrat, attestation) avec résumé en français, `structuredContent`, actions de l'agent et actions réservées à un utilisateur, idempotence et `If-Match` ; ressources `glossary://terms`, `catalog://products/{code}`, `jurisdiction://{country}/rules` ; `llms.txt` annonce le serveur ; parcours `e2e:mcp` avec le client MCP TypeScript officiel ; ADR-0011 | Fusionné (pull request #12) |
 | 2Q — workflows Arazzo et prompts MCP | branche `claude/suite-plan-directeur` | Documents Arazzo 1.0.1 dans `contracts/arazzo` (`souscription-auto` : 7 workflows du devis au contrat ; `transmission-courtier` : 2) avec les extensions `x-skyrocket-actors`, `x-agent-risk` et `x-mcp-prompt` ; règles Spectral `spectral:arazzo` et 4 règles SkyRocket ; `tools/arazzo` : exécuteur (expressions, critères, `retry`, clé d'idempotence par étape, arrêt avec l'étape, le statut et le détail RFC 9457) et contrôle des documents contre les contrats (opérations, paramètres, risque) ; le cœur sert `GET /arazzo` et `GET /arazzo/{name}`, annoncés par le catalogue des APIs et `llms.txt` ; prompts MCP `souscrire_assurance_auto` et `comparer_formules` dérivés des workflows dans la passerelle ; parcours `e2e:arazzo` (agent, adm et courtier, du devis au contrat avec attestation, puis transmission) et prompts vérifiés par `e2e:mcp` ; ADR-0044 | Fusionné (pull request #12) |
-| Validation « au nom de » (hors plan) | branche `claude/suite-plan-directeur` | Code personnel de l'administrateur (`org.admin_validation_code`, BCrypt d'un HMAC par `SKYROCKET_ADMIN_CODE_KEY`, 5 essais, réservés avant la comparaison, puis 15 minutes de blocage, remise à zéro par un autre administrateur) ; `AdminValidation.authorize` (rôle, motif de 10 à 500 caractères, code, `ON_BEHALF_NOT_NEEDED`) et tâche `INFORMATION_NOTICE` ; recours sur l'acceptation du devis au nom du client (étape `ADMIN_ON_BEHALF` du dossier de preuve, message `QUOTE_ACCEPTED_ON_BEHALF`), les renvois et transmissions, les visas juridique et du porteur et les corrections ou le rejet de l'atelier, les délégations, les paiements déclarés et les caisses à double validation (quatre yeux levés et tracés) ; champ `onBehalf` des actions, liens et gabarits `…OnBehalf`, `GET`/`PUT /me/validation-code` et `DELETE /users/{username}/validation-code` ; fenêtre partagée `OnBehalfDialog`, boutons « au nom de » de la souscription, de la caisse, de l'atelier et des délégations, page « Mon code de validation » et raccourci du shell ; ADR-0049 | pull request #15 ouverte |
+| 3G — commissions des intermédiaires | branche `claude/suite-plan-directeur` | Plafonds `commissionCaps` du pack par catégorie fiscale (dev GN : AUTO_RC 10 %, AUTO_DOMMAGES 20 %, MRH 25 %) ; barème `commissions` par canal (`AGENCY`, `POINT_OF_SALE`, `GENERAL_AGENT`, `BROKER`) sur chaque garantie, contrôle n°9 `COMMISSIONS`, éditeur de garantie de l'atelier ; règle `commission.acquisition` (`ISSUANCE`, `COLLECTION` par défaut) dans la délégation `ORGANIZATION` d'un intermédiaire, formulaire de délégation de l'administration ; `CommissionRules` (taux effectif pondéré par les primes, taux ramené au plafond du pack du prix) ; rattachement du contrat à l'organisation de l'auteur du devis (`billing.commission_assignment`) ; une ligne par quittance (`billing.commission_line`, `PENDING`, `ACQUIRED`, `CANCELLED`, reprises négatives) à l'émission, à l'avenant, au renouvellement et au remboursement, acquise au paiement ou à l'émission selon la règle ; événement `CommissionComputed`, journal `commission.computed` ; API `getPolicyCommissions` et `getCommissionStatement` (bordereau du mois par date d'acquisition, total par devise) ; écrans : section « Commissions » de la page Contrat, page « Commissions » (mois, organisation pour l'administrateur, impression) ; parcours `e2e:subscription` : commission acquise à l'émission et bordereau du mois de l'agent ; ADR-0050, amendements des ADR-0005, ADR-0028, ADR-0035 et ADR-0045 | en cours |
+| Validation « au nom de » (hors plan) | branche `claude/suite-plan-directeur` | Code personnel de l'administrateur (`org.admin_validation_code`, BCrypt d'un HMAC par `SKYROCKET_ADMIN_CODE_KEY`, 5 essais, réservés avant la comparaison, puis 15 minutes de blocage, remise à zéro par un autre administrateur) ; `AdminValidation.authorize` (rôle, motif de 10 à 500 caractères, code, `ON_BEHALF_NOT_NEEDED`) et tâche `INFORMATION_NOTICE` ; recours sur l'acceptation du devis au nom du client (étape `ADMIN_ON_BEHALF` du dossier de preuve, message `QUOTE_ACCEPTED_ON_BEHALF`), les renvois et transmissions, les visas juridique et du porteur et les corrections ou le rejet de l'atelier, les délégations, les paiements déclarés et les caisses à double validation (quatre yeux levés et tracés) ; champ `onBehalf` des actions, liens et gabarits `…OnBehalf`, `GET`/`PUT /me/validation-code` et `DELETE /users/{username}/validation-code` ; fenêtre partagée `OnBehalfDialog`, boutons « au nom de » de la souscription, de la caisse, de l'atelier et des délégations, page « Mon code de validation » et raccourci du shell ; ADR-0049 | fusionné (pull request #15) |
 | 3F — relances et procédure de non-paiement | branche `claude/suite-plan-directeur` | Relances des échéances émises aux décalages `skyrocket.receivables.reminder-offsets` (`ReminderSchedule`, `billing.invoice_reminder`), avis `PREMIUM_DUE_SOON` et relance `PREMIUM_OVERDUE` (`PremiumReminderDue`, modèles bilingues WhatsApp et SMS) ; tâche `PREMIUM_FOLLOW_UP` « Prime à relancer » à J+1 ; bloc facultatif `nonPayment` du pack (dev GN : 10, 30 et 10 jours) ; procédure par contrat (`policy.dunning`, `DunningSteps`, `PolicyReceivables`) : mise en demeure (avis PDF `FORMAL_NOTICE`, `FormalNoticeIssued`), suspension `UNPAID_PREMIUM` (`PolicySuspendedForNonPayment`), résiliation `NON_PAYMENT` ; le paiement clôt la procédure et remet en vigueur le lendemain ; tâche planifiée `ReceivablesSweep` et route de dev `POST /dev/receivables/sweep` ; API : `reminders`, `dunning` et lien `formalNotice` des quittances du contrat, `listReceivables`, `nonPayment` du pack, dates de la procédure dans l'espace client ; écrans : relances et procédure des quittances, avis de mise en demeure, page « Impayés », issue « Contrat terminé » de la corbeille ; parcours `e2e:arazzo` d'un contrat impayé jusqu'à sa résiliation ; ADR-0048, amendements des ADR-0005 et ADR-0045 | fusionné (pull request #14) |
 | 3E — renouvellements | branche `claude/suite-plan-directeur` | Terme numéroté et daté du contrat (`term`, `termStartsOn`) ; fenêtre de proposition (`skyrocket.renewals.notice-days`, 30 jours, 400 en dev), période suivante et mode (tacite reconduction pour un terme de 12 mois, sinon temporaire, `RenewalTerms`) ; seules les conditions de vente changent (`RenewalChanges`, 400 `NOT_ALLOWED` sur une réponse contractuelle) ; version de renouvellement (`ProductOffers.renewalVersion` : celle du contrat tant qu'elle est en vente) tarifée à la date du nouveau terme ; proposition par terme (`policy.renewal` : `PROPOSED`, `ACCEPTED`, `DECLINED`, `LAPSED`, `WITHDRAWN`) qui émet les échéances du terme suivant (`term` des quittances) ; le lettrage de la première accepte et renouvelle (transaction `RENEWAL`, `PolicyTimeline.renew`, conditions particulières du terme, attestation de la nouvelle période, `PolicyRenewed`) ; non-renouvellement (`NON_RENEWAL`, avis PDF) ; retrait de la proposition par un acte de gestion ; tâche planifiée `RenewalSweep` (tacite reconduction, expiration) ; API `simulatePolicyRenewal`, `preparePolicyRenewal`, `getPolicyRenewal`, `declinePolicyRenewal`, `listRenewals`, gabarits HAL-FORMS ; écran Contrat : section « Renouvellement » (simulation, proposition, non-renouvellement), quittances « Renouvellement — échéance n sur N », portefeuille « À renouveler » ; espace client : échéance de renouvellement, période du terme en cours ; workflows Arazzo `renouvelerContrat` et `nePasRenouveler` joués par `e2e:arazzo`, proposition préparée à l'écran dans `e2e:subscription` ; ADR-0047, amendements des ADR-0006 et ADR-0045 | T1 et T2 fusionnés (pull request #13), suite proposée dans la pull request #14 |
 | 3D — avenants tarifés | branche `claude/suite-plan-directeur` | Transaction `ENDORSEMENT` (motifs véhicule, risque, formule, garanties) ; changements purs (`EndorsementChanges` : questions contractuelles seulement, 400 `NOT_ALLOWED` et `NO_CHANGE`) et prime au prorata par composante avec l'arrondi du pack (`EndorsementPremium`) ; re-tarification d'une version publiée, suspendue ou retirée (`ProductOffers.reprice`) ; risque courant dans l'en-tête du contrat, avant et après dans `policy.endorsement` ; quittance de prime complémentaire rattachée à l'avenant ou ristourne d'origine `ENDORSEMENT` ; aucune transaction datée avant le dernier avenant ; avenant PDF, nouvelle attestation si l'immatriculation change, audit et événement `PolicyEndorsed` ; API `simulatePolicyEndorsement` et `endorsePolicy` (sous `If-Match`), gabarit HAL-FORMS ; écran Contrat : « Modifier le contrat », simulation, confirmation, historique des changements, quittances d'avenant nommées, aussi dans l'espace client ; workflow Arazzo `modifierContrat` joué par `e2e:arazzo`, changement d'immatriculation à l'écran dans `e2e:subscription` ; ADR-0046, amendement de l'ADR-0006 | Fusionné (pull request #13) |
@@ -299,7 +308,7 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
 
 ### Phase 3 — Gestion des contrats et sinistres
 
-🟡 Commencée (3A, 3B, 3C, 3D, 3E, 3F). Livrables :
+🟡 Commencée (3A à 3G). Livrables :
 
 - ✅ avenants, suspensions, résiliations, renouvellements — suspensions, remises en vigueur et résiliations livrées
   (3A), annulation et duplicata livrés (3B), avenants tarifés livrés (3D), renouvellements et non-renouvellement
@@ -307,10 +316,11 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
   (3F) ; reportés : avenant rétroactif, renvoi d'un avenant à un souscripteur habilité, coût d'avenant du pack,
   résiliation rétroactive, préavis et délai de grâce du pack, demande du courtier ou de l'espace client, paramètres
   de renouvellement du produit dans l'atelier, bonus-malus ;
-- quittancement, encaissements et commissions — quittances des échéances, leur encaissement et les remboursements
-  livrés (3C), avis d'échéance, relances et page « Impayés » livrés (3F) ; reportés : paiement depuis l'espace
-  client, lettrage partiel et compensation, recouvrement contentieux, commissions, mandats d'encaissement des
-  courtiers ;
+- ✅ quittancement, encaissements et commissions — quittances des échéances, leur encaissement et les
+  remboursements livrés (3C), avis d'échéance, relances et page « Impayés » livrés (3F), commissions des
+  intermédiaires et bordereau mensuel livrés (3G) ; reportés : paiement depuis l'espace client, lettrage partiel et
+  compensation, recouvrement contentieux, taux de commission négociés par intermédiaire, mandats d'encaissement
+  des courtiers ;
 - reversements et bordereaux de l'assureur porteur ;
 - écritures vers Odoo, documents vers Alfresco ;
 - stocks d'attestations ;
@@ -318,7 +328,7 @@ attendent l'environnement de recette, les comptes Orange Money et les jeux d'év
 - sinistres : déclaration, provisions, expertise, règlements, recours, calculateur du corporel ;
 - tableaux de bord.
 
-Ordre de grandeur : 12 à 15 incréments, dont six livrés.
+Ordre de grandeur : 12 à 15 incréments, dont sept livrés.
 
 ### Phase 4 — Durcissement, pilote et généralisation
 
@@ -346,14 +356,14 @@ Elle se termine par la **mise en production du lot 1**.
 | 0 — Fondations (partie technique) | 4 semaines | ≈ 85 % | 3,4 semaines |
 | 1 — Socle et usine à produits | 10 semaines | ≈ 90 % | 9,0 semaines |
 | 2 — Souscription | 14 semaines | ≈ 100 % | 14,0 semaines |
-| 3 — Contrats et sinistres | 12 semaines | ≈ 19 % | 2,3 semaines |
+| 3 — Contrats et sinistres | 12 semaines | ≈ 25 % | 3,0 semaines |
 | 4 — Durcissement et pilote | 10 semaines | 0 % | 0 |
-| **Lot 1** | **50 semaines** | **≈ 57 %** | **28,7 semaines** |
+| **Lot 1** | **50 semaines** | **≈ 59 %** | **29,4 semaines** |
 | Lot 2 du P0 | 15 semaines | 0 % | 0 |
-| **P0 complet** | **65 semaines** | **≈ 44 %** | **28,7 semaines** |
+| **P0 complet** | **65 semaines** | **≈ 45 %** | **29,4 semaines** |
 | 5 — Sénégal et Côte d'Ivoire | 20 semaines | 0 % | 0 |
 | 6 — IARD Entreprises (indicatif) | 24 semaines | 0 % | 0 |
-| **Programme** | **109 semaines** | **≈ 26 %** | **28,7 semaines** |
+| **Programme** | **109 semaines** | **≈ 27 %** | **29,4 semaines** |
 
 **Méthode et limites**
 
@@ -363,9 +373,9 @@ Elle se termine par la **mise en production du lot 1**.
 - Les phases 2 et 3 portent les intégrations les plus lourdes : Orange Money, Odoo, Alfresco, IA documentaire,
   SMS et WhatsApp. Elles coûteront plus par semaine de calendrier que l'usine à produits.
 - En incréments de la taille de 1A à 1I, il ne reste plus d'incrément de code pour la phase 1 : la saisie des
-  produits réels attend l'actuariat. Il en reste 6 à 9, tous pour la phase 3 (la phase 3 compte un de ses huit
-  livrables comme livré, « avenants, suspensions, résiliations, renouvellements », et un comme partiel,
-  « quittancement, encaissements et commissions »).
+  produits réels attend l'actuariat. Il en reste 5 à 8, tous pour la phase 3 (la phase 3 compte deux de ses huit
+  livrables comme livrés, « avenants, suspensions, résiliations, renouvellements » et « quittancement,
+  encaissements et commissions »).
 - La 3E termine le premier livrable : ses extensions reportées (avenant rétroactif, préavis et non-paiement du
   pack, paramètres de l'atelier) sont comptées dans les livrables qui les portent. La phase passe de 1 à 1,5
   livrable sur 8.
@@ -374,6 +384,10 @@ Elle se termine par la **mise en production du lot 1**.
   manquent. Les pourcentages ne bougent donc pas ; l'avancement de la phase se lit aussi en incréments (six sur 12
   à 15).
 - La validation « au nom de » est une demande hors plan : elle ne change aucun livrable et donc aucun pourcentage.
+- La 3G termine « quittancement, encaissements et commissions » : ses extensions reportées (paiement depuis
+  l'espace client, lettrage partiel, contentieux, taux négociés) ne changent pas la nature du livrable, et les
+  mandats d'encaissement vont avec les reversements. La phase passe de 1,5 à 2 livrables sur 8 (sept incréments
+  sur 12 à 15).
 
 ## Points qui attendent une décision ou une contribution extérieure
 
@@ -387,6 +401,9 @@ Elle se termine par la **mise en production du lot 1**.
 - **Validation « au nom de »** : texte du message `QUOTE_ACCEPTED_ON_BEHALF` envoyé au client accepté au nom du
   client, et liste des personnes habilitées à recevoir le rôle `TENANT_ADMIN`, à faire valider par la Direction
   Juridique (ADR-0049).
+- **Commissions** : plafonds réels de chaque juridiction (le pack de dev GN porte des plafonds fictifs), règle
+  d'acquisition par défaut sans convention (à l'encaissement), assiette (prime nette) et rattachement à l'auteur
+  du devis, à faire valider par la Direction Commerciale, la finance et la Direction Juridique (ADR-0050).
 - **Seuil d'écart** au-delà duquel la DT doit commenter une nouvelle version (non-régression, §4.4).
 - **Environnement de recette** : hébergement et accès, pour déployer le squelette et publier en recette.
 - **Contenu officiel des référentiels** : découpage administratif en vigueur (Institut national de la

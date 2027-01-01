@@ -63,6 +63,7 @@ foi sur le détail de sa mise en œuvre et renvoie aux sections du plan qu'il pr
 | [ADR-0047](0047-renouvellements.md) | Renouvellements : proposition du terme suivant, acceptation par le paiement, tacite reconduction | Acceptée |
 | [ADR-0048](0048-relances-non-paiement.md) | Relances et procédure de non-paiement : avis d'échéance, mise en demeure, suspension, résiliation | Acceptée |
 | [ADR-0049](0049-validation-au-nom-de.md) | Validation « au nom de » : recours de l'administrateur avec son code personnel | Acceptée |
+| [ADR-0050](0050-commissions.md) | Commissions des intermédiaires : barème du produit, plafonds du pack, acquisition et bordereau | Acceptée |
 
 Les ADR « à rédiger » sont écrits par l'équipe qui met en œuvre la décision, au plus tard avec le premier code
 qui en dépend.
