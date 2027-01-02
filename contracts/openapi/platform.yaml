@@ -322,6 +322,7 @@ paths:
                         - { when: ['< 7'], result: '40000' }
                         - { when: ['-'], result: '60000' }
                 nonPayment: { formalNoticeAfterDays: 10, suspensionAfterDays: 30, cancellationAfterDays: 10 }
+                claimDeclaration: { workingDays: 5, theftWorkingDays: 2 }
                 commissionCaps:
                   - { categories: [AUTO_RC], maxPercent: '10' }
                 _links:
@@ -1260,6 +1261,22 @@ components:
             cancellationAfterDays:
               type: integer
               minimum: 1
+        claimDeclaration:
+          type: object
+          description: >-
+            Délai légal de déclaration d'un sinistre (art. 12 du Code CIMA, à valider par juridiction) : nombre de
+            jours ouvrés, du lundi au vendredi, après le jour du sinistre ; theftWorkingDays pour un vol. Absent, le
+            délai de déclaration n'est pas vérifié.
+          required: [workingDays, theftWorkingDays]
+          properties:
+            workingDays:
+              type: integer
+              minimum: 1
+              maximum: 60
+            theftWorkingDays:
+              type: integer
+              minimum: 1
+              maximum: 60
         commissionCaps:
           type: array
           description: >-

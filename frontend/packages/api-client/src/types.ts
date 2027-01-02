@@ -1,5 +1,6 @@
 import type { components as attestation } from './generated/attestation';
 import type { components as billing } from './generated/billing';
+import type { components as claims } from './generated/claims';
 import type { components as docai } from './generated/docai';
 import type { components as policy } from './generated/policy';
 import type { components as portal } from './generated/portal';
@@ -332,6 +333,34 @@ export type CommissionAmount = billing['schemas']['CommissionAmount'];
 export interface CommissionStatementQuery {
   period?: string;
   organization?: string;
+}
+export type Claim = claims['schemas']['Claim'];
+export type ClaimPage = claims['schemas']['ClaimPage'];
+export type ClaimStatus = claims['schemas']['ClaimStatus'];
+export type ClaimNature = claims['schemas']['ClaimNature'];
+export type ClaimCheck = claims['schemas']['ClaimCheck'];
+export type ClaimCheckCode = claims['schemas']['ClaimCheckCode'];
+export type ClaimCheckOutcome = claims['schemas']['ClaimCheckOutcome'];
+export type ClaimRejectionReason = claims['schemas']['ClaimRejectionReason'];
+export type ClaimDeclarationInput = claims['schemas']['ClaimDeclarationInput'];
+export type ClaimOpeningInput = claims['schemas']['ClaimOpeningInput'];
+export type ClaimRejectionInput = claims['schemas']['ClaimRejectionInput'];
+export type ClaimThirdParty = claims['schemas']['ClaimThirdParty'];
+export type ClaimVictim = claims['schemas']['ClaimVictim'];
+export type ClaimWitness = claims['schemas']['ClaimWitness'];
+export type ClaimTransition = claims['schemas']['ClaimTransition'];
+
+/** Sinistres demandés : état, contrat et numéro exact (casse indifférente), chacun facultatif. */
+export interface ClaimQuery {
+  status?: ClaimStatus | undefined;
+  policyId?: string | undefined;
+  number?: string | undefined;
+}
+
+/** Sinistre et son ETag, à renvoyer dans If-Match pour ouvrir le dossier ou refuser la prise en charge. */
+export interface ClaimWithEtag {
+  claim: Claim;
+  etag: string;
 }
 export type ReceivableStage = Receivable['stage'];
 export type PolicyInvoiceReminder = policy['schemas']['PolicyInvoiceReminder'];

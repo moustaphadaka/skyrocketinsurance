@@ -188,6 +188,34 @@ class ProductOffersTest extends IntegrationTest {
     }
 
     @Test
+    void les_garanties_d_une_version_avec_nature_plafonds_et_franchises() {
+        List<CoverageTerm> terms = callAs(tenant, () -> offers.coverageTerms(AUTO, AUTO_VERSION));
+
+        assertThat(terms).extracting(CoverageTerm::code, CoverageTerm::nature).containsExactly(
+                tuple("RC", "LIABILITY"), tuple("DEFENSE_RECOURS", "LEGAL_DEFENCE"),
+                tuple("BRIS_GLACES", "GLASS_BREAKAGE"), tuple("VOL", "THEFT"), tuple("DOMMAGES", "OWN_DAMAGE"));
+        assertThat(terms.getFirst().name()).isEqualTo(new LocalizedText("Responsabilité civile", "Third-party liability"));
+        assertThat(terms.getFirst().limits())
+                .containsExactly(new LocalizedText("illimité par sinistre", "unlimited per claim"));
+        assertThat(terms.getFirst().deductibles()).isEmpty();
+        assertThat(terms.get(1).limits())
+                .containsExactly(new LocalizedText("1 000 000 GNF par sinistre", "1,000,000 GNF per claim"));
+        assertThat(terms.get(2).deductibles()).containsExactly(new LocalizedText("50 000 GNF", "50,000 GNF"));
+        assertThat(terms.get(4).limits()).containsExactly(
+                new LocalizedText("100 % de la valeur assurée par sinistre", "100% of the sum insured per claim"));
+        assertThat(terms.get(4).deductibles()).containsExactly(new LocalizedText(
+                "10 % du sinistre, minimum 250 000 GNF", "10% of the claim, minimum 250,000 GNF"));
+    }
+
+    @Test
+    void les_garanties_d_un_brouillon_ou_d_une_version_inconnue_sont_refusees() {
+        PublishedProducts.version(tenant, "0.3", "DRAFT", "2027-08-21 09:30:00+00");
+
+        assertThat(refusal(() -> offers.coverageTerms(AUTO, "0.3")).code()).isEqualTo(ErrorCode.PRODUCT_NOT_SELLABLE);
+        assertThat(refusal(() -> offers.coverageTerms(AUTO, "9.9")).code()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    @Test
     void le_bareme_d_un_brouillon_est_refuse() {
         PublishedProducts.version(tenant, "0.3", "DRAFT", "2027-08-21 09:30:00+00");
 

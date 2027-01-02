@@ -55,6 +55,9 @@ public enum TaskKind {
     INFORMATION_NOTICE(72, LocalizedMessage.of(
             "prendre connaissance de l'information puis la marquer comme lue",
             "read the information then mark it as read")),
+    CLAIM_COVERAGE_REVIEW(48, LocalizedMessage.of(
+            "ouvrir le dossier ou refuser la prise en charge depuis la fiche du sinistre",
+            "open the claim or reject cover from the claim page")),
     MANUAL(72, null);
 
     private final int defaultDueHours;

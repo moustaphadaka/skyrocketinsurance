@@ -11,6 +11,7 @@
   "currency": "GNF",
   "invoiceRounding": { "increment": "100", "mode": "HALF_UP" },
   "nonPayment": { "formalNoticeAfterDays": 10, "suspensionAfterDays": 30, "cancellationAfterDays": 10 },
+  "claimDeclaration": { "workingDays": 5, "theftWorkingDays": 2 },
   "commissionCaps": [
     { "categories": ["AUTO_RC"], "maxPercent": "10" },
     { "categories": ["AUTO_DOMMAGES"], "maxPercent": "20" },

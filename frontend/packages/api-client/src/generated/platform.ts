@@ -464,6 +464,11 @@ export interface components {
                 suspensionAfterDays: number;
                 cancellationAfterDays: number;
             };
+            /** @description Délai légal de déclaration d'un sinistre (art. 12 du Code CIMA, à valider par juridiction) : nombre de jours ouvrés, du lundi au vendredi, après le jour du sinistre ; theftWorkingDays pour un vol. Absent, le délai de déclaration n'est pas vérifié. */
+            claimDeclaration?: {
+                workingDays: number;
+                theftWorkingDays: number;
+            };
             /** @description Plafonds réglementaires des commissions (R8, contrôle n°9 de l'atelier) : taux maximal, en pour cent de la prime nette, des garanties des catégories fiscales listées. Une catégorie absente n'est pas plafonnée ; liste vide si la juridiction n'impose aucun plafond. */
             commissionCaps: {
                 categories: string[];
@@ -1147,6 +1152,10 @@ export interface operations {
                      *         "formalNoticeAfterDays": 10,
                      *         "suspensionAfterDays": 30,
                      *         "cancellationAfterDays": 10
+                     *       },
+                     *       "claimDeclaration": {
+                     *         "workingDays": 5,
+                     *         "theftWorkingDays": 2
                      *       },
                      *       "commissionCaps": [
                      *         {

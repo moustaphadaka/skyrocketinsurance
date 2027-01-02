@@ -28,6 +28,7 @@ import java.util.Arrays;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -182,6 +183,32 @@ class PolicyApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.status").value("IN_FORCE"));
         mvc.perform(get(location).with(user("intrus", UUID.randomUUID(), "UNDERWRITER")))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void le_gestionnaire_sinistres_lit_le_contrat_sans_le_gerer() throws Exception {
+        fixtures = BillingFixtures.withBank(quotes, box);
+        Quote ready = paid();
+        String location = mvc.perform(bind(ready.id(), etag(ready)).with(agent()))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader("Location");
+        JwtRequestPostProcessor claims = user("sinistres", fixtures.tenant, "CLAIMS_HANDLER");
+
+        mvc.perform(get(location).with(claims))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_FORCE"));
+        mvc.perform(get(location + "/coverage").with(claims))
+                .andExpect(status().isOk());
+        mvc.perform(get(location + "/transactions").with(claims))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/policies").with(claims))
+                .andExpect(status().isOk());
+        mvc.perform(post(location + "/suspensions").with(claims)
+                        .header("If-Match", "\"0\"")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"effectiveOn\":\"2027-03-01\",\"reason\":\"VEHICLE_IMMOBILISED\"}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

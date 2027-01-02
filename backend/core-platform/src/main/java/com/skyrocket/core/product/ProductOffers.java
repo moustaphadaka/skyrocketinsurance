@@ -58,6 +58,15 @@ public interface ProductOffers {
      */
     CommissionSchedule commissions(String code, String version);
 
+    /**
+     * Garanties d'une version déjà vendue ou en vente (§6.2) : nature, plafonds et franchises mis en forme, dans
+     * l'ordre de la définition.
+     *
+     * @throws com.skyrocket.kernel.error.BusinessException 404 version inconnue, 409 {@code PRODUCT_NOT_SELLABLE}
+     *     si elle n'a jamais été publiée ou est archivée
+     */
+    java.util.List<CoverageTerm> coverageTerms(String code, String version);
+
     /** Nom du produit d'une version, quel que soit son statut ; vide si la version est inconnue. */
     java.util.Optional<LocalizedText> productName(String code, String version);
 }

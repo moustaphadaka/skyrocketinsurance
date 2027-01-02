@@ -52,6 +52,7 @@ const tasksResources = {
         REFUND_PAYMENT: 'Remboursement à effectuer',
         PREMIUM_FOLLOW_UP: 'Prime à relancer',
         INFORMATION_NOTICE: 'Information',
+        CLAIM_COVERAGE_REVIEW: 'Garantie à vérifier',
         MANUAL: 'Tâche libre',
       },
       outcomes: {
@@ -68,6 +69,7 @@ const tasksResources = {
         PAID: 'Payée',
         REFUNDED: 'Remboursée',
         POLICY_ENDED: 'Contrat terminé',
+        OPENED: 'Dossier ouvert',
       },
       roles: {
         UNDERWRITER: 'Souscripteur',
@@ -149,6 +151,7 @@ const tasksResources = {
         REFUND_PAYMENT: 'Refund to make',
         PREMIUM_FOLLOW_UP: 'Premium to chase',
         INFORMATION_NOTICE: 'Information',
+        CLAIM_COVERAGE_REVIEW: 'Coverage to check',
         MANUAL: 'Free task',
       },
       outcomes: {
@@ -165,6 +168,7 @@ const tasksResources = {
         PAID: 'Paid',
         REFUNDED: 'Refunded',
         POLICY_ENDED: 'Policy ended',
+        OPENED: 'Claim opened',
       },
       roles: {
         UNDERWRITER: 'Underwriter',

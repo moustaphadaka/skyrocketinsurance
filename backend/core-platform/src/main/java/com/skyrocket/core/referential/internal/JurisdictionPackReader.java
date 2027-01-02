@@ -1,6 +1,7 @@
 package com.skyrocket.core.referential.internal;
 
 import com.skyrocket.core.referential.JurisdictionPack;
+import com.skyrocket.core.referential.JurisdictionPack.ClaimDeclaration;
 import com.skyrocket.core.referential.JurisdictionPack.CommissionCap;
 import com.skyrocket.core.referential.JurisdictionPack.FeeBand;
 import com.skyrocket.core.referential.JurisdictionPack.FeeScale;
@@ -51,8 +52,9 @@ public final class JurisdictionPackReader {
     private static final Set<String> ROOT_FIELDS = Set.of(
             "jurisdiction", "version", "effectiveFrom", "label", "remark", "legalRegime", "currency",
             "invoiceRounding", "languages", "taxCategories", "taxes", "policyFees", "motorLiabilityMinimums",
-            "nonPayment", "commissionCaps");
+            "nonPayment", "commissionCaps", "claimDeclaration");
     private static final Set<String> COMMISSION_CAP_FIELDS = Set.of("categories", "maxPercent");
+    private static final Set<String> CLAIM_DECLARATION_FIELDS = Set.of("workingDays", "theftWorkingDays");
     private static final Set<String> NON_PAYMENT_FIELDS = Set.of(
             "formalNoticeAfterDays", "suspensionAfterDays", "cancellationAfterDays");
     private static final Set<String> TEXT_FIELDS = Set.of("fr", "en");
@@ -128,12 +130,13 @@ public final class JurisdictionPackReader {
             Set<String> cappedCategories = new HashSet<>();
             List<CommissionCap> caps =
                     list(json, "", "commissionCaps", (node, at) -> commissionCap(node, at, categoryCodes, cappedCategories));
+            ClaimDeclaration declaration = claimDeclaration(json.get("claimDeclaration"));
             if (!violations.isEmpty()) {
                 return null;
             }
             return new JurisdictionPack(
                     jurisdiction, version, effectiveFrom, label, remark, legalRegime, currency, rounding, languages,
-                    categories, taxes, fees, minimums, nonPayment, caps);
+                    categories, taxes, fees, minimums, nonPayment, caps, declaration);
         }
 
         NonPayment nonPayment(JsonNode node) {
@@ -149,6 +152,30 @@ public final class JurisdictionPackReader {
             Integer cancellation = days(node, "cancellationAfterDays");
             return notice == null || suspension == null || cancellation == null ? null
                     : new NonPayment(notice, suspension, cancellation);
+        }
+
+        ClaimDeclaration claimDeclaration(JsonNode node) {
+            if (node == null || node.isNull() || !object(node, "/claimDeclaration")) {
+                return null;
+            }
+            fields(node, "/claimDeclaration", CLAIM_DECLARATION_FIELDS);
+            Integer working = workingDays(node, "workingDays");
+            Integer theft = workingDays(node, "theftWorkingDays");
+            return working == null || theft == null ? null : new ClaimDeclaration(working, theft);
+        }
+
+        Integer workingDays(JsonNode node, String field) {
+            JsonNode value = node.get(field);
+            String at = "/claimDeclaration/" + field;
+            if (value == null || value.isNull()) {
+                add(at, "champ obligatoire.");
+                return null;
+            }
+            if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 1 || value.intValue() > 60) {
+                add(at, "nombre entier de jours ouvrés, de 1 à 60, attendu.");
+                return null;
+            }
+            return value.intValue();
         }
 
         CommissionCap commissionCap(JsonNode node, String at, Set<String> categories, Set<String> capped) {
