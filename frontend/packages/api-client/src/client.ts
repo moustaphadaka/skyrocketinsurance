@@ -120,6 +120,13 @@ import type {
   PolicyCommissions,
   CommissionStatement,
   CommissionStatementQuery,
+  ClaimDeclarationInput,
+  ClaimOpeningInput,
+  ClaimPage,
+  ClaimQuery,
+  ClaimRejectionInput,
+  ClaimWithEtag,
+  Claim,
   PolicyCancellationSimulationInput,
   PolicyDuplicateInput,
   PolicyCoverage,
@@ -445,6 +452,16 @@ export interface ApiClient {
   getPolicyCommissions(policyId: string): Promise<PolicyCommissions>;
   /** Bordereau mensuel des commissions acquises d'un intermédiaire (le sien pour un agent, au choix pour l'administrateur). */
   getCommissionStatement(query?: CommissionStatementQuery): Promise<CommissionStatement>;
+  /** Déclare un sinistre sur un contrat émis ; la garantie est vérifiée et le dossier s'ouvre seul ou attend un gestionnaire. */
+  declareClaim(input: ClaimDeclarationInput, idempotencyKey?: string): Promise<ClaimWithEtag>;
+  /** Sinistres, les plus récents d'abord, filtrés par état, contrat ou numéro (un courtier ne voit que les siens). */
+  listClaims(query?: ClaimQuery, page?: PageRequest): Promise<ClaimPage>;
+  /** Sinistre avec ses vérifications de garantie, sa décision et son historique. */
+  getClaim(id: string): Promise<ClaimWithEtag>;
+  /** Ouvre sous If-Match le dossier d'un sinistre à vérifier (motif obligatoire si une vérification a échoué). */
+  openClaim(id: string, etag: string, input?: ClaimOpeningInput, idempotencyKey?: string): Promise<ClaimWithEtag>;
+  /** Refuse sous If-Match la prise en charge d'un sinistre à vérifier, avec un motif codé et sa justification. */
+  rejectClaim(id: string, etag: string, input: ClaimRejectionInput, idempotencyKey?: string): Promise<ClaimWithEtag>;
   /** Quittance du contrat : échéance ou remboursement, ses demandes de paiement, le paiement proposé et les actions. */
   getPolicyInvoice(policyId: string, invoiceId: string): Promise<PolicyInvoiceWithEtag>;
   /** Enregistre sous If-Match le remboursement effectué d'une quittance de remboursement (administrateur). */
@@ -619,6 +636,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     return { party: (await response.json()) as PartyWithEtag['party'], etag: response.headers.get('ETag') ?? '' };
   }
 
+  async function claimOf(response: Response): Promise<ClaimWithEtag> {
+    return { claim: (await response.json()) as Claim, etag: response.headers.get('ETag') ?? '' };
+  }
+
   async function cashOf(response: Response): Promise<CashSessionWithEtag> {
     return { session: (await response.json()) as CashSession, etag: response.headers.get('ETag') ?? '' };
   }
@@ -704,6 +725,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const piecePath = (quoteId: string, pieceId: string) => `${documentsPath(quoteId)}/${encodeURIComponent(pieceId)}`;
   const paymentPath = (id: string) => `${PAYMENTS}/${encodeURIComponent(id)}`;
   const CASH_SESSIONS = '/api/v1/cash-sessions';
+  const CLAIMS = '/api/v1/claims';
+  const claimPath = (id: string) => `${CLAIMS}/${encodeURIComponent(id)}`;
   const cashPath = (id: string) => `${CASH_SESSIONS}/${encodeURIComponent(id)}`;
   const guarded = (etag: string, idempotencyKey: string) => ({ 'If-Match': etag, 'Idempotency-Key': idempotencyKey });
   const organizationPath = (code: string) => `/api/v1/organizations/${encodeURIComponent(code)}`;
@@ -1103,6 +1126,21 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         period: query.period,
         organization: query.organization,
       }),
+    declareClaim: async (input, idempotencyKey = newIdempotencyKey()) =>
+      claimOf(await send(CLAIMS, { method: 'POST', body: input, headers: { 'Idempotency-Key': idempotencyKey } })),
+    listClaims: (query = {}, page = {}) =>
+      get<ClaimPage>(CLAIMS, {
+        status: query.status,
+        policyId: query.policyId,
+        number: query.number,
+        cursor: page.cursor,
+        limit: page.limit,
+      }),
+    getClaim: async (id) => claimOf(await send(claimPath(id), {})),
+    openClaim: async (id, etag, input = {}, idempotencyKey = newIdempotencyKey()) =>
+      claimOf(await send(`${claimPath(id)}/opening`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) })),
+    rejectClaim: async (id, etag, input, idempotencyKey = newIdempotencyKey()) =>
+      claimOf(await send(`${claimPath(id)}/rejection`, { method: 'POST', body: input, headers: guarded(etag, idempotencyKey) })),
     getPolicyInvoice: async (policyId, invoiceId) => invoiceOf(await send(policyInvoicePath(policyId, invoiceId), {})),
     recordInvoiceRefund: async (policyId, invoiceId, etag, input, idempotencyKey = newIdempotencyKey()) =>
       invoiceOf(

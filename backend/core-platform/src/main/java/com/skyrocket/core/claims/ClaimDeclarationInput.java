@@ -1,5 +1,6 @@
 package com.skyrocket.core.claims;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -36,11 +37,14 @@ public record ClaimDeclarationInput(
     }
 
     /** Tiers en cause : nom, immatriculation, assureur et numéro de carte brune CEDEAO, chacun facultatif. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ThirdParty(String name, String plate, String insurer, String brownCard) {}
 
     /** Victime : nom, et blessée ou non. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Victim(String name, boolean injured) {}
 
     /** Témoin : nom et téléphone facultatif. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Witness(String name, String phone) {}
 }

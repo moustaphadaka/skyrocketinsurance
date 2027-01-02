@@ -1,0 +1,1056 @@
+openapi: 3.1.0
+info:
+  title: SkyRocket — Sinistres
+  version: 1.0.0
+  summary: Déclaration des sinistres, vérification automatique de la garantie et décision du gestionnaire.
+  description: >-
+    Déclaration d'un sinistre sur un contrat émis (§6.1) et vérification automatique de la garantie (§6.2) : contrat
+    en vigueur à la date et à l'heure du sinistre, primes échues payées, garantie souscrite répondant à la nature du
+    sinistre avec ses plafonds et franchises, exclusion probable (conducteur sans permis valide, usage non déclaré),
+    délai légal de déclaration du pack juridictionnel (jours ouvrés, délai propre au vol) et sinistre précoce. Sans
+    réserve, le dossier s'ouvre seul ; sinon il attend un gestionnaire sinistres (tâche CLAIM_COVERAGE_REVIEW), qui
+    ouvre le dossier (motif obligatoire si une vérification a échoué) ou refuse la prise en charge avec un motif codé
+    (§6.3). Un courtier ne voit que les sinistres qu'il a déclarés. Journalisé dans l'audit (claim.declared,
+    claim.opened, claim.rejected) ; voir ADR-0051.
+  contact:
+    name: Équipe Socle — SkyRocket Insurance
+    url: https://api.skyrocket.example/llms.txt
+servers:
+  - url: https://api.skyrocket.example
+    description: Production
+  - url: http://localhost:8080
+    description: Développement local
+security:
+  - bearerAuth: []
+tags:
+  - name: claims
+    description: Déclaration des sinistres et décision sur la prise en charge.
+paths:
+  /api/v1/claims:
+    get:
+      operationId: listClaims
+      summary: Lister les sinistres
+      description: >-
+        Sinistres du locataire, les plus récents d'abord, paginés par curseur : status filtre par état (DECLARED,
+        COVERAGE_REVIEW, OPEN, REJECTED ; 400 sous /status sinon), policyId par contrat, number par numéro exact
+        (SIN-AAAA-NNNNNN, casse indifférente). Un courtier ne voit que les sinistres qu'il a déclarés. Chaque sinistre
+        porte ses vérifications et ses liens open et reject tant que l'appelant peut décider, sans son historique. Rôles UNDERWRITER, BROKER, CLAIMS_HANDLER ou
+        TENANT_ADMIN.
+      tags: [claims]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/ClaimStatusFilter'
+        - $ref: '#/components/parameters/ClaimPolicyFilter'
+        - $ref: '#/components/parameters/ClaimNumberFilter'
+        - $ref: '#/components/parameters/ClaimCursor'
+        - $ref: '#/components/parameters/ClaimLimit'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Page de sinistres.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClaimPage'
+              example:
+                items:
+                  - id: 0194e5f6-0000-7000-8000-000000000101
+                    number: SIN-2027-000001
+                    status: COVERAGE_REVIEW
+                    policy: { id: 0194d4e5-0000-7000-8000-000000000201, number: POL-2027-000001 }
+                    party: { id: 0194a1b2-0000-7000-8000-000000000001, name: Mamadou Diallo }
+                    product: { code: AUTO-PART-GN, version: '0.1' }
+                    nature: COLLISION
+                    natureLabel: Collision, accident
+                    occurredAt: '2027-01-20T16:30:00Z'
+                    declaredAt: '2027-01-21T09:00:00Z'
+                    declaredBy: agent
+                    channel: BACK_OFFICE
+                    place: Carrefour de la Tannerie, Conakry
+                    circumstances: Choc arrière au feu rouge, le tiers n'a pas freiné.
+                    amicableReport: true
+                    thirdParties: []
+                    victims: []
+                    witnesses: []
+                    checks:
+                      - code: EARLY_CLAIM
+                        outcome: WARNING
+                        message: Sinistre survenu 2 jours après la prise d'effet (seuil 30 jours) ; à vérifier.
+                    version: 0
+                    _links:
+                      self: { href: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101 }
+                      policy: { href: /api/v1/policies/0194d4e5-0000-7000-8000-000000000201 }
+                      open: { href: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101/opening }
+                      reject: { href: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101/rejection }
+                nextCursor: null
+                _links:
+                  self: { href: /api/v1/claims?status=COVERAGE_REVIEW }
+        '400':
+          $ref: '#/components/responses/ClaimBadRequest'
+        '401':
+          $ref: '#/components/responses/ClaimUnauthorized'
+        '403':
+          $ref: '#/components/responses/ClaimForbidden'
+    post:
+      operationId: declareClaim
+      summary: Déclarer un sinistre
+      description: >-
+        Déclare un sinistre sur un contrat émis (404 s'il est inconnu) : date et heure de survenance (passée, après
+        2000), lieu et coordonnées facultatives, nature, circonstances, procès-verbal, constat amiable, conducteur,
+        tiers, victimes et témoins (20 de chaque au plus) ; toutes les erreurs de saisie en 400, chacune sous son pointeur. Le
+        serveur vérifie la garantie (checks) : sans réserve, le dossier s'ouvre seul (OPEN) ; sinon il passe en
+        COVERAGE_REVIEW et ouvre la tâche CLAIM_COVERAGE_REVIEW de la file des gestionnaires sinistres (48 h). Rôles
+        UNDERWRITER, BROKER, CLAIMS_HANDLER ou TENANT_ADMIN. Journalisé (claim.declared, claim.opened si automatique).
+      tags: [claims]
+      x-agent-risk: low
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimDeclarationInput'
+            example:
+              policyId: 0194d4e5-0000-7000-8000-000000000201
+              occurredAt: '2027-01-20T16:30:00Z'
+              place: Carrefour de la Tannerie, Conakry
+              latitude: 9.5412
+              longitude: -13.6711
+              nature: COLLISION
+              circumstances: Choc arrière au feu rouge, le tiers n'a pas freiné.
+              policeReport: PV-2027-0042
+              amicableReport: true
+              driverName: Mamadou Diallo
+              driverLicenceValid: true
+              usageAsDeclared: true
+              thirdParties:
+                - { name: Ibrahima Sow, plate: RC-1234-A, insurer: Assurance Kaloum, brownCard: CB-GN-778 }
+              victims: []
+              witnesses:
+                - { name: Aïssatou Bah, phone: '+224620000001' }
+      responses:
+        '201':
+          description: Sinistre déclaré, garantie vérifiée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Location:
+              $ref: '#/components/headers/ClaimLocation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Claim'
+              examples:
+                result:
+                  $ref: '#/components/examples/ClaimInReview'
+        '400':
+          $ref: '#/components/responses/ClaimBadRequest'
+        '401':
+          $ref: '#/components/responses/ClaimUnauthorized'
+        '403':
+          $ref: '#/components/responses/ClaimForbidden'
+        '404':
+          $ref: '#/components/responses/ClaimNotFound'
+  /api/v1/claims/{id}:
+    get:
+      operationId: getClaim
+      summary: Lire un sinistre
+      description: >-
+        Sinistre avec sa déclaration, le résultat de chaque vérification de la garantie (libellé dans la langue
+        demandée), la décision du gestionnaire et l'historique de ses états. L'ETag est à renvoyer dans If-Match pour
+        décider. Un courtier ne lit que les sinistres qu'il a déclarés (404 sinon). Rôles UNDERWRITER, BROKER,
+        CLAIMS_HANDLER ou TENANT_ADMIN.
+      tags: [claims]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/ClaimId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Le sinistre.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Claim'
+              examples:
+                result:
+                  $ref: '#/components/examples/ClaimInReview'
+        '401':
+          $ref: '#/components/responses/ClaimUnauthorized'
+        '403':
+          $ref: '#/components/responses/ClaimForbidden'
+        '404':
+          $ref: '#/components/responses/ClaimNotFound'
+  /api/v1/claims/{id}/opening:
+    post:
+      operationId: openClaim
+      summary: Ouvrir le dossier d'un sinistre à vérifier
+      description: >-
+        Ouvre, sous If-Match, le dossier d'un sinistre dont la garantie est à vérifier (COVERAGE_REVIEW ; 409 sinon).
+        Le motif (reason, 1 000 caractères au plus) est obligatoire si une vérification a échoué (400 sous /reason).
+        Rôles CLAIMS_HANDLER ou TENANT_ADMIN. Termine la tâche CLAIM_COVERAGE_REVIEW avec l'issue OPENED ; journalisé
+        (claim.opened).
+      tags: [claims]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/ClaimId'
+        - $ref: '#/components/parameters/ClaimIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimOpeningInput'
+            example:
+              reason: Sinistre survenu deux jours après la prise d'effet, circonstances vérifiées par téléphone.
+      responses:
+        '200':
+          description: Dossier ouvert.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Claim'
+              examples:
+                result:
+                  $ref: '#/components/examples/ClaimOpened'
+        '400':
+          $ref: '#/components/responses/ClaimBadRequest'
+        '401':
+          $ref: '#/components/responses/ClaimUnauthorized'
+        '403':
+          $ref: '#/components/responses/ClaimForbidden'
+        '404':
+          $ref: '#/components/responses/ClaimNotFound'
+        '409':
+          $ref: '#/components/responses/ClaimConflict'
+        '412':
+          $ref: '#/components/responses/ClaimPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/ClaimPreconditionRequired'
+  /api/v1/claims/{id}/rejection:
+    post:
+      operationId: rejectClaim
+      summary: Refuser la prise en charge d'un sinistre
+      description: >-
+        Refuse, sous If-Match, la prise en charge d'un sinistre dont la garantie est à vérifier (COVERAGE_REVIEW ; 409
+        sinon), avec un motif codé (reason NOT_IN_FORCE, NOT_COVERED, LATE_DECLARATION, EXCLUSION ou OTHER ; 400 sous
+        /reason) et sa justification (motive, 1 à 1 000 caractères ; 400 sous /motive). Rôles CLAIMS_HANDLER ou
+        TENANT_ADMIN. Termine la tâche CLAIM_COVERAGE_REVIEW avec l'issue REJECTED ; journalisé (claim.rejected).
+      tags: [claims]
+      x-agent-risk: high
+      parameters:
+        - $ref: '#/components/parameters/ClaimId'
+        - $ref: '#/components/parameters/ClaimIfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimRejectionInput'
+            example:
+              reason: NOT_COVERED
+              motive: Le contrat ne couvre que la responsabilité civile ; le vol n'est pas souscrit.
+      responses:
+        '200':
+          description: Prise en charge refusée.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Claim'
+              examples:
+                result:
+                  $ref: '#/components/examples/ClaimRejected'
+        '400':
+          $ref: '#/components/responses/ClaimBadRequest'
+        '401':
+          $ref: '#/components/responses/ClaimUnauthorized'
+        '403':
+          $ref: '#/components/responses/ClaimForbidden'
+        '404':
+          $ref: '#/components/responses/ClaimNotFound'
+        '409':
+          $ref: '#/components/responses/ClaimConflict'
+        '412':
+          $ref: '#/components/responses/ClaimPreconditionFailed'
+        '428':
+          $ref: '#/components/responses/ClaimPreconditionRequired'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Jeton d'accès émis par Keycloak (voir /.well-known/oauth-protected-resource). Le jeton porte la
+        revendication tenant_id du locataire de l'utilisateur.
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+      schema:
+        type: string
+      example: fr
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Clé choisie par le client (1 à 255 caractères ASCII imprimables, un UUID par exemple), conservée 72
+        heures : la même clé avec la même requête rejoue la réponse enregistrée ; avec une autre requête, 422.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 6f1c1d3e-7a52-4d0f-9b8e-2f4a8c1e5d77
+    ClaimIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag de la version lue du sinistre ; 428 sans l'en-tête, 412 s'il ne correspond plus.
+      schema:
+        type: string
+      example: '"0"'
+    ClaimId:
+      name: id
+      in: path
+      required: true
+      description: Identifiant du sinistre.
+      schema:
+        type: string
+        format: uuid
+      example: 0194e5f6-0000-7000-8000-000000000101
+    ClaimStatusFilter:
+      name: status
+      in: query
+      description: État des sinistres (DECLARED, COVERAGE_REVIEW, OPEN, REJECTED) ; tous par défaut.
+      schema:
+        $ref: '#/components/schemas/ClaimStatus'
+    ClaimPolicyFilter:
+      name: policyId
+      in: query
+      description: Seulement les sinistres de ce contrat.
+      schema:
+        type: string
+        format: uuid
+      example: 0194d4e5-0000-7000-8000-000000000201
+    ClaimNumberFilter:
+      name: number
+      in: query
+      description: Numéro exact du sinistre (SIN-AAAA-NNNNNN), casse indifférente.
+      schema:
+        type: string
+        maxLength: 30
+      example: SIN-2027-000001
+    ClaimCursor:
+      name: cursor
+      in: query
+      description: Curseur opaque renvoyé dans nextCursor par la page précédente.
+      schema:
+        type: string
+      example: MDE5NGU1ZjYtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMTAx
+    ClaimLimit:
+      name: limit
+      in: query
+      description: Nombre maximal de sinistres renvoyés (1 à 200, 50 par défaut).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+  headers:
+    ETag:
+      description: Version de la ressource, à renvoyer dans If-Match pour la modifier.
+      schema:
+        type: string
+      example: '"0"'
+    ClaimLocation:
+      description: Adresse du sinistre déclaré.
+      schema:
+        type: string
+      example: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101
+  examples:
+    ClaimInReview:
+      summary: Sinistre précoce, garantie à vérifier
+      value:
+        id: 0194e5f6-0000-7000-8000-000000000101
+        number: SIN-2027-000001
+        status: COVERAGE_REVIEW
+        policy: { id: 0194d4e5-0000-7000-8000-000000000201, number: POL-2027-000001 }
+        party: { id: 0194a1b2-0000-7000-8000-000000000001, name: Mamadou Diallo }
+        product: { code: AUTO-PART-GN, version: '0.1' }
+        nature: COLLISION
+        natureLabel: Collision, accident
+        occurredAt: '2027-01-20T16:30:00Z'
+        declaredAt: '2027-01-21T09:00:00Z'
+        declaredBy: agent
+        channel: BACK_OFFICE
+        place: Carrefour de la Tannerie, Conakry
+        coordinates: { latitude: 9.5412, longitude: -13.6711 }
+        circumstances: Choc arrière au feu rouge, le tiers n'a pas freiné.
+        policeReport: PV-2027-0042
+        amicableReport: true
+        driver: { name: Mamadou Diallo, licenceValid: true, usageAsDeclared: true }
+        thirdParties:
+          - { name: Ibrahima Sow, plate: RC-1234-A, insurer: Assurance Kaloum, brownCard: CB-GN-778 }
+        victims: []
+        witnesses:
+          - { name: Aïssatou Bah, phone: '+224620000001' }
+        checks:
+          - code: IN_FORCE
+            outcome: PASSED
+            message: Contrat POL-2027-000001 en vigueur le 20/01/2027 à 16:30 UTC.
+          - code: PREMIUM_PAID
+            outcome: PASSED
+            message: Aucune prime échue impayée à la date du sinistre.
+          - code: COVERAGE
+            outcome: PASSED
+            message: 'Garanties concernées : Responsabilité civile (plafond 500 000 000 GNF).'
+          - code: EXCLUSION
+            outcome: PASSED
+            message: Conducteur titulaire d'un permis valide, usage conforme à la déclaration.
+          - code: DECLARATION_DELAY
+            outcome: PASSED
+            message: Déclaré dans le délai légal de 5 jours ouvrés.
+          - code: EARLY_CLAIM
+            outcome: WARNING
+            message: Sinistre survenu 2 jours après la prise d'effet (seuil 30 jours) ; à vérifier.
+        history:
+          - { to: DECLARED, at: '2027-01-21T09:00:00Z', by: agent, automatic: false }
+          - { from: DECLARED, to: COVERAGE_REVIEW, at: '2027-01-21T09:00:00Z', by: agent, automatic: true }
+        version: 0
+        _links:
+          self: { href: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101 }
+          policy: { href: /api/v1/policies/0194d4e5-0000-7000-8000-000000000201 }
+          open: { href: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101/opening }
+          reject: { href: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101/rejection }
+    ClaimOpened:
+      summary: Dossier ouvert par le gestionnaire
+      value:
+        id: 0194e5f6-0000-7000-8000-000000000101
+        number: SIN-2027-000001
+        status: OPEN
+        policy: { id: 0194d4e5-0000-7000-8000-000000000201, number: POL-2027-000001 }
+        party: { id: 0194a1b2-0000-7000-8000-000000000001, name: Mamadou Diallo }
+        product: { code: AUTO-PART-GN, version: '0.1' }
+        nature: COLLISION
+        natureLabel: Collision, accident
+        occurredAt: '2027-01-20T16:30:00Z'
+        declaredAt: '2027-01-21T09:00:00Z'
+        declaredBy: agent
+        channel: BACK_OFFICE
+        place: Carrefour de la Tannerie, Conakry
+        circumstances: Choc arrière au feu rouge, le tiers n'a pas freiné.
+        amicableReport: true
+        thirdParties: []
+        victims: []
+        witnesses: []
+        checks:
+          - code: EARLY_CLAIM
+            outcome: WARNING
+            message: Sinistre survenu 2 jours après la prise d'effet (seuil 30 jours) ; à vérifier.
+        decision:
+          motive: Sinistre survenu deux jours après la prise d'effet, circonstances vérifiées par téléphone.
+          decidedBy: sinistres
+          decidedAt: '2027-01-21T10:15:00Z'
+        history:
+          - { to: DECLARED, at: '2027-01-21T09:00:00Z', by: agent, automatic: false }
+          - { from: DECLARED, to: COVERAGE_REVIEW, at: '2027-01-21T09:00:00Z', by: agent, automatic: true }
+          - from: COVERAGE_REVIEW
+            to: OPEN
+            at: '2027-01-21T10:15:00Z'
+            by: sinistres
+            automatic: false
+            reason: Sinistre survenu deux jours après la prise d'effet, circonstances vérifiées par téléphone.
+        version: 1
+        _links:
+          self: { href: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101 }
+          policy: { href: /api/v1/policies/0194d4e5-0000-7000-8000-000000000201 }
+    ClaimRejected:
+      summary: Prise en charge refusée, garantie non souscrite
+      value:
+        id: 0194e5f6-0000-7000-8000-000000000102
+        number: SIN-2027-000002
+        status: REJECTED
+        policy: { id: 0194d4e5-0000-7000-8000-000000000201, number: POL-2027-000001 }
+        party: { id: 0194a1b2-0000-7000-8000-000000000001, name: Mamadou Diallo }
+        product: { code: AUTO-PART-GN, version: '0.1' }
+        nature: THEFT
+        natureLabel: Vol
+        occurredAt: '2027-01-22T22:00:00Z'
+        declaredAt: '2027-01-23T08:30:00Z'
+        declaredBy: agent
+        channel: BACK_OFFICE
+        place: Marché Madina, Conakry
+        circumstances: Vol du véhicule stationné devant le marché.
+        policeReport: PV-2027-0099
+        amicableReport: false
+        thirdParties: []
+        victims: []
+        witnesses: []
+        checks:
+          - code: COVERAGE
+            outcome: FAILED
+            message: Aucune garantie souscrite ne répond à la nature « Vol ».
+        decision:
+          reason: NOT_COVERED
+          reasonLabel: Garantie non souscrite
+          motive: Le contrat ne couvre que la responsabilité civile ; le vol n'est pas souscrit.
+          decidedBy: sinistres
+          decidedAt: '2027-01-23T11:00:00Z'
+        history:
+          - { to: DECLARED, at: '2027-01-23T08:30:00Z', by: agent, automatic: false }
+          - { from: DECLARED, to: COVERAGE_REVIEW, at: '2027-01-23T08:30:00Z', by: agent, automatic: true }
+          - from: COVERAGE_REVIEW
+            to: REJECTED
+            at: '2027-01-23T11:00:00Z'
+            by: sinistres
+            automatic: false
+            reason: Le contrat ne couvre que la responsabilité civile ; le vol n'est pas souscrit.
+        version: 1
+        _links:
+          self: { href: /api/v1/claims/0194e5f6-0000-7000-8000-000000000102 }
+          policy: { href: /api/v1/policies/0194d4e5-0000-7000-8000-000000000201 }
+  responses:
+    ClaimBadRequest:
+      description: 'Requête invalide : toutes les erreurs de saisie, chacune avec le pointeur JSON du champ.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/validation-failed
+            title: Requête invalide
+            status: 400
+            detail: 'La demande est invalide (1 erreur(s)) : voir errors.'
+            instance: /api/v1/claims
+            code: VALIDATION_FAILED
+            retryable: false
+            errors:
+              - pointer: /occurredAt
+                code: OUT_OF_RANGE
+                message: La date du sinistre ne peut pas être dans le futur.
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ClaimUnauthorized:
+      description: Jeton d'accès absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ClaimForbidden:
+      description: >-
+        Rôle insuffisant : déclarer et lire demandent UNDERWRITER, BROKER, CLAIMS_HANDLER ou TENANT_ADMIN ; ouvrir
+        le dossier ou refuser la prise en charge, CLAIMS_HANDLER ou TENANT_ADMIN.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/access-denied
+            title: Accès refusé
+            status: 403
+            detail: "Votre rôle ne permet pas cette action."
+            instance: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101/opening
+            code: ACCESS_DENIED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ClaimNotFound:
+      description: Sinistre ou contrat inconnu dans le locataire, ou sinistre déclaré par un autre courtier.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/resource-not-found
+            title: Ressource introuvable
+            status: 404
+            detail: Le sinistre 0194e5f6-0000-7000-8000-000000000101 est introuvable.
+            instance: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101
+            code: RESOURCE_NOT_FOUND
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ClaimConflict:
+      description: >-
+        Le sinistre n'attend plus de décision (INVALID_STATE_TRANSITION) ; même clé d'idempotence encore en cours
+        (IDEMPOTENCY_KEY_IN_USE, à retenter).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/invalid-state-transition
+            title: Transition d'état impossible
+            status: 409
+            detail: "Le sinistre SIN-2027-000001 n'attend plus de décision sur sa garantie (état OPEN)."
+            instance: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101/rejection
+            code: INVALID_STATE_TRANSITION
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ClaimPreconditionFailed:
+      description: Le sinistre a changé depuis la lecture (If-Match périmé) ; le relire.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-failed
+            title: Ressource modifiée entre-temps
+            status: 412
+            detail: La ressource a changé depuis votre lecture (version actuelle "1") ; relisez-la puis recommencez.
+            instance: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101/opening
+            code: PRECONDITION_FAILED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+    ClaimPreconditionRequired:
+      description: En-tête If-Match absent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://api.skyrocket.example/problems/precondition-required
+            title: Version de la ressource requise
+            status: 428
+            detail: "L'en-tête If-Match est obligatoire : renvoyez l'ETag de la version lue."
+            instance: /api/v1/claims/0194e5f6-0000-7000-8000-000000000101/opening
+            code: PRECONDITION_REQUIRED
+            retryable: false
+            errors: []
+            remediation: []
+            traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+  schemas:
+    Link:
+      type: object
+      description: Lien hypermédia (HAL).
+      required: [href]
+      properties:
+        href:
+          type: string
+          description: Cible du lien, relative à la racine de l'API ou absolue.
+    ClaimStatus:
+      type: string
+      description: >-
+        État du sinistre : DECLARED (déclaré, vérification en cours), COVERAGE_REVIEW (garantie à vérifier par un
+        gestionnaire), OPEN (dossier ouvert), REJECTED (prise en charge refusée).
+      enum: [DECLARED, COVERAGE_REVIEW, OPEN, REJECTED]
+    ClaimNature:
+      type: string
+      description: >-
+        Nature du sinistre : COLLISION (collision, accident), THEFT (vol), FIRE (incendie), GLASS_BREAKAGE (bris de
+        glace), WATER_DAMAGE (dégât des eaux), NATURAL_EVENT (événement naturel), ELECTRICAL_DAMAGE (dommage
+        électrique), BODILY_INJURY (dommage corporel), BREAKDOWN (panne, assistance), LEGAL_DISPUTE (litige), OTHER.
+      enum: [COLLISION, THEFT, FIRE, GLASS_BREAKAGE, WATER_DAMAGE, NATURAL_EVENT, ELECTRICAL_DAMAGE, BODILY_INJURY,
+        BREAKDOWN, LEGAL_DISPUTE, OTHER]
+    ClaimCheckCode:
+      type: string
+      description: >-
+        Vérification de la garantie, dans l'ordre où elle est faite : IN_FORCE (contrat en vigueur à la date et à
+        l'heure du sinistre), PREMIUM_PAID (primes échues payées), COVERAGE (garantie souscrite pour la nature),
+        EXCLUSION (exclusion probable), DECLARATION_DELAY (délai légal du pack), EARLY_CLAIM (sinistre précoce).
+      enum: [IN_FORCE, PREMIUM_PAID, COVERAGE, EXCLUSION, DECLARATION_DELAY, EARLY_CLAIM]
+    ClaimCheckOutcome:
+      type: string
+      description: Résultat d'une vérification ; FAILED et WARNING renvoient le sinistre au gestionnaire.
+      enum: [PASSED, WARNING, FAILED, NOT_APPLICABLE]
+    ClaimRejectionReason:
+      type: string
+      description: >-
+        Motif codé du refus : NOT_IN_FORCE (contrat non en vigueur), NOT_COVERED (garantie non souscrite),
+        LATE_DECLARATION (déclaration tardive), EXCLUSION, OTHER (autre motif).
+      enum: [NOT_IN_FORCE, NOT_COVERED, LATE_DECLARATION, EXCLUSION, OTHER]
+    ClaimThirdParty:
+      type: object
+      description: Tiers impliqué ; au moins un champ renseigné.
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        plate:
+          type: string
+          maxLength: 20
+          description: Immatriculation du véhicule du tiers.
+        insurer:
+          type: string
+          maxLength: 200
+        brownCard:
+          type: string
+          maxLength: 50
+          description: Numéro de carte brune CEDEAO du tiers.
+    ClaimVictim:
+      type: object
+      description: Victime du sinistre.
+      required: [name, injured]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        injured:
+          type: boolean
+          description: Vrai si la victime est blessée.
+    ClaimWitness:
+      type: object
+      description: Témoin du sinistre.
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        phone:
+          type: string
+          maxLength: 30
+    ClaimDeclarationInput:
+      type: object
+      description: Déclaration d'un sinistre.
+      required: [policyId, occurredAt, place, nature, circumstances]
+      properties:
+        policyId:
+          type: string
+          format: uuid
+        occurredAt:
+          type: string
+          format: date-time
+          description: Date et heure du sinistre (UTC), passée et postérieure au 1er janvier 2000.
+        place:
+          type: string
+          minLength: 1
+          maxLength: 200
+        latitude:
+          type: number
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          minimum: -180
+          maximum: 180
+        nature:
+          $ref: '#/components/schemas/ClaimNature'
+        circumstances:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        policeReport:
+          type: string
+          maxLength: 100
+          description: Numéro du procès-verbal de police ou de gendarmerie.
+        amicableReport:
+          type: boolean
+          default: false
+          description: Vrai si un constat amiable a été rempli.
+        driverName:
+          type: string
+          maxLength: 200
+        driverLicenceValid:
+          type: boolean
+          description: Le conducteur avait-il un permis valide ? Non renseigné si inconnu.
+        usageAsDeclared:
+          type: boolean
+          description: Le véhicule était-il utilisé conformément à l'usage déclaré ? Non renseigné si inconnu.
+        thirdParties:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ClaimThirdParty'
+        victims:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ClaimVictim'
+        witnesses:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/ClaimWitness'
+    ClaimOpeningInput:
+      type: object
+      description: Ouverture du dossier.
+      properties:
+        reason:
+          type: string
+          maxLength: 1000
+          description: Motif de l'ouverture, obligatoire si une vérification a échoué.
+    ClaimRejectionInput:
+      type: object
+      description: Refus de la prise en charge.
+      required: [reason, motive]
+      properties:
+        reason:
+          $ref: '#/components/schemas/ClaimRejectionReason'
+        motive:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    ClaimCheck:
+      type: object
+      description: Résultat d'une vérification de la garantie, avec son explication dans la langue demandée.
+      required: [code, outcome, message]
+      properties:
+        code:
+          $ref: '#/components/schemas/ClaimCheckCode'
+        outcome:
+          $ref: '#/components/schemas/ClaimCheckOutcome'
+        message:
+          type: string
+    ClaimDecision:
+      type: object
+      description: Décision du gestionnaire sur la garantie ; reason seulement pour un refus.
+      required: [decidedBy, decidedAt]
+      properties:
+        reason:
+          $ref: '#/components/schemas/ClaimRejectionReason'
+        reasonLabel:
+          type: string
+        motive:
+          type: string
+        decidedBy:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+    ClaimTransition:
+      type: object
+      description: Changement d'état du sinistre ; from absent pour la déclaration.
+      required: [to, at, by, automatic]
+      properties:
+        from:
+          $ref: '#/components/schemas/ClaimStatus'
+        to:
+          $ref: '#/components/schemas/ClaimStatus'
+        at:
+          type: string
+          format: date-time
+        by:
+          type: string
+        automatic:
+          type: boolean
+          description: Vrai pour le passage décidé par la vérification automatique.
+        reason:
+          type: string
+    Claim:
+      type: object
+      description: Sinistre déclaré, vérifications de sa garantie, décision et historique.
+      required: [id, number, status, policy, party, product, nature, natureLabel, occurredAt, declaredAt, declaredBy,
+        channel, place, circumstances, amicableReport, thirdParties, victims, witnesses, checks, version, _links]
+      properties:
+        id:
+          type: string
+          format: uuid
+        number:
+          type: string
+          pattern: '^SIN-[0-9]{4}-[0-9]{6,}$'
+        status:
+          $ref: '#/components/schemas/ClaimStatus'
+        policy:
+          type: object
+          required: [id, number]
+          properties:
+            id:
+              type: string
+              format: uuid
+            number:
+              type: string
+        party:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+        product:
+          type: object
+          required: [code, version]
+          properties:
+            code:
+              type: string
+            version:
+              type: string
+              description: Numéro de la version du produit souscrite.
+        nature:
+          $ref: '#/components/schemas/ClaimNature'
+        natureLabel:
+          type: string
+        occurredAt:
+          type: string
+          format: date-time
+        declaredAt:
+          type: string
+          format: date-time
+        declaredBy:
+          type: string
+        channel:
+          type: string
+          enum: [BACK_OFFICE, PORTAL, AGENT]
+          description: Canal de la déclaration.
+        place:
+          type: string
+        coordinates:
+          type: object
+          description: Coordonnées GPS du lieu, quand elles sont connues.
+          properties:
+            latitude:
+              type: number
+            longitude:
+              type: number
+        circumstances:
+          type: string
+        policeReport:
+          type: string
+        amicableReport:
+          type: boolean
+        driver:
+          type: object
+          properties:
+            name:
+              type: string
+            licenceValid:
+              type: boolean
+            usageAsDeclared:
+              type: boolean
+        thirdParties:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimThirdParty'
+        victims:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimVictim'
+        witnesses:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimWitness'
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClaimCheck'
+        decision:
+          $ref: '#/components/schemas/ClaimDecision'
+        history:
+          type: array
+          description: Changements d'état, dans l'ordre ; absent des listes.
+          items:
+            $ref: '#/components/schemas/ClaimTransition'
+        version:
+          type: integer
+          format: int64
+        _links:
+          type: object
+          description: Liens self et policy ; open et reject tant que l'appelant peut décider.
+          required: [self, policy]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            policy:
+              $ref: '#/components/schemas/Link'
+            open:
+              $ref: '#/components/schemas/Link'
+            reject:
+              $ref: '#/components/schemas/Link'
+    ClaimPage:
+      type: object
+      description: Page de sinistres.
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Claim'
+        nextCursor:
+          type: [string, 'null']
+        _links:
+          type: object
+          description: Lien self ; next quand une page suit.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+            next:
+              $ref: '#/components/schemas/Link'
+    Problem:
+      type: object
+      description: >-
+        Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de
+        pistes de résolution exploitables par une machine.
+      required: [type, title, status, code, retryable]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI qui identifie le type de problème.
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: >-
+            Code stable : VALIDATION_FAILED, AUTHENTICATION_REQUIRED, ACCESS_DENIED, TENANT_CONTEXT_MISSING,
+            RESOURCE_NOT_FOUND, INTERNAL_ERROR…
+        retryable:
+          type: boolean
+          description: Vrai si la même requête peut réussir plus tard sans modification.
+        errors:
+          type: array
+          items:
+            type: object
+            required: [pointer, code, message]
+            properties:
+              pointer:
+                type: string
+                description: Pointeur JSON (RFC 6901) vers le champ ou le paramètre en cause.
+              code:
+                type: string
+              message:
+                type: string
+        remediation:
+          type: array
+          items:
+            type: object
+            required: [action, description]
+            properties:
+              action:
+                type: string
+              description:
+                type: string
+              method:
+                type: string
+              href:
+                type: string
+        traceId:
+          type: string
+        retryAfterSeconds:
+          type: integer
+          minimum: 1
+          description: >-
+            Délai en secondes avant de pouvoir refaire la même demande (429 TOO_MANY_REQUESTS, comme l'en-tête
+            Retry-After).

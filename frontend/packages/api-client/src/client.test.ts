@@ -10,6 +10,8 @@ import {
   type AcceptanceChannel,
   type Attestation,
   type CheckPreview,
+  type Claim,
+  type ClaimDeclarationInput,
   type DocumentPiece,
   type DocumentReview,
   type PieceAudit,
@@ -2716,5 +2718,119 @@ describe('commissions', () => {
     expect(searches).toEqual(['?period=2027-01&organization=AG-KALOUM', '']);
     expect(read.totals[0]?.amount).toBe('3797');
     expect(read.organization.kind).toBe('GENERAL_AGENT');
+  });
+
+  it('declare_lit_liste_ouvre_et_refuse_un_sinistre', async () => {
+    const id = '0194e5f6-0000-7000-8000-000000000101';
+    const claim: Claim = {
+      id,
+      number: 'SIN-2027-000001',
+      status: 'COVERAGE_REVIEW',
+      policy: { id: 'p1', number: 'POL-2027-000001' },
+      party: { id: 'c1', name: 'Mamadou Diallo' },
+      product: { code: 'AUTO-PART-GN', version: '0.1' },
+      nature: 'COLLISION',
+      natureLabel: 'Collision, accident',
+      occurredAt: '2027-01-20T16:30:00Z',
+      declaredAt: '2027-01-21T09:00:00Z',
+      declaredBy: 'agent',
+      channel: 'BACK_OFFICE',
+      place: 'Carrefour de la Tannerie, Conakry',
+      circumstances: 'Choc arrière au feu rouge.',
+      amicableReport: true,
+      thirdParties: [],
+      victims: [],
+      witnesses: [],
+      checks: [{ code: 'EARLY_CLAIM', outcome: 'WARNING', message: 'Sinistre précoce.' }],
+      version: 0,
+      _links: { self: { href: `/api/v1/claims/${id}` }, policy: { href: '/api/v1/policies/p1' } },
+    };
+    const calls: { method: string; path: string; search: string; ifMatch: string | null; key: string | null; body: unknown }[] = [];
+    const record = async (request: Request) => {
+      const url = new URL(request.url);
+      calls.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        ifMatch: request.headers.get('If-Match'),
+        key: request.headers.get('Idempotency-Key'),
+        body: request.method === 'POST' ? await request.json() : undefined,
+      });
+    };
+    server.use(
+      http.post(`${BASE}/api/v1/claims`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json(claim, { status: 201, headers: { ETag: '"0"' } });
+      }),
+      http.get(`${BASE}/api/v1/claims`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ items: [claim], nextCursor: null, _links: { self: { href: '/api/v1/claims' } } });
+      }),
+      http.get(`${BASE}/api/v1/claims/:id`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...claim, history: [] }, { headers: { ETag: '"0"' } });
+      }),
+      http.post(`${BASE}/api/v1/claims/:id/opening`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...claim, status: 'OPEN', version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+      http.post(`${BASE}/api/v1/claims/:id/rejection`, async ({ request }) => {
+        await record(request);
+        return HttpResponse.json({ ...claim, status: 'REJECTED', version: 1 }, { headers: { ETag: '"1"' } });
+      }),
+    );
+    const input: ClaimDeclarationInput = {
+      policyId: 'p1',
+      occurredAt: '2027-01-20T16:30:00Z',
+      place: 'Carrefour de la Tannerie, Conakry',
+      nature: 'COLLISION',
+      circumstances: 'Choc arrière au feu rouge.',
+      amicableReport: true,
+    };
+
+    const declared = await client().declareClaim(input, 'cle-1');
+    const page = await client().listClaims({ status: 'COVERAGE_REVIEW', policyId: 'p1', number: 'sin-2027-000001' }, { limit: 10 });
+    const read = await client().getClaim(id);
+    const opened = await client().openClaim(id, read.etag, { reason: 'Vérifié par téléphone.' });
+    const bare = await client().openClaim(id, read.etag);
+    const rejected = await client().rejectClaim(id, read.etag, { reason: 'NOT_COVERED', motive: 'Vol non souscrit.' });
+
+    expect(declared.etag).toBe('"0"');
+    expect(declared.claim.number).toBe('SIN-2027-000001');
+    expect(page.items[0]?.checks[0]?.outcome).toBe('WARNING');
+    expect(read.claim.history).toEqual([]);
+    expect(opened.claim.status).toBe('OPEN');
+    expect(bare.etag).toBe('"1"');
+    expect(rejected.claim.status).toBe('REJECTED');
+    expect(calls.map(({ key, ...call }) => ({ ...call, keyed: key !== null }))).toEqual([
+      { method: 'POST', path: '/api/v1/claims', search: '', ifMatch: null, keyed: true, body: input },
+      {
+        method: 'GET',
+        path: '/api/v1/claims',
+        search: '?status=COVERAGE_REVIEW&policyId=p1&number=sin-2027-000001&limit=10',
+        ifMatch: null,
+        keyed: false,
+        body: undefined,
+      },
+      { method: 'GET', path: `/api/v1/claims/${id}`, search: '', ifMatch: null, keyed: false, body: undefined },
+      {
+        method: 'POST',
+        path: `/api/v1/claims/${id}/opening`,
+        search: '',
+        ifMatch: '"0"',
+        keyed: true,
+        body: { reason: 'Vérifié par téléphone.' },
+      },
+      { method: 'POST', path: `/api/v1/claims/${id}/opening`, search: '', ifMatch: '"0"', keyed: true, body: {} },
+      {
+        method: 'POST',
+        path: `/api/v1/claims/${id}/rejection`,
+        search: '',
+        ifMatch: '"0"',
+        keyed: true,
+        body: { reason: 'NOT_COVERED', motive: 'Vol non souscrit.' },
+      },
+    ]);
+    expect(calls[0]?.key).toBe('cle-1');
   });
 });
