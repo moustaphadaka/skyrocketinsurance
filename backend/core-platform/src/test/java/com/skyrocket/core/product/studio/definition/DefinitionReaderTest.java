@@ -8,6 +8,7 @@ import static com.skyrocket.core.product.studio.Fixtures.pricingTable;
 import static com.skyrocket.core.product.studio.Fixtures.coverage;
 import static com.skyrocket.core.product.studio.Fixtures.question;
 import static com.skyrocket.core.product.studio.Fixtures.withQuestionnaire;
+import static com.skyrocket.core.product.studio.Fixtures.withCommissions;
 import static com.skyrocket.core.product.studio.Fixtures.withRules;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -82,6 +83,55 @@ class DefinitionReaderTest {
                 "transportRemunere");
         assertThat(DefinitionReader.write(definition)).isEqualTo(json);
         assertThat(DefinitionReader.read(autoParticulierWithPricing()).questionnaire()).isNull();
+    }
+
+    @Test
+    void lit_le_bareme_de_commission_d_une_garantie() {
+        ObjectNode json = withCommissions(autoParticulier());
+
+        ProductDefinition definition = DefinitionReader.read(json);
+
+        assertThat(definition.coverages().getFirst().commissions()).containsExactly(
+                new CommissionRate(CommissionChannel.GENERAL_AGENT, new BigDecimal("10")),
+                new CommissionRate(CommissionChannel.BROKER, new BigDecimal("12")));
+        assertThat(definition.coverages().get(4).commissions()).containsExactly(
+                new CommissionRate(CommissionChannel.GENERAL_AGENT, new BigDecimal("15")),
+                new CommissionRate(CommissionChannel.BROKER, new BigDecimal("18")));
+        assertThat(DefinitionReader.write(definition)).isEqualTo(json);
+    }
+
+    @Test
+    void une_garantie_sans_bareme_a_une_liste_vide() {
+        ProductDefinition definition = DefinitionReader.read(autoParticulier());
+
+        assertThat(definition.coverages()).allSatisfy(coverage -> assertThat(coverage.commissions()).isEmpty());
+        assertThat(DefinitionReader.write(definition).get("coverages").get(0).has("commissions")).isFalse();
+    }
+
+    @Test
+    void canal_inconnu_refuse() {
+        ObjectNode json = withCommissions(autoParticulier());
+        ((ObjectNode) coverage(json, 0).get("commissions").get(0)).put("channel", "BANCASSURANCE");
+
+        BusinessException refused = invalid(json);
+
+        assertThat(refused.violations()).extracting(FieldViolation::pointer)
+                .containsExactly("/coverages/0/commissions/0/channel");
+    }
+
+    @Test
+    void taux_non_decimal_refuse() {
+        ObjectNode json = withCommissions(autoParticulier());
+        ((ObjectNode) coverage(json, 0).get("commissions").get(0)).put("percent", 12);
+        ((ObjectNode) coverage(json, 1).get("commissions").get(1)).remove("percent");
+        ((ObjectNode) coverage(json, 2).get("commissions").get(0)).put("plafond", "20");
+
+        BusinessException refused = invalid(json);
+
+        assertThat(refused.violations()).extracting(FieldViolation::pointer).containsExactlyInAnyOrder(
+                "/coverages/0/commissions/0/percent",
+                "/coverages/1/commissions/1/percent",
+                "/coverages/2/commissions/0/plafond");
     }
 
     @Test

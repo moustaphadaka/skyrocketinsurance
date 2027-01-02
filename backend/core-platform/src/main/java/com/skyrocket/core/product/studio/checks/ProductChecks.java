@@ -33,6 +33,7 @@ import java.util.stream.Collectors;
  * {@code STRUCTURE} (n°1), {@code COVERAGE_ATTRIBUTES} (n°2, en partie), {@code MOTOR_LIABILITY} (n°3),
  * {@code AMOUNTS} et {@code TRANSLATIONS} (n°12), {@code REGULATORY_FLOOR} (n°4 : tarif minimum RC du pack
  * juridictionnel), {@code TAXES_AND_FEES} (n°5 : catégories fiscales et coût de police résolus par le pack),
+ * {@code QUESTIONNAIRE} (n°8), {@code COMMISSIONS} (n°9 : taux par canal bornés au plafond du pack),
  * {@code PRICING} (modèle tarifaire complet et compilable) et {@code TESTS} (n°10 : jeux de tests au vert et
  * couvrants). Une version ne se soumet que si tous réussissent.
  */
@@ -44,7 +45,7 @@ public final class ProductChecks {
     private ProductChecks() {}
 
     /**
-     * Les dix contrôles. {@code pack} est le pack juridictionnel en vigueur à {@code date}, la date de référence
+     * Les onze contrôles. {@code pack} est le pack juridictionnel en vigueur à {@code date}, la date de référence
      * de la version (null si aucun) ; {@code pricing} et {@code tests} sont les constats déjà établis par la
      * compilation du modèle tarifaire et par ses jeux de tests (paquet {@code pricing}, qui dépend de celui-ci).
      */
@@ -64,6 +65,7 @@ public final class ProductChecks {
                 CheckResult.of("REGULATORY_FLOOR", regulatoryFloor(header, definition, pack, date)),
                 CheckResult.of("TAXES_AND_FEES", taxesAndFees(header, definition, pack, date)),
                 CheckResult.of("QUESTIONNAIRE", QuestionnaireChecks.check(definition)),
+                CheckResult.of("COMMISSIONS", CommissionChecks.check(definition, pack)),
                 CheckResult.of("PRICING", pricing),
                 CheckResult.of("TESTS", tests));
     }

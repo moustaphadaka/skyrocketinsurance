@@ -60,15 +60,17 @@ public class Invoices {
     private final AuditTrail audit;
     private final Tasks tasks;
     private final ApplicationEventPublisher events;
+    private final Commissions commissions;
 
     Invoices(InvoiceRepository invoices, PaymentRequestRepository requests, PaymentWithdrawals withdrawals,
-            AuditTrail audit, Tasks tasks, ApplicationEventPublisher events) {
+            AuditTrail audit, Tasks tasks, ApplicationEventPublisher events, Commissions commissions) {
         this.invoices = invoices;
         this.requests = requests;
         this.withdrawals = withdrawals;
         this.audit = audit;
         this.tasks = tasks;
         this.events = events;
+        this.commissions = commissions;
     }
 
     /**
@@ -147,6 +149,7 @@ public class Invoices {
             requests.active(OBJECT_TYPE, current.id()).ifPresent(active -> withdrawals.withdraw(active, actor, at));
             Invoice done = save(current.cancelled(at, actor.username(), reason), current);
             record("invoice.cancelled", done, actor, Map.of("term", term, "reason", reason));
+            commissions.cancelled(done, actor, at);
             cancelled.add(done);
         }
         return List.copyOf(cancelled);
@@ -180,6 +183,7 @@ public class Invoices {
         Invoice paid = save(current.paid(payment), current);
         Actor system = new Actor("system:billing", "system:billing", Set.of());
         record("invoice.paid", paid, system, Map.of("payment", payment.reference(), "method", payment.method()));
+        commissions.paid(paid, at);
         events.publishEvent(new InvoicePaid(paid.id(), paid.subjectId(), paid.number(), paid.instalment(),
                 paid.term()));
         return paid;
@@ -239,6 +243,7 @@ public class Invoices {
             requests.active(OBJECT_TYPE, current.id()).ifPresent(active -> withdrawals.withdraw(active, actor, at));
             Invoice cancelled = save(current.cancelled(at, actor.username(), cancelReason), current);
             record("invoice.cancelled", cancelled, actor, Map.of("refundOf", reason.name(), "reason", cancelReason));
+            commissions.cancelled(cancelled, actor, at);
         }
         if (settlement.refund() == null) {
             return Optional.empty();

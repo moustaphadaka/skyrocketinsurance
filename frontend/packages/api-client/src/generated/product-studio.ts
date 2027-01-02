@@ -161,7 +161,7 @@ export interface paths {
         };
         /**
          * Lire les contrôles automatiques d'une version
-         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus par le pack), QUESTIONNAIRE (n°8 : le questionnaire, s'il y en a un, demande chaque variable tarifaire par une question liée, obligatoire, sans condition et de type compatible ; chaque condition porte sur une question posée avant), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
+         * @description Exécute les contrôles automatiques (§4.5) sur la définition courante et renvoie leurs résultats dans un ordre fixe : STRUCTURE, COVERAGE_ATTRIBUTES, MOTOR_LIABILITY, AMOUNTS, TRANSLATIONS, REGULATORY_FLOOR (n°4 : la responsabilité civile automobile se termine par le tarif minimum RC du pack juridictionnel en vigueur), TAXES_AND_FEES (n°5 : catégories fiscales, devise et coût de police résolus par le pack), QUESTIONNAIRE (n°8 : le questionnaire, s'il y en a un, demande chaque variable tarifaire par une question liée, obligatoire, sans condition et de type compatible ; chaque condition porte sur une question posée avant), COMMISSIONS (n°9 : au plus un taux par canal, entre 0 et 100 %, sans dépasser le plafond de la catégorie fiscale dans le pack), PRICING (modèle tarifaire complet et compilable), TESTS (jeux de tests au vert et couvrants). Le pack est celui en vigueur au début de commercialisation de la version, sinon à la date du jour. Chaque constat désigne le champ en cause par un pointeur JSON dans la définition (vide quand il porte sur le produit entier). Une version ne se soumet que si tous les contrôles réussissent.
          */
         get: operations["getProductVersionChecks"];
         put?: never;
@@ -538,6 +538,15 @@ export interface components {
             regulatoryCode?: string;
             limits?: components["schemas"]["Limit"][];
             deductibles?: components["schemas"]["Deductible"][];
+            /** @description Barème de commission de la garantie (§4, rubrique « Distribution ») : taux en pour cent de la prime nette par canal de vente, la nature de l'organisation du vendeur. Le contrôle COMMISSIONS (n°9) refuse un canal en double, un taux hors de 0 à 100 et un taux au-dessus du plafond de la catégorie fiscale dans le pack juridictionnel. Absent, la garantie ne rapporte aucune commission. */
+            commissions?: components["schemas"]["CoverageCommission"][];
+        };
+        /** @description Taux de commission d'une garantie pour un canal de vente. */
+        CoverageCommission: {
+            /** @enum {string} */
+            channel: "AGENCY" | "POINT_OF_SALE" | "GENERAL_AGENT" | "BROKER";
+            /** @description Taux en pour cent de la prime nette, chaîne décimale de 0 à 100. */
+            percent: string;
         };
         /** @description Formule qui assemble des garanties, incluses d'office ou en option. */
         Plan: {
@@ -889,7 +898,7 @@ export interface components {
             passed: boolean;
             checks: {
                 /** @enum {string} */
-                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "REGULATORY_FLOOR" | "TAXES_AND_FEES" | "QUESTIONNAIRE" | "PRICING" | "TESTS";
+                code: "STRUCTURE" | "COVERAGE_ATTRIBUTES" | "MOTOR_LIABILITY" | "AMOUNTS" | "TRANSLATIONS" | "REGULATORY_FLOOR" | "TAXES_AND_FEES" | "QUESTIONNAIRE" | "COMMISSIONS" | "PRICING" | "TESTS";
                 /** @enum {string} */
                 status: "PASSED" | "FAILED";
                 findings: {
@@ -2359,6 +2368,11 @@ export interface operations {
                      *         },
                      *         {
                      *           "code": "QUESTIONNAIRE",
+                     *           "status": "PASSED",
+                     *           "findings": []
+                     *         },
+                     *         {
+                     *           "code": "COMMISSIONS",
                      *           "status": "PASSED",
                      *           "findings": []
                      *         },

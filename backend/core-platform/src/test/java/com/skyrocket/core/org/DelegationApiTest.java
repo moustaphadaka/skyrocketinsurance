@@ -113,6 +113,31 @@ class DelegationApiTest extends IntegrationTest {
     }
 
     @Test
+    void la_regle_d_acquisition_fait_l_aller_retour() throws Exception {
+        String body = mvc.perform(post("/api/v1/delegations")
+                        .with(admin("adm"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"holderType": "ORGANIZATION", "holder": "AG-1", "validFrom": "%s", "powers": %s,
+                                 "commission": {"acquisition": "ISSUANCE"}}""".formatted(today, POWERS)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.commission.acquisition").value("ISSUANCE"))
+                .andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(body, "$.id");
+
+        decide(id, "approve", "adm2", "{}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commission.acquisition").value("ISSUANCE"));
+        mvc.perform(get("/api/v1/delegations/" + id).with(admin("adm")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commission.acquisition").value("ISSUANCE"));
+        mvc.perform(get("/api/v1/delegations/" + submitted("USER", "agent.un", today)).with(admin("adm")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.commission").doesNotExist());
+    }
+
+    @Test
     void celui_qui_propose_ne_peut_pas_approuver() throws Exception {
         String id = submitted("ORGANIZATION", "AG-1", today);
 

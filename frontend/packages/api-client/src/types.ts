@@ -54,6 +54,7 @@ export type Money = studio['schemas']['Money'];
 export type Limit = studio['schemas']['Limit'];
 export type Deductible = studio['schemas']['Deductible'];
 export type Coverage = studio['schemas']['Coverage'];
+export type CoverageCommission = studio['schemas']['CoverageCommission'];
 export type Plan = studio['schemas']['Plan'];
 export type ProductDefinition = studio['schemas']['ProductDefinition'];
 export type HalFormsTemplate = studio['schemas']['HalFormsTemplate'];
@@ -135,6 +136,8 @@ export type DelegationPowers = organization['schemas']['Powers'];
 export type Delegation = organization['schemas']['Delegation'];
 export type DelegationPage = organization['schemas']['DelegationPage'];
 export type SubmitDelegationRequest = organization['schemas']['SubmitDelegationRequest'];
+export type CommissionTerms = organization['schemas']['CommissionTerms'];
+export type CommissionAcquisition = CommissionTerms['acquisition'];
 export type DelegationAgreement = organization['schemas']['DelegationAgreement'];
 export type DelegationAgreementPage = organization['schemas']['DelegationAgreementPage'];
 export type PermissionDecision = organization['schemas']['PermissionCheck'];
@@ -320,6 +323,16 @@ export type RenewalSummary = policy['schemas']['RenewalSummary'];
 export type RenewalPage = policy['schemas']['RenewalPage'];
 export type Receivable = policy['schemas']['Receivable'];
 export type ReceivablePage = policy['schemas']['ReceivablePage'];
+export type PolicyCommissions = policy['schemas']['PolicyCommissions'];
+export type CommissionLine = billing['schemas']['CommissionLine'];
+export type CommissionStatement = billing['schemas']['CommissionStatement'];
+export type CommissionAmount = billing['schemas']['CommissionAmount'];
+
+/** Bordereau demandé : le mois (AAAA-MM, le mois courant par défaut) et l'organisation intermédiaire. */
+export interface CommissionStatementQuery {
+  period?: string;
+  organization?: string;
+}
 export type ReceivableStage = Receivable['stage'];
 export type PolicyInvoiceReminder = policy['schemas']['PolicyInvoiceReminder'];
 export type PolicyInvoiceDunning = policy['schemas']['PolicyInvoiceDunning'];

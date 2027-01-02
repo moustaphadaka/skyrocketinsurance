@@ -47,6 +47,22 @@ public final class Fixtures {
     }
 
     /**
+     * Barème de commission d'« Auto Particulier Guinée » (§4, rubrique « Distribution ») : responsabilité civile
+     * (AUTO_RC) à 10 % pour les agents généraux et 12 % pour les courtiers, garanties de dommages (AUTO_DOMMAGES)
+     * à 15 % et 18 %. Sans plafond dans le pack GN 2000.1 ; le pack GN 2999.1 plafonne AUTO_RC à 10 %. Rend la
+     * définition.
+     */
+    public static ObjectNode withCommissions(ObjectNode definition) {
+        for (JsonNode coverage : definition.get("coverages")) {
+            boolean liability = "AUTO_RC".equals(coverage.get("taxCategory").asString());
+            ArrayNode rates = ((ObjectNode) coverage).putArray("commissions");
+            rates.addObject().put("channel", "GENERAL_AGENT").put("percent", liability ? "10" : "15");
+            rates.addObject().put("channel", "BROKER").put("percent", liability ? "12" : "18");
+        }
+        return definition;
+    }
+
+    /**
      * Questionnaire d'« Auto Particulier Guinée » : besoin (usage), véhicule (puissance, énergie, valeur vénale,
      * antivol, marque de l'antivol posée si antivol, date d'achat posée au-delà de 50 000 000), circulation (zone,
      * transport rémunéré). Chaque variable tarifaire est demandée par une question liée. Indices des questions :

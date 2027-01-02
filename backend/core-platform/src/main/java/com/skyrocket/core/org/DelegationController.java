@@ -63,6 +63,7 @@ class DelegationController {
             String holder,
             LocalDate validFrom,
             PowersView powers,
+            CommissionTerms commission,
             DelegationStatus status,
             String proposedBy,
             Instant proposedAt,
@@ -86,7 +87,8 @@ class DelegationController {
                 links.put("reject" + suffix, new Link(self + "/reject"));
             }
             return new DelegationView(delegation.id(), delegation.holderType(), delegation.holder(),
-                    delegation.validFrom(), PowersView.of(delegation.powers()), delegation.status(),
+                    delegation.validFrom(), PowersView.of(delegation.powers()), delegation.commission(),
+                    delegation.status(),
                     delegation.proposedBy(), delegation.proposedAt(), delegation.decidedBy(), delegation.decidedAt(),
                     delegation.reason(), delegation.onBehalfReason(), links);
         }

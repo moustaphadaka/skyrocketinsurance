@@ -1,6 +1,18 @@
-import type { Coverage, Deductible, Limit, LocalizedText, Plan, ProductDefinition } from '@skyrocket/api-client';
+import type {
+  Coverage,
+  CoverageCommission,
+  Deductible,
+  Limit,
+  LocalizedText,
+  Plan,
+  ProductDefinition,
+} from '@skyrocket/api-client';
 
 export type Inclusion = Plan['coverages'][number]['inclusion'];
+export type CommissionChannel = CoverageCommission['channel'];
+
+/** Canaux de vente d'un barème de commission, dans l'ordre d'affichage. */
+export const COMMISSION_CHANNELS: readonly CommissionChannel[] = ['AGENCY', 'POINT_OF_SALE', 'GENERAL_AGENT', 'BROKER'];
 
 /** Champs facultatifs d'une garantie : une valeur vide les retire de la définition. */
 const OPTIONAL_COVERAGE_FIELDS = ['taxCategory', 'regulatoryCode'] as const;
@@ -18,6 +30,9 @@ export type DefinitionAction =
   | { type: 'addDeductible'; coverageIndex: number; deductible: Deductible }
   | { type: 'updateDeductible'; coverageIndex: number; deductibleIndex: number; deductible: Deductible }
   | { type: 'removeDeductible'; coverageIndex: number; deductibleIndex: number }
+  | { type: 'addCommission'; coverageIndex: number; rate: CoverageCommission }
+  | { type: 'updateCommission'; coverageIndex: number; commissionIndex: number; rate: CoverageCommission }
+  | { type: 'removeCommission'; coverageIndex: number; commissionIndex: number }
   | { type: 'addPlan'; plan: Plan }
   | { type: 'updatePlan'; index: number; changes: Partial<Plan> }
   | { type: 'removePlan'; index: number }
@@ -52,6 +67,18 @@ function mergeCoverage(coverage: Coverage, changes: Partial<Coverage>): Coverage
     }
   }
   return merged;
+}
+
+/** Canaux encore libres au barème de la garantie ; `keep` reste proposé (canal de la ligne en cours). */
+export function freeChannels(coverage: Coverage, keep?: CommissionChannel): CommissionChannel[] {
+  const taken = new Set((coverage.commissions ?? []).map((rate) => rate.channel));
+  return COMMISSION_CHANNELS.filter((channel) => channel === keep || !taken.has(channel));
+}
+
+/** Garantie portant le barème donné ; un barème vide disparaît de la définition. */
+function withCommissions(coverage: Coverage, commissions: CoverageCommission[]): Coverage {
+  const { commissions: _previous, ...rest } = coverage;
+  return commissions.length === 0 ? rest : { ...rest, commissions };
 }
 
 function withCoverage(state: ProductDefinition, index: number, update: (coverage: Coverage) => Coverage): ProductDefinition {
@@ -139,6 +166,18 @@ export function definitionReducer(state: ProductDefinition, action: DefinitionAc
         ...coverage,
         deductibles: removeAt(coverage.deductibles ?? [], action.deductibleIndex),
       }));
+    case 'addCommission':
+      return withCoverage(state, action.coverageIndex, (coverage) =>
+        withCommissions(coverage, [...(coverage.commissions ?? []), action.rate]),
+      );
+    case 'updateCommission':
+      return withCoverage(state, action.coverageIndex, (coverage) =>
+        withCommissions(coverage, replaceAt(coverage.commissions ?? [], action.commissionIndex, action.rate)),
+      );
+    case 'removeCommission':
+      return withCoverage(state, action.coverageIndex, (coverage) =>
+        withCommissions(coverage, removeAt(coverage.commissions ?? [], action.commissionIndex)),
+      );
     case 'addPlan':
       return { ...state, plans: [...state.plans, action.plan] };
     case 'updatePlan': {

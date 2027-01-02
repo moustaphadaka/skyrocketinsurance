@@ -328,3 +328,32 @@
   gap: var(--sr-space-2);
   margin-block: var(--sr-space-2);
 }
+.subscription-commission-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--sr-space-3);
+  margin-block-end: var(--sr-space-3);
+}
+.subscription-month {
+  display: flex;
+  align-items: center;
+  gap: var(--sr-space-2);
+}
+.subscription-commission-organization {
+  margin: 0 0 var(--sr-space-2);
+  font-weight: 600;
+}
+.subscription-table tfoot th,
+.subscription-table tfoot td {
+  border-top: 2px solid var(--sr-color-border);
+  font-weight: 600;
+}
+/* Le bordereau s'imprime sans la navigation ni les commandes de l'écran. */
+@media print {
+  .subscription-nav,
+  .subscription-commission-controls,
+  .sr-page-header .sr-button {
+    display: none;
+  }
+}

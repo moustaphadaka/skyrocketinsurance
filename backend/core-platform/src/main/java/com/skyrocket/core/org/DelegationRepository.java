@@ -28,7 +28,7 @@ class DelegationRepository {
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String COLUMNS =
             "id, holder_type, holder, valid_from, powers::text as powers, status, proposed_by, proposed_at, decided_by,"
-                    + " decided_at, reason, on_behalf_reason";
+                    + " decided_at, reason, on_behalf_reason, commission::text as commission";
 
     private final JdbcClient jdbc;
 
@@ -84,14 +84,17 @@ class DelegationRepository {
     }
 
     /** Enregistre une proposition ({@code PENDING}). */
-    Delegation insert(HolderType type, String holder, LocalDate validFrom, Powers powers, String proposedBy) {
-        return jdbc.sql("insert into org.delegation (tenant_id, holder_type, holder, valid_from, powers, proposed_by)"
-                        + " values (:tenant, :type, :holder, :validFrom, cast(:powers as jsonb), :by) returning " + COLUMNS)
+    Delegation insert(HolderType type, String holder, LocalDate validFrom, Powers powers, CommissionTerms commission,
+            String proposedBy) {
+        return jdbc.sql("insert into org.delegation (tenant_id, holder_type, holder, valid_from, powers, commission,"
+                        + " proposed_by) values (:tenant, :type, :holder, :validFrom, cast(:powers as jsonb),"
+                        + " cast(:commission as jsonb), :by) returning " + COLUMNS)
                 .param("tenant", TenantContext.require())
                 .param("type", type.name())
                 .param("holder", holder)
                 .param("validFrom", validFrom)
                 .param("powers", write(powers))
+                .param("commission", commission == null ? null : write(commission))
                 .param("by", proposedBy)
                 .query(DelegationRepository::delegation)
                 .single();
@@ -162,7 +165,21 @@ class DelegationRepository {
                 rs.getString("decided_by"),
                 instant(rs.getTimestamp("decided_at")),
                 rs.getString("reason"),
-                rs.getString("on_behalf_reason"));
+                rs.getString("on_behalf_reason"),
+                commission(rs.getString("commission")));
+    }
+
+    /** Règle de commission stockée ; nulle sans règle. */
+    static CommissionTerms commission(String json) {
+        if (json == null) {
+            return null;
+        }
+        return new CommissionTerms(CommissionAcquisition.valueOf(JSON.readTree(json).path("acquisition").asString()));
+    }
+
+    static String write(CommissionTerms commission) {
+        return JSON.writeValueAsString(JsonNodeFactory.instance.objectNode()
+                .put("acquisition", commission.acquisition().name()));
     }
 
     private static Instant instant(Timestamp timestamp) {

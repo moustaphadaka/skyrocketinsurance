@@ -16,6 +16,10 @@
     "increment": "100",
     "mode": "HALF_UP"
   },
+  "commissionCaps": [
+    { "categories": ["AUTO_RC"], "maxPercent": "10" },
+    { "categories": ["AUTO_DOMMAGES"], "maxPercent": "20" }
+  ],
   "languages": [
     "fr",
     "en"

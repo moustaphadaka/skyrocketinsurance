@@ -35,6 +35,7 @@ public final class DefinitionReader {
     static final int MAX_PLANS = 20;
     static final int MAX_LIMITS = 10;
     static final int MAX_DEDUCTIBLES = 10;
+    static final int MAX_COMMISSIONS = 8;
     static final int MAX_LABEL = 200;
     static final int MAX_DESCRIPTION = 2000;
     static final int MAX_REFERENCE = 40;
@@ -74,7 +75,9 @@ public final class DefinitionReader {
     private static final Set<String> OPTION_FIELDS = Set.of("value", "label");
     private static final Set<String> CONDITION_FIELDS = Set.of("question", "values", "minimum", "maximum");
     private static final Set<String> COVERAGE_FIELDS = Set.of(
-            "code", "name", "nature", "mandatoryByLaw", "taxCategory", "regulatoryCode", "limits", "deductibles");
+            "code", "name", "nature", "mandatoryByLaw", "taxCategory", "regulatoryCode", "limits", "deductibles",
+            "commissions");
+    private static final Set<String> COMMISSION_FIELDS = Set.of("channel", "percent");
     private static final Set<String> PLAN_FIELDS = Set.of("code", "name", "coverages");
     private static final Set<String> PLAN_COVERAGE_FIELDS = Set.of("coverageCode", "inclusion");
     private static final Set<String> LIMIT_FIELDS = Set.of("basis", "type", "amount", "percentage");
@@ -155,6 +158,14 @@ public final class DefinitionReader {
                 putIfPresent(item, "percentage", deductible.percentage());
                 putIfPresent(item, "minimum", deductible.minimum());
                 putIfPresent(item, "maximum", deductible.maximum());
+            }
+            if (!coverage.commissions().isEmpty()) {
+                ArrayNode commissions = node.putArray("commissions");
+                for (CommissionRate rate : coverage.commissions()) {
+                    ObjectNode item = commissions.addObject();
+                    item.put("channel", rate.channel().name());
+                    putIfPresent(item, "percent", rate.percent());
+                }
             }
         }
         ArrayNode plans = root.putArray("plans");
@@ -883,7 +894,20 @@ public final class DefinitionReader {
                     string(node, "taxCategory", pointer, MAX_REFERENCE, false),
                     string(node, "regulatoryCode", pointer, MAX_REFERENCE, false),
                     list(node, "limits", pointer, MAX_LIMITS, this::limit),
-                    list(node, "deductibles", pointer, MAX_DEDUCTIBLES, this::deductible));
+                    list(node, "deductibles", pointer, MAX_DEDUCTIBLES, this::deductible),
+                    list(node, "commissions", pointer, MAX_COMMISSIONS, this::commission));
+        }
+
+        CommissionRate commission(JsonNode json, String pointer) {
+            ObjectNode node = object(json, pointer, COMMISSION_FIELDS);
+            if (node == null) {
+                return null;
+            }
+            CommissionChannel channel = enumeration(node, "channel", pointer, CommissionChannel.class);
+            BigDecimal percent = string(node, "percent", pointer, Integer.MAX_VALUE, true) == null
+                    ? null
+                    : decimal(node, "percent", pointer);
+            return channel == null || percent == null ? null : new CommissionRate(channel, percent);
         }
 
         Limit limit(JsonNode json, String pointer) {

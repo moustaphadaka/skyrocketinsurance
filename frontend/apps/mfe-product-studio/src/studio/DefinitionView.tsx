@@ -42,7 +42,7 @@ function deductibleText(deductible: Deductible, t: T, locale: Locale): string {
   return bounds.length > 0 ? `${value} (${bounds.join(', ')})` : value;
 }
 
-/** Définition d'une version en lecture : garanties, plafonds, franchises, et composition des formules. */
+/** Définition d'une version en lecture : garanties, plafonds, franchises, barème de commission, et composition des formules. */
 export function DefinitionView({ definition, locale }: { definition: ProductDefinition; locale: Locale }) {
   const { t } = useTranslation();
   const coveragesId = useId();
@@ -64,6 +64,7 @@ export function DefinitionView({ definition, locale }: { definition: ProductDefi
               <th scope="col">{t('studio.definition.columns.nature')}</th>
               <th scope="col">{t('studio.definition.columns.limits')}</th>
               <th scope="col">{t('studio.definition.columns.deductibles')}</th>
+              <th scope="col">{t('studio.definition.columns.commissions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -79,6 +80,16 @@ export function DefinitionView({ definition, locale }: { definition: ProductDefi
                 <td>{t(`studio.definition.nature.${coverage.nature}`, { defaultValue: coverage.nature })}</td>
                 <td>{(coverage.limits ?? []).map((limit) => limitText(limit, t, locale)).join(' ; ')}</td>
                 <td>{(coverage.deductibles ?? []).map((deductible) => deductibleText(deductible, t, locale)).join(' ; ')}</td>
+                <td>
+                  {(coverage.commissions ?? [])
+                    .map((rate) =>
+                      t('studio.definition.commission', {
+                        channel: t(`studio.definition.channel.${rate.channel}`),
+                        percent: rate.percent,
+                      }),
+                    )
+                    .join(' ; ')}
+                </td>
               </tr>
             ))}
           </tbody>

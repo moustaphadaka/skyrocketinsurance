@@ -1,4 +1,4 @@
-import type { CatalogProduct, DelegationPowers, HolderType } from '@skyrocket/api-client';
+import type { CatalogProduct, CommissionAcquisition, DelegationPowers, HolderType } from '@skyrocket/api-client';
 import { Button } from '@skyrocket/design-system';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -14,7 +14,11 @@ const SHOWN = new Set([
   '/powers/maxDiscountPercent',
   '/powers/referralLevel',
   '/powers/maxClaimPayment',
+  '/commission',
+  '/commission/acquisition',
 ]);
+
+const ACQUISITIONS: readonly CommissionAcquisition[] = ['ISSUANCE', 'COLLECTION'];
 
 /** Plafond saisi : un champ vide est absent de la requête, c'est-à-dire sans limite. */
 function ceiling(value: string): string | undefined {
@@ -22,17 +26,23 @@ function ceiling(value: string): string | undefined {
   return trimmed === '' ? undefined : trimmed;
 }
 
-/** Proposition d'une délégation chiffrée et datée ; elle attendra l'approbation d'un second administrateur. */
+/**
+ * Proposition d'une délégation chiffrée et datée ; elle attendra l'approbation d'un second administrateur. Une
+ * organisation intermédiaire (agence, point de vente, agent général, courtier) y porte aussi sa règle d'acquisition
+ * des commissions (ADR-0050) ; sans règle, la commission est acquise à l'encaissement.
+ */
 export function PowersForm({
   holderType,
   holder,
   products,
+  intermediary = false,
   onSubmitted,
   onCancel,
 }: {
   holderType: HolderType;
   holder: string;
   products: readonly Pick<CatalogProduct, 'code' | 'name'>[];
+  intermediary?: boolean;
   onSubmitted: () => void;
   onCancel: () => void;
 }) {
@@ -47,6 +57,7 @@ export function PowersForm({
   const [canIssue, setCanIssue] = useState(false);
   const [canCancel, setCanCancel] = useState(false);
   const [maxClaimPayment, setMaxClaimPayment] = useState('');
+  const [acquisition, setAcquisition] = useState<CommissionAcquisition | ''>('');
   const submit = useMutation({
     mutationFn: () => {
       const sum = ceiling(maxSumInsured);
@@ -61,7 +72,8 @@ export function PowersForm({
         canCancel,
         ...(claim ? { maxClaimPayment: claim } : {}),
       };
-      return api.submitDelegation({ holderType, holder, validFrom, powers });
+      const commission = intermediary && acquisition ? { commission: { acquisition } } : {};
+      return api.submitDelegation({ holderType, holder, validFrom, powers, ...commission });
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['delegations'] });
@@ -114,6 +126,18 @@ export function PowersForm({
       <CheckboxField label={t('admin.powers.canIssue')} checked={canIssue} onChange={setCanIssue} />
       <CheckboxField label={t('admin.powers.canCancel')} checked={canCancel} onChange={setCanCancel} />
       <TextField label={t('admin.powers.maxClaimPayment')} value={maxClaimPayment} onChange={setMaxClaimPayment} inputMode="decimal" hint={unlimited} error={errors.get('/powers/maxClaimPayment')} />
+      {intermediary ? (
+        <SelectField
+          label={t('admin.powers.acquisition')}
+          value={acquisition}
+          onChange={(value) => setAcquisition(value as CommissionAcquisition | '')}
+          options={[
+            { value: '', label: t('admin.powers.noAcquisitionRule') },
+            ...ACQUISITIONS.map((value) => ({ value, label: t(`admin.powers.acquisitions.${value}`) })),
+          ]}
+          error={errors.get('/commission/acquisition') ?? errors.get('/commission')}
+        />
+      ) : null}
       <div className="admin-actions">
         <Button type="submit" disabled={submit.isPending}>
           {t('admin.delegations.submit')}

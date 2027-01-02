@@ -138,6 +138,10 @@ export const GUINEA_PACK: JurisdictionPack = {
     },
   ],
   nonPayment: { formalNoticeAfterDays: 10, suspensionAfterDays: 30, cancellationAfterDays: 10 },
+  commissionCaps: [
+    { categories: ['AUTO_RC'], maxPercent: '10' },
+    { categories: ['AUTO_DOMMAGES', 'MRH'], maxPercent: '20' },
+  ],
   _links: { self: { href: '/api/v1/jurisdiction-packs/GN' } },
 };
 

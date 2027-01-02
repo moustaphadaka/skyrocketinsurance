@@ -1,5 +1,10 @@
 import type {
   Attestation,
+  CommissionLine,
+  CommissionStatement,
+  Organization,
+  OrganizationPage,
+  PolicyCommissions,
   Policy,
   PolicyEndorsement,
   PolicyEndorsementSimulation,
@@ -672,4 +677,86 @@ export function receivable(
 /** Page du portefeuille des impayés. */
 export function receivablePage(items: Receivable[], nextCursor: string | null = null): ReceivablePage {
   return { items, nextCursor, _links: { self: { href: '/api/v1/receivables' } } };
+}
+
+/** Agence générale Kaloum, intermédiaire des lignes de commission de test. */
+export const KALOUM = { code: 'AG-KALOUM', name: 'Agence générale Kaloum' };
+
+/**
+ * Ligne de commission n du contrat POLICY_ID : quittance QUI-2027-00000n, assiette 33 750 GNF au taux de 12 %,
+ * commission 4 050 GNF acquise à l'encaissement le 11 janvier 2027 par l'Agence générale Kaloum.
+ */
+export function commissionLine(n: number, extra: Partial<CommissionLine> = {}): CommissionLine {
+  return {
+    id: `0194e5f6-0000-7000-8000-0000000000d${n}`,
+    policy: { id: POLICY_ID, number: 'POL-2027-000001' },
+    invoice: { id: INVOICE_IDS[n - 1] ?? `0194e5f6-0000-7000-8000-0000000000c${n}`, number: `QUI-2027-00000${n}` },
+    intermediary: KALOUM,
+    channel: 'GENERAL_AGENT',
+    base: gnf('33750'),
+    rate: '12.0000',
+    amount: gnf('4050'),
+    status: 'ACQUIRED',
+    acquisition: 'COLLECTION',
+    acquiredOn: '2027-01-11',
+    ...extra,
+  };
+}
+
+/** Ligne de commission n en attente de l'encaissement de sa quittance, sans date d'acquisition. */
+export function pendingCommissionLine(n: number): CommissionLine {
+  const line = commissionLine(n, { status: 'PENDING' });
+  delete line.acquiredOn;
+  return line;
+}
+
+/** Reprise de la ligne 1 sur la quittance de remboursement n° 5 : assiette et commission négatives, le 28 janvier. */
+export function commissionReversal(): CommissionLine {
+  return commissionLine(5, {
+    base: gnf('-24870'),
+    amount: gnf('-2984'),
+    acquiredOn: '2027-01-28',
+    reverses: commissionLine(1).id,
+  });
+}
+
+/** Commissions du contrat POLICY_ID visibles de l'appelant. */
+export function policyCommissions(items: CommissionLine[] = []): PolicyCommissions {
+  return { items, _links: { self: { href: `${SELF}/commissions` } } };
+}
+
+/** Bordereau du mois `period` de l'organisation `organization` (Kaloum par défaut), total calculé des lignes. */
+export function commissionStatement(
+  lines: CommissionLine[],
+  period = '2027-01',
+  organization: CommissionStatement['organization'] = { ...KALOUM, kind: 'GENERAL_AGENT' },
+): CommissionStatement {
+  const total = lines.reduce((sum, line) => sum + Number(line.amount.amount), 0);
+  return {
+    organization,
+    period,
+    lines,
+    totals: lines.length === 0 ? [] : [gnf(String(total))],
+    _links: { self: { href: `/api/v1/commission-statements?period=${period}&organization=${organization.code}` } },
+  };
+}
+
+/** Organisation du locataire, rattachée au siège. */
+export function organization(code: string, name: string, kind: Organization['kind']): Organization {
+  return {
+    code,
+    name,
+    kind,
+    legalEntity: 'SKYROCKET-GN',
+    ...(kind === 'HEAD_OFFICE' ? {} : { parent: 'SIEGE' }),
+    status: 'ACTIVE',
+    depth: kind === 'HEAD_OFFICE' ? 0 : 1,
+    version: 0,
+    _links: { self: { href: `/api/v1/organizations/${code}` } },
+  };
+}
+
+/** Page d'organisations. */
+export function organizationPage(items: Organization[]): OrganizationPage {
+  return { items, nextCursor: null, _links: { self: { href: '/api/v1/organizations' } } };
 }

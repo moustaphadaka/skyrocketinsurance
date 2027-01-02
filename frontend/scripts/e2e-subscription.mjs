@@ -50,6 +50,9 @@
 // renouvellement depuis la page du contrat (conditions de vente préremplies, simulation : terme 2, période suivante,
 // tacite reconduction, primes TTC des deux termes) et le propose : la section dit « Proposée » avec la période et la
 // prime du terme, l'échéance du terme 2 apparaît aux quittances et le contrat figure au portefeuille « À renouveler ».
+// Commissions (ADR-0050) : dès l'émission, la page du contrat montre la commission de l'Agence générale de Kaloum
+// (agent général, règle « à l'émission » de sa délégation) acquise le jour même ; la page « Commissions » de l'agent
+// montre le bordereau du mois avec le numéro du contrat et un total non nul.
 //
 // Prérequis : pile remise à zéro (le client est créé une seule fois), PostgreSQL et Keycloak
 // (infra/docker-compose), backend en profil dev sur le port 8080, builds de production
@@ -953,6 +956,33 @@ try {
       'documents du contrat',
     );
     policyPath = new URL(agent.url()).pathname;
+  });
+
+  await step('la page du contrat montre la commission de l’agent général, acquise à l’émission', async () => {
+    const table = agent.getByRole('table', { name: 'Commissions' });
+    await table.waitFor();
+    await expectText(
+      table,
+      ['Agence générale de Kaloum · Agent général', 'À l’émission', 'Acquise le'],
+      'commissions du contrat',
+    );
+  });
+
+  await step('la page « Commissions » montre le bordereau du mois de l’agent avec le contrat et un total non nul', async () => {
+    await agent.getByRole('link', { name: 'Commissions', exact: true }).click();
+    const statement = agent.getByRole('region', { name: /^Bordereau de commissions — / });
+    await statement.waitFor();
+    await expectText(
+      statement,
+      ['Agence générale de Kaloum · Agent général', policyNumber, 'À l’émission', 'Total'],
+      'bordereau du mois',
+    );
+    const total = ((await statement.locator('tfoot td').first().textContent()) ?? '').replace(/\D/g, '');
+    if (!/[1-9]/.test(total)) {
+      throw new Error(`total du bordereau « ${total} »`);
+    }
+    await agent.goto(`${shellUrl}${policyPath}`);
+    await agent.getByRole('heading', { level: 1, name: `Contrat ${policyNumber}` }).waitFor();
   });
 
   let verificationUrl;

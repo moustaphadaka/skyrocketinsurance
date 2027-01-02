@@ -93,6 +93,42 @@ class DevSeedTest {
     }
 
     @Test
+    void les_produits_de_dev_portent_un_bareme() throws Exception {
+        Map<String, List<String>> first = Map.of(
+                "AUTO-PART-GN", List.of("8", "10"),
+                "DEUX-TROIS-ROUES-GN", List.of("8", "10"),
+                "MRH-GN", List.of("18", "20"));
+        for (Map.Entry<String, List<String>> product : first.entrySet()) {
+            mvc.perform(get("/api/v1/product-studio/products/" + product.getKey() + "/versions/0.1")
+                            .with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT)
+                                    .claim("realm_access", Map.of("roles", List.of("TENANT_ADMIN"))))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.definition.coverages[0].commissions[*].channel")
+                            .value(contains("GENERAL_AGENT", "BROKER")))
+                    .andExpect(jsonPath("$.definition.coverages[0].commissions[*].percent")
+                            .value(contains(product.getValue().toArray(String[]::new))))
+                    .andExpect(jsonPath("$.checksPassed").value(true));
+        }
+        mvc.perform(get("/api/v1/product-studio/products/AUTO-PART-GN/versions/0.1")
+                        .with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT)
+                                .claim("realm_access", Map.of("roles", List.of("TENANT_ADMIN"))))))
+                .andExpect(jsonPath("$.definition.coverages[1].commissions[*].percent").value(contains("15", "18")));
+    }
+
+    @Test
+    void les_intermediaires_de_dev_portent_leur_regle_d_acquisition() throws Exception {
+        Map<String, String> rules = Map.of("AG-KALOUM", "ISSUANCE", "CO-ATLAS", "COLLECTION");
+        for (Map.Entry<String, String> rule : rules.entrySet()) {
+            mvc.perform(get("/api/v1/delegations").param("holderType", "ORGANIZATION").param("holder", rule.getKey())
+                            .with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT)
+                                    .claim("realm_access", Map.of("roles", List.of("TENANT_ADMIN"))))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[0].status").value("APPROVED"))
+                    .andExpect(jsonPath("$.items[0].commission.acquisition").value(rule.getValue()));
+        }
+    }
+
+    @Test
     void l_auto_de_demonstration_se_declare_par_son_questionnaire() throws Exception {
         mvc.perform(get("/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer")
                         .with(jwt().jwt(token -> token.claim("tenant_id", DEV_TENANT).claim("preferred_username", "agent")

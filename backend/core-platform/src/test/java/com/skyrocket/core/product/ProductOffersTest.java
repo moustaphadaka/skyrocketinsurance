@@ -165,6 +165,37 @@ class ProductOffersTest extends IntegrationTest {
     }
 
     @Test
+    void le_bareme_d_une_version_publiee() {
+        PublishedProducts.version(tenant, "0.2", "RETIRED", "2027-08-21 09:30:00+00",
+                Fixtures.withCommissions(Fixtures.autoParticulierWithPricing()));
+
+        CommissionSchedule schedule = callAs(tenant, () -> offers.commissions(AUTO, "0.2"));
+
+        assertThat(schedule.coverages())
+                .extracting(CommissionSchedule.CoverageCommission::coverage,
+                        CommissionSchedule.CoverageCommission::taxCategory)
+                .containsExactly(tuple("RC", "AUTO_RC"), tuple("DEFENSE_RECOURS", "AUTO_DOMMAGES"),
+                        tuple("BRIS_GLACES", "AUTO_DOMMAGES"), tuple("VOL", "AUTO_DOMMAGES"),
+                        tuple("DOMMAGES", "AUTO_DOMMAGES"));
+        assertThat(schedule.coverages().getFirst().rates())
+                .containsExactly(Map.entry("GENERAL_AGENT", new BigDecimal("10")),
+                        Map.entry("BROKER", new BigDecimal("12")));
+        assertThat(schedule.rate("DOMMAGES", "BROKER")).isEqualByComparingTo("18");
+        assertThat(schedule.rate("RC", "POINT_OF_SALE")).isEqualByComparingTo("0");
+        assertThat(schedule.rate("INCONNUE", "BROKER")).isEqualByComparingTo("0");
+        assertThat(callAs(tenant, () -> offers.commissions(AUTO, AUTO_VERSION)).coverages())
+                .allSatisfy(coverage -> assertThat(coverage.rates()).isEmpty());
+    }
+
+    @Test
+    void le_bareme_d_un_brouillon_est_refuse() {
+        PublishedProducts.version(tenant, "0.3", "DRAFT", "2027-08-21 09:30:00+00");
+
+        assertThat(refusal(() -> offers.commissions(AUTO, "0.3")).code()).isEqualTo(ErrorCode.PRODUCT_NOT_SELLABLE);
+        assertThat(refusal(() -> offers.commissions(AUTO, "9.9")).code()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    @Test
     void une_version_suspendue_ou_inconnue_ne_se_vend_pas() {
         assertThat(refusal(() -> offers.offer(AUTO, "9.9")).code()).isEqualTo(ErrorCode.RESOURCE_NOT_FOUND);
 

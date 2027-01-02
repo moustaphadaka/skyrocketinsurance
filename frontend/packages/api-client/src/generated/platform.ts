@@ -464,6 +464,11 @@ export interface components {
                 suspensionAfterDays: number;
                 cancellationAfterDays: number;
             };
+            /** @description Plafonds réglementaires des commissions (R8, contrôle n°9 de l'atelier) : taux maximal, en pour cent de la prime nette, des garanties des catégories fiscales listées. Une catégorie absente n'est pas plafonnée ; liste vide si la juridiction n'impose aucun plafond. */
+            commissionCaps: {
+                categories: string[];
+                maxPercent: components["schemas"]["Decimal"];
+            }[];
             _links: {
                 self: components["schemas"]["Link"];
             };
@@ -1143,6 +1148,14 @@ export interface operations {
                      *         "suspensionAfterDays": 30,
                      *         "cancellationAfterDays": 10
                      *       },
+                     *       "commissionCaps": [
+                     *         {
+                     *           "categories": [
+                     *             "AUTO_RC"
+                     *           ],
+                     *           "maxPercent": "10"
+                     *         }
+                     *       ],
                      *       "_links": {
                      *         "self": {
                      *           "href": "/api/v1/jurisdiction-packs/GN"

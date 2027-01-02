@@ -1,16 +1,21 @@
 import type { TFunction } from 'i18next';
-import type { DelegationPowers } from '@skyrocket/api-client';
+import type { CommissionTerms, DelegationPowers } from '@skyrocket/api-client';
 import type { Locale } from '@skyrocket/i18n';
 import { useTranslation } from '@skyrocket/i18n/react';
 import { formatAmount } from './format';
 
-/** Pouvoirs d'une délégation ; un plafond absent se lit « Sans limite ». */
+/**
+ * Pouvoirs d'une délégation ; un plafond absent se lit « Sans limite ». La règle d'acquisition des commissions d'une
+ * organisation intermédiaire s'affiche quand la délégation en porte une.
+ */
 export function PowersTable({
   powers,
+  commission,
   products,
   locale,
 }: {
   powers: DelegationPowers;
+  commission?: CommissionTerms | undefined;
   products: ReadonlyMap<string, string>;
   locale: Locale;
 }) {
@@ -35,6 +40,9 @@ export function PowersTable({
     [t('admin.powers.canIssue'), yes(powers.canIssue)],
     [t('admin.powers.canCancel'), yes(powers.canCancel)],
     [t('admin.powers.maxClaimPayment'), amount(powers.maxClaimPayment)],
+    ...(commission
+      ? [[t('admin.powers.acquisition'), t(`admin.powers.acquisitions.${commission.acquisition}`)] as [string, string]]
+      : []),
   ];
   return (
     <dl className="admin-powers">

@@ -7,6 +7,7 @@ import static com.skyrocket.core.product.studio.Fixtures.coverage;
 import static com.skyrocket.core.product.studio.Fixtures.plan;
 import static com.skyrocket.core.product.studio.Fixtures.planCoverages;
 import static com.skyrocket.core.product.studio.Fixtures.question;
+import static com.skyrocket.core.product.studio.Fixtures.withCommissions;
 import static com.skyrocket.core.product.studio.Fixtures.withQuestionnaire;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -76,13 +77,13 @@ class ProductChecksTest {
     }
 
     @Test
-    void les_dix_controles_dans_l_ordre() {
-        List<CheckResult> results = run(AUTO, withQuestionnaire(autoParticulierWithPricing()));
+    void les_onze_controles_dans_l_ordre() {
+        List<CheckResult> results = run(AUTO, withCommissions(withQuestionnaire(autoParticulierWithPricing())));
 
         assertThat(results)
                 .extracting(CheckResult::code)
                 .containsExactly("STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS",
-                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "QUESTIONNAIRE", "PRICING", "TESTS");
+                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "QUESTIONNAIRE", "COMMISSIONS", "PRICING", "TESTS");
         assertThat(results).allSatisfy(r -> {
             assertThat(r.status()).as(r.code()).isEqualTo(CheckStatus.PASSED);
             assertThat(r.findings()).as(r.code()).isEmpty();

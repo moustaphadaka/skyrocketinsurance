@@ -50,6 +50,14 @@ public interface ProductOffers {
      */
     String renewalVersion(String code, String version);
 
+    /**
+     * Barème de commission d'une version déjà vendue ou en vente (§5.8) : publiée, suspendue ou retirée.
+     *
+     * @throws com.skyrocket.kernel.error.BusinessException 404 version inconnue, 409 {@code PRODUCT_NOT_SELLABLE}
+     *     si elle n'a jamais été publiée ou est archivée
+     */
+    CommissionSchedule commissions(String code, String version);
+
     /** Nom du produit d'une version, quel que soit son statut ; vide si la version est inconnue. */
     java.util.Optional<LocalizedText> productName(String code, String version);
 }

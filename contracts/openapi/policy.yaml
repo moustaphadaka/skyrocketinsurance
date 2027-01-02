@@ -1187,6 +1187,61 @@ paths:
           $ref: '#/components/responses/PolicyNotFound'
         '409':
           $ref: '#/components/responses/PolicyConflict'
+  /api/v1/policies/{id}/commissions:
+    get:
+      operationId: getPolicyCommissions
+      summary: Lire les commissions d'un contrat
+      description: >-
+        Lignes de commission du contrat (§5.8, ADR-0050), dans l'ordre de création. Le contrat est rattaché à
+        l'organisation intermédiaire de l'auteur du devis à l'émission (agence, point de vente, agent général,
+        courtier) ; chaque quittance porte sa ligne (assiette = prime nette, taux effectif du canal à 4 décimales,
+        montant à la précision de la devise), en attente d'encaissement (PENDING), acquise (ACQUIRED, avec sa date
+        d'acquisition) ou annulée (CANCELLED). Une reprise est une ligne négative acquise ; reverses désigne la ligne
+        qu'elle compense. L'administrateur voit toutes les lignes ; un agent ou un courtier ne voit que celles de son
+        organisation (liste vide sinon). Rôles UNDERWRITER, BROKER ou TENANT_ADMIN ; 404 pour un contrat inconnu.
+      tags: [policies]
+      x-agent-risk: read
+      parameters:
+        - $ref: '#/components/parameters/PolicyId'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: Lignes de commission du contrat visibles de l'appelant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PolicyCommissions'
+              example:
+                items:
+                  - id: 0194e5f6-0000-7000-8000-0000000000d1
+                    policy: { id: 0194e5f6-0000-7000-8000-0000000000a1, number: POL-2027-000001 }
+                    invoice: { id: 0194e5f6-0000-7000-8000-0000000000c1, number: QUI-2027-000001 }
+                    intermediary: { code: AG-KALOUM, name: Agence générale Kaloum }
+                    channel: GENERAL_AGENT
+                    base: { amount: '33750', currency: GNF }
+                    rate: '11.2500'
+                    amount: { amount: '3797', currency: GNF }
+                    status: ACQUIRED
+                    acquisition: COLLECTION
+                    acquiredOn: '2027-01-11'
+                  - id: 0194e5f6-0000-7000-8000-0000000000d2
+                    policy: { id: 0194e5f6-0000-7000-8000-0000000000a1, number: POL-2027-000001 }
+                    invoice: { id: 0194e5f6-0000-7000-8000-0000000000c2, number: QUI-2027-000002 }
+                    intermediary: { code: AG-KALOUM, name: Agence générale Kaloum }
+                    channel: GENERAL_AGENT
+                    base: { amount: '33750', currency: GNF }
+                    rate: '11.2500'
+                    amount: { amount: '3797', currency: GNF }
+                    status: PENDING
+                    acquisition: COLLECTION
+                _links:
+                  self: { href: /api/v1/policies/0194e5f6-0000-7000-8000-0000000000a1/commissions }
+        '401':
+          $ref: '#/components/responses/PolicyUnauthorized'
+        '403':
+          $ref: '#/components/responses/PolicyForbidden'
+        '404':
+          $ref: '#/components/responses/PolicyNotFound'
   /api/v1/policies/{id}/invoices/{invoiceId}:
     get:
       operationId: getPolicyInvoice
@@ -3011,6 +3066,85 @@ components:
               $ref: '#/components/schemas/Link'
             next:
               $ref: '#/components/schemas/Link'
+    PolicyCommissions:
+      type: object
+      description: Lignes de commission du contrat visibles de l'appelant (ADR-0050).
+      required: [items, _links]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicyCommissionLine'
+        _links:
+          type: object
+          description: Lien self.
+          required: [self]
+          properties:
+            self:
+              $ref: '#/components/schemas/Link'
+    PolicyCommissionLine:
+      type: object
+      description: >-
+        Ligne de commission d'une quittance : intermédiaire et canal, assiette (prime nette, négative pour une
+        reprise), taux effectif en pour cent à 4 décimales, montant à la précision de la devise, règle d'acquisition
+        (ISSUANCE à l'émission, COLLECTION à l'encaissement), état et date d'acquisition ; reverses désigne la ligne
+        qu'une reprise compense.
+      required: [id, policy, invoice, intermediary, channel, base, rate, amount, status, acquisition]
+      properties:
+        id:
+          type: string
+          format: uuid
+        policy:
+          type: object
+          required: [id, number]
+          properties:
+            id:
+              type: string
+              format: uuid
+            number:
+              type: string
+        invoice:
+          type: object
+          required: [id, number]
+          properties:
+            id:
+              type: string
+              format: uuid
+            number:
+              type: string
+        intermediary:
+          type: object
+          required: [code, name]
+          properties:
+            code:
+              type: string
+            name:
+              type: string
+        channel:
+          type: string
+          enum: [AGENCY, POINT_OF_SALE, GENERAL_AGENT, BROKER]
+        base:
+          $ref: '#/components/schemas/PolicyAmount'
+        rate:
+          type: string
+          description: Taux effectif en pour cent, 4 décimales.
+          pattern: '^\d{1,3}\.\d{4}$'
+        amount:
+          $ref: '#/components/schemas/PolicyAmount'
+        status:
+          type: string
+          enum: [PENDING, ACQUIRED, CANCELLED]
+        acquisition:
+          type: string
+          enum: [ISSUANCE, COLLECTION]
+        acquiredOn:
+          type: string
+          format: date
+          description: Date UTC d'acquisition, pour une ligne acquise.
+        reverses:
+          type: string
+          format: uuid
+          description: Ligne que cette reprise compense.
     PolicyPeriod:
       type: object
       description: Période de la frise du contrat, du premier au dernier jour inclus.

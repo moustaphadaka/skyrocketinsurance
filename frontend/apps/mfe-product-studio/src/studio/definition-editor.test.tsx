@@ -1,6 +1,6 @@
 import type { ChecksReport, Problem, ProductDefinition } from '@skyrocket/api-client';
 import { studioVersion } from '@skyrocket/api-client/testing';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
@@ -89,6 +89,62 @@ describe('atelier : éditeur de définition', () => {
       ],
       plans: [{ code: 'TIERS', name: { fr: 'Tiers' }, coverages: [{ coverageCode: 'RC', inclusion: 'INCLUDED' }] }],
     });
+  });
+
+  it('saisit le taux courtier de la garantie RC', async () => {
+    let sent: ProductDefinition | undefined;
+    server.use(
+      ...draftApi(() => draft(WITH_RC)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, async ({ request }) => {
+        sent = (await request.json()) as ProductDefinition;
+        return HttpResponse.json(draft(sent), { headers: { ETag: '"4"' } });
+      }),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openEditor();
+    const coverage = within(form).getByRole('group', { name: 'Garantie 1' });
+    const distribution = within(coverage).getByRole('group', { name: 'Distribution' });
+    await userEvent.click(within(distribution).getByRole('button', { name: 'Ajouter un taux' }));
+    await userEvent.selectOptions(within(distribution).getByRole('combobox', { name: 'Canal 1' }), 'Courtier');
+    await userEvent.type(within(distribution).getByRole('textbox', { name: 'Taux 1 (%)' }), '12');
+    await userEvent.click(within(distribution).getByRole('button', { name: 'Ajouter un taux' }));
+    expect(
+      within(within(distribution).getByRole('combobox', { name: 'Canal 2' })).queryByRole('option', { name: 'Courtier' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(within(distribution).getByRole('button', { name: 'Retirer le taux 2' }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    await waitFor(() => expect(sent).toBeDefined());
+    expect(sent?.coverages[0]?.commissions).toEqual([{ channel: 'BROKER', percent: '12' }]);
+  });
+
+  it('affiche sous le taux l’erreur 400 de son pointeur', async () => {
+    const invalid: Problem = {
+      type: 'https://api.skyrocket.example/problems/validation-failed',
+      title: 'Requête invalide',
+      status: 400,
+      code: 'VALIDATION_FAILED',
+      retryable: false,
+      errors: [{ pointer: '/coverages/0/commissions/0/percent', code: 'REQUIRED', message: 'Taux obligatoire.' }],
+    };
+    server.use(
+      ...draftApi(() => draft(WITH_RC)).handlers,
+      http.put(`${API}${VERSION_PATH}/definition`, () =>
+        HttpResponse.json(invalid, { status: 400, headers: { 'Content-Type': 'application/problem+json' } }),
+      ),
+    );
+    renderStudio('fr', PAGE);
+
+    const form = await openEditor();
+    const distribution = within(within(form).getByRole('group', { name: 'Garantie 1' })).getByRole('group', {
+      name: 'Distribution',
+    });
+    await userEvent.click(within(distribution).getByRole('button', { name: 'Ajouter un taux' }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Enregistrer' }));
+
+    const percent = within(distribution).getByRole('textbox', { name: 'Taux 1 (%)' });
+    await waitFor(() => expect(percent).toHaveAccessibleDescription('Taux obligatoire.'));
   });
 
   it('affiche une erreur 400 à côté du champ désigné par son pointeur', async () => {

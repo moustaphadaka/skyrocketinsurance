@@ -62,7 +62,8 @@ routage (zone, produit, charge) n'existent pas encore ; les pièces, le mandat e
   - périmètre par organisation (un courtier ne voit que son portefeuille, un agent ses dossiers) ;
   - pièces et statut de validation, mandat et preuve de paiement dans le dossier (incréments pièces et paiement) ;
   - passage direct `ACCEPTED` → `READY_TO_BIND` pour l'agent qui travaille seul, avec les pièces ;
-  - rémunération : commission du courtier et frais de gestion de l'agent émetteur (lot 2).
+  - rémunération : frais de gestion de l'agent émetteur (lot 2). La commission du courtier est venue avec la 3G
+    ([ADR-0050](0050-commissions.md)) : le contrat issu d'un devis transmis reste rattaché au courtier.
 
 ## Options écartées
 

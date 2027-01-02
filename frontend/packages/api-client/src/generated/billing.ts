@@ -212,6 +212,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/commission-statements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lire le bordereau mensuel des commissions d'un intermédiaire
+         * @description Bordereau du mois (period au format AAAA-MM, le mois courant UTC par défaut ; 400 sous /period sinon) de l'organisation intermédiaire (agence, point de vente, agent général, courtier) : les lignes de commission acquises dont la date d'acquisition tombe dans le mois, reprises négatives comprises, triées par date puis numéro de quittance, et leur total par devise. Un agent ou un courtier lit le bordereau de son organisation (organization facultatif ; 403 ACCESS_DENIED pour une autre organisation ou sans organisation intermédiaire) ; l'administrateur choisit l'organisation (400 sous /organization sans elle, 404 pour une organisation intermédiaire inconnue). Rôles UNDERWRITER, BROKER ou TENANT_ADMIN.
+         */
+        get: operations["getCommissionStatement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -508,6 +528,67 @@ export interface components {
                 next?: components["schemas"]["Link"];
             };
         };
+        /** @description Montant en texte décimal (sans zéros superflus, négatif pour une reprise) et sa devise. */
+        CommissionAmount: {
+            amount: string;
+            currency: string;
+        };
+        /** @description Ligne de commission d'une quittance : intermédiaire et canal, assiette (prime nette, négative pour une reprise), taux effectif en pour cent à 4 décimales, montant à la précision de la devise, règle d'acquisition (ISSUANCE à l'émission, COLLECTION à l'encaissement), état et date d'acquisition ; reverses désigne la ligne qu'une reprise compense. */
+        CommissionLine: {
+            /** Format: uuid */
+            id: string;
+            policy: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+            };
+            invoice: {
+                /** Format: uuid */
+                id: string;
+                number: string;
+            };
+            intermediary: {
+                code: string;
+                name: string;
+            };
+            /** @enum {string} */
+            channel: "AGENCY" | "POINT_OF_SALE" | "GENERAL_AGENT" | "BROKER";
+            base: components["schemas"]["CommissionAmount"];
+            /** @description Taux effectif en pour cent, 4 décimales. */
+            rate: string;
+            amount: components["schemas"]["CommissionAmount"];
+            /** @enum {string} */
+            status: "PENDING" | "ACQUIRED" | "CANCELLED";
+            /** @enum {string} */
+            acquisition: "ISSUANCE" | "COLLECTION";
+            /**
+             * Format: date
+             * @description Date UTC d'acquisition, pour une ligne acquise.
+             */
+            acquiredOn?: string;
+            /**
+             * Format: uuid
+             * @description Ligne que cette reprise compense.
+             */
+            reverses?: string;
+        };
+        /** @description Bordereau mensuel des commissions acquises d'un intermédiaire et leur total par devise. */
+        CommissionStatement: {
+            organization: {
+                code: string;
+                name: string;
+                /** @enum {string} */
+                kind: "AGENCY" | "POINT_OF_SALE" | "GENERAL_AGENT" | "BROKER";
+            };
+            period: string;
+            lines: components["schemas"]["CommissionLine"][];
+            /** @description Total des lignes par devise ; vide sans ligne. */
+            totals: components["schemas"]["CommissionAmount"][];
+            /** @description Lien self. */
+            _links: {
+                self: components["schemas"]["Link"];
+            };
+        };
         /** @description Erreur au format Problem Details (RFC 9457), enrichie d'un code stable, des champs en cause et de pistes de résolution exploitables par une machine. */
         Problem: {
             /**
@@ -636,6 +717,29 @@ export interface components {
                  *       "status": 404,
                  *       "detail": "Demande de paiement introuvable.",
                  *       "instance": "/api/v1/payment-requests/0194c3d4-0000-7000-8000-0000000000e1",
+                 *       "code": "RESOURCE_NOT_FOUND",
+                 *       "retryable": false,
+                 *       "errors": [],
+                 *       "remediation": [],
+                 *       "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+                 *     }
+                 */
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Organisation intermédiaire introuvable dans le locataire. */
+        CommissionNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "type": "https://api.skyrocket.example/problems/resource-not-found",
+                 *       "title": "Ressource introuvable",
+                 *       "status": 404,
+                 *       "detail": "Organisation intermédiaire AG-INCONNUE introuvable.",
+                 *       "instance": "/api/v1/commission-statements",
                  *       "code": "RESOURCE_NOT_FOUND",
                  *       "retryable": false,
                  *       "errors": [],
@@ -815,6 +919,16 @@ export interface components {
         CashStatus: components["schemas"]["CashSessionStatus"];
         /** @description Seulement les sessions de l'appelant (un caissier ne voit de toute façon que les siennes). */
         CashMine: boolean;
+        /**
+         * @description Mois du bordereau, au format AAAA-MM ; le mois courant UTC par défaut.
+         * @example 2027-01
+         */
+        CommissionPeriod: string;
+        /**
+         * @description Code de l'organisation intermédiaire ; obligatoire pour l'administrateur, celle de l'appelant par défaut pour un agent ou un courtier.
+         * @example AG-KALOUM
+         */
+        CommissionOrganization: string;
         /**
          * @description Curseur opaque renvoyé dans nextCursor par la page précédente.
          * @example MDE5NGQ0ZTUtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMGYx
@@ -1496,6 +1610,126 @@ export interface operations {
             428: components["responses"]["PaymentPreconditionRequired"];
             429: components["responses"]["PaymentAdminCodeLocked"];
             503: components["responses"]["PaymentAdminValidationUnavailable"];
+        };
+    };
+    getCommissionStatement: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Mois du bordereau, au format AAAA-MM ; le mois courant UTC par défaut.
+                 * @example 2027-01
+                 */
+                period?: components["parameters"]["CommissionPeriod"];
+                /**
+                 * @description Code de l'organisation intermédiaire ; obligatoire pour l'administrateur, celle de l'appelant par défaut pour un agent ou un courtier.
+                 * @example AG-KALOUM
+                 */
+                organization?: components["parameters"]["CommissionOrganization"];
+            };
+            header?: {
+                /**
+                 * @description Langue souhaitée pour les libellés (fr ou en) ; le français est servi par défaut.
+                 * @example fr
+                 */
+                "Accept-Language"?: components["parameters"]["AcceptLanguage"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bordereau du mois de l'intermédiaire. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "organization": {
+                     *         "code": "AG-KALOUM",
+                     *         "name": "Agence générale Kaloum",
+                     *         "kind": "GENERAL_AGENT"
+                     *       },
+                     *       "period": "2027-01",
+                     *       "lines": [
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000d1",
+                     *           "policy": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *             "number": "POL-2027-000001"
+                     *           },
+                     *           "invoice": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000c1",
+                     *             "number": "QUI-2027-000001"
+                     *           },
+                     *           "intermediary": {
+                     *             "code": "AG-KALOUM",
+                     *             "name": "Agence générale Kaloum"
+                     *           },
+                     *           "channel": "GENERAL_AGENT",
+                     *           "base": {
+                     *             "amount": "33750",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "rate": "11.2500",
+                     *           "amount": {
+                     *             "amount": "3797",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "status": "ACQUIRED",
+                     *           "acquisition": "COLLECTION",
+                     *           "acquiredOn": "2027-01-11"
+                     *         },
+                     *         {
+                     *           "id": "0194e5f6-0000-7000-8000-0000000000d5",
+                     *           "policy": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000a1",
+                     *             "number": "POL-2027-000001"
+                     *           },
+                     *           "invoice": {
+                     *             "id": "0194e5f6-0000-7000-8000-0000000000c5",
+                     *             "number": "QUI-2027-000005"
+                     *           },
+                     *           "intermediary": {
+                     *             "code": "AG-KALOUM",
+                     *             "name": "Agence générale Kaloum"
+                     *           },
+                     *           "channel": "GENERAL_AGENT",
+                     *           "base": {
+                     *             "amount": "-24870",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "rate": "11.2500",
+                     *           "amount": {
+                     *             "amount": "-2798",
+                     *             "currency": "GNF"
+                     *           },
+                     *           "status": "ACQUIRED",
+                     *           "acquisition": "COLLECTION",
+                     *           "acquiredOn": "2027-01-28"
+                     *         }
+                     *       ],
+                     *       "totals": [
+                     *         {
+                     *           "amount": "999",
+                     *           "currency": "GNF"
+                     *         }
+                     *       ],
+                     *       "_links": {
+                     *         "self": {
+                     *           "href": "/api/v1/commission-statements?period=2027-01&organization=AG-KALOUM"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["CommissionStatement"];
+                };
+            };
+            400: components["responses"]["PaymentBadRequest"];
+            401: components["responses"]["PaymentUnauthorized"];
+            403: components["responses"]["PaymentForbidden"];
+            404: components["responses"]["CommissionNotFound"];
         };
     };
 }

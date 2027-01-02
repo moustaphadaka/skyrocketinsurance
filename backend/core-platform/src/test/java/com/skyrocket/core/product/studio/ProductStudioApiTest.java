@@ -243,7 +243,7 @@ class ProductStudioApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.passed").value(true))
                 .andExpect(jsonPath("$.checks[*].code").value(contains(
                         "STRUCTURE", "COVERAGE_ATTRIBUTES", "MOTOR_LIABILITY", "AMOUNTS", "TRANSLATIONS",
-                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "QUESTIONNAIRE", "PRICING", "TESTS")))
+                        "REGULATORY_FLOOR", "TAXES_AND_FEES", "QUESTIONNAIRE", "COMMISSIONS", "PRICING", "TESTS")))
                 .andExpect(jsonPath("$.checks[*].status", everyItem(is("PASSED"))));
     }
 
@@ -337,13 +337,13 @@ class ProductStudioApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.definition.pricing.coverages[0].steps[1].expression").value("base *"));
 
         mvc.perform(get(TEST_VERSION + "/checks").with(as("dt")))
-                .andExpect(jsonPath("$.checks[8].code").value("PRICING"))
-                .andExpect(jsonPath("$.checks[8].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[8].findings[0].pointer").value("/pricing/coverages/0/steps/1/expression"))
-                .andExpect(jsonPath("$.checks[8].findings[0].message").value(containsString("Expression invalide")))
-                .andExpect(jsonPath("$.checks[9].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[9].code").value("PRICING"))
                 .andExpect(jsonPath("$.checks[9].status").value("FAILED"))
-                .andExpect(jsonPath("$.checks[9].findings[0].pointer").value("/pricing"));
+                .andExpect(jsonPath("$.checks[9].findings[0].pointer").value("/pricing/coverages/0/steps/1/expression"))
+                .andExpect(jsonPath("$.checks[9].findings[0].message").value(containsString("Expression invalide")))
+                .andExpect(jsonPath("$.checks[10].code").value("TESTS"))
+                .andExpect(jsonPath("$.checks[10].status").value("FAILED"))
+                .andExpect(jsonPath("$.checks[10].findings[0].pointer").value("/pricing"));
     }
 
     @Test

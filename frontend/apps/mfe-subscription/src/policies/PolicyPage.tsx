@@ -10,6 +10,7 @@ import { Facts, Section } from '../sections';
 import { coverageName, planName, policyTone } from '../quotes/labels';
 import { AttestationPanel } from './AttestationPanel';
 import { savePdf } from './download';
+import { CommissionsSection } from './CommissionsSection';
 import { InvoicesSection } from './InvoicesSection';
 import { annulmentOf, cancellationOf, PolicyHistory, PolicyManagement, usePolicyTransactions } from './PolicyManagement';
 import { RenewalSection } from './RenewalSection';
@@ -132,6 +133,7 @@ function PolicyView({ policy, etag, roles }: { policy: Policy; etag: string; rol
         />
       </Section>
       <InvoicesSection policy={policy} roles={roles} onRecorded={setNotice} />
+      <CommissionsSection policy={policy} />
       <Documents policy={policy} />
     </>
   );

@@ -5,6 +5,7 @@ import type {
   DelegationPowers,
   DirectoryUser,
   Me,
+  Organization,
   PermissionDecision,
 } from '@skyrocket/api-client';
 import { screen, within } from '@testing-library/react';
@@ -284,6 +285,111 @@ describe('délégations', () => {
     expect(result).toHaveTextContent(/Limite\s*15\s%/);
     expect(result).toHaveTextContent(/Source\s*Convention de délégation/);
     expect(Object.fromEntries(query!)).toEqual({ action: 'GRANT_DISCOUNT', product: 'AUTO-PART-GN', value: '18', user: 'agent.matoto' });
+  });
+});
+
+const ORGANIZATIONS: Organization[] = (
+  [
+    ['DIR-COM', 'Direction commerciale', 'DIRECTION'],
+    ['AG-KALOUM', 'Agence générale de Kaloum', 'GENERAL_AGENT'],
+  ] as const
+).map(([code, name, kind]) => ({
+  code,
+  name,
+  kind,
+  legalEntity: 'DIST',
+  status: 'ACTIVE',
+  depth: 1,
+  version: 1,
+  _links: { self: { href: `/api/v1/organizations/${code}` } },
+}));
+
+function intermediaryApi(history: Delegation[] = []) {
+  return [
+    http.get(`${API}/api/v1/me`, () => HttpResponse.json({ username: 'adm', roles: ['TENANT_ADMIN'] } satisfies Me)),
+    http.get(`${API}/api/v1/users`, () => HttpResponse.json(page(USERS))),
+    http.get(`${API}/api/v1/organizations`, () => HttpResponse.json(page(ORGANIZATIONS))),
+    http.get(`${API}/api/v1/delegation-agreements`, () => HttpResponse.json(page([]))),
+    http.get(`${API}/api/v1/catalog/products`, () => HttpResponse.json(page(PRODUCTS))),
+    http.get(`${API}/api/v1/delegations`, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      return HttpResponse.json(page(query.get('holder') === 'AG-KALOUM' ? history : []));
+    }),
+  ];
+}
+
+describe('règle de commission', () => {
+  it('propose_une_regle_pour_une_organisation', async () => {
+    let sent: unknown;
+    server.use(
+      ...intermediaryApi(),
+      http.post(`${API}/api/v1/delegations`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json(delegation('0193f6d0-0000-7000-8000-0000000000b1', 'PENDING'), { status: 201 });
+      }),
+    );
+    renderAdmin('/administration/delegations?type=ORGANIZATION&holder=DIR-COM');
+    await screen.findByRole('region', { name: 'Délégation en vigueur' });
+    await userEvent.click(screen.getByRole('button', { name: 'Proposer une délégation' }));
+    expect(screen.queryByRole('combobox', { name: 'Acquisition des commissions' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Annuler' }));
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Titulaire' }), 'AG-KALOUM');
+    await screen.findByRole('region', { name: 'Délégation en vigueur' });
+    await userEvent.click(screen.getByRole('button', { name: 'Proposer une délégation' }));
+    const form = screen.getByRole('form', { name: 'Proposer une délégation à AG-KALOUM' });
+    const acquisition = within(form).getByRole('combobox', { name: 'Acquisition des commissions' });
+    expect(acquisition).toHaveValue('');
+    expect(within(acquisition).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Sans règle (à l’encaissement)',
+      'À l’émission',
+      'À l’encaissement',
+    ]);
+    await userEvent.selectOptions(acquisition, 'ISSUANCE');
+    await userEvent.click(within(form).getByRole('checkbox', { name: 'Automobile particuliers Guinée' }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Proposer' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Proposition enregistrée');
+    expect(sent).toMatchObject({
+      holderType: 'ORGANIZATION',
+      holder: 'AG-KALOUM',
+      commission: { acquisition: 'ISSUANCE' },
+    });
+  });
+
+  it('une_proposition_sans_regle_n_envoie_pas_de_commission', async () => {
+    let sent: Record<string, unknown> = {};
+    server.use(
+      ...intermediaryApi(),
+      http.post(`${API}/api/v1/delegations`, async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(delegation('0193f6d0-0000-7000-8000-0000000000b2', 'PENDING'), { status: 201 });
+      }),
+    );
+    renderAdmin('/administration/delegations?type=ORGANIZATION&holder=AG-KALOUM');
+    await screen.findByRole('region', { name: 'Délégation en vigueur' });
+    await userEvent.click(screen.getByRole('button', { name: 'Proposer une délégation' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Proposer' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Proposition enregistrée');
+    expect(sent).not.toHaveProperty('commission');
+  });
+
+  it('affiche_la_regle_dans_le_tableau', async () => {
+    server.use(
+      ...intermediaryApi([
+        delegation('0193f6d0-0000-7000-8000-0000000000b3', 'APPROVED', {
+          holderType: 'ORGANIZATION',
+          holder: 'AG-KALOUM',
+          decidedBy: 'adm2',
+          commission: { acquisition: 'ISSUANCE' },
+        }),
+      ]),
+    );
+    renderAdmin('/administration/delegations?type=ORGANIZATION&holder=AG-KALOUM');
+
+    const effective = await screen.findByRole('region', { name: 'Délégation en vigueur' });
+    expect(effective).toHaveTextContent(/Acquisition des commissions\s*À l’émission/);
   });
 });
 

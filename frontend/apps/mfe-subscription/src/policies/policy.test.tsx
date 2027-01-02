@@ -35,6 +35,7 @@ import {
   SIMULATION,
   templates,
   transactions,
+  policyCommissions,
 } from './policy-fixtures';
 
 const server = setupServer();
@@ -67,6 +68,7 @@ function servePolicy(read: Policy = policy(), history = transactions(NEW_BUSINES
     http.get(`${API}/api/v1/catalog/products/AUTO-PART-GN/versions/0.1/offer`, () => HttpResponse.json(OFFER)),
     http.get(POLICY, () => HttpResponse.json(read, { headers: { ETag: `"${read.version}"` } })),
     http.get(`${POLICY}/attestation`, () => HttpResponse.json(attestation(), { headers: { ETag: '"0"' } })),
+    http.get(`${POLICY}/commissions`, () => HttpResponse.json(policyCommissions())),
     http.get(`${POLICY}/transactions`, () => HttpResponse.json(history)),
   );
 }

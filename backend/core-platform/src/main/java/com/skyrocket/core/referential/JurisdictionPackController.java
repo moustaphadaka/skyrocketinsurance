@@ -78,6 +78,7 @@ class JurisdictionPackController {
             List<ScaleView> policyFees,
             List<MinimumView> motorLiabilityMinimums,
             JurisdictionPack.NonPayment nonPayment,
+            List<CapView> commissionCaps,
             Links _links) {
 
         static PackView of(JurisdictionPack pack, String self) {
@@ -106,11 +107,16 @@ class JurisdictionPackController {
                             .map(m -> new MinimumView(m.linesOfBusiness(), TableView.of(m.table())))
                             .toList(),
                     pack.nonPayment(),
+                    pack.commissionCaps().stream()
+                            .map(c -> new CapView(c.categories(), plain(c.maxPercent())))
+                            .toList(),
                     new Links(new Link(self)));
         }
     }
 
     record Rounding(String increment, String mode) {}
+
+    record CapView(List<String> categories, String maxPercent) {}
 
     record CategoryView(String code, Map<String, String> label) {}
 

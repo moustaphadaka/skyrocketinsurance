@@ -6,6 +6,9 @@ import com.skyrocket.core.attestation.Attestations;
 import com.skyrocket.core.audit.AuditEntry;
 import com.skyrocket.core.audit.AuditRecord;
 import com.skyrocket.core.audit.AuditTrail;
+import com.skyrocket.core.billing.CommissionLine;
+import com.skyrocket.core.billing.CommissionTermsOfSale;
+import com.skyrocket.core.billing.Commissions;
 import com.skyrocket.core.billing.Invoice;
 import com.skyrocket.core.billing.InvoiceKind;
 import com.skyrocket.core.billing.InvoiceStatus;
@@ -81,12 +84,13 @@ public class PolicyService {
     private final ApplicationEventPublisher events;
     private final PolicyLedger ledger;
     private final ReceivablesPortfolio receivables;
+    private final Commissions commissions;
     private final Clock clock = Clock.systemUTC();
 
     PolicyService(PolicyRepository policies, QuoteService quotes, PaymentService payments, Invoices invoices,
             PartyService parties, AuditTrail audit, Documents documents, EvidenceFiles evidence, Branding branding,
             ProductOffers offers, Attestations attestations, DocumentPieces pieces, ApplicationEventPublisher events,
-            PolicyLedger ledger, ReceivablesPortfolio receivables) {
+            PolicyLedger ledger, ReceivablesPortfolio receivables, Commissions commissions) {
         this.policies = policies;
         this.quotes = quotes;
         this.payments = payments;
@@ -102,6 +106,7 @@ public class PolicyService {
         this.events = events;
         this.ledger = ledger;
         this.receivables = receivables;
+        this.commissions = commissions;
     }
 
     /**
@@ -109,7 +114,9 @@ public class PolicyService {
      * l'émission, version vérifiée par {@code quotePrecondition}), pièces obligatoires du dossier validées (409
      * {@code DOCUMENTS_INCOMPLETE} sinon), première échéance payée (409 {@code PAYMENT_REQUIRED} sinon). Le devis
      * devient {@code BOUND} ; l'attestation d'assurance est délivrée dans la même transaction (503
-     * {@code ATTESTATION_UNAVAILABLE} sans clé de vérification) ; journal {@code policy.issued} et {@code quote.bound}.
+     * {@code ATTESTATION_UNAVAILABLE} sans clé de vérification) ; le contrat est rattaché à l'organisation intermédiaire
+     * de l'auteur du devis et chaque échéance a sa ligne de commission (ADR-0050) ; journal {@code policy.issued},
+     * {@code commission.computed} et {@code quote.bound}.
      */
     @Transactional
     public Policy bind(Actor actor, UUID quoteId, LongConsumer quotePrecondition) {
@@ -148,8 +155,12 @@ public class PolicyService {
         ledger.record(policy, new PolicyTransaction(null, policy.id(), 1, PolicyTransactionType.NEW_BUSINESS, start, now,
                 actor.username(), null, null, null, policy.currency(), endsOn, null, null),
                 PolicyTimeline.issued(start, endsOn));
-        Invoice invoice = invoices.issueSchedule(OBJECT_TYPE, policy.id(), policy.number(), policy.partyId(),
-                quote.price(), quote.effectiveDate(), payment, now, actor.username()).getFirst();
+        List<Invoice> schedule = invoices.issueSchedule(OBJECT_TYPE, policy.id(), policy.number(), policy.partyId(),
+                quote.price(), quote.effectiveDate(), payment, now, actor.username());
+        Invoice invoice = schedule.getFirst();
+        commissions.assign(actor, OBJECT_TYPE, policy.id(), quote.createdBy());
+        commissions.record(actor, policy.id(), new CommissionTermsOfSale(quote.productCode(), quote.versionNumber(),
+                quote.price(), now.atZone(ZoneOffset.UTC).toLocalDate()), schedule, now);
         String language = party.preferredLanguage();
         String brand = branding.current().displayName();
         Offer offer = offers.offer(quote.productCode(), quote.versionNumber());
@@ -233,6 +244,18 @@ public class PolicyService {
     @Transactional(readOnly = true)
     public List<Invoice> invoices(Actor actor, UUID id) {
         return invoices.forSubject(OBJECT_TYPE, find(actor, id).id());
+    }
+
+    /** Lignes de commission du contrat visibles de l'acteur (ADR-0050) ; 404 pour un contrat inconnu. */
+    @Transactional(readOnly = true)
+    public List<CommissionLine> commissions(Actor actor, UUID id) {
+        return commissions.forSubject(actor, find(actor, id).id());
+    }
+
+    /** Noms des organisations intermédiaires des lignes, par code. */
+    @Transactional(readOnly = true)
+    public Map<String, String> intermediaryNames(List<CommissionLine> lines) {
+        return commissions.names(lines);
     }
 
     /** Documents du contrat (conditions particulières, quittance, attestation), du plus ancien au plus récent. */

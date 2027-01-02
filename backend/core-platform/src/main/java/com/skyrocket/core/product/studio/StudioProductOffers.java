@@ -1,5 +1,6 @@
 package com.skyrocket.core.product.studio;
 
+import com.skyrocket.core.product.CommissionSchedule;
 import com.skyrocket.core.product.LocalizedText;
 import com.skyrocket.core.product.Offer;
 import com.skyrocket.core.product.ProductOffers;
@@ -20,6 +21,7 @@ import com.skyrocket.kernel.error.BusinessException;
 import com.skyrocket.kernel.error.ErrorCode;
 import com.skyrocket.kernel.error.LocalizedMessage;
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,6 +63,18 @@ class StudioProductOffers implements ProductOffers {
     @Transactional(readOnly = true)
     public SalePrice reprice(String code, String version, SaleRequest request) {
         return price(studio.priceable(code, version), request);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CommissionSchedule commissions(String code, String version) {
+        return new CommissionSchedule(studio.priceable(code, version).definition().coverages().stream()
+                .map(coverage -> {
+                    Map<String, BigDecimal> rates = new LinkedHashMap<>();
+                    coverage.commissions().forEach(rate -> rates.put(rate.channel().name(), rate.percent()));
+                    return new CommissionSchedule.CoverageCommission(coverage.code(), coverage.taxCategory(), rates);
+                })
+                .toList());
     }
 
     @Override
