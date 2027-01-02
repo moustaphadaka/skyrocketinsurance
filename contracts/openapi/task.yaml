@@ -612,12 +612,13 @@ components:
         l'assuré puis à enregistrer, fermé avec l'issue REFUNDED), PREMIUM_FOLLOW_UP (échéance d'un contrat impayée
         depuis la veille, l'assuré à appeler ; fermée avec l'issue PAID au paiement de l'échéance),
         INFORMATION_NOTICE (information à lire puis terminer à la main : validation faite par un administrateur au
-        nom d'une autre personne, code de validation d'un administrateur défini ou remis à zéro), MANUAL (tâche
-        libre).
+        nom d'une autre personne, code de validation d'un administrateur défini ou remis à zéro),
+        CLAIM_COVERAGE_REVIEW (garantie d'un sinistre déclaré à vérifier par un gestionnaire sinistres, fermée avec
+        l'issue OPENED à l'ouverture du dossier ou REJECTED au refus de la prise en charge), MANUAL (tâche libre).
       enum: [PRODUCT_LEGAL_REVIEW, PRODUCT_CARRIER_REVIEW, PRODUCT_PUBLICATION, PRODUCT_REWORK, DELEGATION_APPROVAL,
              QUOTE_REFERRAL, QUOTE_TRANSFER, QUOTE_COMPLEMENT, PAYMENT_ANOMALY, PAYMENT_VALIDATION, CASH_CLOSING,
              DOCUMENT_REVIEW, DOCUMENT_AUDIT, REFUND_PAYMENT, PREMIUM_FOLLOW_UP, INFORMATION_NOTICE,
-             MANUAL]
+             CLAIM_COVERAGE_REVIEW, MANUAL]
     Task:
       type: object
       description: >-

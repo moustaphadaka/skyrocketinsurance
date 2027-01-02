@@ -41,6 +41,7 @@ spring:
       - classpath:db/migration/docai
       - classpath:db/migration/messaging
       - classpath:db/migration/portal
+      - classpath:db/migration/claims
     default-schema: flyway
     schemas: flyway
     placeholders:
